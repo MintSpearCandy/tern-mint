@@ -1,0 +1,69 @@
+name: Mint Windows
+
+on:
+   pull_request:
+      branches: [main]
+   push:
+      branches: [main]
+   workflow_dispatch:
+
+permissions:
+   contents: read
+
+concurrency:
+   group: mint-windows-${{ github.event.pull_request.number || github.ref }}
+   cancel-in-progress: true
+
+jobs:
+   windows:
+      if: github.repository == 'MintSpearCandy/tern-mint'
+      runs-on: windows-2025
+      timeout-minutes: 90
+      env:
+         CARGO_INCREMENTAL: '0'
+         CARGO_BUILD_JOBS: '2'
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+
+         - name: Validate the launcher in Windows PowerShell before building
+           shell: powershell
+           run: |
+              if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Expected Windows PowerShell 5.1' }
+              $profileInfo = ./tools/mint/Start-Mint.ps1 -Describe
+              if ($profileInfo.Profile -ne 'default') { throw 'Cannot resolve the default profile' }
+              & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Start-Mint.ps1 -Describe | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell -File failed' }
+
+         - name: Install the pinned toolchain
+           run: rustup toolchain install
+
+         - name: Test Git discovery and the VCS library
+           run: cargo test --locked -p stencil-vcs --lib
+
+         - name: Build the Windows x64 desktop app
+           run: cargo build --locked -p tern --bin tern
+
+         - name: Check isolated startup in Windows PowerShell 5.1
+           shell: powershell
+           run: |
+              & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Test-MintProfile.ps1
+              if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell startup check failed' }
+
+         - name: Check isolated startup in PowerShell 7
+           shell: pwsh
+           run: ./tools/mint/Test-MintProfile.ps1
+
+         - name: Record the tested binary
+           run: |
+              git rev-parse HEAD
+              git rev-parse 'HEAD^{tree}'
+              rustc -Vv
+              cargo -V
+              Get-FileHash target/debug/tern.exe -Algorithm SHA256
+              $changes = git status --porcelain --untracked-files=all
+              if ($LASTEXITCODE -ne 0 -or $changes) {
+                 $changes
+                 throw 'The build must leave the checkout clean.'
+              }

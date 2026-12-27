@@ -10,6 +10,7 @@
 //! synchronous render paths.
 
 mod blob;
+pub mod checkouts;
 mod cli;
 mod diff;
 mod excludes;

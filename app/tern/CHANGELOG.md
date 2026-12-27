@@ -13,6 +13,10 @@ versions (`src/changelog.rs`).
 
 ## Unreleased
 
+### Added
+
+- **Git repositories**: open a local folder in Files, then use More › Git repositories to see branches and changes and open a nested checkout in a Git block
+
 ## 1.0.4
 
 ### Added
