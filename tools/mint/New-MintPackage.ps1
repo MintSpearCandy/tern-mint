@@ -123,7 +123,9 @@ if ($IncludeSurface) {
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
     if ('tools/mint/Start-MintWorkbench.ps1' -in $paths) {
-        $paths += 'tools/mint/blocks/workbench.py'
+        foreach ($file in 'workbench.py','mint_catalog.py','mint_toolbox.py','mint_transfer.py','mint_snippets.py') {
+            $paths += "tools/mint/blocks/$file"
+        }
     }
     foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt','test_mint_block.py') {
         $paths += "tools/mint/blocks/$file"

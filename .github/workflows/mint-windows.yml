@@ -88,6 +88,16 @@ jobs:
          - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
            with:
               persist-credentials: false
+         - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+           with:
+              enable-cache: false
+         - name: Test workbench actions and review boundaries
+           shell: pwsh
+           run: |
+              foreach ($suite in 'block', 'snippets', 'transfer', 'toolbox') {
+                 uv run --no-project --python 3.12 python -B -X utf8 "./tools/mint/blocks/test_mint_$suite.py"
+                 if ($LASTEXITCODE -ne 0) { throw "$suite failed" }
+              }
          - run: rustup toolchain install
          - run: cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
          - run: cargo build --locked --manifest-path tools/mint/luau/Cargo.toml

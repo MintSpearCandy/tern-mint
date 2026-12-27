@@ -23,7 +23,9 @@ Keep a UTF-8 JSON file outside downloaded projects. For example, save
 {
   "projects": ["project.json"],
   "services": ["preview.json"],
-  "endpoints": "connections.json"
+  "connections": "catalog.json",
+  "tools": [{"scope": "global", "group": "Checks", "file": "tools/check.json"}],
+  "snippets": "snippets.json"
 }
 ```
 
@@ -41,14 +43,18 @@ formats see [projects](projects.md), [services](services.md), and
   and arguments, then select **运行任务**. Check the new tab for its exit status.
 - **服务** selects a local service. **状态** and **查看日志** inspect it.
   **启动服务** starts the service. **停止服务** immediately stops its process tree.
-- **端点** previews a target. **只读打开** opens a local SQLite database
+- **端点** appears for the original top-level `endpoints` setting. It previews a target. **只读打开** opens a local SQLite database
   read-only. **打开网页** opens the selected HTTP or HTTPS address.
-- **终端** shows the selected profile's live sessions, block IDs and directories.
+- **连接** filters [grouped connections](catalog.md). Select a target for a preview. Opening SSH creates a separate terminal and connection every time.
+- **工具** browses [global and project tools](toolbox.md) and opens the selected declarative panel in a separate tab.
+- **片段** previews [multi-terminal input](snippets.md) from local snippets or Luau.
+- **终端** lists live terminals and supports [retention and moves](transfer.md). Review the source and destination before confirming.
 
 Review the files and programs before choosing an action. They run with your
 permissions. Keep credentials out of command lines, URLs and logs. Reopen the
-panel after editing a definition. The launcher checks definitions before
-dispatch. It cannot protect against replacement of an executable or script.
+panel after editing a definition. Old clicks are discarded when the preview changes. Projects, services, SSH
+inventories and endpoints must match their reviewed bytes when opened.
+The checks do not prevent a program or its environment changing after review.
 
 For a checkout, pass `-Executable` pointing to a Surface build with its
 ConPTY files. Run `./tools/mint/Test-MintWorkbench.ps1` with that same option

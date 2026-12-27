@@ -15,6 +15,7 @@ param(
     [Parameter(ParameterSetName='Definition')]
     [Parameter(Mandatory, ParameterSetName='Recorded')]
     [string] $Profile = 'default',
+    [string] $ExpectedSha256,
     [ValidateRange(1, 10000)][int] $Tail = 100
 )
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ if ($byName) {
 } else {
     $file = Get-Item -LiteralPath $Service -Force
     if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw 'Expected a service JSON file.' }
-    $text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+    $text = & (Join-Path $PSScriptRoot 'Read-MintDefinition.ps1') -Path $file.FullName -ExpectedSha256 $ExpectedSha256
     if (!$text.TrimStart().StartsWith('{')) { throw 'Expected a service object.' }
     $spec = $text | ConvertFrom-Json
     $serviceName = $spec.name

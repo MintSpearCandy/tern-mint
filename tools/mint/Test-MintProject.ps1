@@ -56,7 +56,8 @@ $words = [Environment]::GetCommandLineArgs()
         })
     }
     Save-Project
-    $preview = & $open @options -Project $project -Describe
+    Assert-Refused { & $open @options -Project $project -ExpectedSha256 ('0' * 64) -Describe } 'Definition changed'
+    $preview = & $open @options -Project $project -Describe -ExpectedSha256 (Get-FileHash -LiteralPath $project).Hash
     if ($preview.Root -ne $root -or $preview.Tasks -notcontains 'probe') { throw 'Incorrect preview.' }
     $selected = & $open @options -Project $project -Task probe -Describe
     if ($selected.Program -notlike '*\powershell.exe' -or $selected.Arguments[3] -ne $probe -or

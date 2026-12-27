@@ -14,6 +14,11 @@ or private links in it. Use a unique ID per endpoint and slash-separated groups.
 From the checkout root, list a group and its descendants or preview one ID.
 These commands open no connections.
 
+The list shows normalized web URLs. Use four decimal octets without
+leading zeros for IPv4. To bind a later open to a reviewed catalog, pass
+its SHA-256 hex digest as `-ExpectedSha256`. The script checks the raw bytes
+before parsing them.
+
 ```powershell
 ./tools/mint/Open-MintEndpoint.ps1 -Catalog ./connections.json -Group dev
 ./tools/mint/Open-MintEndpoint.ps1 -Catalog ./connections.json -Id sample -Describe

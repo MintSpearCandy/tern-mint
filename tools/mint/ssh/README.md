@@ -14,6 +14,11 @@ through a separate trusted channel. A missing or changed pin fails closed.
 Use an absolute local OpenSSH Ed25519 private key path. Set prompt to true
 for an encrypted key in an interactive console.
 
+The workbench passes `--expected-sha256 HEX` before the inventory path.
+This optional argument takes the lowercase SHA-256 of the inventory bytes,
+including any UTF-8 BOM. A mismatch stops the client before parsing, key
+loading or connection. Reopen the workbench after editing the file.
+
 ~~~json
 [{
   "id": "board1",
