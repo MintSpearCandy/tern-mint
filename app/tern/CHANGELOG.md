@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Local services** on Windows can be started, stopped and restarted with `Manage-MintService.ps1`, which also shows logs and listening ports.
 - **Git repositories**: open a local folder in Files, then use More › Git repositories to see branches and changes and open a nested checkout in a Git block
 
 ## 1.0.4
