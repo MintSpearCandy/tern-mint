@@ -9,7 +9,7 @@ Launch the Windows development build with Mint-specific settings and a separate 
 param(
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$')]
     [string] $Profile = 'default',
-    [string] $Executable = (Join-Path $PSScriptRoot '../../target/debug/tern.exe'),
+    [string] $Executable,
     [string[]] $TernArgs = @(),
     [Parameter(ParameterSetName='Describe')][switch] $Describe,
     [Parameter(ParameterSetName='Process')][switch] $PassThru,
@@ -37,6 +37,10 @@ if ($Describe) {
     return [pscustomobject]@{ Profile = $name; Level = $level; Config = $config; Socket = $socket }
 }
 
+# Windows PowerShell -File may not set PSScriptRoot until after parameter binding.
+if (-not $PSBoundParameters.ContainsKey('Executable')) {
+    $Executable = Join-Path $PSScriptRoot '../../target/debug/tern.exe'
+}
 if ($Capture -and -not $TernArgs.Count) { throw 'Capture requires a CLI command.' }
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
     throw "Cannot find $Executable. Build from the checkout root with: cargo build --locked -p tern --bin tern"
