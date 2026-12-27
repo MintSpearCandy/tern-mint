@@ -108,10 +108,11 @@ if ($LASTEXITCODE) { throw 'Could not list tracked Mint scripts.' }
 $paths = @('LICENSE', 'THIRD-PARTY-NOTICES.txt')
 $paths += @($scripts | Where-Object {
     $_ -match '^tools/mint/([a-z0-9_.-]+\.md|(ssh|luau)/README\.md)$' -or
-        ($_ -match '^tools/mint/automation/(.+/)?(README\.md|[^/]+\.(py|luau))$' -and
+        ($_ -match '^tools/mint/automation/(.+/)?([^/]+\.(md|py|luau))$' -and
             $_ -notmatch '/test[^/]*(/|$)|_test\.(py|luau)$') -or
         ($_ -match '^tools/mint/[a-z0-9_.-]+\.psm?1$' -and $_ -notmatch '^tools/mint/(Test-|New-MintPackage\.)')
 })
+if (!$IncludeSurface) { $paths = @($paths | Where-Object { $_ -notin 'tools/mint/Start-MintWorkbench.ps1', 'tools/mint/workbench.md' }) }
 $paths += 'tools/mint/Test-MintPackage.ps1'
 if ('tools/mint/Start-Mint.ps1' -notin $paths -or 'tools/mint/PILOT.md' -notin $paths) {
     throw 'Missing tracked Mint launcher or pilot notes.'
@@ -121,6 +122,9 @@ if ($IncludeSurface) {
     if ($LASTEXITCODE -or 'sdk/python/src/tern_sdk/__init__.py' -notin $sdk) { throw 'Missing Python SDK.' }
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
+    if ('tools/mint/Start-MintWorkbench.ps1' -in $paths) {
+        $paths += 'tools/mint/blocks/workbench.py'
+    }
     foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt','test_mint_block.py') {
         $paths += "tools/mint/blocks/$file"
     }
