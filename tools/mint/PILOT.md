@@ -51,8 +51,9 @@ Set-Location -LiteralPath (Join-Path $HOME 'Mint Pilot v1')
 
 Use PowerShell 7.2+ and a trusted JSON build record containing the full Git
 `commit`, `tree` and SHA-256 `binarySha256` of the tested `target/debug/tern.exe`.
-Include `sshSha256` only when the matching helper was built and verified at
-`tools/mint/ssh/target/debug/mint-ssh.exe`. Keep the record outside the
+Include `sshSha256` and/or `luauSha256` only for helpers built and verified at
+`tools/mint/ssh/target/debug/mint-ssh.exe` and `tools/mint/luau/target/debug/mint-luau.exe`
+respectively. Keep the record outside the
 checkout or under the ignored target directory. The packager does not compile
 anything. It checks both source identifiers and binary digests, bundles tracked
 runtime scripts, and writes a ZIP and checksum without replacing earlier files.
@@ -62,3 +63,20 @@ $pkg = ./tools/mint/New-MintPackage.ps1 -BuildRecord ./target/verified.json -Des
 ./tools/mint/Test-MintPackage.ps1 -Archive $pkg.Archive -ExpectedSha256 $pkg.Sha256
 $pkg.Sha256
 ```
+
+## Optional interactive tools
+
+The default package leaves Windows in charge of pseudoconsoles. Standard
+terminal tasks work, but this console host drops the messages used to draw
+interactive Python tools. To include the Surface example and its local SDK,
+add `-IncludeSurface` to the packaging command. This downloads the pinned
+Microsoft.Windows.Console.ConPTY 1.24.260710001 package from NuGet and
+verifies its SHA-256 before extracting the two x64 runtime files. For an
+offline build, supply an already downloaded copy with
+`-IncludeSurface -ConPtyPackage ./target/conpty.nupkg`. The same check applies.
+
+The `-surface.zip` variant includes the upstream notices in `tools/build/conpty`.
+Keep `conpty.dll` and `OpenConsole.exe` beside `target/debug/tern.exe`. Use a
+fresh profile so an older daemon does not handle the new panes. Follow
+`tools/mint/blocks/README.md` inside the archive to try the tool in a Tern
+terminal. Install uv, a local Python 3.11+ interpreter and Git separately.

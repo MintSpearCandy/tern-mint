@@ -9,13 +9,17 @@ Package a previously verified Windows x64 development build for internal use.
 param(
     [Parameter(Mandatory)][string] $BuildRecord,
     [Parameter(Mandatory)][string] $Destination,
-    [string] $Executable
+    [string] $Executable,
+    [switch] $IncludeSurface,
+    [string] $ConPtyPackage
 )
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Packaging requires Windows.' }
+if ($ConPtyPackage -and -not $IncludeSurface) { throw 'Use -ConPtyPackage with -IncludeSurface.' }
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").ProviderPath
 $main = 'target/debug/tern.exe'
 $ssh = 'tools/mint/ssh/target/debug/mint-ssh.exe'
+$luau = 'tools/mint/luau/target/debug/mint-luau.exe'
 if (-not $PSBoundParameters.ContainsKey('Executable')) { $Executable = Join-Path $root $main }
 $record = Get-Content -LiteralPath $BuildRecord -Raw -Encoding UTF8 | ConvertFrom-Json
 
@@ -43,26 +47,92 @@ function Assert-WindowsX64([IO.Stream] $Stream) {
     }
 }
 
+function Add-PackageFile([string] $Path, [IO.Stream] $Stream) {
+    $hash = (Get-FileHash -InputStream $Stream -Algorithm SHA256).Hash
+    if ($expected.ContainsKey($Path) -and $hash -ne $expected[$Path]) {
+        throw "Build record digest mismatch for $Path."
+    }
+    $hashes.Add($Path, $hash)
+    $Stream.Position = 0
+    $entry = $zip.CreateEntry($Path, [IO.Compression.CompressionLevel]::Fastest).Open()
+    try { $Stream.CopyTo($entry) } finally { $entry.Dispose() }
+}
+
+function Add-MintConPty {
+    # Keep the version, archive hash and x64 paths in sync with tools/build/package-tern.sh.
+    $version = '1.24.260710001'
+    $sha256 = '175640566a3b59c4b132070ee96c2c77e5ab7edd2e92732a5eb3610bbf63d90e'
+    $package = 'microsoft.windows.console.conpty'
+    if ($ConPtyPackage) {
+        $source = [IO.File]::OpenRead((Get-Item -LiteralPath $ConPtyPackage).FullName)
+    } else {
+        $url = "https://api.nuget.org/v3-flatcontainer/$package/$version/$package.$version.nupkg"
+        $source = (Invoke-WebRequest -Uri $url -TimeoutSec 90).RawContentStream
+    }
+    try {
+        $source.Position = 0
+        if ((Get-FileHash -InputStream $source -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'ConPTY NuGet package digest mismatch.'
+        }
+        $source.Position = 0
+        $nuget = [IO.Compression.ZipArchive]::new($source, [IO.Compression.ZipArchiveMode]::Read)
+        try {
+            foreach ($file in 'runtimes/win-x64/native/conpty.dll', 'build/native/runtimes/x64/OpenConsole.exe') {
+                $inputFile = $nuget.GetEntry($file).Open()
+                $copy = [IO.MemoryStream]::new()
+                try {
+                    $inputFile.CopyTo($copy)
+                    $copy.Position = 0
+                    Add-PackageFile "target/debug/$([IO.Path]::GetFileName($file))" $copy
+                } finally {
+                    $inputFile.Dispose()
+                    $copy.Dispose()
+                }
+            }
+        } finally { $nuget.Dispose() }
+    } finally { $source.Dispose() }
+    [ordered]@{ conptyVersion = $version; nugetSha256 = $sha256 }
+}
+
 Assert-VerifiedCheckout
 $expected = @{ $main = $record.binarySha256 }
 if ($record.PSObject.Properties['sshSha256']) { $expected[$ssh] = $record.sshSha256 }
+if ($record.PSObject.Properties['luauSha256']) { $expected[$luau] = $record.luauSha256 }
 foreach ($digest in $expected.Values) {
     if ($digest -isnot [string] -or $digest -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid build digest.' }
 }
 
 # Include tracked runtime scripts only. Never walk the user's configuration or target tree.
-$scripts = git -C $root ls-files -- 'tools/mint/*.ps1' 'tools/mint/*.psm1'
+$scripts = git -C $root ls-files -- 'tools/mint/*.ps1' 'tools/mint/*.psm1' 'tools/mint/*.md' 'tools/mint/automation/*'
 if ($LASTEXITCODE) { throw 'Could not list tracked Mint scripts.' }
-$paths = @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'tools/mint/PILOT.md') + @($expected.Keys)
+$paths = @('LICENSE', 'THIRD-PARTY-NOTICES.txt')
 $paths += @($scripts | Where-Object {
-    $_ -match '^tools/mint/[a-z0-9_.-]+\.psm?1$' -and $_ -notmatch '^tools/mint/(Test-|New-MintPackage\.)'
+    $_ -match '^tools/mint/([a-z0-9_.-]+\.md|(ssh|luau)/README\.md)$' -or
+        ($_ -match '^tools/mint/automation/(.+/)?(README\.md|[^/]+\.(py|luau))$' -and
+            $_ -notmatch '/test[^/]*(/|$)|_test\.(py|luau)$') -or
+        ($_ -match '^tools/mint/[a-z0-9_.-]+\.psm?1$' -and $_ -notmatch '^tools/mint/(Test-|New-MintPackage\.)')
 })
 $paths += 'tools/mint/Test-MintPackage.ps1'
-if ('tools/mint/Start-Mint.ps1' -notin $paths) { throw 'Missing tracked Mint launcher.' }
+if ('tools/mint/Start-Mint.ps1' -notin $paths -or 'tools/mint/PILOT.md' -notin $paths) {
+    throw 'Missing tracked Mint launcher or pilot notes.'
+}
+if ($IncludeSurface) {
+    $sdk = git -C $root ls-files -- 'sdk/python/src/tern_sdk/*.py' 'sdk/python/src/tern_sdk/py.typed'
+    if ($LASTEXITCODE -or 'sdk/python/src/tern_sdk/__init__.py' -notin $sdk) { throw 'Missing Python SDK.' }
+    $paths += $sdk
+    $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
+    foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt','test_mint_block.py') {
+        $paths += "tools/mint/blocks/$file"
+    }
+}
+$null = git -C $root ls-files --error-unmatch -- @paths
+if ($LASTEXITCODE) { throw 'Package sources must be tracked. Check for missing tool files.' }
+$paths += @($expected.Keys)
 
 $directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 $null = [IO.Directory]::CreateDirectory($directory)
-$name = "tern-mint-windows-x64-dev-$($record.commit.Substring(0,12)).zip"
+$variant = if ($IncludeSurface) { '-surface' } else { '' }
+$name = "tern-mint-windows-x64-dev-$($record.commit.Substring(0,12))$variant.zip"
 $archive = Join-Path $directory $name
 if ((Test-Path -LiteralPath $archive) -or (Test-Path -LiteralPath "$archive.sha256")) {
     throw 'Choose another output directory to keep the previous package intact.'
@@ -72,6 +142,7 @@ $hashes = [ordered]@{}
 $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
 try {
     try {
+        if ($IncludeSurface) { $surface = Add-MintConPty }
         foreach ($path in $paths) {
             $source = if ($path -eq $main) { $Executable } else { Join-Path $root $path }
             $item = Get-Item -LiteralPath $source
@@ -79,14 +150,7 @@ try {
             $stream = [IO.File]::OpenRead($item.FullName)
             try {
                 if ($expected.ContainsKey($path)) { Assert-WindowsX64 $stream }
-                $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash
-                if ($expected.ContainsKey($path) -and $hash -ne $expected[$path]) {
-                    throw "Build record digest mismatch for $path."
-                }
-                $hashes[$path] = $hash
-                $stream.Position = 0
-                $entry = $zip.CreateEntry($path, [IO.Compression.CompressionLevel]::Fastest).Open()
-                try { $stream.CopyTo($entry) } finally { $entry.Dispose() }
+                Add-PackageFile $path $stream
             } finally { $stream.Dispose() }
         }
         # The original build record may contain private paths and diagnostics.
@@ -98,6 +162,7 @@ try {
             tree = $record.tree
             files = $hashes
         }
+        if ($IncludeSurface) { $manifest.surface = $surface }
         $writer = [IO.StreamWriter]::new($zip.CreateEntry('mint-package.json').Open())
         try { $writer.WriteLine(($manifest | ConvertTo-Json -Depth 4)) } finally { $writer.Dispose() }
     } finally { $zip.Dispose() }
