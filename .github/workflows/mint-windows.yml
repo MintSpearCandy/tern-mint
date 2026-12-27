@@ -1,0 +1,47 @@
+name: Mint Windows
+
+on:
+   pull_request:
+      branches: [main]
+   push:
+      branches: [main]
+   workflow_dispatch:
+
+permissions:
+   contents: read
+
+concurrency:
+   group: mint-windows-${{ github.event.pull_request.number || github.ref }}
+   cancel-in-progress: true
+
+jobs:
+   windows:
+      if: github.repository == 'MintSpearCandy/tern-mint'
+      runs-on: windows-2025
+      timeout-minutes: 90
+      env:
+         CARGO_INCREMENTAL: '0'
+         CARGO_BUILD_JOBS: '2'
+      steps:
+         - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+           with:
+              persist-credentials: false
+
+         - name: Install the pinned toolchain
+           run: rustup toolchain install
+
+         - name: Test Git discovery and the VCS library
+           run: cargo test --locked -p stencil-vcs --lib
+
+         - name: Build the Windows x64 desktop app
+           run: cargo build --locked -p tern --bin tern
+
+         - name: Check isolated startup
+           run: ./tools/mint/Test-MintProfile.ps1
+
+         - name: Record the tested binary
+           run: |
+              git rev-parse HEAD
+              rustc -Vv
+              Get-FileHash target/debug/tern.exe -Algorithm SHA256
+              git diff --exit-code
