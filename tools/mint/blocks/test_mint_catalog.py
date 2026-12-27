@@ -1,6 +1,7 @@
 """Windows-only offline catalog checks, including real loopback PTYs."""
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,9 @@ class Panel:
         for path, data in self.definitions.items():
             if workbench.local_bytes(path) != data:
                 raise ValueError("changed")
+
+    def digest(self, path):
+        return hashlib.sha256(self.definitions[path]).hexdigest()
 
     def submit(self, fn, entry):
         self.pending.append((fn, entry))
@@ -115,6 +119,7 @@ def offline(panel, spec, items):
         expect_error(parse_entry, source, {**items[0], **patch}, "items")
     write(source, {"items": [items[0], {**items[0], "id": items[0]["id"].upper()}]})
     expect_error(Catalog, panel, spec, panel.definition)
+    panel.definitions.clear()
     write(source, {"items": [{**items[0], "id": f"test{i:02}"} for i in range(11)]})
     catalog = Catalog(panel, spec, panel.definition)
     catalog.dispatch("catalog-item-10")
@@ -126,6 +131,36 @@ def offline(panel, spec, items):
     fn, entry = panel.pending.pop()
     write(source, {})
     expect_error(fn, entry)
+    panel.definitions.clear()
+
+    links = panel.root / "ambiguous.json"
+    for address in ("010.0.0.1", "127.1", "0x7f000001"):
+        web = dict(id="site", group="local", type="web", url=f"http://{address}/")
+        expect_error(parse_entry, links, web, "endpoints")
+        expect_error(parse_entry, source, {**items[2], "host": address}, "items")
+        write(links, [web])
+        expect_error(lambda: workbench.invoke(panel.options, "endpoints", Catalog=str(links), Describe=True))
+
+
+def changed_after_preview(panel, catalog):
+    for entry in catalog.rows:
+        if entry.kind not in ("web", "ssh"):
+            continue
+        expected = panel.digest(entry.source)
+        original = entry.source.read_bytes()
+        # An edit after the workbench's preflight must fail in the final reader,
+        # even when the parsed records and IDs are identical.
+        entry.source.write_bytes(original + b" ")
+        try:
+            if entry.kind == "web":
+                expect_error(lambda: workbench.invoke(panel.options, "endpoints", Catalog=str(entry.source),
+                                                      Id=entry.name, ExpectedSha256=expected, Describe=True))
+            else:
+                proc = subprocess.run(command(entry, panel.options["Executable"], expected),
+                                      creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=10)
+                assert proc.returncode and b"Inventory changed" in proc.stderr, proc
+        finally:
+            entry.source.write_bytes(original)
 
 
 async def loopback(panel):
@@ -175,12 +210,14 @@ async def loopback(panel):
         db.execute("CREATE TABLE demo(id)")
         db.close()
         write(root / "links.json", [
-            dict(id="site", group="local", type="web", url="http://127.0.0.1:8000/"),
+            dict(id="site", group="local", type="web", url="HTTP://127.0.0.1:8000"),
             dict(id="data", group="local", type="sqlite", path="test.db"),
         ])
         write(root / "connections.json", dict(ssh="hosts.json", endpoints="links.json", items=items))
         catalog = Catalog(panel, spec, panel.definition)
         assert len(catalog.rows) == 6
+        assert next(row.target for row in catalog.rows if row.kind == "web") == "http://127.0.0.1:8000/"
+        changed_after_preview(panel, catalog)
         catalog.dispatch(f"catalog-group-{catalog.groups.index('lab')}")
         assert len(catalog.filtered()) == 4
         for i, entry in enumerate(catalog.rows):
@@ -196,7 +233,8 @@ async def loopback(panel):
                     assert b"COM7" in output.stdout and re.search(rb"TotalSendBytes\s*:\s*0\b", output.stdout), output
             elif entry.kind in ("web", "sqlite"):
                 target = workbench.invoke(panel.options, "endpoints", Catalog=str(entry.source),
-                                          Id=entry.name, Describe=True)[0]["Target"]
+                                          Id=entry.name, Describe=True,
+                                          ExpectedSha256=panel.digest(entry.source))[0]["Target"]
                 assert entry.target == target
         assert not seen
         blocks = set()

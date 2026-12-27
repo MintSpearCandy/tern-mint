@@ -3,6 +3,7 @@ mod tree;
 
 use std::{
 	collections::{BTreeMap, HashSet},
+	fmt::Write,
 	io::IsTerminal,
 	path::PathBuf,
 	process::ExitCode,
@@ -17,6 +18,7 @@ use russh::{
 };
 use russh_sftp::{client::SftpSession, protocol::OpenFlags};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use tokio::{
 	io::{AsyncReadExt, AsyncWriteExt},
 	time::timeout,
@@ -227,8 +229,8 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 	Ok(0)
 }
 
-const USAGE: &str = "mint-ssh INVENTORY [ID (shell | run TASK | ls REMOTE | put LOCAL REMOTE | \
-                     get REMOTE LOCAL | put-tree PLAN [--apply SHA256])]";
+const USAGE: &str = "mint-ssh [--expected-sha256 HEX] INVENTORY [ID (shell | run TASK | ls REMOTE \
+                     | put LOCAL REMOTE | get REMOTE LOCAL | put-tree PLAN [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -253,8 +255,22 @@ fn execute() -> Result<ExitCode> {
 
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
-	let path = args.next().ok_or(Error::Message(USAGE))?;
-	let hosts = parse(&std::fs::read(path)?)?;
+	let first = args.next().ok_or(Error::Message(USAGE))?;
+	let (path, expected) = if first == "--expected-sha256" {
+		let digest = args.next().ok_or(Error::Message(USAGE))?;
+		(args.next().ok_or(Error::Message(USAGE))?, Some(digest))
+	} else {
+		(first, None)
+	};
+	let bytes = std::fs::read(path)?;
+	if let Some(expected) = expected {
+		let mut actual = String::with_capacity(64);
+		for byte in Sha256::digest(&bytes) {
+			write!(actual, "{byte:02x}").expect("writing to a string");
+		}
+		require(expected == actual, "Inventory changed. Review the connection again")?;
+	}
+	let hosts = parse(&bytes)?;
 	let Some(id) = args.next() else {
 		for h in hosts {
 			println!("{}/{}  {:?}", h.group, h.id, h.tasks.keys().collect::<Vec<_>>());

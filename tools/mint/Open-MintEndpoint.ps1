@@ -14,7 +14,8 @@ param(
     [string] $Id,
     [string] $Profile = 'default',
     [string] $Executable,
-    [switch] $Describe
+    [switch] $Describe,
+    [string] $ExpectedSha256
 )
 $ErrorActionPreference = 'Stop'
 $launcher = Join-Path $PSScriptRoot 'Start-Mint.ps1'
@@ -48,7 +49,7 @@ function Invoke-EndpointCli([string[]] $Command) {
 
 $file = Get-LocalFile $Catalog $PWD.ProviderPath
 if ($file.Extension -ne '.json') { throw 'Choose a local JSON catalog.' }
-$text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+$text = & (Join-Path $PSScriptRoot 'Read-MintDefinition.ps1') -Path $file.FullName -ExpectedSha256 $ExpectedSha256
 if (!$text.TrimStart().StartsWith('[')) { throw 'Expected a JSON array.' }
 if ($Group -and $Group -notmatch $groupPattern) { throw 'Invalid group path.' }
 $seen = @{}
@@ -71,6 +72,19 @@ $rows = foreach ($item in ($text | ConvertFrom-Json)) {
         if ($target -notmatch '\Ahttps?://' -or $target -match '[\s\\?#@\x00-\x1f]' -or
             ![Uri]::TryCreate($target, [UriKind]::Absolute, [ref]$uri) -or !$uri.Host -or $uri.UserInfo) {
             throw 'Use an HTTP or HTTPS URL without credentials, query or fragment.'
+        }
+        # .NET accepts legacy IPv4 forms such as 010.0.0.1 and 127.1.
+        # Reject them before listing or opening, including numeric DNS
+        # fallbacks that another URL parser may interpret differently.
+        $authority = ($target -split '://', 2)[1].Split('/')[0]
+        if (!$authority.StartsWith('[')) {
+            $server = $authority.Split(':')[0]
+            if ($uri.HostNameType -eq 'IPv4' -or
+                $server -match '\A(?:0x[0-9a-f]+|[0-9]+)(?:\.(?:0x[0-9a-f]+|[0-9]+))*\.?\z') {
+                if ($uri.HostNameType -ne 'IPv4' -or $server -cne $uri.Host) {
+                    throw 'Use canonical dotted-decimal IPv4 in web addresses.'
+                }
+            }
         }
         $target = $uri.AbsoluteUri
     }

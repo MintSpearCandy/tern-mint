@@ -7,7 +7,7 @@ import json
 import os
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,9 +37,13 @@ def number(value, low=1, high=65535):
     return value
 
 
+def numeric_host(value):
+    return all(re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|[0-9]+)", s) for s in value.rstrip(".").split("."))
+
+
 def host(value, *, rdp=False):
     value = text(value)
-    if len(value) <= 253 and not re.fullmatch(r"[0-9.]+", value) and all(
+    if len(value) <= 253 and not numeric_host(value) and all(
         re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", s) for s in value.split(".")
     ):
         return value
@@ -139,6 +143,8 @@ def parse_entry(source, row, section):
             raise ValueError("网页仅支持不含凭据、查询或片段的 HTTP 和 HTTPS 地址。")
         if parts.port is not None:
             number(parts.port)
+        if numeric_host(parts.hostname):
+            ipaddress.IPv4Address(parts.hostname)
         return Entry(*common, url, "在当前默认窗口的浏览器 Block 中打开。")
     raw = text(row["path"])
     db = local_path(raw if Path(raw).anchor else str(source.parent / raw))
@@ -147,7 +153,7 @@ def parse_entry(source, row, section):
     return Entry(*common, str(db), "在新标签中只读打开已有数据库。")
 
 
-def command(entry, executable):
+def command(entry, executable, expected=None):
     if entry.kind == "ssh":
         relative = Path("ssh/target/debug/mint-ssh.exe")
         client = TOOLS / relative
@@ -163,7 +169,9 @@ def command(entry, executable):
                 raise ValueError("密钥路径不支持链接。")
         if not key.is_file():
             raise ValueError("找不到本机 SSH 密钥文件。")
-        return [str(client), *entry.args]
+        if not expected:
+            raise ValueError("无法确认 SSH 主机清单，请重新打开工作台。")
+        return [str(client), "--expected-sha256", expected, *entry.args]
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     if entry.kind == "rdp":
         return [str(shell), "-NoProfile", "-STA", "-File", str(TOOLS / "Start-MintRdp.ps1"), *entry.args]
@@ -190,8 +198,18 @@ class Catalog:
             source, rows = (path, catalog[section]) if section == "items" else definition(catalog[section])
             if not isinstance(rows, list) or len(rows) + len(self.rows) > 128:
                 raise ValueError("请提供连接列表，合计不超过 128 项。")
+            if section == "endpoints":
+                from workbench import invoke
+
+                # Use the same URL parser for the preview and the browser.
+                # Listing the whole catalog once keeps this local even for large groups.
+                entries = invoke(panel.options, "endpoints", Catalog=str(source),
+                                 ExpectedSha256=panel.digest(source))
+                targets = {entry["Id"]: entry["Target"] for entry in entries}
             for row in rows:
                 item = parse_entry(source, row, section)
+                if item.kind == "web":
+                    item = replace(item, target=targets[item.name])
                 if item.name.casefold() in seen:
                     raise ValueError("连接 ID 重复。请为每个目标指定不同的 ID。")
                 seen.add(item.name.casefold())
@@ -210,10 +228,11 @@ class Catalog:
         self.panel.check_files()
         options = self.panel.options
         if entry.kind in ("web", "sqlite"):
-            opened = invoke(options, "endpoints", Catalog=str(entry.source), Id=entry.name)
+            opened = invoke(options, "endpoints", Catalog=str(entry.source), Id=entry.name,
+                            ExpectedSha256=self.panel.digest(entry.source))
             block = opened[0]["BlockId"]
         else:
-            args = command(entry, options["Executable"])
+            args = command(entry, options["Executable"], self.panel.digest(entry.source))
             # Send an argv to the profile's daemon. Never paste shell text
             # into a user's active terminal, and never reuse a transport.
             words = ["new", "tab", "--cwd", str(TOOLS), "--keep-open", "--json", "--direct", "--", *args]
