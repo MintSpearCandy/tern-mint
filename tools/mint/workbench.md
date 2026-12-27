@@ -52,8 +52,9 @@ formats see [projects](projects.md), [services](services.md), and
 
 Review the files and programs before choosing an action. They run with your
 permissions. Keep credentials out of command lines, URLs and logs. Reopen the
-panel after editing a definition. The launcher checks definitions before
-dispatch. It cannot protect against replacement of an executable or script.
+panel after editing a definition. Old clicks are discarded when the preview changes. Projects, services, SSH
+inventories and endpoints must match their reviewed bytes when opened.
+The checks do not prevent a program or its environment changing after review.
 
 For a checkout, pass `-Executable` pointing to a Surface build with its
 ConPTY files. Run `./tools/mint/Test-MintWorkbench.ps1` with that same option

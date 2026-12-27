@@ -58,16 +58,16 @@ class SendTest(unittest.TestCase):
     def test_target_change_and_double_click(self):
         previous = self.preview()
         self.panel.dispatch("snippet-target-3")
-        self.panel.dispatch(previous)
+        self.panel.click(previous)
         self.assertIsNone(self.panel.pending)
         event = self.preview()
-        self.panel.dispatch(previous)
+        self.panel.click(previous)
         self.assertIsNone(self.panel.pending)
         self.client.run.return_value = {"results": [{"status": "sent"}], "ok": True}
-        self.panel.dispatch(event)
+        self.panel.click(event)
         self.panel.pending.result(timeout=5)
         self.panel.poll()
-        self.panel.dispatch(event)
+        self.panel.click(event)
         self.assertIsNone(self.panel.pending)
         self.assertEqual(self.client.run.call_count, 3)
         self.assertEqual(self.client.run.call_args.kwargs["apply"], "checked")
@@ -84,7 +84,7 @@ class SendTest(unittest.TestCase):
             compiler.assert_not_called()
             event = self.preview()
             script.write_text("mint.capture()")
-            self.panel.dispatch(event)
+            self.panel.click(event)
             with self.assertRaises(ValueError):
                 self.panel.pending.result(timeout=5)
             compiler.assert_called_once()
@@ -95,13 +95,61 @@ class SendTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.open_panel()
 
+    def test_uncertain_result_is_not_reported_as_unsent(self):
+        event = self.preview()
+        self.client.run.return_value = {"results": [{"block": 2, "step": 0, "status": "unknown"}], "ok": False}
+        self.panel.click(event)
+        self.panel.pending.result(timeout=5)
+        self.panel.poll()
+        self.assertIn("#2", self.panel.message)
+        self.assertIn("未收到回执", self.panel.message)
+
+    def test_orphaned_retained_terminal(self):
+        with patch.dict(ROWS[3], Session="Mint-Retained", Retained=False):
+            self.assertNotIn(ROWS[3], self.page.targets())
+
+    def test_preview_cannot_be_rebound_to_another_service(self):
+        for name in ("first", "second"):
+            (self.root / (name + ".json")).write_text(json.dumps(
+                dict(name=name, program="cmd.exe", args=[], cwd=".")))
+        self.config.write_text(json.dumps(dict(services=["first.json", "second.json"])))
+        panel = self.open_panel()
+        page = panel.view()
+        stop = next(n.props["actions"]["click"] for n in page["dock"][0].children
+                    if n.props["role"] == "desk.stop")
+        panel.click(f"{panel.revision}:item-1")
+        self.assertEqual(panel.index, 1)
+        panel.view()
+        panel.click(stop)
+        self.assertIsNone(panel.pending)
+
+    def test_changed_definition_cannot_overwrite_a_preview(self):
+        self.spec.write_text("[]")
+        with self.assertRaises(ValueError):
+            self.panel.read(self.spec)
+        with self.assertRaises(ValueError):
+            self.panel.check_files()
+
+    def test_disconnect_requests_cancellation(self):
+        import workbench
+
+        with (patch("workbench.tern_sdk.connect") as connect,
+              patch("workbench.Workbench", return_value=self.panel),
+              patch("sys.argv", ["test", "--profile", "test", "--executable", "tern.exe"])):
+            surface = connect.return_value.open.return_value.__enter__.return_value
+            surface.closed = False
+            connect.return_value.poll.side_effect = BrokenPipeError
+            with self.assertRaises(BrokenPipeError):
+                workbench.main()
+            self.assertTrue(self.page.cancel.is_set())
+
     def test_abandon(self):
         event = self.preview()
         self.panel.dispatch("projects")
         self.panel.dispatch("snippets")
         self.panel.pending.result(timeout=5)
         self.panel.poll()
-        self.panel.dispatch(event)
+        self.panel.click(event)
         self.assertIsNone(self.panel.pending)
         self.client.run.assert_called_once()
 

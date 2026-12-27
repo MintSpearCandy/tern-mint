@@ -11,6 +11,7 @@ Open a local project in an existing Mint profile, optionally starting one named 
 param(
     [Parameter(Mandatory)][string] $Project,
     [string] $Profile = 'default',
+    [string] $ExpectedSha256,
     [string] $Executable,
     [ValidateNotNullOrEmpty()][string] $Task,
     [switch] $Describe
@@ -49,7 +50,7 @@ function Resolve-TaskProgram([string] $Program) {
 # Read only the explicitly named file. Relative roots are relative to that file.
 $file = Get-Item -LiteralPath $Project -Force
 if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw 'Expected a project JSON file.' }
-$text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+$text = & (Join-Path $PSScriptRoot 'Read-MintDefinition.ps1') -Path $file.FullName -ExpectedSha256 $ExpectedSha256
 if (!$text.TrimStart().StartsWith('{')) { throw 'Expected a project object.' }
 $spec = $text | ConvertFrom-Json
 if ($spec.session -isnot [string] -or $spec.session -cnotmatch $identifier) { throw 'Invalid session name.' }

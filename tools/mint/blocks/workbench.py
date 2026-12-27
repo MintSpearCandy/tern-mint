@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -105,6 +106,7 @@ class Workbench:
         self.pending = None
         self.index = 0
         self.task = None
+        self.revision = 0
         self.pages = {}
         self.load()
         self.section = next((k for k, v in self.sections.items() if v), self.first_page)
@@ -112,8 +114,12 @@ class Workbench:
 
     def read(self, path):
         data = local_bytes(path)
-        self.definitions[path] = data
+        if self.definitions.setdefault(path, data) != data:
+            raise ValueError("配置在加载时发生变化，请重新打开工作台。")
         return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
+
+    def digest(self, path):
+        return hashlib.sha256(self.definitions[path]).hexdigest()
 
     def load(self):
         spec = self.read(self.config) if self.config else {}
@@ -160,11 +166,11 @@ class Workbench:
                 self.sections[key].append((name, path, data))
         if "endpoints" in spec:
             path, entries = definition(spec["endpoints"])
-            if not isinstance(entries, list) or len(entries) > 64:
-                raise ValueError("端点目录需要列表，最多 64 项。")
+            if not isinstance(entries, list) or len(entries) > 128:
+                raise ValueError("端点目录需要列表，最多 128 项。")
             # Validate the catalog through the same non-opening list operation
             # as the standalone launcher. No URL is visited during discovery.
-            for entry in invoke(self.options, "endpoints", Catalog=str(path)):
+            for entry in invoke(self.options, "endpoints", Catalog=str(path), ExpectedSha256=self.digest(path)):
                 self.sections["endpoints"].append((label(entry["Id"]), path, entry))
 
         self.pages = {
@@ -229,6 +235,7 @@ class Workbench:
         else:
             return
         self.check_files()
+        params["ExpectedSha256"] = self.digest(path)
         self.job = event
         self.pending = self.pool.submit(invoke, self.options, self.section, **params)
 
@@ -256,12 +263,23 @@ class Workbench:
             self.message = f"已打开 Block {rows[0]['BlockId']}，请在对应标签中查看。"
         return True
 
+    def click(self, action):
+        # Selection, refresh and completion all render a new set of actions.
+        # Never replay a queued click against a different selection.
+        revision, _, event = action.partition(":")
+        if revision != str(self.revision) or self.pending:
+            return
+        self.revision += 1
+        self.dispatch(event)
+
     def view(self):
+        self.revision += 1
+
         def button(name, event, **more):
             role = re.sub(r"^transfer-\d+-", "transfer-", event)
             role = re.sub(r"^snippet-apply-\d+$", "snippet-apply", role)
             disabled = more.pop("disabled", False) or bool(self.pending)
-            return ui.button(name, key=event, role="desk." + role, actions={"click": event},
+            return ui.button(name, key=event, role="desk." + role, actions={"click": f"{self.revision}:{event}"},
                              disabled=disabled, **more)
 
         def line(value, key, style="muted"):
@@ -352,30 +370,34 @@ def main():
             except (ValueError, TypeError, OSError, KeyError, RecursionError, subprocess.SubprocessError) as error:
                 panel = Workbench(options, None, pool)
                 panel.message = f"无法载入配置 · {error}"
-            surface.render(panel.view())
-            while not surface.closed:
-                event = session.poll(0.12 if panel.pending else None)
-                if (surface.closed or (event is None and not panel.pending)
-                        or (isinstance(event, tern_sdk.Key) and event.name in ("escape", "q"))):
-                    panel.pages["snippets"].cancel.set()
-                    break
-                try:
-                    busy = panel.pending is not None
-                    changed = panel.poll()
-                    if isinstance(event, tern_sdk.ActionEvent) and event.sf == surface.id:
-                        if event.act == "close":
-                            panel.pages["snippets"].cancel.set()
-                            break
-                        if event.act == "stop-send":
-                            panel.pages["snippets"].cancel.set()
-                        if not busy:
-                            panel.dispatch(event.act)
+            try:
+                surface.render(panel.view())
+                while not surface.closed:
+                    event = session.poll(0.12 if panel.pending else None)
+                    if (surface.closed or session.closed or getattr(session, "_eof", False)
+                            or (event is None and not panel.pending)
+                            or (isinstance(event, tern_sdk.Key) and event.name in ("escape", "q"))):
+                        panel.pages["snippets"].cancel.set()
+                        break
+                    try:
+                        busy = panel.pending is not None
+                        changed = panel.poll()
+                        if isinstance(event, tern_sdk.ActionEvent) and event.sf == surface.id:
+                            if event.act == "close":
+                                panel.pages["snippets"].cancel.set()
+                                break
+                            if event.act == "stop-send":
+                                panel.pages["snippets"].cancel.set()
+                            if not busy:
+                                panel.click(event.act)
+                            changed = True
+                    except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError) as error:
+                        panel.message = str(error)[:1000]
                         changed = True
-                except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError) as error:
-                    panel.message = str(error)[:1000]
-                    changed = True
-                if changed:
-                    surface.render(panel.view())
+                    if changed:
+                        surface.render(panel.view())
+            finally:
+                panel.pages["snippets"].cancel.set()
 
 
 if __name__ == "__main__":

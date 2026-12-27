@@ -109,7 +109,7 @@ class ToolboxTests(unittest.TestCase):
         self.invoke.side_effect = [result, self.opened, []]
         self.run_job()
         self.assertEqual(self.panel.check_files.call_count, 2)
-        self.assertEqual(self.invoke.call_args_list[0].kwargs, {"Project": path})
+        self.assertEqual(self.invoke.call_args_list[0].kwargs, {"Project": path, "ExpectedSha256": self.panel.digest.return_value})
         argv = self.invoke.call_args_list[1].kwargs["TernArgs"]
         self.assertEqual(argv[:3], ["new", "tab", "27"])
         self.assertIn("--project", argv)

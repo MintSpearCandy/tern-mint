@@ -88,7 +88,7 @@ def launch(panel, tool, project, index, allow_run):
     session_id = None
     if project:
         session, path = project
-        result, = invoke(panel.options, "projects", Project=str(path))
+        result, = invoke(panel.options, "projects", Project=str(path), ExpectedSha256=panel.digest(path))
         session_id = result["SessionId"]
         if result["Session"] != session or Path(result["Project"]) != path or not valid_id(session_id):
             raise ValueError("无法确认项目会话。")

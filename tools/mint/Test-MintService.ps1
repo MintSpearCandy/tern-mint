@@ -78,7 +78,8 @@ Start-Sleep -Seconds 120
         port = $port
     }
     $spec | ConvertTo-Json | Set-Content -LiteralPath $service -Encoding UTF8
-    Assert-Refused { & $manager @options -Action Start } 'occupied'
+    Assert-Refused { & $manager @options -ExpectedSha256 ('0' * 64) -Action Start } 'Definition changed'
+    Assert-Refused { & $manager @options -ExpectedSha256 (Get-FileHash -LiteralPath $service).Hash -Action Start } 'occupied'
     $listener.Stop()
     # The manager must be able to exit while the service keeps running.
     $shell = if ($PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }

@@ -60,7 +60,7 @@ class Snippets:
             return []
         return [t for t in rows
                 if (not scope or scope == t["Session"]) and str(t["BlockId"]) != own
-                and not t["Retained"]]
+                and not t["Retained"] and t["Session"].casefold() != "mint-retained"]
 
     def preview(self):
         self.panel.check_files()
@@ -82,7 +82,12 @@ class Snippets:
         result = client.run(plan, apply=preview["approval"], cancel=self.cancel)
         sent = sum(row["status"] == "sent" for row in result["results"])
         captured = sum(row["status"] == "captured" for row in result["results"])
-        detail = f"已发送 {sent} 次 · 已采集 {captured} 次"
+        detail = f"已确认发送 {sent} 次 · 已采集 {captured} 次"
+        uncertain = [r for r in result["results"] if r["status"] == "unknown"]
+        if uncertain:
+            row = uncertain[0]
+            return (f"{detail} · {len(uncertain)} 次未收到回执。"
+                    f"第 {row['step'] + 1} 步 · #{row['block']} 可能已经执行，请先核对终端，勿直接重试。")
         if result["ok"]:
             return detail
         return detail + " · 已中止，请先检查各终端。已发送的输入无法撤销。"
