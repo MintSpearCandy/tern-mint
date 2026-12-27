@@ -134,6 +134,16 @@ print("MINT-WSL-OK")' | Set-Content -LiteralPath (Join-Path $root 'check.py') -E
         if ($output -notmatch 'MINT-WSL-OK') { throw "WSL did not compile the shared source. $output" }
         "PASS: WSL project task read and compiled an uncommitted file from a nested component."
     }
+    # One direct task should cost one child. An idle stdin reader stays alive
+    # long enough to inspect the actual ConPTY child without relying on timing.
+    $spec.tasks += @{name='reader'; program=(Join-Path $env:SystemRoot 'System32/findstr.exe'); args=@('probe')}
+    Save-Project
+    $reader = & $open @options -Project $project -Task reader
+    $child = (Invoke-TestCli @('process', $reader.BlockId, '--json') | ConvertFrom-Json).child
+    if (!$child.pid -or $child.name -notmatch '^findstr(\.exe)?$') {
+        throw "Expected findstr as the direct child, got $($child.name)"
+    }
+    $null = Invoke-TestCli @('close', $reader.BlockId)
     $null = Invoke-TestCli @('new', 'session', 'unmanaged', '--cwd', $root)
     $spec.session = 'Unmanaged'
     Save-Project
