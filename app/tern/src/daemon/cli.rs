@@ -303,7 +303,7 @@ const VALUED: [&str; 16] = [
 	"--out",
 ];
 /// The flags of a block's launch.
-const LAUNCH: [&str; 3] = ["--cwd", "--keep-open", "--end-on-success"];
+const LAUNCH: [&str; 4] = ["--cwd", "--keep-open", "--end-on-success", "--direct"];
 
 /// Whether `tern <name>` is one of these commands.
 pub fn handles(name: &str) -> bool {
@@ -410,6 +410,17 @@ impl Args {
 				args.flags.push((arg, None));
 			}
 		}
+		if args.has("--direct")
+			&& (args.value("--direct").is_some() || args.command.first().is_none_or(String::is_empty))
+		{
+			return Err(
+				stencil_i18n::tr!(
+					"daemon.cli.takes_value",
+					arg = stencil_i18n::Arg::display(&"--direct -- PROGRAM")
+				)
+				.into_owned(),
+			);
+		}
 		Ok(args)
 	}
 
@@ -496,6 +507,7 @@ impl Args {
 		});
 		Launch {
 			command: None,
+			direct: self.has("--direct"),
 			cwd,
 			keep_open: self.has("--keep-open"),
 			end_on_success: self.has("--end-on-success"),
@@ -2291,6 +2303,21 @@ mod tests {
 			assert!(Instant::now() < deadline, "unexpected output: {output:?}");
 			std::thread::sleep(Duration::from_millis(10));
 		}
+	}
+
+	#[test]
+	fn direct_launch_preserves_literal_argv_and_no_shell_replay() {
+		for bad in [&["--direct"][..], &["--direct", "--", ""], &["--direct=x", "--", "y"]] {
+			assert!(Args::parse(strings(bad)).is_err());
+		}
+		let args =
+			Args::parse(strings(&["--direct", "--", "tool.exe", "", "a & b", "--json", "$(exit 7)"]))
+				.expect("parse");
+		assert!(args.allow(&LAUNCH).is_ok());
+		let result = args
+			.launch(false)
+			.resolve("powershell.exe".to_owned(), &args.command);
+		assert_eq!(result, ("tool.exe".to_owned(), args.command[1..].to_vec(), None));
 	}
 
 	#[test]

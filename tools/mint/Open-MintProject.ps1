@@ -91,18 +91,14 @@ $result = [pscustomobject]@{
 if ($Task) {
     if (!$tasks.ContainsKey($Task)) { throw "Unknown project task $Task" }
     $selected = $tasks[$Task]
-    # Never send project-supplied words through Tern's shell command parser.
-    # Only our fixed runner and a single data argument cross that boundary.
+    # Pass only literal argv to the native launcher. No intermediate shell.
     $payload = @{ root = $root; program = Resolve-TaskProgram $selected.program; args = $selected.args }
     if ($Describe) {
         $result | Add-Member -NotePropertyName Program -NotePropertyValue $payload.program
         $result | Add-Member -NotePropertyName Arguments -NotePropertyValue $payload.args
         return $result
     }
-    $data = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress)))
-    $runner = Join-Path $PSScriptRoot 'Invoke-MintTask.ps1'
-    $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'
-    if ($data.Length -gt 24000) { throw 'Task arguments are too long for the Windows command line.' }
+    $words = @($payload.program) + @($selected.args | Where-Object { $null -ne $_ })
 }
 if ($Describe) { return $result }
 
@@ -144,8 +140,8 @@ if ($found.Count -eq 0) {
     if (!$Task) { $null = Invoke-ProjectCli @('focus', $result.BlockId, '--json') }
 }
 if ($Task) {
-    $tab = Invoke-ProjectCli @('new', 'tab', $result.SessionId, '--cwd', $root, '--keep-open', '--json',
-        '--', $shell, '-NoProfile', '-NonInteractive', '-File', $runner, '-Payload', $data)
+    $launch = @('new', 'tab', $result.SessionId, '--cwd', $root, '--keep-open', '--json', '--direct', '--') + $words
+    $tab = Invoke-ProjectCli $launch
     if ($tab.session -ne $result.SessionId -or !$tab.block) { throw 'Unexpected task destination.' }
     $result.BlockId = $tab.block
 }

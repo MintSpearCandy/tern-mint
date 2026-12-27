@@ -69,7 +69,7 @@ if (!$tree) {
     } finally { $window.Dispose() }
 }
 # A dedicated tab never injects commands into an existing terminal.
-$arguments = @('new', 'tab', '--cwd', $PSScriptRoot, '--json', '--') + $command
+$arguments = @('new', 'tab', '--cwd', $PSScriptRoot, '--json', '--direct', '--') + $command
 $opened = & $launcher @options -TernArgs $arguments -Capture | ConvertFrom-Json
 if (!$opened.block) { throw 'Mint did not create a workbench block.' }
 $null = & $launcher @options -TernArgs @('focus', $opened.block, '--json') -Capture
