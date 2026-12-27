@@ -38,12 +38,22 @@ try {
     }
     $sample = Join-Path $root 'Components/app/sample.py'
     [IO.File]::WriteAllText($sample, "result = 6 * 7`n", [Text.Encoding]::ASCII)
+    $header = Join-Path $root 'Libs/driver/device.h'
+    [IO.File]::WriteAllText($header, "#define LED 1`n", [Text.Encoding]::ASCII)
+    $plan = Join-Path $folder 'selection.json'
+    @{root=$root; directory='project-build'; task='check'; files=@('Components/app/sample.py','Libs/driver/device.h')} |
+        ConvertTo-Json | Set-Content -LiteralPath $plan -Encoding UTF8
+    $preview = & $Binary $Catalog one put-tree $plan | ConvertFrom-Json
+    if ($LASTEXITCODE -or $preview.files.Count -ne 2 -or $preview.approval -notmatch '^[0-9a-f]{64}$') {
+        throw 'Cannot preview the fixture upload.'
+    }
     $fleet = foreach ($i in 0..($Count-1)) {
         @{name="watch-$i"; program=$Binary; args=@($Catalog,"node-$i",'run','stream')}
     }
     @{root=$root; session='lab'; tasks=@($fleet) + @(
         @{name='upload'; program=$Binary; args=@($Catalog,'one','put',$sample,'sample.py')},
-        @{name='compile'; program=$Binary; args=@($Catalog,'one','run','verify')}
+        @{name='compile'; program=$Binary; args=@($Catalog,'one','run','verify')},
+        @{name='sync'; program=$Binary; args=@($Catalog,'one','put-tree',$plan,'--apply',$preview.approval)}
     )} | ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 $project
     $daemon = & $launch -Profile $id -TernArgs daemon -PassThru
     $until = [DateTime]::UtcNow.AddSeconds(25)
@@ -55,6 +65,8 @@ try {
     $session = & $open -Project $project -Profile $id
     Invoke-FlowTask 'upload' 'Uploaded 15 bytes'
     Invoke-FlowTask 'compile' 'MINT-COMPILE-PASSED'
+    Invoke-FlowTask 'sync' 'TREE-COMPILE-PASSED'
+    "PASS: project task synced two repositories before remote syntax check"
     "PASS: profile, local project, SFTP of uncommitted source, remote syntax check, block capture"
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $blocks = foreach ($i in 0..($Count-1)) {

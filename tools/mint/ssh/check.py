@@ -6,6 +6,7 @@
 from contextlib import AsyncExitStack
 import argparse
 import asyncio
+import hashlib
 import json
 import tempfile
 import time
@@ -19,13 +20,27 @@ async def check(binary, count, desktop):
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     active = peak = 0
     ready = asyncio.Event()
+    connections = 0
+    tree_commands = []
 
     class Endpoint(asyncssh.SSHServer):
+        def connection_made(self, conn):
+            nonlocal connections
+            connections += 1
+
         def public_key_auth_supported(self):
             return True
 
         def validate_public_key(self, username, key):
             return username == "tester" and key == identity.convert_to_public()
+
+    class FileServer(asyncssh.SFTPServer):
+        def open(self, path, pflags, attrs):
+            if path.endswith(b"/denied.c"):
+                raise asyncssh.SFTPPermissionDenied("Fixture rejected this file")
+            if path.endswith(b"/tamper.c") and pflags & asyncssh.FXF_READ:
+                (remote / "altered/tamper.c").write_bytes(b"bad")
+            return super().open(path, pflags, attrs)
 
     async def process(proc):
         nonlocal active, peak
@@ -37,6 +52,20 @@ async def check(binary, count, desktop):
             proc.stderr.write("diagnostic\n")
             proc.stdout.write("output\n")
             proc.exit(23)
+        elif proc.command.startswith("cd ./"):
+            tree_commands.append(proc.command)
+            # Verify the uploaded source only. Never run shell input or uploaded code.
+            if proc.command == "cd ./build-001 || exit 125\ncheck-upload":
+                path = remote / "build-001/app/sample.py"
+            elif proc.command == "cd ./project-build || exit 125\ncheck-upload":
+                path = remote / "project-build/Components/app/sample.py"
+                assert (remote / "project-build/Libs/driver/device.h").read_bytes() == b"#define LED 1\n"
+            else:
+                proc.exit(98)
+                return
+            compile(path.read_bytes(), "sample.py", "exec")
+            proc.stdout.write("TREE-COMPILE-PASSED\n")
+            proc.exit(0)
         elif proc.command == "verify-tree":
             # Only parse a known fixture, never execute uploaded code.
             content = (remote / "sample.py").read_bytes()
@@ -69,12 +98,13 @@ async def check(binary, count, desktop):
         async with await asyncssh.listen(
             "127.0.0.1", 0, server_factory=Endpoint, server_host_keys=[host_key],
             process_factory=process,
-            sftp_factory=lambda ch: asyncssh.SFTPServer(ch, chroot=str(remote)),
+            sftp_factory=lambda ch: FileServer(ch, chroot=str(remote)),
         ) as server:
             item = dict(id="one", group="lab/test", host="127.0.0.1",
                         port=server.get_port(), user="tester", identity=str(key),
                         fingerprint=host_key.get_fingerprint(),
-                        tasks={"build": "compile", "stream": "burst", "verify": "verify-tree"})
+                        tasks={"build": "compile", "stream": "burst", "verify": "verify-tree",
+                               "check": "check-upload"})
 
             async def call(*args, expected=0, data=b""):
                 p = await asyncio.create_subprocess_exec(
@@ -124,6 +154,84 @@ async def check(binary, count, desktop):
             await call("one", "put", source, "test.bin", expected=1)
             await call("one", "get", "test.bin", dest, expected=1)
             assert dest.read_bytes() == (remote / "test.bin").read_bytes() == payload
+            checkout = root / "multi repo"
+            for part in ("app", "lib"):
+                (checkout / part / ".git").mkdir(parents=True)
+            files = ["app/sample.py", "lib/a file.bin", "lib/empty.c"]
+            sample = checkout / files[0]
+            sample.write_bytes(b"result = 7 * 6\n")
+            (checkout / files[1]).write_bytes(payload)
+            (checkout / files[2]).write_bytes(b"")
+            (checkout / "unlisted.c").write_bytes(b"not selected")
+            (checkout / "app/.git/config").write_bytes(b"private")
+            (checkout / "id_ed25519").write_bytes(b"private")
+            (checkout / "cert.pem").write_bytes(b"private")
+            (checkout / "disguised.txt").write_bytes(key.read_bytes())
+            (checkout / "linked.c").hardlink_to(source)
+            plan = root / "file list.json"
+            spec = dict(root=str(checkout), directory="build-001", files=files, task="check")
+
+            def save_plan(**updates):
+                plan.write_text(json.dumps(dict(spec, **updates)), encoding="utf-8-sig")
+
+            async def preview():
+                return json.loads((await call("one", "put-tree", plan))[0])
+
+            async def apply(approval, expected=0):
+                return await call("one", "put-tree", plan, "--apply", approval, expected=expected)
+
+            before = connections
+            for bad in ["../source", "app//sample.py", "app/../lib/empty.c", "app/.git/config",
+                        "linked.c", "id_ed25519", "cert.pem", "disguised.txt", "C:/secret", "lib\\empty.c"]:
+                save_plan(files=[bad])
+                await call("one", "put-tree", plan, expected=1)
+            for bad in [dict(files=files * 2), dict(directory="../escape"), dict(directory="a;echo"),
+                        dict(task="missing"), dict(root=str(checkout / "app/.git"), files=["config"])]:
+                save_plan(**bad)
+                await call("one", "put-tree", plan, expected=1)
+            save_plan()
+            review = await preview()
+            assert [row["path"] for row in review["files"]] == files
+            assert review["files"][1]["sha256"] == hashlib.sha256(payload).hexdigest()
+            changed = dict(item, tasks=dict(item["tasks"], check="different-command"))
+            catalog.write_text(json.dumps([changed]))
+            assert b"Preview changed" in (await apply(review["approval"], 1))[1]
+            catalog.write_text(json.dumps([item]))
+            sample.write_bytes(b"result = 0\n")
+            assert b"Preview changed" in (await apply(review["approval"], 1))[1]
+            assert connections == before and not (remote / "build-001").exists()
+            review = await preview()
+            result, _ = await apply(review["approval"])
+            assert connections == before + 1 and len(tree_commands) == 1
+            rows = result.splitlines()
+            assert rows[-1] == b"TREE-COMPILE-PASSED"
+            assert [json.loads(row)["verified"] for row in rows[:-1]] == files
+            for path in files:
+                assert (remote / "build-001" / path).read_bytes() == (checkout / path).read_bytes()
+            assert not (remote / "build-001/unlisted.c").exists()
+            await apply(review["approval"], 1)
+            assert len(tree_commands) == 1
+            (remote / "existing").mkdir()
+            save_plan(directory="existing")
+            await apply((await preview())["approval"], 1)
+            assert not list((remote / "existing").iterdir()) and len(tree_commands) == 1
+            (checkout / "denied.c").write_bytes(b"int x;")
+            save_plan(directory="partial", files=[files[0], "denied.c", files[1]])
+            partial, error = await apply((await preview())["approval"], 1)
+            assert b"No task started" in error and len(tree_commands) == 1
+            rows = [json.loads(row) for row in partial.splitlines()]
+            assert rows[0]["verified"] == files[0]
+            assert [row["unverified"] for row in rows[1:]] == ["denied.c", files[1]]
+            assert (remote / "partial" / files[0]).read_bytes() == sample.read_bytes()
+            assert not (remote / "partial" / files[1]).exists()
+            (checkout / "tamper.c").write_bytes(b"abc")
+            save_plan(directory="altered", files=["tamper.c"])
+            _, error = await apply((await preview())["approval"], 1)
+            assert b"verification failed" in error and len(tree_commands) == 1
+            save_plan(directory="no-task", task=None, files=[files[0]])
+            await apply((await preview())["approval"])
+            assert len(tree_commands) == 1
+            print("PASS: put-tree preview, path checks, one connection, readback, compile and partial failure")
             async with AsyncExitStack() as stack:
                 fleet = []
                 for i in range(count):

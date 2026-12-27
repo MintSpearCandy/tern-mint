@@ -1,4 +1,6 @@
 //! Each invocation owns one transport. A catalog is private local data.
+mod tree;
+
 use std::{
 	collections::{BTreeMap, HashSet},
 	io::IsTerminal,
@@ -225,8 +227,8 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 	Ok(0)
 }
 
-const USAGE: &str =
-	"mint-ssh INVENTORY [ID (shell | run TASK | ls REMOTE | put LOCAL REMOTE | get REMOTE LOCAL)]";
+const USAGE: &str = "mint-ssh INVENTORY [ID (shell | run TASK | ls REMOTE | put LOCAL REMOTE | \
+                     get REMOTE LOCAL | put-tree PLAN [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -264,26 +266,34 @@ async fn start() -> Result<ExitCode> {
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
 	let args = args.collect::<Vec<_>>();
-	let (ssh, cmd) = match args.as_slice() {
-		[op] if op == "shell" => (true, None),
-		[op, name] if op == "run" => (
-			true,
-			Some(
-				h.tasks
-					.get(name)
-					.ok_or(Error::Message("Unknown task"))?
-					.as_str(),
-			),
-		),
-		[op, _] if op == "ls" => (false, None),
-		[op, _, _] if op == "put" || op == "get" => (false, None),
+	enum Action<'a> {
+		Run(Option<&'a str>),
+		Transfer,
+		Tree(tree::Batch),
+	}
+	let action = match args.as_slice() {
+		[op] if op == "shell" => Action::Run(None),
+		[op, name] if op == "run" => Action::Run(Some(
+			h.tasks
+				.get(name)
+				.ok_or(Error::Message("Unknown task"))?
+				.as_str(),
+		)),
+		[op, _] if op == "ls" => Action::Transfer,
+		[op, _, _] if op == "put" || op == "get" => Action::Transfer,
+		[op, plan, rest @ ..] if op == "put-tree" => {
+			let Some(batch) = tree::prepare(h, plan, rest)? else {
+				return Ok(ExitCode::SUCCESS);
+			};
+			Action::Tree(batch)
+		},
 		_ => return Err(Error::Message(USAGE)),
 	};
 	let session = connect(h).await?;
-	let code = if ssh {
-		run(&session, cmd).await
-	} else {
-		transfer(&session, &args).await
+	let code = match action {
+		Action::Run(cmd) => run(&session, cmd).await,
+		Action::Transfer => transfer(&session, &args).await,
+		Action::Tree(batch) => batch.upload(&session).await,
 	};
 	session
 		.disconnect(Disconnect::ByApplication, "", "")
