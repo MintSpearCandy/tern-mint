@@ -34,6 +34,9 @@ $options = @{ Service = './preview.json'; Profile = 'dev' }
 Each service name belongs to one file per profile. Keep its path and name
 stable. Status shows the launch snapshot while a service runs. Restart reads
 the current file, stops the original instance and launches a new one.
+The worker and service use the selected profile's configuration directory
+and daemon pipe even when invoked from another Tern pane. The launcher
+clears inherited window and pane routing for those processes only.
 `Running` indicates a live process. `Listening` indicates its PID owns the TCP
 listener. A listener owned by a child or a different process shows as
 `Occupied`. Application readiness requires a separate application check.
@@ -44,10 +47,27 @@ development servers that tolerate forced shutdown. The service remains
 independent of the Mint window. Start it manually after a reboot.
 A stale identity blocks operations on a still-live instance.
 
+If a checkout switch removed the definition or an edit made it unreadable,
+use the original service name and explicit profile at the original elevation
+level. This reads the saved run without loading or executing the definition.
+Inspect its process, working directory and port before stopping it.
+
+```powershell
+$saved = @{ Name = 'preview'; Profile = 'dev' }
+./tools/mint/Manage-MintService.ps1 @saved -Action Status
+./tools/mint/Manage-MintService.ps1 @saved -Action Logs -Tail 30
+./tools/mint/Manage-MintService.ps1 @saved -Action Stop
+```
+
+Only Status, Logs and Stop accept `-Name`. Start and Restart require the
+trusted definition at its original path. Keep the saved service directory
+intact until the worker has stopped.
+
 The profile's `services` directory holds per-run argument snapshots and
 separate stdout and stderr logs. `Logs` reads the latest run as UTF-8.
 Retain or remove old run directories as appropriate. There is no automatic
 rotation. Keep secrets out of arguments and log output.
 
 Run `./tools/mint/Test-MintService.ps1` for an isolated loopback test covering
-both process and port ownership, restart, log retention and descendant cleanup.
+profile routing, process and port ownership, restart, log retention, recovery
+without a definition and descendant cleanup.

@@ -4,25 +4,37 @@
 Manage one explicitly selected local development service under a Mint profile.
 .EXAMPLE
 ./tools/mint/Manage-MintService.ps1 -Service ./api.json -Profile dev -Action Status
+.EXAMPLE
+./tools/mint/Manage-MintService.ps1 -Name api -Profile dev -Action Stop
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Definition')]
 param(
-    [Parameter(Mandatory)][string] $Service,
+    [Parameter(Mandatory, ParameterSetName='Definition')][string] $Service,
+    [Parameter(Mandatory, ParameterSetName='Recorded')][string] $Name,
     [Parameter(Mandatory)][ValidateSet('Start', 'Stop', 'Restart', 'Status', 'Logs')][string] $Action,
+    [Parameter(ParameterSetName='Definition')]
+    [Parameter(Mandatory, ParameterSetName='Recorded')]
     [string] $Profile = 'default',
     [ValidateRange(1, 10000)][int] $Tail = 100
 )
 $ErrorActionPreference = 'Stop'
 $profileInfo = & (Join-Path $PSScriptRoot 'Start-Mint.ps1') -Profile $Profile -Describe
-$file = Get-Item -LiteralPath $Service -Force
-if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw 'Expected a service JSON file.' }
-$text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
-if (!$text.TrimStart().StartsWith('{')) { throw 'Expected a service object.' }
-$spec = $text | ConvertFrom-Json
+$byName = $PSCmdlet.ParameterSetName -eq 'Recorded'
+if ($byName) {
+    if ($Action -notin 'Status', 'Logs', 'Stop') { throw 'Start and Restart require -Service.' }
+    $serviceName = $Name
+} else {
+    $file = Get-Item -LiteralPath $Service -Force
+    if ($file.PSIsContainer -or $file.Extension -ne '.json') { throw 'Expected a service JSON file.' }
+    $text = [IO.File]::ReadAllText($file.FullName, [Text.UTF8Encoding]::new($false, $true))
+    if (!$text.TrimStart().StartsWith('{')) { throw 'Expected a service object.' }
+    $spec = $text | ConvertFrom-Json
+    $serviceName = $spec.name
+}
 $identifier = '\A[A-Za-z][A-Za-z0-9_-]{0,62}\z'
-if ($spec.name -isnot [string] -or $spec.name -cnotmatch $identifier) { throw 'Invalid service name.' }
+if ($serviceName -isnot [string] -or $serviceName -cnotmatch $identifier) { throw 'Invalid service name.' }
 $services = Join-Path $profileInfo.Config 'services'
-$homeDir = Join-Path $services "svc-$($spec.name.ToLowerInvariant())"
+$homeDir = Join-Path $services "svc-$($serviceName.ToLowerInvariant())"
 $current = Join-Path $homeDir 'current.json'
 $workerScript = Join-Path $PSScriptRoot 'Start-MintServiceWorker.ps1'
 
@@ -103,8 +115,21 @@ function Start-LocalService($Request) {
     $null = New-Item -ItemType Directory -Path $dir
     [IO.File]::WriteAllText((Join-Path $dir 'request.json'), ($Request | ConvertTo-Json))
     $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell/v1.0/powershell.exe'
-    $arguments = "-NoProfile -NonInteractive -File ""$workerScript"" -RunDirectory ""$dir"""
-    $worker = Start-Process -FilePath $shell -ArgumentList $arguments -WorkingDirectory $dir -WindowStyle Hidden -PassThru
+    # The worker and service belong to the selected profile, regardless of
+    # which terminal started this manager. Leave the caller's environment alone.
+    $info = [Diagnostics.ProcessStartInfo]::new($shell)
+    $info.Arguments = "-NoProfile -NonInteractive -File ""$workerScript"" -RunDirectory ""$dir"""
+    $info.WorkingDirectory = $dir
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $info.EnvironmentVariables['TERN_CONFIG_DIR'] = $profileInfo.Config
+    $info.EnvironmentVariables['TERN_DAEMON_SOCKET'] = $profileInfo.Socket
+    foreach ($key in 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY',
+                     'TERN_WINDOW_SOCKET', 'TERN_WINDOW_PANE') {
+        $null = $info.EnvironmentVariables.Remove($key)
+    }
+    $worker = [Diagnostics.Process]::Start($info)
     try {
         $started = Join-Path $dir 'started.json'
         $deadline = [DateTime]::UtcNow.AddSeconds(30)
@@ -138,7 +163,15 @@ function Start-LocalService($Request) {
 function Stop-LocalService($Record) {
     # Only this run's worker observes its stop file. Never reopen a PID for termination.
     $dir = Join-Path $homeDir $Record.Run
-    [IO.File]::WriteAllText((Join-Path $dir 'stop'), '')
+    $started = Join-Path $dir 'started.json'
+    Assert-Unlinked $started
+    $instance = [IO.File]::ReadAllText($started) | ConvertFrom-Json
+    foreach ($key in 'Worker', 'WorkerTime', 'ProcessId', 'ProcessTime') {
+        if ($instance.$key -ne $Record.$key) { throw 'Stale service identity. No action taken.' }
+    }
+    $stop = Join-Path $dir 'stop'
+    Assert-Unlinked $stop
+    if (![IO.File]::Exists($stop)) { [IO.File]::Open($stop, 'CreateNew', 'Write', 'None').Dispose() }
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while ((Test-Instance $Record.Worker $Record.WorkerTime) -or
            (Test-Instance $Record.ProcessId $Record.ProcessTime)) {
@@ -147,7 +180,11 @@ function Stop-LocalService($Record) {
     }
 }
 
-foreach ($path in $profileInfo.Config, $services, $homeDir, $current) { Assert-Unlinked $path }
+$profilesRoot = Split-Path -Parent $profileInfo.Config
+foreach ($path in (Split-Path -Parent $profilesRoot), $profilesRoot, $profileInfo.Config, $services, $homeDir, $current) {
+    Assert-Unlinked $path
+}
+if ($byName -and ![IO.File]::Exists($current)) { throw 'No recorded service in this profile.' }
 $null = [IO.Directory]::CreateDirectory($homeDir)
 $lockPath = Join-Path $homeDir 'control.lock'
 Assert-Unlinked $lockPath
@@ -156,12 +193,15 @@ try {
     $record = $null
     if ([IO.File]::Exists($current)) {
         $record = [IO.File]::ReadAllText($current) | ConvertFrom-Json
-        if ($record.Source -ne $file.FullName -or $record.Name -ne $spec.name -or
-            $record.Run -cnotmatch '\A[0-9a-f]{32}\z' -or $record.Log -cnotmatch $identifier) {
+        if ($record.Source -isnot [string] -or (!$byName -and $record.Source -ne $file.FullName) -or
+            $record.Name -isnot [string] -or $record.Name -ne $serviceName -or
+            $record.Run -isnot [string] -or $record.Run -cnotmatch '\A[0-9a-f]{32}\z' -or
+            $record.Log -isnot [string] -or $record.Log -cnotmatch $identifier) {
             throw 'Service name already belongs to another file or the saved record is invalid.'
         }
         Assert-Unlinked (Join-Path $homeDir $record.Run)
     }
+    if ($byName -and !$record) { throw 'No recorded service in this profile.' }
     $state = Get-ServiceState $record
     if ($state -eq 'Stale' -and $Action -notin 'Status', 'Logs') { throw 'Stale service identity. No action taken.' }
     if ($Action -in 'Start', 'Restart') {
