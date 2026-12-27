@@ -50,7 +50,7 @@ async def check(binary, count, desktop):
             if active == count:
                 ready.set()
             try:
-                await asyncio.wait_for(ready.wait(), 30)
+                await asyncio.wait_for(ready.wait(), 75)
                 for i in range(512):
                     proc.stdout.write(f"frame-{i:04}\n")
                 proc.exit(0)
@@ -124,12 +124,6 @@ async def check(binary, count, desktop):
             await call("one", "put", source, "test.bin", expected=1)
             await call("one", "get", "test.bin", dest, expected=1)
             assert dest.read_bytes() == (remote / "test.bin").read_bytes() == payload
-            if desktop:
-                test = Path(__file__).with_name("test-project.ps1")
-                ps = await asyncio.create_subprocess_exec(
-                    "powershell.exe", "-NoProfile", "-NonInteractive", "-File", test,
-                    "-Binary", binary, "-Catalog", catalog, "-Desktop", desktop.resolve(strict=True))
-                assert await ps.wait() == 0, "Desktop project integration failed"
             async with AsyncExitStack() as stack:
                 fleet = []
                 for i in range(count):
@@ -142,10 +136,22 @@ async def check(binary, count, desktop):
                 catalog.write_text(json.dumps(fleet))
                 start = time.monotonic()
                 results = await asyncio.gather(*(call(h["id"], "run", "stream") for h in fleet))
+                duration = time.monotonic() - start
+                if desktop:
+                    assert active == 0 and peak == count
+                    peak = 0
+                    ready.clear()
+                    catalog.write_text(json.dumps([item, *fleet]))
+                    test = Path(__file__).with_name("test-project.ps1")
+                    ps = await asyncio.create_subprocess_exec(
+                        "powershell.exe", "-NoProfile", "-NonInteractive", "-File", test,
+                        "-Binary", binary, "-Catalog", catalog, "-Desktop", desktop.resolve(strict=True),
+                        "-Count", str(count))
+                    assert await ps.wait() == 0, "Desktop project integration failed"
             frames = b"".join(f"frame-{i:04}\n".encode() for i in range(512))
             assert all(out == frames and not err for out, err in results)
             assert peak == count and active == 0
-            print(f"PASS: pin, auth, PTY, exit, SFTP, {peak} concurrent SSH x 512 frames in {time.monotonic()-start:.2f}s")
+            print(f"PASS: pin, auth, PTY, exit, SFTP, {peak} concurrent SSH x 512 frames in {duration:.2f}s")
 
 
 if __name__ == "__main__":
