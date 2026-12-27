@@ -1,0 +1,56 @@
+# Mint workbench on Windows
+
+Use the Surface package with its matching ConPTY files, an installed
+`uv.exe` on PATH and local Python 3.11 or later. From the unpacked root,
+run this in Windows PowerShell 5.1 or PowerShell 7.
+
+```powershell
+./tools/mint/Start-MintWorkbench.ps1 -Profile dev
+```
+
+The launcher uses the profile's default Mint window or starts one. A new
+tab runs the bundled Surface SDK using uv in offline mode. The Chinese
+workbench opens on **终端** (Terminals) with setup help when no configuration
+is supplied. **刷新列表** refreshes the live terminal list. Press Escape or
+select **关闭工作台** to leave the panel. Running services remain active.
+
+## Select a trusted folder
+
+Keep a UTF-8 JSON file outside downloaded projects. For example, save
+`workbench.json` in a private folder alongside the individual definitions.
+
+```json
+{
+  "projects": ["project.json"],
+  "services": ["preview.json"],
+  "endpoints": "connections.json"
+}
+```
+
+The fields are optional. Each path must be relative to this folder and
+stay inside it. Linked paths and network drives are rejected. For the file
+formats see [projects](projects.md), [services](services.md), and
+[Web and SQLite connections](endpoints.md).
+
+```powershell
+./tools/mint/Start-MintWorkbench.ps1 -Profile dev -Config C:\Private\workbench.json
+```
+
+- **项目** selects a project. Choose **仅打开会话** and **打开项目** to
+  enter the session. To dispatch a task, choose its name, review the program
+  and arguments, then select **运行任务**. Check the new tab for its exit status.
+- **服务** selects a local service. **状态** and **查看日志** inspect it.
+  **启动服务** starts the service. **停止服务** immediately stops its process tree.
+- **端点** previews a target. **只读打开** opens a local SQLite database
+  read-only. **打开网页** opens the selected HTTP or HTTPS address.
+- **终端** shows the selected profile's live sessions, block IDs and directories.
+
+Review the files and programs before choosing an action. They run with your
+permissions. Keep credentials out of command lines, URLs and logs. Reopen the
+panel after editing a definition. The launcher checks definitions before
+dispatch. It cannot protect against replacement of an executable or script.
+
+For a checkout, pass `-Executable` pointing to a Surface build with its
+ConPTY files. Run `./tools/mint/Test-MintWorkbench.ps1` with that same option
+for the live local regression. Use `-Screenshots PATH` to retain native
+interaction captures under a private directory. Captures include local paths.
