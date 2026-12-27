@@ -238,6 +238,5 @@ async def loopback(panel):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--executable", type=Path, required=True)
-    workbench.SCRIPTS.setdefault("cli", "Start-Mint.ps1")
     with isolated(parser.parse_args().executable.resolve(strict=True)) as panel:
         asyncio.run(loopback(panel))

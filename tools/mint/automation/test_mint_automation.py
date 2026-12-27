@@ -9,6 +9,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from threading import Event
 import uuid
 
 from mint_automation import LUAU, TERN, Mint, Refused, _control, _validate, load_plan
@@ -68,6 +69,11 @@ def exercise(mint, luau):
         assert stopping()
     refused(mint.takeover)
 
+    cancel = Event()
+    cancel.set()
+    aborted = mint.run(plan, apply=preview["approval"], cancel=cancel)
+    assert not aborted["ok"] and all(r["status"] == "skipped" for r in aborted["results"])
+    assert not any("mint-probe" in mint._cli("capture", str(b), "--json")["text"] for b in blocks)
     report = mint.run(plan, apply=preview["approval"])
     assert report["ok"], report
     assert [r["status"] for r in report["results"]] == ["sent", "sent", "captured", "captured"]

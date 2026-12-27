@@ -5,6 +5,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -15,11 +16,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 sys.path.insert(0, str(HERE))
+if __name__ == "__main__":
+    sys.modules["workbench"] = sys.modules[__name__]
+
+from mint_catalog import Catalog
+from mint_snippets import Snippets
+from mint_toolbox import Toolbox
+from mint_transfer import Transfer
 from mint_block import console_utf8, tern_sdk, ui, unique  # uses the shipped SDK
 
 # Only these shipped scripts can be selected. Neither paths nor project
 # arguments are spliced into a PowerShell command line.
 SCRIPTS = {
+    "cli": "Start-Mint.ps1",
     "terminals": "Manage-MintTerminal.ps1",
     "projects": "Open-MintProject.ps1",
     "services": "Manage-MintService.ps1",
@@ -64,9 +73,9 @@ def invoke(options, section, **params):
         return json.load(out)
 
 
-def local_bytes(path):
-    if not path.is_absolute() or len(path.drive) != 2 or path.suffix.lower() != ".json":
-        raise ValueError("请选择本机 JSON 文件。")
+def local_bytes(path, extension=".json"):
+    if not path.is_absolute() or len(path.drive) != 2 or path.suffix.lower() != extension:
+        raise ValueError("请选择本机支持的文件。")
     if ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) == 4:
         raise ValueError("不支持网络驱动器。")
     for item in (*reversed(path.parents), path):
@@ -96,8 +105,9 @@ class Workbench:
         self.pending = None
         self.index = 0
         self.task = None
+        self.pages = {}
         self.load()
-        self.section = next((k for k, v in self.sections.items() if v), "terminals")
+        self.section = next((k for k, v in self.sections.items() if v), self.first_page)
         self.refresh()
 
     def read(self, path):
@@ -106,11 +116,10 @@ class Workbench:
         return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
 
     def load(self):
-        if not self.config:
-            return
-        spec = self.read(self.config)
-        if not isinstance(spec, dict) or set(spec) - {"projects", "services", "endpoints"}:
-            raise ValueError("工作台配置仅支持 projects、services 和 endpoints。")
+        spec = self.read(self.config) if self.config else {}
+        if not isinstance(spec, dict) or set(spec) - {"projects", "services", "endpoints", "connections", "tools", "snippets"}:
+            raise ValueError("请检查工作台配置字段。")
+        self.first_page = next((key for key in ("connections", "tools", "snippets") if spec.get(key)), "terminals")
 
         def definition(value):
             relative = Path(label(value))
@@ -140,12 +149,13 @@ class Workbench:
                     for task in tasks:
                         label(task["name"])
                         label(task["program"])
-                        if not isinstance(task.get("args", []), list):
+                        if (not isinstance(task.get("args", []), list)
+                                or not all(isinstance(arg, str) for arg in task.get("args", []))):
                             raise ValueError("任务参数需要列表。")
                 else:
                     label(data["cwd"])
                     label(data["program"])
-                    if not isinstance(data["args"], list):
+                    if not isinstance(data["args"], list) or not all(isinstance(arg, str) for arg in data["args"]):
                         raise ValueError("服务参数需要列表。")
                 self.sections[key].append((name, path, data))
         if "endpoints" in spec:
@@ -157,6 +167,23 @@ class Workbench:
             for entry in invoke(self.options, "endpoints", Catalog=str(path)):
                 self.sections["endpoints"].append((label(entry["Id"]), path, entry))
 
+        self.pages = {
+            "connections": Catalog(self, spec, definition),
+            "tools": Toolbox(self, spec, definition),
+            "snippets": Snippets(self, spec, definition),
+            "terminals": Transfer(self, spec, definition),
+        }
+
+    def check_files(self):
+        if any(local_bytes(p, p.suffix.lower()) != data for p, data in self.definitions.items()):
+            raise ValueError("配置已变更。请重新打开工作台，核对预览后再操作。")
+
+    def submit(self, operation, *args, **kwargs):
+        if self.pending:
+            raise ValueError("请等待当前操作完成。")
+        self.job = "page"
+        self.pending = self.pool.submit(operation, *args, **kwargs)
+
     def refresh(self):
         self.job = "terminals"
         self.pending = self.pool.submit(invoke, self.options, "terminals", Action="List")
@@ -164,14 +191,18 @@ class Workbench:
     def dispatch(self, event):
         if self.pending:
             return
-        if event == "refresh":
-            self.refresh()
-            return
         self.message = ""
-        if event in self.sections:
+        if event in self.sections or event in self.pages:
+            if self.section in ("terminals", "snippets"):
+                self.pages[self.section].refreshed()
             self.section, self.index, self.task = event, 0, None
+            if event in ("terminals", "snippets"):
+                self.refresh()
             return
-        if self.section == "terminals" or not self.sections[self.section]:
+        if self.section in self.pages:
+            self.pages[self.section].dispatch(event)
+            return
+        if not self.sections[self.section]:
             return
         for i in range(len(self.sections[self.section])):
             if event == f"item-{i}":
@@ -197,8 +228,7 @@ class Workbench:
             params = {"Catalog": str(path), "Id": name}
         else:
             return
-        if any(local_bytes(p) != self.definitions[p] for p in (self.config, path)):
-            raise ValueError("配置已变更。请重新打开工作台，核对预览后再操作。")
+        self.check_files()
         self.job = event
         self.pending = self.pool.submit(invoke, self.options, self.section, **params)
 
@@ -209,6 +239,14 @@ class Workbench:
         rows = future.result()
         if self.job == "terminals":
             self.sections["terminals"] = rows
+            self.pages["terminals"].refreshed()
+            self.pages["snippets"].refreshed()
+        elif self.job == "snippet-preview":
+            self.pages["snippets"].review = rows
+        elif self.job in ("page", "snippet-send"):
+            self.message = rows or ""
+            if self.section == "terminals":
+                self.refresh()
         elif self.job == "logs":
             self.message = "\n".join(rows[0]["Stdout"] + rows[0]["Stderr"])[-4000:] or "暂无日志"
         elif self.section == "services":
@@ -220,8 +258,11 @@ class Workbench:
 
     def view(self):
         def button(name, event, **more):
-            return ui.button(name, key=event, role="desk." + event, actions={"click": event},
-                             disabled=bool(self.pending), **more)
+            role = re.sub(r"^transfer-\d+-", "transfer-", event)
+            role = re.sub(r"^snippet-apply-\d+$", "snippet-apply", role)
+            disabled = more.pop("disabled", False) or bool(self.pending)
+            return ui.button(name, key=event, role="desk." + role, actions={"click": event},
+                             disabled=disabled, **more)
 
         def line(value, key, style="muted"):
             return ui.text([ui.span(str(value), style)], key=key)
@@ -229,8 +270,11 @@ class Workbench:
         def choices(items, key):
             return ui.row(*items, key=key, gap="sm", wrap=True)
 
-        sections = {"projects": "项目", "services": "服务", "endpoints": "端点", "terminals": "终端"}
-        items = self.sections[self.section]
+        sections = {"projects": "项目", "services": "服务", "endpoints": "端点",
+                    "connections": "连接", "tools": "工具", "snippets": "片段", "terminals": "终端"}
+        if not self.sections["endpoints"]:
+            sections.pop("endpoints")
+        items = self.sections.get(self.section, [])
         main = [
             line("Mint 工作台", "title", "title"),
             line(f"配置 · {self.options['Profile']}", "profile"),
@@ -238,13 +282,8 @@ class Workbench:
             ui.rule(key="separator"),
         ]
         controls = []
-        if self.section == "terminals":
-            main.append(line(f"当前终端 · {len(items)}", "count", "strong"))
-            for i, terminal in enumerate(items):
-                title = f"{terminal['Session']}  ·  #{terminal['BlockId']}  ·  {Path(terminal['Program']).name}"
-                main.append(ui.col(line(title, "label", "strong"), line(terminal["Cwd"], "cwd"),
-                                   key=f"term-{i}", gap="xs"))
-            controls.append(button("刷新列表", "refresh"))
+        if self.section in self.pages:
+            self.pages[self.section].view(main, controls, button, line, choices)
         elif not items:
             main.append(ui.text(f"尚未配置{sections[self.section]}。", key="empty"))
         else:
@@ -259,15 +298,15 @@ class Workbench:
                              for i, task in enumerate(data.get("tasks", [])))
                 main.append(choices(tasks, "tasks"))
                 if self.task:
-                    main.append(ui.code(json.dumps([self.task["program"], *self.task.get("args", [])],
-                                                  ensure_ascii=False), key="preview", wrap=True))
+                    command = subprocess.list2cmdline([self.task["program"], *self.task.get("args", [])])
+                    main.append(ui.code(command, key="preview", wrap=True))
                     controls.append(button("运行任务", "run", variant="primary"))
                 else:
                     main.append(line("打开或切换到项目会话，不运行任务。", "notice"))
                     controls.append(button("打开项目", "open", variant="primary"))
             elif self.section == "services":
                 main.append(ui.text(f"目录  {path.parent / data['cwd']}     TCP  {data.get('port', '未指定')}", key="cwd"))
-                main.append(ui.code(json.dumps([data["program"], *data["args"]], ensure_ascii=False),
+                main.append(ui.code(subprocess.list2cmdline([data["program"], *data["args"]]),
                                     key="preview", wrap=True))
                 main.append(line("停止会立即结束此服务及其子进程。", "notice"))
                 controls.extend([button("状态", "status"), button("查看日志", "logs"),
@@ -278,15 +317,20 @@ class Workbench:
                 controls.append(button("只读打开" if data["Type"] == "sqlite" else "打开网页",
                                        "connect", variant="primary"))
         if not self.config:
-            main.extend([ui.rule(key="help-rule"), line("接入项目、服务和端点", "help", "strong"),
+            main.extend([ui.rule(key="help-rule"), line("连接项目与工具", "help", "strong"),
                          ui.text("指定你信任的本地 JSON 文件。选择项目或服务并核对参数后，再执行操作。", key="hint"),
                          ui.code(r".\tools\mint\Start-MintWorkbench.ps1 -Config .\workbench.json",
                                  key="usage", wrap=True)])
         if self.pending:
-            main.append(line("正在读取终端…" if self.job == "terminals" else "正在处理…", "progress"))
+            progress = "正在读取终端…" if self.job == "terminals" else "正在处理…"
+            main.append(ui.text(progress, key="progress", role="desk.progress"))
         elif self.message:
             main.append(ui.code(self.message, key="result", wrap=True, role="desk.result"))
-        controls.append(button("关闭工作台", "close"))
+        if self.pending and self.job == "snippet-send":
+            controls.append(ui.button("停止后续步骤", key="stop-send", role="desk.stop-send",
+                                      actions={"click": "stop-send"}))
+        else:
+            controls.append(button("关闭工作台", "close"))
         return {"main": main, "dock": [choices(controls, "controls")]}
 
 
@@ -305,24 +349,29 @@ def main():
         with session, session.open("workbench", mode="screen", title="Mint 工作台", font="sans", keep=False) as surface:
             try:
                 panel = Workbench(options, args.config, pool)
-            except (ValueError, TypeError, OSError, KeyError, subprocess.SubprocessError) as error:
+            except (ValueError, TypeError, OSError, KeyError, RecursionError, subprocess.SubprocessError) as error:
                 panel = Workbench(options, None, pool)
                 panel.message = f"无法载入配置 · {error}"
             surface.render(panel.view())
             while not surface.closed:
                 event = session.poll(0.12 if panel.pending else None)
-                if surface.closed or (event is None and not panel.pending):
-                    break
-                if isinstance(event, tern_sdk.Key) and event.name in ("escape", "q"):
+                if (surface.closed or (event is None and not panel.pending)
+                        or (isinstance(event, tern_sdk.Key) and event.name in ("escape", "q"))):
+                    panel.pages["snippets"].cancel.set()
                     break
                 try:
+                    busy = panel.pending is not None
                     changed = panel.poll()
                     if isinstance(event, tern_sdk.ActionEvent) and event.sf == surface.id:
                         if event.act == "close":
+                            panel.pages["snippets"].cancel.set()
                             break
-                        panel.dispatch(event.act)
+                        if event.act == "stop-send":
+                            panel.pages["snippets"].cancel.set()
+                        if not busy:
+                            panel.dispatch(event.act)
                         changed = True
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError) as error:
                     panel.message = str(error)[:1000]
                     changed = True
                 if changed:

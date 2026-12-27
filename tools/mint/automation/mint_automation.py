@@ -179,7 +179,7 @@ class Mint:
         with _control(self.socket, takeover=True):
             return {"profile": self.profile, "status": "stop_requested"}
 
-    def run(self, plan, *, apply=None):
+    def run(self, plan, *, apply=None, cancel=None):
         """Preview by default. Apply only the exact previously reviewed expansion."""
         actions = _validate(plan, self.profile)
         session, blocks = dict(plan["session"]), list(plan["blocks"])
@@ -204,7 +204,7 @@ class Mint:
                     if failed:
                         continue
                     try:
-                        require(not stopping(), "Takeover requested")
+                        require(not stopping() and not (cancel and cancel.is_set()), "Takeover requested")
                         self._check(session, blocks)
                         current = self._binding(session, block)
                         require(current["pid"] == bindings[block]["pid"], "Terminal process changed")
@@ -212,6 +212,7 @@ class Mint:
                             require(current == bindings[block], "Foreground process changed")
                         require(time.monotonic() < deadline and not stopping(), "Expired or revoked")
                         target = f"{session['id']}/{block}"
+                        require(not (cancel and cancel.is_set()), "Stop requested")
                         if action["op"] == "capture":
                             reply = self._cli("capture", target, "--json")
                             require(reply["block"] == block, "Snapshot target mismatch")

@@ -32,7 +32,9 @@ function Wait-Workbench([string] $Role) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
         $snapshot = Invoke-TestControl "tree [data-role='desk.$Role']"
-        if ($snapshot.count) { return $snapshot.nodes[-1] }
+        if ($snapshot.count -and !(Invoke-TestControl "tree [data-role='desk.progress']").count) {
+            return $snapshot.nodes[-1]
+        }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
     Save-Workbench failure
@@ -104,8 +106,14 @@ try {
         ConvertTo-Json | Set-Content -LiteralPath $serviceFile -Encoding UTF8
     ConvertTo-Json -InputObject @(@{ id='sample'; group='dev/local'; type='sqlite'; path='demo.sqlite' }) |
         Set-Content -LiteralPath (Join-Path $root 'links.json') -Encoding UTF8
-    @{ projects=@('project.json'); services=@('service.json'); endpoints='links.json' } |
-        ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
+    @{ endpoints='links.json' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'catalog.json') -Encoding UTF8
+    @{ version=1; title='QA'; fields=@(); actions=@(@{label='version'; command='git.exe'; args=@('--version')}) } |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $root 'tool.json') -Encoding UTF8
+    ConvertTo-Json -Depth 6 -InputObject @(@{ name='QA'; steps=@(@{op='send';text='echo mint-ui-check';enter=$true}) }) |
+        Set-Content -LiteralPath (Join-Path $root 'snippets.json') -Encoding UTF8
+    @{ projects=@('project.json'); services=@('service.json'); endpoints='links.json'; connections='catalog.json'
+        tools=@(@{scope='global';group='Local';file='tool.json'}); snippets='snippets.json' } |
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $config -Encoding UTF8
     $opened = & $desk @options -Config $config
     $null = Wait-Workbench 'task-0'
     Start-Sleep -Seconds 2
@@ -123,10 +131,53 @@ try {
     Select-Workbench stop
     $result = Wait-Workbench result
     if ($result.text -notmatch 'Stopped') { throw "Service did not stop. $($result.text)" }
+    Select-Workbench tools
+    Select-Workbench toolbox-item-0
+    $null = Wait-Workbench toolbox-open
+    Save-Workbench tools
+    Select-Workbench toolbox-open
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    while (!(Invoke-TestControl "tree [data-role='mint.close']").count) {
+        if ([DateTime]::UtcNow -ge $deadline) { Save-Workbench tool-error; throw 'Tool did not open.' }
+        Start-Sleep -Milliseconds 200
+    }
+    Save-Workbench tool
+    $null = Invoke-TestControl "click [data-role='mint.close']"
+    $null = Invoke-TestCli @('focus',$opened.BlockId,'--json')
+    Select-Workbench terminals
+    $null = Wait-Workbench transfer-source-0
+    Select-Workbench transfer-source-0
+    Select-Workbench transfer-retain
+    $null = Wait-Workbench transfer-confirm
+    Save-Workbench retain
+    Select-Workbench transfer-confirm
+    $result = Wait-Workbench result
+    if ($result.text -notmatch 'Mint-Retained') { throw "Retention failed. $($result.text)" }
+    $one = Invoke-TestCli @('new','session','pair','--json','--direct','--','cmd.exe','/d','/q')
+    $two = Invoke-TestCli @('new','tab',$one.session,'--json','--direct','--','cmd.exe','/d','/q')
+    $null = Invoke-TestCli @('focus',$opened.BlockId,'--json')
+    Select-Workbench snippets
+    Select-Workbench snippet-item-0
+    foreach ($id in @($one.block,$two.block)) { Select-Workbench "snippet-target-$id" }
+    Select-Workbench snippet-preview
+    $null = Wait-Workbench snippet-apply
+    Save-Workbench send
+    foreach ($id in @($one.block,$two.block)) {
+        if ((Invoke-TestCli @('capture',$id,'--json')).text -match 'mint-ui-check') {throw 'Preview wrote input.'}
+    }
+    Select-Workbench snippet-apply
+    $result = Wait-Workbench result
+    foreach ($id in @($one.block,$two.block)) {
+        if ((Invoke-TestCli @('capture',$id,'--json')).text -notmatch 'mint-ui-check') {throw "No synchronized output. $($result.text)"}
+    }
     Select-Workbench endpoints
     $null = Wait-Workbench connect
+    Select-Workbench connections
+    Select-Workbench catalog-group-0
+    Select-Workbench catalog-item-0
+    $null = Wait-Workbench catalog-open-0
     Save-Workbench endpoint
-    Select-Workbench connect
+    Select-Workbench catalog-open-0
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
         Start-Sleep -Milliseconds 250
@@ -172,4 +223,4 @@ try {
         }
     }
 }
-"PASS: Workbench Surface, preview, service start and stop, SQLite endpoint and project task (PowerShell $($PSVersionTable.PSVersion))"
+"PASS: Workbench Surface, preview, tools, retain, synchronized input, service start and stop, SQLite endpoint and project task (PowerShell $($PSVersionTable.PSVersion))"
