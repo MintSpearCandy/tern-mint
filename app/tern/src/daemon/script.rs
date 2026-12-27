@@ -190,6 +190,8 @@ fn unknown_window(key: &str, held: bool, panes: bool, clients: &[ClientInfo]) ->
 pub struct Launch {
 	/// A command line the login shell runs (`None`: the shell itself).
 	pub command:        Option<String>,
+	/// Start an explicit executable and argv without a shell or replay string.
+	pub direct:         bool,
 	/// Where it starts (`~` is the daemon user's home; `None`: the block
 	/// it splits, the session's focused block, else home).
 	pub cwd:            Option<String>,
@@ -211,6 +213,7 @@ impl Launch {
 		words: &[String],
 	) -> (String, Vec<String>, Option<String>) {
 		let command = match words {
+			[program, args @ ..] if self.direct => return (program.clone(), args.to_vec(), None),
 			[] => self.command.clone(),
 			[program, args @ ..]
 				if !args.is_empty() && crate::profile::shell_name(&shell) == "cmd" =>
