@@ -44,7 +44,9 @@ $info.WorkingDirectory = $PWD.ProviderPath
 $info.Environment['TERN_CONFIG_DIR'] = $config
 $info.Environment['TERN_DAEMON_SOCKET'] = $socket
 # A command launched from a Tern pane must not inherit its routing hints.
-foreach ($key in 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY') {
+# Direct window sockets take precedence over the daemon for file and database opens.
+foreach ($key in 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY',
+                 'TERN_WINDOW_SOCKET', 'TERN_WINDOW_PANE') {
     $null = $info.Environment.Remove($key)
 }
 foreach ($arg in $TernArgs) { $info.ArgumentList.Add($arg) }

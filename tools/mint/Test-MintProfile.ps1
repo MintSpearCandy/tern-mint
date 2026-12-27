@@ -22,6 +22,27 @@ function Get-MintSessions([int] $Index) {
     foreach ($session in $listing.sessions) { $session.name }
 }
 
+function Test-MintRouting([string] $Name) {
+    # Simulate a parent pane in a separate shell so the caller's environment stays intact.
+    & "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -Command {
+        param($launcher, $name)
+        $ErrorActionPreference = 'Stop'
+        $hints = 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY',
+                 'TERN_WINDOW_SOCKET', 'TERN_WINDOW_PANE'
+        foreach ($key in $hints) { [Environment]::SetEnvironmentVariable($key, 'sentinel') }
+        $probe = @('-NoProfile', '-NonInteractive', '-Command', 'Get-ChildItem Env:TERN_* -Name')
+        $output = & $launcher -Profile $name -Executable "$PSHOME/pwsh.exe" -TernArgs $probe -Capture
+        $keys = $output -split '\r?\n'
+        if ('TERN_DAEMON_SOCKET' -notin $keys -or 'TERN_CONFIG_DIR' -notin $keys) {
+            throw 'Missing profile environment.'
+        }
+        foreach ($key in $hints) {
+            if ($key -in $keys) { throw "Child inherited $key from the parent pane." }
+        }
+    } -Args $launcher, $Name
+    if ($LASTEXITCODE -ne 0) { throw 'Profile routing test failed.' }
+}
+
 try {
     foreach ($suffix in 'a', 'b') {
         $name = "qa-$run-$suffix"
@@ -32,6 +53,7 @@ try {
             throw 'Expected unused, isolated test paths.'
         }
         $profiles += $desc
+        if ($suffix -eq 'a') { Test-MintRouting $name }
         $child = & $launcher -Executable $Executable -Profile $name -TernArgs @('daemon') -PassThru
         $processes += $child
         $index = $profiles.Count - 1
@@ -60,6 +82,9 @@ try {
         (@(Get-MintSessions 1) -join ',') -ne 'only-b') {
         throw 'Stopping the first daemon affected the second.'
     }
+    # Both daemons must finish saving state before the file checks.
+    $null = Invoke-MintCli 1 @('daemon', 'stop')
+    if (-not $processes[1].WaitForExit(10000)) { throw 'Second daemon did not stop.' }
     if ($env:TERN_CONFIG_DIR -ne $beforeConfig -or $env:TERN_DAEMON_SOCKET -ne $beforeSocket) {
         throw 'Parent environment changed.'
     }
@@ -69,11 +94,11 @@ try {
             throw 'No state file in the expected profile.'
         }
     }
-    Write-Output "PASS: two isolated profiles, sessions and state files ($($profiles[0].Level))"
+    Write-Output "PASS: child routing, two isolated profiles, sessions and state files ($($profiles[0].Level))"
 } finally {
-    for ($i = 0; $i -lt $processes.Count; $i++) {
-        $process = $processes[$i]
-        if (-not $process.HasExited) {
+    for ($i = 0; $i -lt $profiles.Count; $i++) {
+        $process = if ($i -lt $processes.Count) { $processes[$i] }
+        if ($process -and -not $process.HasExited) {
             try { $null = Invoke-MintCli $i @('daemon', 'stop') }
             catch { Write-Warning 'Test daemon did not accept the stop command.' }
             if (-not $process.WaitForExit(10000)) {
@@ -81,7 +106,7 @@ try {
                 $process.WaitForExit()
             }
         }
-        $process.Dispose()
+        if ($process) { $process.Dispose() }
         $path = $profiles[$i].Config
         $expected = Join-Path $base "$($profiles[$i].Level)-qa-$run-$(@('a', 'b')[$i])"
         if ((Test-Path -LiteralPath $path) -and
