@@ -494,6 +494,10 @@ fn general(app: &Tern) -> Vec<MenuItem> {
 	];
 	let mut place = Vec::new();
 	if has_root && local(app) {
+		#[cfg(desktop)]
+		if let Some(item) = super::repositories::menu(app) {
+			place.push(item);
+		}
 		place.push(row(
 			&stencil_platform::in_file_manager_label(&stencil_i18n::tr!(
 				"files_carly.files_menu.reveal_root"

@@ -61,6 +61,8 @@ pub mod menu;
 pub mod ops;
 pub mod order;
 pub mod phone;
+#[cfg(desktop)]
+mod repositories;
 pub mod rows;
 mod switch;
 
@@ -442,6 +444,8 @@ impl RetainedComponent for FilesPane {
 /// State of the Files pane, shared with the phone presentation.
 #[derive(Default)]
 pub struct TreeView {
+	#[cfg(desktop)]
+	repositories: repositories::State,
 	/// The mounted pane. Its component owns its slots.
 	pub root:     NodeId,
 	/// The zoom the rows were last filled at (0 before the first fill).
@@ -952,6 +956,8 @@ pub fn sync(app: &mut Tern) {
 	if open {
 		// First: the root it follows decides whether the pane shows.
 		filetree::follow(&mut app.session);
+		#[cfg(desktop)]
+		repositories::follow(app);
 	}
 	drag::sync_meta(app);
 	let shows = open && !unreadable(app);

@@ -3285,6 +3285,46 @@ vi = "{count, plural, other {{count} tệp}}"
 zh-Hans = "{count, plural, other {{count} 个文件}}"
 zh-Hant = "{count, plural, other {{count} 個檔案}}"
 
+[git.checkouts.title]
+en = "Git repositories"
+zh-Hans = "Git 仓库"
+zh-Hant = "Git 儲存庫"
+
+[git.checkouts.scan]
+en = "Find Git repositories"
+zh-Hans = "查找 Git 仓库"
+zh-Hant = "尋找 Git 儲存庫"
+
+[git.checkouts.scanning]
+en = "Finding Git repositories…"
+zh-Hans = "正在查找 Git 仓库…"
+zh-Hant = "正在尋找 Git 儲存庫…"
+
+[git.checkouts.empty]
+en = "No Git repositories found"
+zh-Hans = "未找到 Git 仓库"
+zh-Hant = "找不到 Git 儲存庫"
+
+[git.checkouts.incomplete]
+en = "Some folders could not be checked"
+zh-Hans = "部分目录未完成检查"
+zh-Hant = "部分目錄未完成檢查"
+
+[git.checkouts.new]
+en = "New repositories"
+zh-Hans = "新发现的仓库"
+zh-Hant = "新發現的儲存庫"
+
+[git.checkouts.accept]
+en = "Include new repositories"
+zh-Hans = "纳入新发现的仓库"
+zh-Hant = "納入新發現的儲存庫"
+
+[git.checkouts.unavailable]
+en = "Status unavailable"
+zh-Hans = "状态不可用"
+zh-Hant = "狀態無法取得"
+
 [git.changes_mod.working_tree]
 en = "Working tree"
 ar = "شجرة العمل"
