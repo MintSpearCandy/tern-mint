@@ -1,9 +1,12 @@
 #Requires -Version 5.1
 # Exercise real Windows session daemons, never the user's default profile.
 [CmdletBinding()]
-param([string] $Executable = (Join-Path $PSScriptRoot '../../target/debug/tern.exe'))
+param([string] $Executable)
 
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('Executable')) {
+    $Executable = Join-Path $PSScriptRoot '../../target/debug/tern.exe'
+}
 $launcher = Join-Path $PSScriptRoot 'Start-Mint.ps1'
 $shellName = if ($PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
 $shell = Join-Path $PSHOME $shellName
