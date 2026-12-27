@@ -1,0 +1,5 @@
+size 720 460
+ready
+run "uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json --allow-run"
+expect "Preview only"
+shot fallback
