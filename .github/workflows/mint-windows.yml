@@ -33,6 +33,8 @@ jobs:
               if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Expected Windows PowerShell 5.1' }
               $profileInfo = ./tools/mint/Start-Mint.ps1 -Describe
               if ($profileInfo.Profile -ne 'default') { throw 'Cannot resolve the default profile' }
+              & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Start-Mint.ps1 -Describe | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell -File failed' }
 
          - name: Install the pinned toolchain
            run: rustup toolchain install
@@ -45,7 +47,9 @@ jobs:
 
          - name: Check isolated startup in Windows PowerShell 5.1
            shell: powershell
-           run: ./tools/mint/Test-MintProfile.ps1
+           run: |
+              & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Test-MintProfile.ps1
+              if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell startup check failed' }
 
          - name: Check isolated startup in PowerShell 7
            shell: pwsh
