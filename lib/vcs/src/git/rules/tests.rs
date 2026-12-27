@@ -47,19 +47,30 @@ fn init(root: &Path) -> TestResult {
 /// `git check-ignore -v --no-index -n` on `path`: (source, line, pattern),
 /// `None` when no pattern matches.
 fn check_ignore(root: &Path, path: &str) -> Option<(String, usize, String)> {
-	let output = Command::new("git")
+	use std::{io::Write, process::Stdio};
+
+	// A Windows drive letter and the ignore pattern can both contain ':'.
+	// Ask Git for separate NUL-delimited fields instead of parsing display text.
+	let mut child = Command::new("git")
 		.current_dir(root)
-		.args(["check-ignore", "-v", "-n", "--no-index", path])
-		.output()
+		.args(["check-ignore", "-v", "-n", "--no-index", "--stdin", "-z"])
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.spawn()
 		.expect("git runs");
+	write!(child.stdin.take().expect("stdin"), "{path}\0").expect("send path");
+	let output = child.wait_with_output().expect("git exits");
+	assert!(matches!(output.status.code(), Some(0 | 1)));
 	let out = String::from_utf8(output.stdout).expect("utf-8");
-	let (rule, _) = out.split_once('\t')?;
-	if rule == "::" {
+	let mut fields = out.split_terminator('\0');
+	let source = fields.next().expect("source");
+	let line = fields.next().expect("line");
+	let pattern = fields.next().expect("pattern");
+	assert_eq!(fields.next(), Some(path));
+	if source.is_empty() {
 		return None;
 	}
-	let (source, rest) = rule.split_once(':')?;
-	let (line, pattern) = rest.split_once(':')?;
-	Some((source.to_owned(), line.parse().ok()?, pattern.to_owned()))
+	Some((source.to_owned(), line.parse().expect("line number"), pattern.to_owned()))
 }
 
 #[test]
