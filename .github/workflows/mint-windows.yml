@@ -27,6 +27,13 @@ jobs:
            with:
               persist-credentials: false
 
+         - name: Validate the launcher in Windows PowerShell before building
+           shell: powershell
+           run: |
+              if ($PSVersionTable.PSVersion.Major -ne 5) { throw 'Expected Windows PowerShell 5.1' }
+              $profileInfo = ./tools/mint/Start-Mint.ps1 -Describe
+              if ($profileInfo.Profile -ne 'default') { throw 'Cannot resolve the default profile' }
+
          - name: Install the pinned toolchain
            run: rustup toolchain install
 
@@ -36,7 +43,12 @@ jobs:
          - name: Build the Windows x64 desktop app
            run: cargo build --locked -p tern --bin tern
 
-         - name: Check isolated startup
+         - name: Check isolated startup in Windows PowerShell 5.1
+           shell: powershell
+           run: ./tools/mint/Test-MintProfile.ps1
+
+         - name: Check isolated startup in PowerShell 7
+           shell: pwsh
            run: ./tools/mint/Test-MintProfile.ps1
 
          - name: Record the tested binary
