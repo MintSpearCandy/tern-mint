@@ -413,13 +413,10 @@ impl Args {
 		if args.has("--direct")
 			&& (args.value("--direct").is_some() || args.command.first().is_none_or(String::is_empty))
 		{
-			return Err(
-				stencil_i18n::tr!(
-					"daemon.cli.takes_value",
-					arg = stencil_i18n::Arg::display(&"--direct -- PROGRAM")
-				)
-				.into_owned(),
-			);
+			return Err(stencil_i18n::tr!(
+				"daemon.cli.takes_value",
+				arg = stencil_i18n::Arg::display(&"--direct -- PROGRAM")
+			));
 		}
 		Ok(args)
 	}
