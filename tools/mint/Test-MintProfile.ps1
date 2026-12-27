@@ -1,10 +1,12 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 # Exercise real Windows session daemons, never the user's default profile.
 [CmdletBinding()]
 param([string] $Executable = (Join-Path $PSScriptRoot '../../target/debug/tern.exe'))
 
 $ErrorActionPreference = 'Stop'
 $launcher = Join-Path $PSScriptRoot 'Start-Mint.ps1'
+$shellName = if ($PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
+$shell = Join-Path $PSHOME $shellName
 $beforeConfig = $env:TERN_CONFIG_DIR
 $beforeSocket = $env:TERN_DAEMON_SOCKET
 $run = [guid]::NewGuid().ToString('N')
@@ -24,14 +26,15 @@ function Get-MintSessions([int] $Index) {
 
 function Test-MintRouting([string] $Name) {
     # Simulate a parent pane in a separate shell so the caller's environment stays intact.
-    & "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -Command {
-        param($launcher, $name)
+    & $shell -NoProfile -NonInteractive -OutputFormat Text -Command {
+        param($launcher, $name, $shell)
         $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
         $hints = 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY',
                  'TERN_WINDOW_SOCKET', 'TERN_WINDOW_PANE'
         foreach ($key in $hints) { [Environment]::SetEnvironmentVariable($key, 'sentinel') }
         $probe = @('-NoProfile', '-NonInteractive', '-Command', 'Get-ChildItem Env:TERN_* -Name')
-        $output = & $launcher -Profile $name -Executable "$PSHOME/pwsh.exe" -TernArgs $probe -Capture
+        $output = & $launcher -Profile $name -Executable $shell -TernArgs $probe -Capture
         $keys = $output -split '\r?\n'
         if ('TERN_DAEMON_SOCKET' -notin $keys -or 'TERN_CONFIG_DIR' -notin $keys) {
             throw 'Missing profile environment.'
@@ -39,8 +42,25 @@ function Test-MintRouting([string] $Name) {
         foreach ($key in $hints) {
             if ($key -in $keys) { throw "Child inherited $key from the parent pane." }
         }
-    } -Args $launcher, $Name
+    } -Args $launcher, $Name, $shell
     if ($LASTEXITCODE -ne 0) { throw 'Profile routing test failed.' }
+}
+
+function Test-MintArguments($Desc) {
+    # Inspect the actual child argv, including the path to a script with spaces.
+    $probe = Join-Path $Desc.Config 'probe arguments.ps1'
+    Set-Content -LiteralPath $probe -Encoding Ascii -Value @'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+ConvertTo-Json -Compress -InputObject ([Environment]::GetCommandLineArgs())
+'@
+    $values = @('plain', '', 'C:\path with spaces\', 'one"two', 'a\\"b', 'x y\\', ('dir ' + [char]0x4e2d + [char]0x6587))
+    $arguments = @('-NoProfile', '-NonInteractive', '-File', $probe) + $values
+    $output = & $launcher -Profile $Desc.Profile -Executable $shell -TernArgs $arguments -Capture
+    $received = $output | ConvertFrom-Json
+    if ($received.Count -ne $arguments.Count + 1) { throw 'Wrong child argument count.' }
+    for ($i = 0; $i -lt $arguments.Count; $i++) {
+        if ($received[$i + 1] -cne $arguments[$i]) { throw "Child argument $i was changed." }
+    }
 }
 
 try {
@@ -53,7 +73,10 @@ try {
             throw 'Expected unused, isolated test paths.'
         }
         $profiles += $desc
-        if ($suffix -eq 'a') { Test-MintRouting $name }
+        if ($suffix -eq 'a') {
+            Test-MintRouting $name
+            Test-MintArguments $desc
+        }
         $child = & $launcher -Executable $Executable -Profile $name -TernArgs @('daemon') -PassThru
         $processes += $child
         $index = $profiles.Count - 1
@@ -94,7 +117,7 @@ try {
             throw 'No state file in the expected profile.'
         }
     }
-    Write-Output "PASS: child routing, two isolated profiles, sessions and state files ($($profiles[0].Level))"
+    Write-Output "PASS: arguments, child routing, two isolated profiles, sessions and state files (PowerShell $($PSVersionTable.PSVersion), $($profiles[0].Level))"
 } finally {
     for ($i = 0; $i -lt $profiles.Count; $i++) {
         $process = if ($i -lt $processes.Count) { $processes[$i] }
