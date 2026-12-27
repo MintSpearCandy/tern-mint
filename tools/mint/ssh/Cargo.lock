@@ -748,8 +748,10 @@ dependencies = [
  "russh-sftp",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
