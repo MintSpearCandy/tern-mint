@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "title": "Inspect a file",
+  "fields": [
+    {"id": "file", "label": "File", "choices": ["example.json", "count_lines.py"]}
+  ],
+  "actions": [
+    {"label": "Git object ID", "command": "git", "args": ["hash-object", "--no-filters", "--", "$form.file"]},
+    {"label": "Count lines", "python": "count_lines.py", "args": ["$form.file"]}
+  ]
+}

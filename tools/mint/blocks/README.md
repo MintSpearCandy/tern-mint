@@ -1,0 +1,62 @@
+# Local tools in a Tern pane
+
+From a Tern terminal, change to `tools/mint/blocks`. Use an installed uv,
+Python 3.11+ and Git. The host uses the checkout's Python SDK. No plugin
+installation or device is required.
+
+```powershell
+uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json
+```
+
+This opens a preview. Review the definition, local programs, scripts and
+working directory first. To enable the Run button for this invocation, use
+
+```powershell
+uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json --allow-run
+```
+
+Choose a file and an action to see the resolved argument list. Click **Run**
+to calculate the Git object ID without writing an object, or count lines in a
+separate Python process. Changing a choice clears the previous result. **Cancel**
+ends the current child. **Close**, Escape or Q exits the tool.
+
+On Windows, Tern needs the matching `conpty.dll` and `OpenConsole.exe` beside
+`tern.exe` to pass Surface messages. The inbox console host can drop them.
+If TSP is unavailable, the tool prints the first command preview and exits
+without running any action, even with `--allow-run`.
+
+## Define a tool
+
+Start from [example.json](example.json). Pass exactly one definition, either
+`--project PATH` for a project's file or `--global PATH` for a personal file.
+The heading shows the selected scope and source. Files are selected explicitly,
+without scanning a checkout, combining scopes or inferring trust from a name.
+The JSON file's parent folder is the working directory.
+
+- Use `version` 1 and a `title`. Each field has a unique lowercase `id`, a
+  `label` and a list of `choices`. The first value is initially selected.
+- Give each action a `label`, an `args` array, and either a fixed `command`
+  name on PATH or a relative `python` file under the definition directory.
+  The Python action uses this host's interpreter in isolated mode. Reopen the
+  tool after editing a script. The host checks its digest again before launch.
+- Each argument is literal or one whole `$form.id` reference. A selected value
+  stays one argument. There is no shell interpolation, automatic execution or
+  retry. The selected program can itself interpret code or options.
+- Run only trusted local definitions and commands. They have your account's
+  permissions and inherit the environment. Avoid credentials in arguments
+  or output. This tool provides no sandbox. Run single-process, short-lived
+  actions only. Cancellation and the 15-second timeout cover the direct child.
+  Combined output goes to a temporary file. The view shows the first 8 KiB
+  decoded as UTF-8. Avoid programs with unbounded output or background jobs.
+
+## Check the example from a checkout
+
+```powershell
+uv run --offline --no-project python -B -X utf8 ./test_mint_block.py
+../../../target/debug/tern.exe shot exercise.txt --out ../../../target/tool-check --theme both
+```
+
+The interaction scenario runs the two real actions and checks the second
+result after changing the file. To check the plain preview on Windows,
+run `fallback.txt` in place of `exercise.txt` with a development executable
+without the ConPTY pair and with no other ConPTY directory on PATH.

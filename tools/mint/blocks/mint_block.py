@@ -1,0 +1,293 @@
+"""Open one explicitly selected local tool in a Tern program pane."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+# Use the same SDK revision as this checkout without installing an environment.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sdk/python/src"))
+import tern_sdk
+from tern_sdk import ui
+
+LIMIT = 8192
+
+
+@contextmanager
+def console_utf8():
+    """ConPTY receives UTF-8 bytes from the SDK. Restore the original output code page."""
+    if sys.platform != "win32" or not (os.isatty(0) and os.isatty(1)):
+        yield
+        return
+    import ctypes
+
+    win = ctypes.WinDLL("kernel32", use_last_error=True)
+    original = win.GetConsoleOutputCP()
+    if not original or not win.SetConsoleOutputCP(65001):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        win.SetConsoleOutputCP(original)
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate field {key}")
+        result[key] = value
+    return result
+
+
+def text(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 256 or not value.isprintable():
+        raise ValueError("Expected 1 to 256 printable characters")
+    return value
+
+
+def entries(value, limit, minimum=1):
+    if not isinstance(value, list) or not minimum <= len(value) <= limit:
+        raise ValueError(f"Expected a list of {minimum} to {limit} entries")
+    return value
+
+
+def keys(obj, expected):
+    if not isinstance(obj, dict) or set(obj) != set(expected):
+        raise ValueError(f"Expected fields {', '.join(expected)}")
+
+
+def program(action, directory):
+    if "python" in action:
+        keys(action, ("label", "python", "args"))
+        name = Path(text(action["python"]))
+        path = (directory / name).resolve(strict=True)
+        if name.anchor or not path.is_relative_to(directory) or not path.is_file() or path.suffix != ".py":
+            raise ValueError("Choose a local Python file under the definition directory")
+        return [sys.executable, "-I", "-B", "-X", "utf8", str(path)]
+    keys(action, ("label", "command", "args"))
+    name = text(action["command"])
+    if not re.fullmatch(r"[\w.-]+", name):
+        raise ValueError("Choose a fixed program name on PATH")
+    # Pin the resolved executable shown in the preview. Never launch .cmd or .bat.
+    found = shutil.which(name)
+    if not found or (os.name == "nt" and Path(found).suffix.lower() != ".exe"):
+        raise ValueError(f"Executable unavailable: {name}")
+    return [str(Path(found).resolve(strict=True))]
+
+
+def script_digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+class Panel:
+    def __init__(self, path: Path, scope: str, allow_run: bool):
+        self.path = path.resolve(strict=True)
+        self.scope = scope
+        self.allow_run = allow_run
+        with self.path.open("rb") as source:
+            data = source.read(65537)
+        if len(data) > 65536:
+            raise ValueError("Definition exceeds 64 KiB")
+        spec = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
+        keys(spec, ("version", "title", "fields", "actions"))
+        if type(spec["version"]) is not int or spec["version"] != 1:
+            raise ValueError("Unsupported tool version")
+        self.title = text(spec["title"])
+        self.fields = entries(spec["fields"], 6, 0)
+        self.values = {}
+        for field in self.fields:
+            keys(field, ("id", "label", "choices"))
+            name = text(field["id"])
+            text(field["label"])
+            if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in self.values:
+                raise ValueError(f"Invalid or duplicate identifier {name}")
+            choices = [text(v) for v in entries(field["choices"], 12)]
+            if len(set(choices)) != len(choices):
+                raise ValueError(f"Duplicate choices for {name}")
+            self.values[name] = choices[0]
+        self.actions = []
+        self.scripts = {}
+        for action in entries(spec["actions"], 6):
+            prefix = program(action, self.path.parent)
+            if "python" in action:
+                self.scripts[len(self.actions)] = script_digest(prefix[-1])
+            args = [text(v) for v in entries(action["args"], 32, 0)]
+            for arg in args:
+                if arg.startswith("$form.") and arg[6:] not in self.values:
+                    raise ValueError(f"Unknown parameter {arg}")
+            self.actions.append((text(action["label"]), prefix, args))
+        self.index = 0
+        self.status = ""
+        self.output = ""
+        self.process = None
+
+    def argv(self):
+        _, prefix, args = self.actions[self.index]
+        return prefix + [self.values[a[6:]] if a.startswith("$form.") else a for a in args]
+
+    def preview(self):
+        return subprocess.list2cmdline(self.argv()) if os.name == "nt" else shlex.join(self.argv())
+
+    def dispatch(self, event):
+        if self.process:
+            if event == "cancel":
+                self.finish("Cancelled")
+            return
+        if event == "run":
+            if self.allow_run:
+                self._start()
+            return
+        for i, field in enumerate(self.fields):
+            for j, value in enumerate(field["choices"]):
+                if event == f"pick-{i}-{j}":
+                    self.values[field["id"]] = value
+                    self.status = self.output = ""
+                    return
+        for i in range(len(self.actions)):
+            if event == f"action-{i}":
+                self.index = i
+                self.status = self.output = ""
+                return
+
+    def _start(self):
+        # Separate child output from the PTY. Only the SDK may write Surface frames.
+        self.output = ""
+        self.sink = None
+        try:
+            if self.index in self.scripts:
+                path = self.actions[self.index][1][-1]
+                if script_digest(path) != self.scripts[self.index]:
+                    self.status = "Script changed. Review the file and reopen the tool."
+                    return
+            self.sink = tempfile.TemporaryFile()
+            self.process = subprocess.Popen(
+                self.argv(), cwd=self.path.parent, stdin=subprocess.DEVNULL,
+                stdout=self.sink, stderr=subprocess.STDOUT, shell=False,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except OSError as error:
+            if self.sink:
+                self.sink.close()
+            self.status = f"Could not start: {error}"
+            return
+        self.status = "Running"
+        self.deadline = time.monotonic() + 15
+
+    def poll(self):
+        if not self.process:
+            return False
+        if self.process.poll() is not None:
+            self.finish()
+        elif time.monotonic() >= self.deadline:
+            self.finish("Timed out")
+        else:
+            return False
+        return True
+
+    def finish(self, stop=None):
+        if not self.process:
+            return
+        if stop and self.process.poll() is None:
+            self.process.kill()
+        code = self.process.wait()
+        self.process = None
+        self.status = stop or ("Completed" if code == 0 else f"Exited with code {code}")
+        with self.sink as sink:
+            sink.seek(0)
+            data = sink.read(LIMIT + 1)
+        result = data[:LIMIT].decode("utf-8", "replace")
+        self.output = "".join(c for c in result if c.isprintable() or c in "\n\t").strip()
+        if len(data) > LIMIT:
+            self.output += "\n[Output clipped]"
+
+    def view(self):
+        busy = self.process is not None
+        main = [
+            ui.text([ui.span(f"{self.scope} · {self.path.name}", "title")], key="title"),
+            ui.text([ui.span(str(self.path.parent), "muted")], key="source"),
+        ]
+
+        def button(label, event, **props):
+            return ui.button(label, key=event, role="mint." + event, actions={"click": event}, **props)
+
+        for i, field in enumerate(self.fields):
+            controls = [
+                button(v, f"pick-{i}-{j}", on=v == self.values[field["id"]], disabled=busy)
+                for j, v in enumerate(field["choices"])
+            ]
+            main.append(ui.field(ui.row(*controls, wrap=True, gap="sm", key="values"),
+                                 label=field["label"], key=field["id"] + "-field"))
+        options = [
+            button(label, f"action-{i}", on=i == self.index, disabled=busy)
+            for i, (label, _, _) in enumerate(self.actions)
+        ]
+        main.append(ui.field(ui.row(*options, wrap=True, gap="sm", key="choices"), label="Action", key="actions"))
+        main.append(ui.code(self.preview(), wrap=True, key="preview"))
+        if self.status:
+            main.append(ui.text(self.status, key="status"))
+        if self.output:
+            main.append(ui.code(self.output, wrap=True, key="output"))
+        if not self.allow_run:
+            main.append(ui.text("Preview only. Review the local files before starting with --allow-run.", key="notice"))
+        primary = button("Cancel", "cancel") if busy else button(
+            "Run", "run", variant="primary", disabled=not self.allow_run
+        )
+        return {"main": main, "dock": [ui.row(primary, button("Close", "close"), gap="sm", key="controls")]}
+
+
+def show(panel):
+    session = tern_sdk.connect(app="mint-tools")
+    if session is None:
+        print(f"{panel.scope} · {panel.path}\nPreview only\n{panel.preview()}")
+        return
+    with session, session.open("tool", mode="screen", title=panel.title, font="sans", keep=False) as surface:
+        surface.render(panel.view())
+        try:
+            while not surface.closed:
+                item = session.poll(0.1 if panel.process else None)
+                if surface.closed or (item is None and not panel.process):
+                    break
+                if isinstance(item, tern_sdk.Key) and item.name in ("q", "escape"):
+                    break
+                changed = False
+                if isinstance(item, tern_sdk.ActionEvent) and item.sf == surface.id:
+                    if item.act == "close":
+                        break
+                    panel.dispatch(item.act)
+                    changed = True
+                if panel.poll() or changed:
+                    surface.render(panel.view())
+        finally:
+            panel.finish("Cancelled")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--global", dest="personal", type=Path)
+    source.add_argument("--project", type=Path)
+    parser.add_argument("--allow-run", action="store_true", help="enable Run for trusted local files")
+    options = parser.parse_args()
+    try:
+        panel = Panel(options.project or options.personal, "Project" if options.project else "Global", options.allow_run)
+    except (OSError, ValueError, RecursionError) as error:
+        parser.error(str(error))
+    with console_utf8():
+        show(panel)
+
+
+if __name__ == "__main__":
+    main()

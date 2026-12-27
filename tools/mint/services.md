@@ -1,0 +1,73 @@
+# Local development services on Windows
+
+Run `Manage-MintService.ps1` with Windows PowerShell 5.1 or PowerShell 7.
+Choose a trusted UTF-8 JSON file explicitly. For a local Bun installation, save this example beside an existing
+`app` directory containing your own `server.js` HTTP server.
+
+```json
+{
+  "name": "preview",
+  "program": "bun.exe",
+  "args": ["server.js", "--port", "8765", "--host", "127.0.0.1"],
+  "cwd": "./app",
+  "port": 8765,
+  "log": "preview"
+}
+```
+
+Use an absolute local executable path or an `.exe` filename on PATH. Relative
+working directories resolve from the JSON file. Provide a string array for
+`args` (empty is fine). Service names and log prefixes start with an ASCII
+letter and accept letters, digits, underscores and hyphens up to 63 characters.
+The optional TCP port observes the service's own configuration. Set the actual
+bind address and port through the service arguments.
+
+```powershell
+$options = @{ Service = './preview.json'; Profile = 'dev' }
+./tools/mint/Manage-MintService.ps1 @options -Action Start
+./tools/mint/Manage-MintService.ps1 @options -Action Status
+./tools/mint/Manage-MintService.ps1 @options -Action Logs -Tail 30
+./tools/mint/Manage-MintService.ps1 @options -Action Restart
+./tools/mint/Manage-MintService.ps1 @options -Action Stop
+```
+
+Each service name belongs to one file per profile. Keep its path and name
+stable. Status shows the launch snapshot while a service runs. Restart reads
+the current file, stops the original instance and launches a new one.
+The worker and service use the selected profile's configuration directory
+and daemon pipe even when invoked from another Tern pane. The launcher
+clears inherited window and pane routing for those processes only.
+`Running` indicates a live process. `Listening` indicates its PID owns the TCP
+listener. A listener owned by a child or a different process shows as
+`Occupied`. Application readiness requires a separate application check.
+
+One hidden Windows PowerShell worker owns each running service's Windows job.
+Stop terminates the job's process tree immediately. Use this for foreground
+development servers that tolerate forced shutdown. The service remains
+independent of the Mint window. Start it manually after a reboot.
+A stale identity blocks operations on a still-live instance.
+
+If a checkout switch removed the definition or an edit made it unreadable,
+use the original service name and explicit profile at the original elevation
+level. This reads the saved run without loading or executing the definition.
+Inspect its process, working directory and port before stopping it.
+
+```powershell
+$saved = @{ Name = 'preview'; Profile = 'dev' }
+./tools/mint/Manage-MintService.ps1 @saved -Action Status
+./tools/mint/Manage-MintService.ps1 @saved -Action Logs -Tail 30
+./tools/mint/Manage-MintService.ps1 @saved -Action Stop
+```
+
+Only Status, Logs and Stop accept `-Name`. Start and Restart require the
+trusted definition at its original path. Keep the saved service directory
+intact until the worker has stopped.
+
+The profile's `services` directory holds per-run argument snapshots and
+separate stdout and stderr logs. `Logs` reads the latest run as UTF-8.
+Retain or remove old run directories as appropriate. There is no automatic
+rotation. Keep secrets out of arguments and log output.
+
+Run `./tools/mint/Test-MintService.ps1` for an isolated loopback test covering
+profile routing, process and port ownership, restart, log retention, recovery
+without a definition and descendant cleanup.

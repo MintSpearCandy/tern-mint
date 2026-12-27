@@ -1,0 +1,71 @@
+# Local projects on Windows
+
+Use Windows PowerShell 5.1 or PowerShell 7. Keep a UTF-8 JSON file in a trusted
+location of your choice. The launcher reads only the file passed to `-Project`.
+A relative root is resolved from that file. For example, save `demo.json`
+beside an existing `demo` directory.
+
+```json
+{
+  "root": "./demo",
+  "session": "demo-dev",
+  "tasks": [
+    { "name": "status", "program": "git.exe", "args": ["status", "--short"] }
+  ]
+}
+```
+
+Use a local drive directory and a session name starting with an ASCII letter.
+Session and task names accept letters, digits, dots, hyphens and underscores,
+up to 63 characters. Task names must be unique ignoring case. Both `tasks`
+and the string array `args` are optional. Use an absolute path to a local
+`.exe` or its filename on PATH. Review programs and arguments before running
+a task. An explicitly selected shell can execute arbitrary commands. Keep
+secrets out of task arguments, which can appear in process or session data.
+
+From the checkout root, preview the project and selected task without
+connecting to Mint.
+
+```powershell
+./tools/mint/Open-MintProject.ps1 -Project ./demo.json -Profile dev -Task status -Describe
+```
+
+Open Mint once with `./tools/mint/Start-Mint.ps1 -Profile dev` if the profile
+is offline. Run these commands separately. The first opens the session or
+focuses its original terminal. Only the second launches a task.
+
+```powershell
+./tools/mint/Open-MintProject.ps1 -Project ./demo.json -Profile dev
+./tools/mint/Open-MintProject.ps1 -Project ./demo.json -Profile dev -Task status
+```
+
+The launcher uses the profile's default window and starts no daemon. Both
+scripts accept `-Executable` for another Tern build. The default is
+`target/debug/tern.exe`. The profile defaults to `default`.
+
+Mint records the project file, root, session and original block IDs under
+`projects` in that profile. An unmanaged or ambiguous session name, a changed
+binding, or a missing original terminal stops the operation. Return the
+original terminal to the project root if you changed directories. Choose a
+different session name to work in another session for the same project.
+
+Each explicit task starts a fresh tab at the root. The result's `BlockId`
+identifies the new block. Inspect that tab for output and exit status.
+The result confirms dispatch only. The tab stays open after exit.
+
+Run `./tools/mint/Test-MintProject.ps1` (optionally with `-Executable`) to
+exercise preview, reuse, collisions and task dispatch in a disposable profile.
+
+### Use an existing WSL distribution
+
+Name the local distribution explicitly. With a shared checkout on a
+Windows drive, wsl.exe starts this task in the corresponding mounted
+project directory. Use a trusted script from the same working copy.
+
+~~~json
+{"name":"linux","program":"wsl.exe","args":["-d","Ubuntu","--exec","/usr/bin/python3","-I","-B","check.py"]}
+~~~
+
+An optional regression uses temporary sources and does not install any
+Linux packages. Run `./tools/mint/Test-MintProject.ps1 -WslDistribution Ubuntu`
+on a machine with that distribution, Windows drive mounts and Python 3.
