@@ -178,6 +178,15 @@ function Stop-LocalService($Record) {
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Service did not stop in time.' }
         Start-Sleep -Milliseconds 100
     }
+    # Windows can still report a listener briefly after both PIDs exit.
+    # Only wait after stopping our own Job. A different owner must still
+    # block the next Start, and must never be terminated by this controller.
+    if ($Record.Port) {
+        $release = [DateTime]::UtcNow.AddSeconds(3)
+        while ((Test-PortOccupied $Record.Port) -and [DateTime]::UtcNow -lt $release) {
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 $profilesRoot = Split-Path -Parent $profileInfo.Config
