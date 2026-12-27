@@ -19,6 +19,8 @@ defaults:
 
 jobs:
    check:
+      # Mint has its own Windows gate. Keep upstream's matrix for other forks.
+      if: github.repository != 'MintSpearCandy/tern-mint'
       name: ${{ matrix.name }}
       runs-on: ${{ matrix.os }}
       timeout-minutes: ${{ matrix.minutes }}
