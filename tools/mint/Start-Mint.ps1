@@ -1,4 +1,4 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 <#
 .SYNOPSIS
 Launch the Windows development build with Mint-specific settings and a separate daemon.
@@ -17,7 +17,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $IsWindows) { throw 'This launcher requires Windows.' }
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'This launcher requires Windows.'
+}
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -35,25 +37,38 @@ if ($Describe) {
     return [pscustomobject]@{ Profile = $name; Level = $level; Config = $config; Socket = $socket }
 }
 
+if ($Capture -and -not $TernArgs.Count) { throw 'Capture requires a CLI command.' }
+if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
+    throw "Cannot find $Executable. Build from the checkout root with: cargo build --locked -p tern --bin tern"
+}
 $binary = Get-Item -LiteralPath $Executable -ErrorAction Stop
-if ($binary.PSIsContainer) { throw 'Expected a Tern executable.' }
 $null = [IO.Directory]::CreateDirectory($config)
 $info = [Diagnostics.ProcessStartInfo]::new($binary.FullName)
 $info.UseShellExecute = $false
 $info.WorkingDirectory = $PWD.ProviderPath
-$info.Environment['TERN_CONFIG_DIR'] = $config
-$info.Environment['TERN_DAEMON_SOCKET'] = $socket
+$info.EnvironmentVariables['TERN_CONFIG_DIR'] = $config
+$info.EnvironmentVariables['TERN_DAEMON_SOCKET'] = $socket
 # A command launched from a Tern pane must not inherit its routing hints.
 # Direct window sockets take precedence over the daemon for file and database opens.
 foreach ($key in 'TERN_PANE', 'TERN_PANE_SOCKET', 'TERN_WINDOW_KEY', 'TERN_IDENTITY',
                  'TERN_WINDOW_SOCKET', 'TERN_WINDOW_PANE') {
-    $null = $info.Environment.Remove($key)
+    $null = $info.EnvironmentVariables.Remove($key)
 }
-foreach ($arg in $TernArgs) { $info.ArgumentList.Add($arg) }
+if ($info.PSObject.Properties['ArgumentList']) {
+    foreach ($arg in $TernArgs) { $info.ArgumentList.Add($arg) }
+} else {
+    # .NET Framework has only a command line string. Quote each Windows
+    # argument, doubling backslashes before embedded and closing quotes.
+    $quoted = foreach ($arg in $TernArgs) {
+        '"' + ($arg -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+    }
+    $info.Arguments = $quoted -join ' '
+}
 if ($Capture) {
-    if (-not $TernArgs.Count) { throw 'Capture requires a CLI command.' }
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $info.StandardErrorEncoding = [Text.Encoding]::UTF8
     $info.CreateNoWindow = $true
 }
 $child = [Diagnostics.Process]::Start($info)
