@@ -42,6 +42,12 @@ jobs:
          - name: Record the tested binary
            run: |
               git rev-parse HEAD
+              git rev-parse 'HEAD^{tree}'
               rustc -Vv
+              cargo -V
               Get-FileHash target/debug/tern.exe -Algorithm SHA256
-              git diff --exit-code
+              $changes = git status --porcelain --untracked-files=all
+              if ($LASTEXITCODE -ne 0 -or $changes) {
+                 $changes
+                 throw 'The build must leave the checkout clean.'
+              }
