@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Terminal retention** on Windows lets you keep a live terminal outside its original session and move it to another with `Manage-MintTerminal.ps1`.
 - **Git repositories**: open a local folder in Files, then use More › Git repositories to see branches and changes and open a nested checkout in a Git block
 
 ## 1.0.4
