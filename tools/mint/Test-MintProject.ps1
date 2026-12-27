@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # Exercise live CLI routing with a fresh, disposable daemon and project.
 [CmdletBinding()]
-param([string] $Executable)
+param([string] $Executable, [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string] $WslDistribution)
 $ErrorActionPreference = 'Stop'
 $launcher = Join-Path $PSScriptRoot 'Start-Mint.ps1'
 $open = Join-Path $PSScriptRoot 'Open-MintProject.ps1'
@@ -114,6 +114,26 @@ $words = [Environment]::GetCommandLineArgs()
     $session = Get-Sessions
     if ($session.tabs.Count -ne 2 -or $reopened.BlockId -ne $first.BlockId -or
         !$session.tabs[0].shown) { throw 'Reopening did not focus the original terminal.' }
+    if ($WslDistribution) {
+        # Read the shared working copy in an existing distribution. No Linux install.
+        $module = Join-Path $root 'Components/Example'
+        $null = New-Item -ItemType Directory -Path $module
+        'from pathlib import Path
+source = Path("Components/Example/draft.py").read_bytes()
+compile(source, "draft.py", "exec")
+assert source.strip() == b"answer = 42"
+print("MINT-WSL-OK")' | Set-Content -LiteralPath (Join-Path $root 'check.py') -Encoding ASCII
+        'answer = 42' | Set-Content -LiteralPath (Join-Path $module 'draft.py') -Encoding ASCII
+        $spec.tasks += @{name='linux'; program=(Join-Path $env:SystemRoot 'System32/wsl.exe')
+            args=@('-d', $WslDistribution, '--exec', '/usr/bin/python3','-I','-B','check.py')}
+        Save-Project
+        $linux = & $open @options -Project $project -Task linux
+        if ($linux.SessionId -ne $first.SessionId) { throw 'Wrong WSL task session.' }
+        $null = Invoke-TestCli @('wait', $linux.BlockId, '--until', 'exit', '--timeout', '15')
+        $output = Invoke-TestCli @('capture', $linux.BlockId, '--scrollback')
+        if ($output -notmatch 'MINT-WSL-OK') { throw "WSL did not compile the shared source. $output" }
+        "PASS: WSL project task read and compiled an uncommitted file from a nested component."
+    }
     $null = Invoke-TestCli @('new', 'session', 'unmanaged', '--cwd', $root)
     $spec.session = 'Unmanaged'
     Save-Project

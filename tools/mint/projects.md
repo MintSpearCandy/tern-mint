@@ -55,3 +55,17 @@ The result confirms dispatch only. The tab stays open after exit.
 
 Run `./tools/mint/Test-MintProject.ps1` (optionally with `-Executable`) to
 exercise preview, reuse, collisions and task dispatch in a disposable profile.
+
+### Use an existing WSL distribution
+
+Name the local distribution explicitly. With a shared checkout on a
+Windows drive, wsl.exe starts this task in the corresponding mounted
+project directory. Use a trusted script from the same working copy.
+
+~~~json
+{"name":"linux","program":"wsl.exe","args":["-d","Ubuntu","--exec","/usr/bin/python3","-I","-B","check.py"]}
+~~~
+
+An optional regression uses temporary sources and does not install any
+Linux packages. Run `./tools/mint/Test-MintProject.ps1 -WslDistribution Ubuntu`
+on a machine with that distribution, Windows drive mounts and Python 3.
