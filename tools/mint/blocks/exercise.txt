@@ -1,0 +1,15 @@
+size 720 460
+ready
+run "uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json --allow-run"
+expect-node "[data-role='mint.run']"
+shot preview
+click "[data-role='mint.run']"
+plugins expect "Completed"
+shot object
+click "[data-role='mint.pick-0-1']"
+click "[data-role='mint.action-1']"
+plugins expect "Count lines"
+click "[data-role='mint.run']"
+plugins expect "lines from count_lines.py"
+shot script
+click "[data-role='mint.close']"
