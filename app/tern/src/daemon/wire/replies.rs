@@ -6,6 +6,13 @@ use super::*;
 /// timings as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
+	/// The next bounded page of PTY output.
+	Observed {
+		/// The request.
+		id:   u64,
+		/// The page and its replay boundary.
+		page: Observation,
+	},
 	/// The answer to [`Request::Hello`]: ids from `ids` on are the window's
 	/// to allocate; `layout` is the last structure a window of its key
 	/// ([`Request::Hello`]'s `window`) sent; a [`Reply::Snapshot`] follows
