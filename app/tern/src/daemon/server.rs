@@ -1536,6 +1536,14 @@ impl Daemon {
 			} else {
 				timeout
 			};
+			// A helper completion isn't a PTY event. Wake briefly only
+			// while a reviewed script waits for its one outstanding receipt.
+			#[cfg(windows)]
+			let timeout = if self.leases.awaiting_receipts() {
+				timeout.min(16)
+			} else {
+				timeout
+			};
 			if !self.wait(&wakeup, timeout) {
 				return End::Failed;
 			}
@@ -1586,6 +1594,8 @@ impl Daemon {
 				self.scan_idle();
 				scanned = Instant::now();
 			}
+			#[cfg(windows)]
+			self.poll_script_links(followed.elapsed() >= FOLLOW_EVERY);
 			if followed.elapsed() >= FOLLOW_EVERY {
 				self.follow_dirs();
 				#[cfg(windows)]
@@ -2967,6 +2977,7 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
+			Request::RawObserve { id, pane } => self.observe_raw(from, id, pane),
 			Request::Broadcast { token, action } => self.copy_input(from, token, action),
 			Request::InputLease { id, action } => self.input_lease(from, id, action),
 			Request::Observe { id, pane, start, replay, sink } => {
@@ -4354,7 +4365,11 @@ impl Daemon {
 		env.extend_from_slice(extra_env);
 		self.filter_spawn(&mut program, &mut args, &mut cwd, &mut env);
 		#[cfg(windows)]
-		let sync_id = broadcast::prepare(&program, &args, &mut env);
+		let sync_id = if project_task && broadcast::pipe::helper(&program) {
+			Some(broadcast::Link::ManualOnly)
+		} else {
+			broadcast::prepare(&program, &args, &mut env).map(broadcast::Link::Channel)
+		};
 		#[cfg(windows)]
 		if project_task {
 			let plan = crate::mint_store::projects::Launch::unpack(&cwd, &spawn.args)?;
@@ -4487,6 +4502,7 @@ const fn request_kind(request: &Request) -> &'static str {
 		Request::Inspect { .. } => "inspect",
 		Request::Process { .. } => "process",
 		Request::Put { .. } => "put",
+		Request::RawObserve { .. } => "observe_raw",
 		Request::Broadcast { .. } => "broadcast",
 		Request::InputLease { .. } => "input_lease",
 		Request::Observe { .. } => "observe",

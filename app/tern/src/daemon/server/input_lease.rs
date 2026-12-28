@@ -17,10 +17,15 @@ const STALE: &str = "Script input expired or was interrupted.";
 const DENIED: &str = "Local input authority required.";
 const UNAVAILABLE: &str = "Script target unavailable or not ready for input.";
 
+#[cfg(windows)]
+use super::broadcast::pipe::{self, Peer};
+
 struct Target {
 	pane:     u64,
 	pid:      u32,
 	instance: u64,
+	#[cfg(windows)]
+	peer:     Option<Peer>,
 }
 
 struct Batch {
@@ -35,15 +40,47 @@ pub(super) struct Leases {
 	serial:  u64,
 	owners:  HashMap<u64, u64>, // pane -> connection
 	batches: HashMap<u64, Batch>,
+	// One outstanding helper submission per CLI connection. Keep its
+	// request ID even when a takeover or disconnect releases the lease.
+	#[cfg(windows)]
+	posted:  HashMap<u64, (u64, u64)>,
 }
 
 impl Default for Leases {
 	fn default() -> Self {
-		Self { serial: super::epoch(), owners: HashMap::default(), batches: HashMap::default() }
+		Self {
+			serial:                 super::epoch(),
+			owners:                 HashMap::default(),
+			batches:                HashMap::default(),
+			#[cfg(windows)]
+			posted:                 HashMap::default(),
+		}
+	}
+}
+
+#[cfg(windows)]
+impl Batch {
+	fn waiting(&self) -> bool {
+		self
+			.targets
+			.iter()
+			.any(|t| t.peer.as_ref().is_some_and(Peer::waiting))
+	}
+
+	fn connected(&mut self) -> bool {
+		self
+			.targets
+			.iter_mut()
+			.all(|t| t.peer.as_mut().is_none_or(Peer::live))
 	}
 }
 
 impl Leases {
+	#[cfg(windows)]
+	pub(super) fn awaiting_receipts(&self) -> bool {
+		!self.posted.is_empty()
+	}
+
 	pub(super) fn leave(&mut self, owner: u64) {
 		if let Some(batch) = self.batches.remove(&owner) {
 			for target in batch.targets {
@@ -152,8 +189,18 @@ impl Daemon {
 		if id == 0 && !release {
 			return;
 		}
+		#[cfg(windows)]
+		let writing = matches!(action, InputAction::Write { .. });
 		let result = self.lease_action(from, action);
 		if id != 0 {
+			#[cfg(windows)]
+			if writing
+				&& let Ok(grant) = result
+				&& self.leases.batches.get(&from).is_some_and(Batch::waiting)
+			{
+				self.leases.posted.insert(from, (id, grant));
+				return;
+			}
 			self.send(from, &match result {
 				Ok(grant) => Reply::InputLease { id, grant },
 				Err(error) => Reply::Error { id, error: error.into() },
@@ -161,7 +208,48 @@ impl Daemon {
 		}
 	}
 
+	/// Poll only outstanding work while the daemon runs. An idle terminal
+	/// needs no extra wakeups. A mismatched grant means delivery is unknown
+	/// to the client, never a definite rejection or permission to retry.
+	#[cfg(windows)]
+	pub(super) fn poll_script_links(&mut self, idle_check: bool) {
+		if !idle_check && !self.leases.awaiting_receipts() {
+			return;
+		}
+		let mut lost = Vec::new();
+		for (&owner, batch) in &mut self.leases.batches {
+			if (idle_check || batch.waiting()) && !batch.connected() {
+				lost.push((owner, batch.grant));
+			}
+		}
+		for (owner, grant) in lost {
+			self.leases.leave(owner);
+			self.send(owner, &Reply::InputLease { id: 0, grant });
+		}
+		let mut replies = Vec::new();
+		self.leases.posted.retain(|&owner, &mut (id, grant)| {
+			let accepted = match self.leases.batches.get(&owner) {
+				Some(batch) if batch.grant == grant => {
+					if batch.waiting() {
+						return true;
+					}
+					grant
+				},
+				_ => 0,
+			};
+			replies.push((owner, id, accepted));
+			false
+		});
+		for (owner, id, grant) in replies {
+			self.send(owner, &Reply::InputLease { id, grant });
+		}
+	}
+
 	pub(super) fn ready_target(&self, from: u64, pane: u64, pid: u32) -> Result<u64, &'static str> {
+		#[cfg(windows)]
+		if matches!(self.groups.launches.get(&pane), Some(super::broadcast::Link::ManualOnly)) {
+			return Err(UNAVAILABLE);
+		}
 		let p = self
 			.panes
 			.get(&pane)
@@ -182,6 +270,18 @@ impl Daemon {
 			})
 			.ok_or(UNAVAILABLE)?;
 		Ok(p.instance)
+	}
+
+	fn script_target(&self, from: u64, pane: u64, pid: u32) -> Result<u64, &'static str> {
+		let instance = self.ready_target(from, pane, pid)?;
+		#[cfg(windows)]
+		{
+			let p = &self.panes[&pane];
+			if pipe::helper(&p.program) && !wire::Broadcast::ready(&p.term) {
+				return Err(UNAVAILABLE);
+			}
+		}
+		Ok(instance)
 	}
 
 	fn lease_action(&mut self, from: u64, action: InputAction) -> Result<u64, &'static str> {
@@ -220,7 +320,28 @@ impl Daemon {
 					if targets.iter().any(|t: &Target| t.pane == pane) {
 						return Err(UNAVAILABLE);
 					}
-					targets.push(Target { pane, pid, instance: self.ready_target(from, pane, pid)? });
+					let instance = self.script_target(from, pane, pid)?;
+					// The same process can show a login prompt or reconnect
+					// without exiting. Never fall back to that process's stdin.
+					#[cfg(windows)]
+					let peer = if pipe::helper(&self.panes[&pane].program) {
+						let endpoint = self
+							.groups
+							.launches
+							.get(&pane)
+							.and_then(|l| l.channel())
+							.ok_or(UNAVAILABLE)?;
+						Some(Peer::open(endpoint, pid).ok_or(UNAVAILABLE)?)
+					} else {
+						None
+					};
+					targets.push(Target {
+						pane,
+						pid,
+						instance,
+						#[cfg(windows)]
+						peer,
+					});
 				}
 				let grant = self.leases.reserve(from, targets)?;
 				for target in &self.leases.owned(from, grant)?.targets {
@@ -246,17 +367,39 @@ impl Daemon {
 					|| !b
 						.targets
 						.iter()
-						.all(|t| self.ready_target(from, t.pane, t.pid) == Ok(t.instance))
+						.all(|t| self.script_target(from, t.pane, t.pid) == Ok(t.instance))
 					|| Instant::now() >= b.deadline
 				{
 					self.leases.leave(from);
 					return Err(STALE);
 				}
+				#[cfg(windows)]
+				if self.leases.posted.contains_key(&from) {
+					return Err(STALE);
+				}
 				let b = self.leases.batches.get_mut(&from).ok_or(STALE)?;
+				#[cfg(windows)]
+				if !b.connected() {
+					self.leases.leave(from);
+					return Err(STALE);
+				}
 				b.next += 1;
 				b.remaining -= cost;
 				if enter {
 					text.push('\r');
+				}
+				#[cfg(windows)]
+				if let Some(peer) = b
+					.targets
+					.iter_mut()
+					.find(|t| t.pane == pane)
+					.and_then(|t| t.peer.as_mut())
+				{
+					if !peer.submit(&text) {
+						self.leases.leave(from);
+						return Err(STALE);
+					}
+					return Ok(grant);
 				}
 				self.input(from, pane, text.as_bytes());
 				Ok(grant)
@@ -278,7 +421,13 @@ mod tests {
 	#[test]
 	fn input_lease_atomic_expiry_and_teardown() {
 		let mut l = Leases::default();
-		let target = |pane| Target { pane, pid: 123, instance: 1 };
+		let target = |pane| Target {
+			pane,
+			pid: 123,
+			instance: 1,
+			#[cfg(windows)]
+			peer: None,
+		};
 		let first = l.reserve(1, vec![target(7), target(8)]).unwrap();
 		assert!(l.reserve(2, vec![target(9), target(7)]).is_err());
 		assert_eq!(l.current(9), None);
@@ -344,6 +493,32 @@ mod tests {
 		}
 		for pairs in [vec![], vec![(7, 0)], vec![(7, pid), (7, pid)], vec![(7, pid), (8, pid)]] {
 			assert!(d.lease_action(1, InputAction::Claim(pairs)).is_err());
+		}
+		#[cfg(windows)]
+		{
+			let shell = d.panes[&7].program.clone();
+			use crate::daemon::server::broadcast::Link;
+			d.groups.launches.insert(7, Link::ManualOnly);
+			assert!(d.lease_action(1, claim()).is_err());
+			d.groups.launches.remove(&7);
+			for program in ["mint-device.exe", r"C:\bin\MINT-SSH.EXE"] {
+				d.panes.get_mut(&7).unwrap().program = program.to_owned();
+				assert!(d.lease_action(1, claim()).is_err());
+				d.groups
+					.launches
+					.insert(7, Link::Channel(format!("{}-missing", std::process::id())));
+				assert!(d.lease_action(1, claim()).is_err());
+				d.groups.launches.remove(&7);
+			}
+			d.panes.get_mut(&7).unwrap().program = shell;
+			// Losing a submission during takeover must complete the pending
+			// request with an unknown result, never a success or rejection.
+			let grant = d.lease_action(1, claim()).unwrap();
+			d.leases.posted.insert(1, (40, grant));
+			d.leases.end(7);
+			d.poll_script_links(false);
+			assert!(heard(&cli).contains(&Reply::InputLease { id: 40, grant: 0 }));
+			assert!(!d.leases.awaiting_receipts());
 		}
 		d.request(1, Request::InputLease { id: 41, action: claim() });
 		let grant = heard(&cli)

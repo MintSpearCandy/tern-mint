@@ -2027,6 +2027,7 @@ impl Session {
 		mut argv: Vec<String>,
 		landing: Landing,
 		title: String,
+		quick_address: Option<String>,
 	) -> bool {
 		if argv.is_empty()
 			|| self.current_host() != hosts::LOCAL
@@ -2049,7 +2050,10 @@ impl Session {
 			.and_then(|_| self.tab_limits(self.nav.active));
 		let id = self.id_on(hosts::LOCAL);
 		let cwd = self.start_dir();
-		let mint_channel = crate::mint_channel::Launch::attach(&mut argv);
+		let mut mint_channel = crate::mint_channel::Launch::attach(&mut argv);
+		if let Some(channel) = &mut mint_channel {
+			channel.quick_address = quick_address;
+		}
 		self.push_pane(Pane { title, mint_channel, ..Pane::new(id, cwd, None) });
 		let program = argv.remove(0);
 		self.start_process(id, limits, false, Some((program, argv)));

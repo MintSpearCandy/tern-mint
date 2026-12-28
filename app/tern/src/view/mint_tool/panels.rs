@@ -94,7 +94,7 @@ impl Placement {
 		};
 		if !target.matches(app)
 			|| ToolOrigin::capture(&app.session).as_ref() != Some(&origin)
-			|| !app.session.open_mint_terminal(argv, Landing::Tab, title)
+			|| !app.session.open_mint_terminal(argv, Landing::Tab, title, None)
 		{
 			return unavailable(app);
 		}

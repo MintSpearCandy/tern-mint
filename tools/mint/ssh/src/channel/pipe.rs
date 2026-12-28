@@ -153,7 +153,7 @@ impl<'a> Launch<'a> {
 		self.create("sync")
 	}
 
-	fn create(self, service: &str) -> Result<Pipe> {
+	pub(super) fn create(self, service: &str) -> Result<Pipe> {
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
 		let sddl = format!("D:P(A;;GA;;;{}){label}\0", me.sid)
@@ -170,7 +170,7 @@ impl<'a> Launch<'a> {
 		if service == "sync" {
 			options
 				.pipe_mode(tokio::net::windows::named_pipe::PipeMode::Message)
-				.in_buffer_size(4096)
+				.in_buffer_size(8192)
 				.out_buffer_size(4096);
 		}
 		let path = format!(r"\\.\pipe\tern-mint-{service}-{name}");

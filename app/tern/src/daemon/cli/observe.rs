@@ -1,6 +1,9 @@
 //! Read-only output follows one explicit local PTY, never a moving focus.
 //! Display plain text only. In particular do not send a terminal's queries
 //! or binary control strings to the terminal running this command.
+#[cfg(windows)]
+mod raw;
+
 use std::{
 	io::{self, Write},
 	process::ExitCode,
@@ -10,6 +13,22 @@ use std::{
 use super::{Args, Fail, wire::Observation};
 
 pub(super) fn run(args: &Args, block: &str) -> Result<ExitCode, Fail> {
+	if args.has("--raw") {
+		args.allow(&["--raw"])?;
+		let usage = || Fail::Usage(stencil_i18n::tr!("daemon.cli.raw_usage").into_owned());
+		if !args.has("--json")
+			|| args.value("--json").is_some()
+			|| args.value("--raw").is_some()
+			|| !args.command.is_empty()
+			|| !block.parse::<u64>().is_ok_and(|n| n > 0)
+		{
+			return Err(usage());
+		}
+		#[cfg(windows)]
+		return raw::run(args, block.parse().map_err(|_| usage())?);
+		#[cfg(not(windows))]
+		return Err(usage());
+	}
 	args.allow(&["--contains", "--replay"])?;
 	let filter = args.value("--contains");
 	let Some(pane) = block.parse::<u64>().ok().filter(|&id| {
@@ -264,6 +283,13 @@ mod tests {
 	#[test]
 	#[cfg(desktop)]
 	fn observe_old_daemon_is_rejected_before_sending_anything() {
+		#[cfg(windows)]
+		{
+			let (client, sent) =
+				crate::daemon::client::recording(crate::daemon::wire::RAW_LEVEL - 1, None);
+			assert_eq!(client.observe_raw(7).unwrap_err().kind(), io::ErrorKind::Unsupported);
+			assert!(sent.lock().is_empty());
+		}
 		let (client, sent) =
 			crate::daemon::client::recording(crate::daemon::wire::OBSERVE_LEVEL - 1, None);
 		assert_eq!(client.observe(7, true, false, 0).unwrap_err().kind(), io::ErrorKind::Unsupported);
@@ -277,6 +303,10 @@ mod tests {
 			&["observe", "5", "--contains="],
 			&["observe", "5", "--", "run"],
 			&["observe", "5", "--replay=false"],
+			&["observe", "5", "--raw"],
+			&["observe", "5", "--raw", "--json", "--replay"],
+			&["observe", "5", "--raw", "--json", "--contains=test"],
+			&["observe", "5", "--raw=true", "--json"],
 		] {
 			let a = Args::parse(args[2..].iter().map(|s| s.to_string())).unwrap();
 			assert!(matches!(run(&a, args[1]), Err(Fail::Usage(_))));
