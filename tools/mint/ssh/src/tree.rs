@@ -57,7 +57,7 @@ fn safe_name(name: &str) -> bool {
 			.all(|b| b.is_ascii_alphanumeric() || b" ._+-".contains(&b))
 }
 
-fn plain(path: &Path, directory: bool) -> Result<()> {
+pub(super) fn plain(path: &Path, directory: bool) -> Result<()> {
 	let metadata = fs::symlink_metadata(path)?;
 	#[cfg(windows)]
 	{

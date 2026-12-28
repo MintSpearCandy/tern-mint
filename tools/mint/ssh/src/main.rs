@@ -1,4 +1,5 @@
 //! Each invocation owns one transport. A catalog is private local data.
+mod browse;
 mod tree;
 
 use std::{
@@ -216,13 +217,6 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 			output.shutdown().await?;
 			println!("Uploaded {n} bytes");
 		},
-		[_, src, dst] => {
-			let mut input = sftp.open(src.as_str()).await?;
-			let mut output = tokio::fs::File::create_new(dst).await?;
-			let n = tokio::io::copy(&mut input, &mut output).await?;
-			output.sync_all().await?;
-			println!("Downloaded {n} bytes");
-		},
 		_ => return Err(Error::Message("Bad transfer arguments")),
 	}
 	sftp.close().await?;
@@ -230,7 +224,8 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 }
 
 const USAGE: &str = "mint-ssh [--expected-sha256 HEX] INVENTORY [ID (shell | run TASK | ls REMOTE \
-                     | put LOCAL REMOTE | get REMOTE LOCAL | put-tree PLAN [--apply SHA256])]";
+                     | list-json REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | \
+                     put-tree PLAN [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -285,6 +280,7 @@ async fn start() -> Result<ExitCode> {
 	enum Action<'a> {
 		Run(Option<&'a str>),
 		Transfer,
+		Browse(browse::Request<'a>),
 		Tree(tree::Batch),
 	}
 	let action = match args.as_slice() {
@@ -296,7 +292,8 @@ async fn start() -> Result<ExitCode> {
 				.as_str(),
 		)),
 		[op, _] if op == "ls" => Action::Transfer,
-		[op, _, _] if op == "put" || op == "get" => Action::Transfer,
+		[op, _, _] if op == "put" => Action::Transfer,
+		[op, ..] if op == "list-json" || op == "get" => Action::Browse(browse::parse(h, &args)?),
 		[op, plan, rest @ ..] if op == "put-tree" => {
 			let Some(batch) = tree::prepare(h, plan, rest)? else {
 				return Ok(ExitCode::SUCCESS);
@@ -306,14 +303,22 @@ async fn start() -> Result<ExitCode> {
 		_ => return Err(Error::Message(USAGE)),
 	};
 	let session = connect(h).await?;
+	let mut pending = None;
 	let code = match action {
 		Action::Run(cmd) => run(&session, cmd).await,
 		Action::Transfer => transfer(&session, &args).await,
+		Action::Browse(request) => request.fetch(&session).await.map(|reply| {
+			pending = Some(reply);
+			0
+		}),
 		Action::Tree(batch) => batch.upload(&session).await,
 	};
 	session
 		.disconnect(Disconnect::ByApplication, "", "")
 		.await?;
 	let _ = timeout(Duration::from_secs(2), session).await;
+	if let Some(reply) = pending {
+		reply.publish()?;
+	}
 	Ok(ExitCode::from(code?))
 }
