@@ -162,6 +162,9 @@ pub enum Action {
 	Run(Command),
 	/// Open the palette.
 	Palette,
+	/// Open the Mint SSH connection picker.
+	#[cfg(windows)]
+	MintConnections,
 	/// Activate numbered tab `n` (0-based; `Session::numbered_tabs`).
 	Tab(usize),
 	/// Activate the last numbered tab.
@@ -438,6 +441,8 @@ impl FromStr for Action {
 		}
 		Ok(match s {
 			"palette" => Self::Palette,
+			#[cfg(windows)]
+			"mint_connections" if super::mint::enabled() => Self::MintConnections,
 			"last_tab" => Self::LastTab,
 			"find_older" => Self::FindStep(true),
 			"find_newer" => Self::FindStep(false),
@@ -453,6 +458,8 @@ impl fmt::Display for Action {
 		match self {
 			Self::Run(command) => f.write_str(command.id()),
 			Self::Palette => f.write_str("palette"),
+			#[cfg(windows)]
+			Self::MintConnections => f.write_str("mint_connections"),
 			Self::Tab(n) => write!(f, "goto_tab:{}", n + 1),
 			Self::LastTab => f.write_str("last_tab"),
 			Self::Focus(d) => write!(f, "focus_pane:{}", dir_name(*d)),
@@ -1136,6 +1143,11 @@ impl Keymap {
 		let defaults = DEFAULTS.iter().filter_map(|(keys, action)| {
 			Some((default_keys(keyboard, keys, &prefix, Scope::Tern)?, action.clone()))
 		});
+		#[cfg(windows)]
+		let defaults = defaults.chain((super::mint::enabled() && keyboard.is_pc()).then(|| {
+			let keys = keybind_keys(keyboard, "ctrl+shift+u").expect("Mint shortcut parses");
+			(keys, Action::MintConnections)
+		}));
 		let editor = CodeChord::DEFAULTS
 			.iter()
 			.map(|&(k, c)| (parse(k), Action::Code(c)));

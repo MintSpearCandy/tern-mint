@@ -1111,6 +1111,8 @@ fn label(action: &Action, plugin: Option<&crate::plugins::Command>) -> String {
 	match action {
 		Action::Run(command) => command.label().into_owned(),
 		Action::Palette => stencil_i18n::tr!("prefs.keyboard.command_palette").into_owned(),
+		#[cfg(windows)]
+		Action::MintConnections => tr!("core.commands.mint_connections").into_owned(),
 		Action::Tab(n) => tr!("prefs.keyboard.show_tab_number", n = n + 1),
 		Action::LastTab => stencil_i18n::tr!("prefs.keyboard.show_the_last_tab").into_owned(),
 		Action::Focus(d) => tr!("prefs.keyboard.focus_block_direction", direction = way(d)),
@@ -1197,6 +1199,8 @@ fn place(action: &Action) -> (usize, usize) {
 	};
 	match action {
 		Action::Palette | Action::Plugin(_) => (3, 0),
+		#[cfg(windows)]
+		Action::MintConnections => (0, at(Command::SwitchHost)),
 		Action::Tab(_) | Action::LastTab => (0, at(Command::NextTab)),
 		Action::Focus(_) => (1, at(Command::PrevPane) + 1),
 		Action::Resize(_) => (1, at(Command::Equalize)),

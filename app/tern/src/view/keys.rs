@@ -1945,6 +1945,8 @@ pub(super) fn run(app: &mut Tern, action: Action) {
 	match action {
 		Action::Run(command) => command.run(app),
 		Action::Palette => palette::toggle_scope(app, palette::Scope::All),
+		#[cfg(windows)]
+		Action::MintConnections => super::mint::open(app),
 		Action::Tab(n) => {
 			app.session.select_numbered_tab(n);
 			app.render();
