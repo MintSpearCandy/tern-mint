@@ -17,12 +17,13 @@ from pathlib import Path
 import asyncssh
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import workbench
+import mint_panel
+import mint_runtime
 from mint_catalog import Catalog, command, parse_entry
 
 
 class Panel:
-    read = workbench.Workbench.read
+    read = mint_panel.Panel.read
 
     def __init__(self, root, options):
         self.root = root
@@ -36,7 +37,7 @@ class Panel:
 
     def check_files(self):
         for path, data in self.definitions.items():
-            if workbench.local_bytes(path) != data:
+            if mint_runtime.local_bytes(path) != data:
                 raise ValueError("changed")
 
     def digest(self, path):
@@ -47,14 +48,14 @@ class Panel:
 
 
 def cli(options, *args):
-    return workbench.invoke(options, "cli", Capture=True, TernArgs=list(args))[0]
+    return mint_runtime.invoke(options, "cli", Capture=True, TernArgs=list(args))[0]
 
 
 @contextmanager
 def isolated(exe):
     name = "qa-" + uuid.uuid4().hex
     options = {"Profile": name, "Executable": str(exe)}
-    desc = workbench.invoke(options, "cli", Describe=True)[0]
+    desc = mint_runtime.invoke(options, "cli", Describe=True)[0]
     root = Path(desc["Config"])
     expected = Path(os.environ["LOCALAPPDATA"]) / "TernMint/Profiles" / (desc["Level"] + "-" + name)
     assert root == expected and root.resolve() == root
@@ -139,7 +140,7 @@ def offline(panel, spec, items):
         expect_error(parse_entry, links, web, "endpoints")
         expect_error(parse_entry, source, {**items[2], "host": address}, "items")
         write(links, [web])
-        expect_error(lambda: workbench.invoke(panel.options, "endpoints", Catalog=str(links), Describe=True))
+        expect_error(lambda: mint_runtime.invoke(panel.options, "endpoints", Catalog=str(links), Describe=True))
 
 
 def changed_after_preview(panel, catalog):
@@ -148,12 +149,12 @@ def changed_after_preview(panel, catalog):
             continue
         expected = panel.digest(entry.source)
         original = entry.source.read_bytes()
-        # An edit after the workbench's preflight must fail in the final reader,
+        # An edit after the panel's preflight must fail in the final reader,
         # even when the parsed records and IDs are identical.
         entry.source.write_bytes(original + b" ")
         try:
             if entry.kind == "web":
-                expect_error(lambda: workbench.invoke(panel.options, "endpoints", Catalog=str(entry.source),
+                expect_error(lambda: mint_runtime.invoke(panel.options, "endpoints", Catalog=str(entry.source),
                                                       Id=entry.name, ExpectedSha256=expected, Describe=True))
             else:
                 proc = subprocess.run(command(entry, panel.options["Executable"], expected),
@@ -232,7 +233,7 @@ async def loopback(panel):
                 else:
                     assert b"COM7" in output.stdout and re.search(rb"TotalSendBytes\s*:\s*0\b", output.stdout), output
             elif entry.kind in ("web", "sqlite"):
-                target = workbench.invoke(panel.options, "endpoints", Catalog=str(entry.source),
+                target = mint_runtime.invoke(panel.options, "endpoints", Catalog=str(entry.source),
                                           Id=entry.name, Describe=True,
                                           ExpectedSha256=panel.digest(entry.source))[0]["Target"]
                 assert entry.target == target

@@ -1,24 +1,17 @@
-"""A small desktop workbench hosted in a Tern Surface."""
+"""Open a single scoped view from an existing Mint manifest."""
 from __future__ import annotations
 
 import argparse
-import ctypes
 import hashlib
 import json
-import os
 import re
-import stat
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-TOOLS = HERE.parent
 sys.path.insert(0, str(HERE))
-if __name__ == "__main__":
-    sys.modules["workbench"] = sys.modules[__name__]
 
 from mint_catalog import Catalog
 from mint_snippets import Snippets
@@ -26,77 +19,17 @@ from mint_toolbox import Toolbox
 from mint_transfer import Transfer
 from mint_block import console_utf8, tern_sdk, ui, unique  # uses the shipped SDK
 
-# Only these shipped scripts can be selected. Neither paths nor project
-# arguments are spliced into a PowerShell command line.
-SCRIPTS = {
-    "cli": "Start-Mint.ps1",
-    "terminals": "Manage-MintTerminal.ps1",
-    "projects": "Open-MintProject.ps1",
-    "services": "Manage-MintService.ps1",
-    "endpoints": "Open-MintEndpoint.ps1",
-}
-BRIDGE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-try {
-    $r = $env:MINT_WORKBENCH_REQUEST | ConvertFrom-Json
-    Remove-Item Env:MINT_WORKBENCH_REQUEST
-    $params = @{}
-    foreach ($p in $r.options.PSObject.Properties) { $params[$p.Name] = $p.Value }
-    $rows = @(& $r.script @params)
-    ConvertTo-Json -InputObject $rows -Compress -Depth 6
-} catch {
-    [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
-}
-"""
+from mint_runtime import invoke, label, local_bytes
+
+VIEWS = {"projects": "项目任务", "services": "服务", "endpoints": "端点",
+         "connections": "连接清单", "tools": "工具", "snippets": "片段", "terminals": "终端管理"}
 
 
-def invoke(options, section, **params):
-    opts = {**options, **params}
-    if section == "services":
-        opts.pop("Executable")
-    req = {"script": str(TOOLS / SCRIPTS[section]), "options": opts}
-    shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    # A service worker can inherit its launcher's output handles. Wait for
-    # the launcher itself, never for EOF from a still-running service.
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        completed = subprocess.run(
-            [str(shell), "-NoProfile", "-NonInteractive", "-Command", BRIDGE],
-            cwd=TOOLS, env={**os.environ, "MINT_WORKBENCH_REQUEST": json.dumps(req, ensure_ascii=False)},
-            stdin=subprocess.DEVNULL, stdout=out, stderr=err, creationflags=subprocess.CREATE_NO_WINDOW,
-            timeout=55,
-        )
-        if completed.returncode:
-            err.seek(0)
-            raise ValueError(err.read(2000).decode("utf-8", "replace").strip() or "操作未完成，请检查当前窗口与配置。")
-        out.seek(0)
-        return json.load(out)
-
-
-def local_bytes(path, extension=".json"):
-    if not path.is_absolute() or len(path.drive) != 2 or path.suffix.lower() != extension:
-        raise ValueError("请选择本机支持的文件。")
-    if ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) == 4:
-        raise ValueError("不支持网络驱动器。")
-    for item in (*reversed(path.parents), path):
-        if item.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("配置目录和文件不能使用链接。")
-    with path.open("rb") as source:
-        content = source.read(131073)
-    if len(content) > 131072:
-        raise ValueError("单个配置文件不能超过 128 KiB。")
-    return content
-
-
-def label(value):
-    if not isinstance(value, str) or not value.strip() or not value.isprintable() or len(value) > 128:
-        raise ValueError("请检查名称和配置文件路径。")
-    return value
-
-
-class Workbench:
-    def __init__(self, options, config, pool):
+class Panel:
+    def __init__(self, options, config, pool, view):
+        if view not in VIEWS:
+            raise ValueError("Unknown panel")
+        self.section = view
         self.options = options
         self.config = config
         self.pool = pool
@@ -109,13 +42,17 @@ class Workbench:
         self.revision = 0
         self.pages = {}
         self.load()
-        self.section = next((k for k, v in self.sections.items() if v), self.first_page)
-        self.refresh()
+        if view in ("terminals", "snippets"):
+            self.refresh()
+
+    def cancel(self):
+        if self.section == "snippets":
+            self.pages["snippets"].cancel.set()
 
     def read(self, path):
         data = local_bytes(path)
         if self.definitions.setdefault(path, data) != data:
-            raise ValueError("配置在加载时发生变化，请重新打开工作台。")
+            raise ValueError("配置在加载时发生变化，请重新打开此视图。")
         return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
 
     def digest(self, path):
@@ -124,13 +61,15 @@ class Workbench:
     def load(self):
         spec = self.read(self.config) if self.config else {}
         if not isinstance(spec, dict) or set(spec) - {"projects", "services", "endpoints", "connections", "tools", "snippets"}:
-            raise ValueError("请检查工作台配置字段。")
-        self.first_page = next((key for key in ("connections", "tools", "snippets") if spec.get(key)), "terminals")
+            raise ValueError("请检查清单字段。")
+        # Only read references needed by this view. An unrelated missing
+        # definition must not prevent access to a healthy service or tool.
+        spec = {self.section: spec[self.section]} if self.section in spec else {}
 
         def definition(value):
             relative = Path(label(value))
             if relative.anchor or ".." in relative.parts or ":" in value:
-                raise ValueError("仅可引用工作台配置目录内的相对路径。")
+                raise ValueError("仅可引用清单目录内的相对路径。")
             path = self.config.parent / relative
             return path, self.read(path)
 
@@ -173,16 +112,14 @@ class Workbench:
             for entry in invoke(self.options, "endpoints", Catalog=str(path), ExpectedSha256=self.digest(path)):
                 self.sections["endpoints"].append((label(entry["Id"]), path, entry))
 
-        self.pages = {
-            "connections": Catalog(self, spec, definition),
-            "tools": Toolbox(self, spec, definition),
-            "snippets": Snippets(self, spec, definition),
-            "terminals": Transfer(self, spec, definition),
-        }
+        page = {"connections": Catalog, "tools": Toolbox, "snippets": Snippets,
+                "terminals": Transfer}.get(self.section)
+        if page:
+            self.pages[self.section] = page(self, spec, definition)
 
     def check_files(self):
         if any(local_bytes(p, p.suffix.lower()) != data for p, data in self.definitions.items()):
-            raise ValueError("配置已变更。请重新打开工作台，核对预览后再操作。")
+            raise ValueError("配置已变更。请重新打开此视图，核对预览后再操作。")
 
     def submit(self, operation, *args, **kwargs):
         if self.pending:
@@ -198,12 +135,7 @@ class Workbench:
         if self.pending:
             return
         self.message = ""
-        if event in self.sections or event in self.pages:
-            if self.section in ("terminals", "snippets"):
-                self.pages[self.section].refreshed()
-            self.section, self.index, self.task = event, 0, None
-            if event in ("terminals", "snippets"):
-                self.refresh()
+        if event in VIEWS:
             return
         if self.section in self.pages:
             self.pages[self.section].dispatch(event)
@@ -246,8 +178,7 @@ class Workbench:
         rows = future.result()
         if self.job == "terminals":
             self.sections["terminals"] = rows
-            self.pages["terminals"].refreshed()
-            self.pages["snippets"].refreshed()
+            self.pages[self.section].refreshed()
         elif self.job == "snippet-preview":
             self.pages["snippets"].review = rows
         elif self.job in ("page", "snippet-send"):
@@ -288,22 +219,13 @@ class Workbench:
         def choices(items, key):
             return ui.row(*items, key=key, gap="sm", wrap=True)
 
-        sections = {"projects": "项目", "services": "服务", "endpoints": "端点",
-                    "connections": "连接", "tools": "工具", "snippets": "片段", "terminals": "终端"}
-        if not self.sections["endpoints"]:
-            sections.pop("endpoints")
         items = self.sections.get(self.section, [])
-        main = [
-            line("Mint 工作台", "title", "title"),
-            line(f"配置 · {self.options['Profile']}", "profile"),
-            choices([button(v, k, on=k == self.section) for k, v in sections.items()], "navigation"),
-            ui.rule(key="separator"),
-        ]
+        main = [line(VIEWS[self.section], "title", "title")]
         controls = []
         if self.section in self.pages:
             self.pages[self.section].view(main, controls, button, line, choices)
         elif not items:
-            main.append(ui.text(f"尚未配置{sections[self.section]}。", key="empty"))
+            main.append(ui.text(f"尚未配置{VIEWS[self.section]}。", key="empty"))
         else:
             main.append(choices([button(v[0], f"item-{i}", on=i == self.index)
                                  for i, v in enumerate(items)], "definitions"))
@@ -334,11 +256,6 @@ class Workbench:
                 main.append(ui.code(data["Target"], key="preview", wrap=True))
                 controls.append(button("只读打开" if data["Type"] == "sqlite" else "打开网页",
                                        "connect", variant="primary"))
-        if not self.config:
-            main.extend([ui.rule(key="help-rule"), line("连接项目与工具", "help", "strong"),
-                         ui.text("指定你信任的本地 JSON 文件。选择项目或服务并核对参数后，再执行操作。", key="hint"),
-                         ui.code(r".\tools\mint\Start-MintWorkbench.ps1 -Config .\workbench.json",
-                                 key="usage", wrap=True)])
         if self.pending:
             progress = "正在读取终端…" if self.job == "terminals" else "正在处理…"
             main.append(ui.text(progress, key="progress", role="desk.progress"))
@@ -348,7 +265,7 @@ class Workbench:
             controls.append(ui.button("停止后续步骤", key="stop-send", role="desk.stop-send",
                                       actions={"click": "stop-send"}))
         else:
-            controls.append(button("关闭工作台", "close"))
+            controls.append(button("关闭", "close"))
         return {"main": main, "dock": [choices(controls, "controls")]}
 
 
@@ -357,18 +274,19 @@ def main():
     parser.add_argument("--profile", required=True)
     parser.add_argument("--executable", required=True)
     parser.add_argument("--config", type=Path)
+    parser.add_argument("--view", choices=VIEWS, required=True)
     args = parser.parse_args()
     options = {"Profile": args.profile, "Executable": args.executable}
     with console_utf8(), ThreadPoolExecutor(1) as pool:
-        session = tern_sdk.connect(app="mint-workbench")
+        session = tern_sdk.connect(app="mint-panel")
         if session is None:
             print("需要支持 Surface 的 Mint 终端。请检查 ConPTY 组件。")
             return
-        with session, session.open("workbench", mode="screen", title="Mint 工作台", font="sans", keep=False) as surface:
+        with session, session.open("mint-" + args.view, mode="screen", title=VIEWS[args.view], font="sans", keep=False) as surface:
             try:
-                panel = Workbench(options, args.config, pool)
+                panel = Panel(options, args.config, pool, args.view)
             except (ValueError, TypeError, OSError, KeyError, RecursionError, subprocess.SubprocessError) as error:
-                panel = Workbench(options, None, pool)
+                panel = Panel(options, None, pool, args.view)
                 panel.message = f"无法载入配置 · {error}"
             try:
                 surface.render(panel.view())
@@ -377,17 +295,17 @@ def main():
                     if (surface.closed or session.closed or getattr(session, "_eof", False)
                             or (event is None and not panel.pending)
                             or (isinstance(event, tern_sdk.Key) and event.name in ("escape", "q"))):
-                        panel.pages["snippets"].cancel.set()
+                        panel.cancel()
                         break
                     try:
                         busy = panel.pending is not None
                         changed = panel.poll()
                         if isinstance(event, tern_sdk.ActionEvent) and event.sf == surface.id:
-                            if event.act == "close":
-                                panel.pages["snippets"].cancel.set()
+                            if event.act in ("close", f"{panel.revision}:close"):
+                                panel.cancel()
                                 break
                             if event.act == "stop-send":
-                                panel.pages["snippets"].cancel.set()
+                                panel.cancel()
                             if not busy:
                                 panel.click(event.act)
                             changed = True
@@ -397,7 +315,7 @@ def main():
                     if changed:
                         surface.render(panel.view())
             finally:
-                panel.pages["snippets"].cancel.set()
+                panel.cancel()
 
 
 if __name__ == "__main__":

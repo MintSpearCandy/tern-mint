@@ -1,18 +1,27 @@
-# Mint workbench on Windows
+# Open one Mint panel on Windows
 
 Use the Surface package with its matching ConPTY files, an installed
 `uv.exe` on PATH and local Python 3.11 or later. From the unpacked root,
 run this in Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
-./tools/mint/Start-MintWorkbench.ps1 -Profile dev
+./tools/mint/Start-MintPanel.ps1 -View Terminals -Profile dev
 ```
 
 The launcher uses the profile's default Mint window or starts one. A new
-tab runs the bundled Surface SDK using uv in offline mode. The Chinese
-workbench opens on **终端** (Terminals) with setup help when no configuration
-is supplied. **刷新列表** refreshes the live terminal list. Press Escape or
-select **关闭工作台** to leave the panel. Running services remain active.
+tab runs the bundled Surface SDK using uv in offline mode. Each invocation opens only the selected view. Choose **刷新列表** to refresh
+the terminal list. Escape closes the view and leaves running services active.
+
+## Existing configurations
+
+The aggregate workbench has been retired. Use the same private JSON with
+`-Config` and select one view with `-View`. No files are converted. A missing
+definition in another section does not block the selected view. Use the
+native connection settings for new profiles. The Connections view below
+only reads the separate legacy catalog.
+
+Supported views are Projects, Services, Connections, Endpoints, Tools,
+Snippets and Terminals. Start a separate tab for each one you need.
 
 ## Select a trusted folder
 
@@ -35,7 +44,7 @@ formats see [projects](projects.md), [services](services.md), and
 [Web and SQLite connections](endpoints.md).
 
 ```powershell
-./tools/mint/Start-MintWorkbench.ps1 -Profile dev -Config C:\Private\workbench.json
+./tools/mint/Start-MintPanel.ps1 -View Projects -Profile dev -Config C:\Private\workbench.json
 ```
 
 - **项目** selects a project. Choose **仅打开会话** and **打开项目** to
@@ -57,6 +66,6 @@ inventories and endpoints must match their reviewed bytes when opened.
 The checks do not prevent a program or its environment changing after review.
 
 For a checkout, pass `-Executable` pointing to a Surface build with its
-ConPTY files. Run `./tools/mint/Test-MintWorkbench.ps1` with that same option
+ConPTY files. Run `./tools/mint/Test-MintPanels.ps1` with that same option
 for the live local regression. Use `-Screenshots PATH` to retain native
 interaction captures under a private directory. Captures include local paths.

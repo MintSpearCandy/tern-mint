@@ -1,6 +1,7 @@
-# Reviewed input in the Mint workbench
+# Reviewed input in the Mint panel
 
-Use `"snippets": "snippets.json"` in a trusted workbench definition. Supply a
+Open [Start-MintPanel.ps1 -View Snippets](panels.md) with `-Config`.
+Use `"snippets": "snippets.json"` in a trusted manifest. Supply a
 non-empty array of up to 32 named entries. Omit `session` for a global entry.
 A project name must match a configured project session. The name filters visible
 terminals. It does not establish that a shell is in a particular directory or
@@ -21,7 +22,7 @@ mint.snippet("changes", true)
 ```
 
 Open 片段 and choose an entry. Select 1–16 live terminals in the same session.
-Refresh after changing the layout. The workbench itself and retained terminals
+Refresh after changing the layout. The panel itself and retained terminals
 are excluded. **预览步骤** expands the actions and displays each target and
 foreground PID. It does not write input. Check the prompts, pending input,
 target IDs and the full command, including whether Enter will be sent. Never

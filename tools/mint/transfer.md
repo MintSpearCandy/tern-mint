@@ -1,8 +1,8 @@
-# Retain and move terminals from the Mint workbench
+# Retain and move terminals from the Mint panel
 
-Open the [workbench](workbench.md) in the same Windows profile as your
+Run [Start-MintPanel.ps1 -View Terminals](panels.md) in the same Windows profile as your
 running terminals. No JSON definition is required. In **终端**, select
-**刷新列表** to reload the live terminals. The workbench's own block is
+**刷新列表** to reload the live terminals. The panel's own block is
 excluded. If its identity cannot be verified, only inspection is available.
 
 1. Select the source by session, program and block number. Check the
@@ -22,12 +22,12 @@ or rebooting can end it.
 
 ## If a transfer cannot be verified
 
-The workbench checks a fresh list for changes to the source and destination
+The panel checks a fresh list for changes to the source and destination
 before calling the [terminal manager](terminals.md). The manager verifies
 the child PID during the move. These are separate operations. Avoid
 concurrent renames, restarts and layout changes. A failed layout step can
 leave the block in the destination. Refresh and locate the block before
-trying again. The workbench never retries a transfer or replays a command.
+trying again. The panel never retries a transfer or replays a command.
 
 ## Local regression
 

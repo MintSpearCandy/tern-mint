@@ -49,7 +49,7 @@ class ReviewedPanel(Panel):
         super().__init__(path, scope, allow_run)
         if path.read_bytes() != raw:
             raise ValueError("读取时工具定义发生变化。")
-        # A daemon-created tab may resolve PATH differently from the workbench.
+        # A daemon-created tab may resolve PATH differently from the panel.
         stamps = [program_stamp(prefix[0]) for _, prefix, _ in self.actions]
         snapshot = [str(self.path), hashlib.sha256(raw).hexdigest(), stamps,
                     [digest.hex() for digest in self.scripts.values()]]
@@ -77,7 +77,7 @@ def valid_id(value):
 
 
 def launch(panel, tool, project, index, allow_run):
-    from workbench import invoke
+    from mint_runtime import invoke
 
     def check():
         panel.check_files()
@@ -175,7 +175,7 @@ class Toolbox:
 
     def view(self, main, controls, button, line, choices):
         if not any(self.catalog.values()):
-            main.append(line("尚未配置工具。请在工作台配置中添加 tools。", "tool-empty"))
+            main.append(line("尚未配置工具。请在清单中添加 tools。", "tool-empty"))
             return
         main.append(choices([button("全局", "toolbox-scope-global", on=self.scope == "global"),
                              button("项目", "toolbox-scope-project", on=self.scope == "project")], "tool-scopes"))

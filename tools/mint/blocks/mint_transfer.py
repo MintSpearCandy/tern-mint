@@ -1,4 +1,4 @@
-"""Preview live terminal transfers in the Mint workbench Surface."""
+"""Preview live terminal transfers in the Mint terminal management view."""
 from __future__ import annotations
 
 import os
@@ -42,7 +42,7 @@ def destinations(rows, source):
 
 
 def transfer(options, pane, source, target):
-    from workbench import invoke
+    from mint_runtime import invoke
 
     rows = invoke(options, "terminals", Action="List")
     if (source not in sources(rows, options["Profile"], pane)
@@ -115,7 +115,7 @@ class Transfer:
         controls.append(button("刷新列表", "refresh"))
         if not items:
             if rows and not any(row["BlockId"] == self.pane for row in rows):
-                main.append(line("无法识别当前工作台，终端列表只读。", "readonly"))
+                main.append(line("无法识别当前视图，终端列表只读。", "readonly"))
                 for i, row in enumerate(rows):
                     main.append(line(title(row), f"readonly-{i}"))
             else:

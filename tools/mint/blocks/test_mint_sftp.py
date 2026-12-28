@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mint_catalog
 from mint_sftp import LIMIT, PAGE, listing, safe_name
-from workbench import Workbench
+from mint_panel import Panel
 
 
 def write(path, value):
@@ -37,8 +37,8 @@ def setup(root, pool, destination=True):
     if destination:
         data["downloadDir"] = str(root / "download")
     write(root / "connections.json", data)
-    with patch("workbench.invoke", return_value=[]):
-        panel = Workbench({"Profile": "test", "Executable": "unused.exe"}, config, pool)
+    with patch("mint_panel.invoke", return_value=[]):
+        panel = Panel({"Profile": "test", "Executable": "unused.exe"}, config, pool, "connections")
         settle(panel)
     return panel
 

@@ -81,7 +81,7 @@ to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run
-`./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
+`./tools/mint/Start-MintPanel.ps1 -View Tools -Profile desktop -Config C:/Private/workbench.json`
 in a kit with Surface support.
 
 ### Create a block
@@ -132,12 +132,12 @@ The classic terminal works with the standalone Tern executable.
 ~~~
 
 The [Surface kit](PILOT.md) includes the matching Windows console host and
-Python SDK. With uv and Python 3.11+ installed, open the dashboard in a fresh
-profile. The optional [workbench file](workbench.md) lists definitions you
+Python SDK. With uv and Python 3.11+ installed, open a specific panel in a fresh
+profile. The optional [manifest](panels.md) lists definitions you
 want to see. No project task or network connection starts by default.
 
 ~~~powershell
-./tools/mint/Start-MintWorkbench.ps1 -Profile desk
+./tools/mint/Start-MintPanel.ps1 -View Terminals -Profile desk
 ~~~
 
 ## Choose an operation

@@ -31,7 +31,7 @@ class ToolboxTests(unittest.TestCase):
         self.project = {**self.entry, "scope": "project", "session": "demo"}
         self.panel = Mock(options={"Profile": "test"})
         self.panel.sections = {"projects": [(s, self.root / (s + ".json"), {}) for s in ("demo", "other")]}
-        bridge = patch("workbench.invoke")
+        bridge = patch("mint_runtime.invoke")
         self.invoke = bridge.start()
         self.addCleanup(bridge.stop)
         self.opened = [json.dumps({"session": 27, "block": 18446744073709550000})]
