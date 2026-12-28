@@ -7,6 +7,7 @@ use std::{
 };
 
 use stencil_i18n::tr;
+use stencil_kit::{Segmented, SegmentedAction};
 use stencil_ui::{Document, EventKind, NodeId, Tag};
 use stencil_window::system::{DialogResult, FileFilter, MessageBox, MessageKind, OpenDialog};
 use tern_icons::Icon;
@@ -356,9 +357,35 @@ impl Panel {
 		}
 		let status = text(doc, page, "ms-status", &tr!("mint_services.busy"));
 		let actions = part(doc, page, "ms-actions");
+		let logbar = part(doc, page, "ms-logbar");
+		let modes = doc.mount_component::<Segmented>(
+			logbar,
+			Segmented::default()
+				.class("mode-seg sm ms-streams")
+				.option("both", tr!("mint_services.both").into_owned())
+				.option("out", tr!("mint_services.stdout").into_owned())
+				.option("err", tr!("mint_services.stderr").into_owned())
+				.value("both"),
+		);
+		doc.set_attr(modes, "aria-label", tr!("mint_services.channels").into_owned());
+		let freeze = node(doc, logbar, Tag::Button, "ms-freeze");
+		for style in ["btn", "sm"] {
+			doc.add_class(freeze, style);
+		}
+		doc.set_text(freeze, &tr!("mint_services.freeze"));
+		doc.set_attr(freeze, "title", tr!("mint_services.freeze_hint").into_owned());
+		doc.set_attr(freeze, "aria-pressed", "false");
 		let logs = part(doc, page, "ms-logs");
-		let stdout = part(doc, logs, "ms-stdout");
-		let stderr = part(doc, logs, "ms-stderr");
+		let out = part(doc, logs, "ms-channel");
+		text(doc, out, "ms-output-label", "STDOUT");
+		let stdout = part(doc, out, "ms-stdout");
+		let err = part(doc, logs, "ms-channel");
+		let label = text(doc, err, "ms-output-label", "STDERR");
+		doc.add_class(label, "ms-error-label");
+		let stderr = part(doc, err, "ms-stderr");
+		let empty = text(doc, logs, "ms-empty", &tr!("mint_services.no_output"));
+		doc.add_class(out, "ms-hidden");
+		doc.add_class(err, "ms-hidden");
 		let session = Rc::new(Watch {
 			panel: self.clone(),
 			page,
@@ -366,11 +393,53 @@ impl Panel {
 			status,
 			actions,
 			logs,
+			out,
+			err,
+			empty,
+			channel: Cell::new(Channel::Both),
+			displayed: Cell::new((false, false)),
+			frozen: Cell::new(false),
 			stdout,
 			stderr,
 			last: RefCell::new(None),
 			paused: Cell::new(false),
 			settling: Cell::new(0),
+		});
+		let watch = session.clone();
+		doc.on_action::<SegmentedAction>(modes, move |doc, action| {
+			let SegmentedAction::Select(value) = action;
+			watch.channel.set(match value.as_str() {
+				"out" => Channel::Out,
+				"err" => Channel::Err,
+				_ => Channel::Both,
+			});
+			watch.filter(doc);
+			watch.latest(doc);
+			true
+		});
+		let watch = session.clone();
+		doc.on_event(freeze, EventKind::Click, move |doc, event| {
+			event.stop();
+			let frozen = !watch.frozen.get();
+			watch.frozen.set(frozen);
+			doc.set_attr(freeze, "aria-pressed", if frozen { "true" } else { "false" });
+			doc.set_text(
+				freeze,
+				&if frozen {
+					tr!("mint_services.resume")
+				} else {
+					tr!("mint_services.freeze")
+				},
+			);
+			let hint = if frozen {
+				tr!("mint_services.resume_hint")
+			} else {
+				tr!("mint_services.freeze_hint")
+			};
+			doc.set_attr(freeze, "title", hint.into_owned());
+			if !frozen && let Some(snap) = watch.last.borrow().as_ref() {
+				watch.draw_logs(doc, snap, true);
+			}
 		});
 		self.watch.replace(Rc::downgrade(&session));
 		session.read(app);
@@ -501,21 +570,83 @@ fn background<T: Send + 'static>(
 	.is_ok()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Channel {
+	Both,
+	Out,
+	Err,
+}
+
 struct Watch {
-	panel:    Rc<Panel>,
-	item:     Entry,
-	page:     NodeId,
-	status:   NodeId,
-	actions:  NodeId,
-	logs:     NodeId,
-	stdout:   NodeId,
-	stderr:   NodeId,
-	last:     RefCell<Option<Snapshot>>,
-	paused:   Cell<bool>,
-	settling: Cell<u8>,
+	panel:     Rc<Panel>,
+	item:      Entry,
+	page:      NodeId,
+	status:    NodeId,
+	actions:   NodeId,
+	logs:      NodeId,
+	out:       NodeId,
+	err:       NodeId,
+	empty:     NodeId,
+	channel:   Cell<Channel>,
+	displayed: Cell<(bool, bool)>,
+	frozen:    Cell<bool>,
+	stdout:    NodeId,
+	stderr:    NodeId,
+	last:      RefCell<Option<Snapshot>>,
+	paused:    Cell<bool>,
+	settling:  Cell<u8>,
 }
 
 impl Watch {
+	// The two files have no common time index. Keep the streams grouped,
+	// with an explicit source, even when showing both of them.
+	fn filter(&self, doc: &mut Document) {
+		let channel = self.channel.get();
+		let (has_out, has_err) = self.displayed.get();
+		let out = channel != Channel::Err && has_out;
+		let err = channel != Channel::Out && has_err;
+		doc.toggle_class(self.out, "ms-hidden", !out);
+		doc.toggle_class(self.err, "ms-hidden", !err);
+		doc.toggle_class(self.empty, "ms-hidden", out || err);
+	}
+
+	fn latest(&self, doc: &mut Document) {
+		let logs = self.logs;
+		doc.after_layout(logs, move |doc| doc.set_scroll(logs, 0., doc.max_scroll(logs)[1]));
+	}
+
+	fn draw_logs(&self, doc: &mut Document, snap: &Snapshot, force: bool) {
+		let previous = self.last.borrow();
+		let out = force
+			|| previous
+				.as_ref()
+				.is_none_or(|old| old.stdout != snap.stdout);
+		let err = force
+			|| previous
+				.as_ref()
+				.is_none_or(|old| old.stderr != snap.stderr);
+		if !out && !err {
+			return;
+		}
+		let follow = force || doc.node(self.logs).scroll[1] >= doc.max_scroll(self.logs)[1] - 4.;
+		if out {
+			doc.set_text(self.stdout, &snap.stdout);
+		}
+		if err {
+			doc.set_text(self.stderr, &snap.stderr);
+		}
+		self
+			.displayed
+			.set((!snap.stdout.is_empty(), !snap.stderr.is_empty()));
+		self.filter(doc);
+		if follow
+			&& ((out && self.channel.get() != Channel::Err)
+				|| (err && self.channel.get() != Channel::Out))
+		{
+			self.latest(doc);
+		}
+	}
+
 	fn read(self: Rc<Self>, app: &mut Tern) {
 		let item = self.item.clone();
 		let owner = self.page;
@@ -546,7 +677,7 @@ impl Watch {
 	fn retry(&self) -> bool {
 		let n = self.settling.get();
 		self.settling.set(n.saturating_add(1));
-		n < 2
+		n < 6
 	}
 
 	fn update(self: Rc<Self>, doc: &mut Document, snap: Snapshot) {
@@ -563,7 +694,11 @@ impl Watch {
 			State::Exited(code) => format!("{} · {code}", tr!("mint_services.exited")),
 			State::Stale => tr!("mint_services.stale").into_owned(),
 			State::Failed => tr!("mint_services.failed").into_owned(),
+			State::Interrupted => tr!("mint_services.interrupted").into_owned(),
 		};
+		if snap.incomplete {
+			status.push_str(&format!(" · {}", tr!("mint_services.incomplete")));
+		}
 		if !snap.port.is_empty() {
 			status.push_str(&format!(" · {}", snap.port));
 		}
@@ -576,7 +711,13 @@ impl Watch {
 		}
 		doc.set_text(self.status, &status);
 		doc.toggle_class(self.status, "ms-running", running);
-		doc.toggle_class(self.status, "ms-error", matches!(snap.state, State::Failed | State::Stale));
+		doc.toggle_class(
+			self.status,
+			"ms-error",
+			matches!(snap.state, State::Failed | State::Stale | State::Interrupted)
+				|| matches!(snap.state, State::Exited(code) if code!=0)
+				|| snap.incomplete,
+		);
 		if self
 			.last
 			.borrow()
@@ -609,19 +750,10 @@ impl Watch {
 			}
 			text(doc, self.actions, "ms-caption", &tr!("mint_services.tail"));
 		}
-		if self
-			.last
-			.borrow()
-			.as_ref()
-			.is_none_or(|old| old.stdout != snap.stdout || old.stderr != snap.stderr)
-		{
-			let logs = self.logs;
-			let follow = doc.node(logs).scroll[1] >= doc.max_scroll(logs)[1] - 4.;
-			doc.set_text(self.stdout, &snap.stdout);
-			doc.set_text(self.stderr, &snap.stderr);
-			if follow {
-				doc.after_layout(logs, move |doc| doc.set_scroll(logs, 0., doc.max_scroll(logs)[1]));
-			}
+		// A pause freezes only the two displayed tails. Status and recovery
+		// actions still follow the worker, even when it exits while paused.
+		if !self.frozen.get() {
+			self.draw_logs(doc, &snap, false);
 		}
 		self.last.replace(Some(snap));
 		if running || settling {

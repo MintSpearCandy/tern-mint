@@ -27,6 +27,8 @@ use windows_sys::Win32::{
 
 pub(crate) mod import;
 pub(crate) mod projects;
+mod terminal;
+pub(crate) use terminal::MAX_TERMINAL_ARGS;
 pub(crate) mod snippets;
 pub(crate) mod tools;
 
@@ -40,9 +42,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v8.json";
-const GROUPS: &str = "groups-v8.json";
-const GROUP_MOVE: &str = "groups-move-v8.json";
+const ENTRIES: &str = "entries-v9.json";
+const GROUPS: &str = "groups-v9.json";
+const GROUP_MOVE: &str = "groups-move-v9.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -61,6 +63,9 @@ pub(crate) enum Kind {
 	Web,
 	Sqlite,
 	Rdp,
+	Shell,
+	Wsl,
+	Cli,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +118,12 @@ pub(crate) struct Connection {
 	pub(crate) prompt:      bool,
 	#[serde(default)]
 	pub(crate) kind:        Kind,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) cwd:         String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) distro:      String,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub(crate) args:        Vec<String>,
 	#[serde(default)]
 	pub(crate) baud:        u32,
 	#[serde(default)]
@@ -424,6 +435,9 @@ impl Connection {
 				}
 			),
 			Kind::Rdp => format!("RDP · {}", endpoint()),
+			Kind::Shell => format!("Shell · {}", self.host),
+			Kind::Wsl => format!("WSL · {} · {}", self.distro, self.host),
+			Kind::Cli => format!("CLI · {}", self.host),
 			Kind::Tcp => format!("TCP · {}", endpoint()),
 			Kind::Web => format!("Web · {}", self.host),
 			Kind::Sqlite => format!("SQLite · {}", self.host),
@@ -436,6 +450,15 @@ impl Connection {
 	}
 
 	fn normalize(&mut self) {
+		if !self.kind.local_terminal() {
+			self.cwd.clear();
+		}
+		if self.kind != Kind::Wsl {
+			self.distro.clear();
+		}
+		if !matches!(self.kind, Kind::Cli | Kind::Wsl) {
+			self.args.clear();
+		}
 		if self.group.trim().is_empty() {
 			self.group = UNGROUPED.into();
 		}
@@ -585,6 +608,7 @@ impl Connection {
 			"请核对连接地址 / Check the address",
 		)?;
 		match self.kind {
+			Kind::Shell | Kind::Cli | Kind::Wsl => return self.terminal_task().map(|_| ()),
 			Kind::Serial => {
 				require(
 					matches!(self.serial_frame().as_bytes(), [
@@ -657,6 +681,7 @@ impl Connection {
 	// A moved file must not prevent users editing or deleting its connection.
 	fn check_resources(&self) -> Result<(), String> {
 		match self.kind {
+			Kind::Shell | Kind::Cli | Kind::Wsl => self.terminal_plan().map(|_| ()),
 			Kind::Sqlite => {
 				let error = "请选择现有的 SQLite 数据库 / Select an existing SQLite database";
 				let mut file = open_local(Path::new(&self.host))?.ok_or(error)?;
@@ -694,6 +719,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v8.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v7.json"), LIMIT)? {
 		(data, false)
@@ -791,7 +818,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v7.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v8.json"),
+		None if file == "groups-v8.json" => group_bytes(dir, "groups-v7.json"),
 		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
 		None if file == "groups-v6.json" => read(&dir.join(OLD_GROUPS), LIMIT),
 		content => Ok(content),
@@ -808,7 +836,7 @@ fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 // Only moves involving both explicit paths and connections need two file
-// replacements. Publish the undo record first, then the paths, then the v8
+// replacements. Publish the undo record first, then the paths, then the current
 // array as the commit point. Never copy credentials or login steps here.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -833,6 +861,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	recover_move_at(dir, "groups-move.json", OLD_ENTRIES, OLD_GROUPS)?;
 	recover_move_at(dir, "groups-move-v6.json", "entries-v6.json", "groups-v6.json")?;
 	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
+	recover_move_at(dir, "groups-move-v8.json", "entries-v8.json", "groups-v8.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -1582,7 +1611,13 @@ pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 							.chars()
 							.any(|c| c.is_whitespace() || matches!(c, ':' | '@'))
 				},
-				Kind::Serial | Kind::Web | Kind::Tcp | Kind::Rdp => true,
+				Kind::Serial
+				| Kind::Web
+				| Kind::Tcp
+				| Kind::Rdp
+				| Kind::Shell
+				| Kind::Cli
+				| Kind::Wsl => true,
 				Kind::Sftp | Kind::Sqlite => false,
 			},
 		"请检查临时连接 / Check the temporary connection",
@@ -2405,7 +2440,7 @@ mod tests {
 		open().create_group("设备").unwrap();
 		open().save(None, fixture(root.path())).unwrap();
 		let rows = records(&dir).unwrap();
-		// Permit reads but temporarily prevent replacing the v8 array.
+		// Permit reads but temporarily prevent replacing the current array.
 		let lock = File::options()
 			.read(true)
 			.share_mode(1)

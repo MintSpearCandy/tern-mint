@@ -7,6 +7,29 @@ sessions. Each session can be bound to one project at a time. Bind an existing
 local session or open a fresh one. The current project's detail view links to
 its tools, snippets and the profile's local services.
 
+## Work on a second copy
+
+Open a project's checkout list, register a local directory and select the
+copy for this session. Open a new terminal there. Existing terminals and
+running tasks stay in their original directories. A different session can
+use a different copy of the same project.
+
+Each added copy has its own task definitions and tool scope. Review and
+configure those for the new directory. Registering a copy leaves the
+source tree and Git branches alone. A WSL or remote mapping is a note
+such as `build:/work/board`. It does not transfer files or open a connection.
+Removing a registration leaves its files on disk.
+
+Older builds cannot read the extended project list. The first local update
+from a compatible list saves the original bytes under the profile as
+`mint-projects-v1.pre-checkouts.json`. If the name already holds different
+bytes the snapshot has a digest suffix. Before reverting, close the
+profile, keep the current project file separately and verify the intended
+snapshot. Restore a copy of that snapshot as `mint-projects-v1.json`.
+Registrations and edits since that snapshot remain in the newer file.
+
+## Run a task
+
 Choose a task to check the executable, arguments, folder and destination.
 Only an explicit start launches the task. Inspect output in its terminal.
 Restoring a previous terminal does not authorize running a task again.

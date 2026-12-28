@@ -81,10 +81,6 @@
 		background: transparent;
 		box-shadow: none;
 		border-radius: 0;
-		> .pf-row:not(:first-child) {
-			background-size: 0px 0px;
-			background-image: linear-gradient(transparent, transparent);
-		}
 		.tn-mint-toolbar {
 			padding: 0 0 16px;
 			.pf-ctl {
@@ -733,7 +729,7 @@
 		.pf-ctl select {
 			height: var(--ctl-h, 28px);
 		}
-		.pf-rows > * + * {
+		.pf-rows:not(.pf-flat) > * + * {
 			box-shadow: none;
 			background-image: linear-gradient(var(--l1), var(--l1));
 			background-position: 16px 0;
