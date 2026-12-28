@@ -1,0 +1,362 @@
+//! Only the selected proposal is inspected. Scope and the execution grant
+//! are independent. Never cache a previous window's run permission.
+use std::{
+	cell::{Cell, RefCell},
+	collections::BTreeSet,
+};
+
+use stencil_kit::{CheckAction, Checkbox, Dialog, DialogHandle, Side};
+use stencil_ui::{Document, EventKind, NodeId, Tag};
+
+use super::*;
+
+const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../../styles/mint-tools.css");
+
+fn node(doc: &mut Document, parent: NodeId, tag: Tag, class: &str, text: &str) -> NodeId {
+	let id = doc.create(tag);
+	doc.add_classes(id, class);
+	if !text.is_empty() {
+		doc.append_text(id, text);
+	}
+	doc.append(parent, id);
+	id
+}
+
+fn line(doc: &mut Document, parent: NodeId, class: &str, value: &str) -> NodeId {
+	let id = node(doc, parent, Tag::Div, class, value);
+	doc.set_attr(id, "title", value.to_owned());
+	id
+}
+
+fn button(
+	doc: &mut Document,
+	parent: NodeId,
+	class: &str,
+	text: &str,
+	click: impl Fn(&mut Document) + 'static,
+) {
+	let id = node(doc, parent, Tag::Button, class, text);
+	doc.add_classes(id, "btn sm");
+	doc.on_event(id, EventKind::Click, move |doc, _| click(doc));
+}
+
+fn input(doc: &mut Document, parent: NodeId, class: &str, name: &str, value: &str) -> NodeId {
+	let id = node(doc, parent, Tag::Input, class, "");
+	doc.add_class(id, "mt-field");
+	doc.set_attr(id, "placeholder", name.to_owned());
+	doc.set_attr(id, "aria-label", name.to_owned());
+	doc.set_attr(id, "spellcheck", "false");
+	doc.set_attr(id, "autocomplete", "off");
+	doc.set_input_value(id, value);
+	id
+}
+
+fn present(app: &mut Tern, spec: Dialog, style: &str) -> DialogHandle {
+	let dialog = spec
+		.cancel(tr!("mint_settings.cancel"))
+		.open(&mut app.ui, app.regions.panel);
+	app.ui.add_classes(dialog.layer, "tn-mint-tools");
+	app.ui.add_class(dialog.layer, style);
+	app.ui
+		.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
+	dialog
+}
+
+#[derive(Default)]
+struct Fields {
+	owner:   Cell<Option<DialogHandle>>,
+	name:    Cell<Option<NodeId>>,
+	group:   Cell<Option<NodeId>>,
+	project: Cell<bool>,
+	allow:   Cell<bool>,
+	busy:    Cell<bool>,
+}
+
+impl Fields {
+	fn dialog(&self, doc: &Document) -> Option<DialogHandle> {
+		self
+			.owner
+			.get()
+			.filter(|h| h.is_open(doc) && !self.busy.get())
+	}
+
+	fn scope(&self, menu: &Menu, entry: &Entry) -> Entry {
+		let mut new = entry.clone();
+		new.scope = if self.project.get() {
+			menu.lib.current.clone()
+		} else {
+			None
+		};
+		new
+	}
+
+	fn change(
+		self: &Rc<Self>,
+		doc: &mut Document,
+		menu: &Rc<Menu>,
+		old: Option<Entry>,
+		new: Option<Entry>,
+	) {
+		let Some(h) = self.dialog(doc) else { return };
+		h.set_busy(doc, true);
+		self.busy.set(true);
+		let menu = menu.clone();
+		let state = self.clone();
+		defer(doc, move |app| {
+			let lib = menu.lib.clone();
+			let identity = menu.context.project.clone();
+			let ctx = menu.context.clone();
+			work(
+				app,
+				&ctx,
+				move || lib.edit(identity.as_ref(), old.as_ref(), new),
+				move |app, result| {
+					if !h.is_open(&app.ui) {
+						return;
+					}
+					state.busy.set(false);
+					h.set_busy(&mut app.ui, false);
+					match result {
+						Ok(()) => {
+							h.close(&mut app.ui);
+							open(app, menu.context.target)
+						},
+						Err(e) => h.set_error(&mut app.ui, Some(&e)),
+					}
+				},
+			);
+		});
+	}
+}
+
+fn forget(app: &mut Tern, menu: Rc<Menu>, entry: Entry) {
+	let state = Rc::new(Fields::default());
+	let save = state.clone();
+	let name = entry.title.clone();
+	let spec = Dialog::new(tr!("mint_library.remove_title", name = name))
+		.subtitle(tr!("mint_library.remove_note"))
+		.danger(true)
+		.primary(tr!("mint_library.remove"), move |doc| {
+			save.change(doc, &menu, Some(entry.clone()), None)
+		});
+	let h = present(app, spec, "mt-remove");
+	state.owner.set(Some(h));
+}
+
+pub(super) fn inspect(
+	app: &mut Tern,
+	menu: Rc<Menu>,
+	file: PathBuf,
+	saved: Option<Entry>,
+	info: Result<Inspection, String>,
+) {
+	let title = saved
+		.as_ref()
+		.map(|e| e.title.clone())
+		.or_else(|| info.as_ref().ok().map(|i| i.title.clone()))
+		.unwrap_or_else(|| tr!("mint_library.source").into_owned());
+	let group = saved
+		.as_ref()
+		.map(|e| menu.scope(e))
+		.unwrap_or_else(|| tr!("mint_library.local").into_owned());
+	let state = Rc::new(Fields::default());
+	state
+		.project
+		.set(saved.as_ref().is_some_and(|e| e.scope.is_some()));
+	let mut spec = Dialog::new(title).subtitle(group);
+	let item = info.as_ref().ok().map(|review| {
+		let mut item = saved
+			.clone()
+			.unwrap_or_else(|| Entry::new(file.clone(), review, None));
+		item.stamp = review.stamp.clone();
+		item
+	});
+	if let Some(old) = saved.clone() {
+		let menu = menu.clone();
+		let state = state.clone();
+		spec = spec.button(tr!("mint_library.remove"), Side::Lead, move |doc| {
+			if let Some(h) = state.dialog(doc) {
+				h.close(doc);
+				let (menu, old) = (menu.clone(), old.clone());
+				defer(doc, move |app| forget(app, menu, old));
+			}
+		});
+	}
+	if let Some(entry) = item.clone() {
+		let state = state.clone();
+		let menu = menu.clone();
+		spec = spec.primary(tr!("mint_library.open"), move |doc| {
+			if let Some(h) = state.dialog(doc) {
+				let read_only = !state.allow.get();
+				let selected = state.scope(&menu, &entry);
+				h.close(doc);
+				let menu = menu.clone();
+				defer(doc, move |app| launch(app, menu, selected, read_only));
+			}
+		});
+	}
+	let h = present(app, spec, "mt-inspect");
+	state.owner.set(Some(h));
+	h.set_body(&mut app.ui, |doc, body| {
+		line(doc, body, "mt-file", &file.display().to_string());
+		let (Ok(review), Some(entry)) = (&info, item) else {
+			if let Err(error) = info {
+				h.set_error(doc, Some(&error));
+			}
+			return;
+		};
+		if saved.as_ref().is_some_and(|e| e.stamp != review.stamp) {
+			line(doc, body, "mt-change", &tr!("mint_library.modified"));
+		}
+		let form = node(doc, body, Tag::Div, "mt-form", "");
+		state
+			.name
+			.set(Some(input(doc, form, "mt-name", &tr!("mint_library.name"), &entry.title)));
+		state
+			.group
+			.set(Some(input(doc, form, "mt-group", &tr!("mint_library.group"), &entry.group)));
+		let register = if saved.is_some() {
+			tr!("mint_library.save")
+		} else {
+			tr!("mint_library.add")
+		};
+		let saved_project = if saved.is_none() {
+			menu.lib.project.clone()
+		} else {
+			String::new()
+		};
+		let edit = state.clone();
+		button(doc, form, "mt-add", &register, move |doc| {
+			let (Some(name), Some(group)) = (edit.name.get(), edit.group.get()) else {
+				return;
+			};
+			let mut next = edit.scope(&menu, &entry);
+			next.title = doc.input_value(name).trim().to_owned();
+			next.group = doc.input_value(group).trim().to_owned();
+			if next.title.is_empty() {
+				h.set_error(doc, Some(&tr!("mint_library.name")));
+				doc.focus(name);
+				return;
+			}
+			edit.change(doc, &menu, saved.clone(), Some(next));
+		});
+		if !state.project.get() && !saved_project.is_empty() {
+			let slot = state.clone();
+			let item = Checkbox::<()>::default()
+				.label(tr!("mint_library.only", name = saved_project))
+				.render(doc, body);
+			doc.add_class(item.root, "mt-limit");
+			doc.on_action::<CheckAction>(item.root, move |_, a| {
+				let CheckAction::Changed(value) = *a;
+				slot.project.set(value);
+				true
+			});
+		}
+		line(doc, body, "mt-heading", &tr!("mint_library.actions"));
+		for (action, cmd) in &review.actions {
+			let row = node(doc, body, Tag::Div, "mt-action", "");
+			line(doc, row, "mt-action-label", action);
+			line(doc, row, "mt-command", cmd);
+		}
+		let permission = Checkbox::<()>::default()
+			.label(tr!("mint_library.allow"))
+			.checked(false)
+			.render(doc, body);
+		doc.add_class(permission.root, "mt-allow");
+		doc.on_action::<CheckAction>(permission.root, move |_, a| {
+			let CheckAction::Changed(value) = *a;
+			state.allow.set(value);
+			true
+		});
+		line(doc, body, "mt-note", &tr!("mint_library.permission"));
+	});
+}
+
+pub(super) fn import(app: &mut Tern, menu: Rc<Menu>, plan: Import) {
+	let selected = Rc::new(RefCell::new(BTreeSet::new()));
+	let checked = selected.clone();
+	let state = Rc::new(Fields::default());
+	let owner = state.clone();
+	let rows = plan.rows.clone();
+	let spec = Dialog::new(tr!("mint_library.import"))
+		.subtitle(plan.path.display().to_string())
+		.primary(tr!("mint_library.add"), move |doc| {
+			let Some(h) = owner.dialog(doc) else { return };
+			let picks = checked.borrow().clone();
+			if picks.is_empty() {
+				return;
+			}
+			let menu = menu.clone();
+			let review = plan.clone();
+			let state = owner.clone();
+			state.busy.set(true);
+			h.set_busy(doc, true);
+			defer(doc, move |app| {
+				let catalog = menu.lib.catalog.clone();
+				let ctx = menu.context.clone();
+				work(
+					app,
+					&ctx,
+					move || review.commit(&catalog, &picks),
+					move |app, result| {
+						if !h.is_open(&app.ui) {
+							return;
+						}
+						h.set_busy(&mut app.ui, false);
+						state.busy.set(false);
+						match result {
+							Ok(n) => {
+								h.close(&mut app.ui);
+								stencil_kit::toast(
+									&mut app.ui,
+									&tr!("mint_library.title"),
+									&tr!("mint_library.imported", count = n),
+								);
+								open(app, menu.context.target)
+							},
+							Err(e) => h.set_error(&mut app.ui, Some(&e)),
+						}
+					},
+				);
+			});
+		});
+	let h = present(app, spec, "mt-import");
+	state.owner.set(Some(h));
+	h.set_primary_enabled(&mut app.ui, false);
+	h.set_body(&mut app.ui, |doc, body| {
+		line(doc, body, "mt-note", &tr!("mint_library.import_note"));
+		for (index, entry) in rows.iter().enumerate() {
+			let row = node(doc, body, Tag::Div, "mt-row", "");
+			if let Some(item) = &entry.entry {
+				let label = if item.scope.is_some() {
+					tr!("mint_library.project")
+				} else {
+					tr!("mint_library.global")
+				};
+				let check = Checkbox::<()>::default()
+					.label(format!("{}    /    {}    /    {}", label, item.group, item.title))
+					.render(doc, row);
+				doc.add_class(check.root, "mt-pick");
+				let selected = selected.clone();
+				let state = state.clone();
+				doc.on_action::<CheckAction>(check.root, move |doc, a| {
+					let CheckAction::Changed(value) = *a;
+					let mut set = selected.borrow_mut();
+					if value {
+						set.insert(index);
+					} else {
+						set.remove(&index);
+					}
+					h.set_primary_enabled(doc, !state.busy.get() && !set.is_empty());
+					true
+				});
+			} else {
+				doc.add_class(row, "mt-skipped");
+			}
+			line(doc, row, "mt-file", &entry.path);
+			if !entry.issue.is_empty() {
+				line(doc, row, "mt-note", &entry.issue);
+			}
+		}
+	});
+}

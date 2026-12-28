@@ -1,22 +1,249 @@
-//! Choose the bundled example or a trusted local definition. The Surface
-//! previews the selected command and only starts it on a separate Run action.
+//! Global and project tools share the native block chooser. A file is just
+//! a reference. Every new Surface instance gets its own reviewed run gate.
+mod dialogs;
 
-use std::path::{Component, Path, Prefix};
+use std::{
+	path::{Component, Path, PathBuf, Prefix},
+	rc::Rc,
+};
 
 use stencil_i18n::tr;
 use stencil_window::system::{DialogResult, FileFilter, OpenDialog};
 
 use super::{
-	Tern,
+	Tern, defer,
 	mint_blocks::{self, Target},
+	picker,
+};
+use crate::mint_store::{
+	projects::Identity,
+	tools::{self, Entry, Import, Inspection, Library},
 };
 
-pub(super) fn select(app: &mut Tern, target: Target, index: usize) {
-	match index {
-		0 => preview(app, target, vec!["--example".into()]),
-		1 => choose(app, target),
-		_ => {},
+#[derive(Clone, Debug)]
+struct Context {
+	target:  Target,
+	project: Option<Identity>,
+}
+
+impl Context {
+	fn new(app: &Tern, target: Target) -> Self {
+		Self { target, project: Identity::capture(&app.session) }
 	}
+
+	fn matches(&self, app: &Tern) -> bool {
+		self.target.matches(app) && Identity::capture(&app.session) == self.project
+	}
+}
+
+/// Keep I/O and script hashing off the renderer. Caller and profile identity
+/// are checked again before callbacks are allowed to create a new block.
+fn work<T: Send + 'static>(
+	app: &mut Tern,
+	context: &Context,
+	job: impl FnOnce() -> Result<T, String> + Send + 'static,
+	finish: impl FnOnce(&mut Tern, Result<T, String>) + 'static,
+) {
+	if !context.matches(app) {
+		return mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+	}
+	let ctx = context.clone();
+	let mut finish = Some(finish);
+	let (tx, rx) = flume::bounded::<Result<T, String>>(1);
+	let wake = app.ui.receive(app.stage.root(), rx, move |doc, result| {
+		let Some(done) = finish.take() else { return };
+		let ctx = ctx.clone();
+		defer(doc, move |app| {
+			if ctx.matches(app) {
+				done(app, result);
+			} else {
+				mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+			}
+		});
+	});
+	if let Err(error) = stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		if tx.send(job()).is_ok() {
+			wake.wake();
+		}
+	}) {
+		mint_blocks::error(app, &error.to_string());
+	}
+}
+
+#[derive(Debug)]
+pub(super) struct Menu {
+	context: Context,
+	lib:     Library,
+	visible: Vec<usize>,
+}
+
+impl Menu {
+	fn for_target(context: Context, lib: Library) -> Self {
+		let mut visible = lib
+			.catalog
+			.entries
+			.iter()
+			.enumerate()
+			.filter_map(|(i, e)| lib.visible(e).then_some(i))
+			.collect::<Vec<_>>();
+		visible.sort_by_cached_key(|&i| {
+			let e = &lib.catalog.entries[i];
+			(e.scope.is_none(), e.group.to_lowercase(), e.title.to_lowercase())
+		});
+		Self { context, lib, visible }
+	}
+
+	fn scope(&self, entry: &Entry) -> String {
+		if entry.scope.is_some() {
+			self.lib.project.clone()
+		} else {
+			tr!("mint_library.global").into_owned()
+		}
+	}
+
+	pub(super) fn entries(&self) -> impl Iterator<Item = picker::Item> + '_ {
+		self.visible.iter().map(|&i| {
+			let e = &self.lib.catalog.entries[i];
+			let group = if e.group.is_empty() {
+				self.scope(e)
+			} else {
+				format!("{}    /    {}", self.scope(e), e.group)
+			};
+			picker::Item {
+				label: e.title.clone(),
+				detail: e
+					.file
+					.file_name()
+					.unwrap_or_default()
+					.to_string_lossy()
+					.into_owned(),
+				group,
+				icon: tern_icons::Icon::Wrench,
+				current: false,
+			}
+		})
+	}
+
+	pub(super) fn select(self: Rc<Self>, app: &mut Tern, index: usize) {
+		if !self.context.matches(app) {
+			return mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+		}
+		if let Some(i) = self.visible.get(index) {
+			let entry = self.lib.catalog.entries[*i].clone();
+			self.inspect(app, entry.file.clone(), Some(entry));
+			return;
+		}
+		match index - self.visible.len() {
+			0 => preview(
+				app,
+				self.context.target,
+				vec!["--example".into()],
+				tr!("core.commands.new_mint_tool_block").into_owned(),
+			),
+			1 => self.choose(app, false),
+			2 => self.choose(app, true),
+			_ => {},
+		}
+	}
+
+	fn choose(self: Rc<Self>, app: &mut Tern, import: bool) {
+		let dialog = OpenDialog {
+			title: Some(
+				if import {
+					tr!("mint_library.import")
+				} else {
+					tr!("mint_tool.local")
+				}
+				.into_owned(),
+			),
+			filters: vec![FileFilter { name: "JSON".into(), extensions: vec!["json".into()] }],
+			..OpenDialog::default()
+		};
+		app.system
+			.open_dialog_then(dialog, move |app: &mut Tern, result| {
+				let DialogResult::Open { files, .. } = result else {
+					return;
+				};
+				let [path] = files.as_slice() else { return };
+				if local_json(path).is_none() {
+					return mint_blocks::error(app, &tr!("mint_tool.local"));
+				}
+				if import {
+					self.import(app, path.clone())
+				} else {
+					let entry = self
+						.visible
+						.iter()
+						.map(|&i| &self.lib.catalog.entries[i])
+						.find(|e| e.file == *path && e.scope.is_none())
+						.cloned();
+					self.inspect(app, path.clone(), entry);
+				}
+			});
+	}
+
+	fn inspect(self: Rc<Self>, app: &mut Tern, path: PathBuf, saved: Option<Entry>) {
+		let file = path.clone();
+		let cx = self.context.clone();
+		work(
+			app,
+			&cx,
+			move || tools::inspect(&file),
+			move |app, info| {
+				if picker::is_open(app) {
+					return;
+				}
+				dialogs::inspect(app, self, path, saved, info);
+			},
+		);
+	}
+
+	fn import(self: Rc<Self>, app: &mut Tern, path: PathBuf) {
+		let catalog = self.lib.catalog.clone();
+		let cx = self.context.clone();
+		work(
+			app,
+			&cx,
+			move || Import::review(path, &catalog),
+			move |app, result| match result {
+				Ok(plan) => dialogs::import(app, self, plan),
+				Err(message) => mint_blocks::error(app, &message),
+			},
+		);
+	}
+}
+
+pub(super) fn open(app: &mut Tern, target: Target) {
+	let ctx = Context::new(app, target);
+	let identity = ctx.project.clone();
+	work(
+		app,
+		&ctx.clone(),
+		move || Library::load(identity.as_ref()),
+		move |app, result| {
+			if picker::is_open(app) {
+				return;
+			}
+			match result {
+				Ok(lib) => picker::tools(app, Rc::new(Menu::for_target(ctx, lib))),
+				Err(message) => mint_blocks::error(app, &message),
+			}
+		},
+	);
+}
+
+pub(super) fn import(app: &mut Tern, file: PathBuf) {
+	let ctx = Context::new(app, Target::capture(app));
+	let identity = ctx.project.clone();
+	work(
+		app,
+		&ctx.clone(),
+		move || Library::load(identity.as_ref()),
+		move |app, result| match result {
+			Ok(lib) => Rc::new(Menu::for_target(ctx, lib)).import(app, file),
+			Err(message) => mint_blocks::error(app, &message),
+		},
+	);
 }
 
 fn local_json(path: &Path) -> Option<&str> {
@@ -32,31 +259,45 @@ fn local_json(path: &Path) -> Option<&str> {
 	path.to_str()
 }
 
-fn choose(app: &mut Tern, target: Target) {
-	let dialog = OpenDialog {
-		title: Some(tr!("mint_tool.local").into_owned()),
-		filters: vec![FileFilter { name: "JSON".into(), extensions: vec!["json".into()] }],
-		..OpenDialog::default()
-	};
-	app.system
-		.open_dialog_then(dialog, move |app: &mut Tern, result| {
-			let DialogResult::Open { files, .. } = result else {
-				return;
-			};
-			let [path] = files.as_slice() else { return };
-			if let Some(path) = local_json(path) {
-				preview(app, target, vec!["--local".into(), path.to_owned()]);
-			} else {
-				mint_blocks::error(app, &tr!("mint_tool.local"));
-			}
-		});
-}
-
-fn preview(app: &mut Tern, target: Target, args: Vec<String>) {
+fn preview(app: &mut Tern, target: Target, args: Vec<String>, title: String) {
 	match mint_blocks::surface("mint_tool.py", args) {
-		Ok(argv) => target.launch(app, argv, tr!("core.commands.new_mint_tool_block").into_owned()),
+		Ok(argv) => target.launch(app, argv, title),
 		Err(message) => mint_blocks::error(app, &message),
 	}
+}
+
+fn launch(app: &mut Tern, menu: Rc<Menu>, entry: Entry, read_only: bool) {
+	let ctx = menu.context.clone();
+	let lib = menu.lib.clone();
+	let binding = ctx.project.clone();
+	work(
+		app,
+		&ctx.clone(),
+		move || {
+			lib.check(binding.as_ref())?;
+			if !lib.visible(&entry) || tools::inspect(&entry.file)?.stamp != entry.stamp {
+				return Err(tr!("mint_library.changed").into_owned());
+			}
+			Ok(entry)
+		},
+		move |app, result| match result {
+			Ok(entry) => {
+				let Some(path) = local_json(&entry.file) else {
+					return mint_blocks::error(app, &tr!("mint_tool.local"));
+				};
+				let mut args =
+					vec!["--local".into(), path.to_string(), "--source-stamp".into(), entry.stamp];
+				if read_only {
+					args.push("--read-only".into())
+				}
+				if entry.scope.is_some() {
+					args.push("--project".into())
+				}
+				preview(app, ctx.target, args, entry.title)
+			},
+			Err(e) => mint_blocks::error(app, &e),
+		},
+	)
 }
 
 #[cfg(all(test, windows))]

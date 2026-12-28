@@ -265,7 +265,7 @@ enum Mode {
 	#[cfg(windows)]
 	Mint(Rc<[crate::mint_store::Connection]>, Rc<[String]>, super::mint_blocks::Target),
 	#[cfg(windows)]
-	MintTool(Rc<[Item]>, super::mint_blocks::Target),
+	MintTool(Rc<[Item]>, Rc<super::mint_tool::Menu>),
 	/// A plugin's items ([`Question::Items`]).
 	Items(Rc<[Item]>),
 	/// A plugin's line of text ([`Question::Text`]): the field, no list.
@@ -982,31 +982,30 @@ pub fn open_send(app: &mut Tern, snippet: super::file::send::Snippet) {
 	]);
 }
 
-/// Pick a tool with the same keyboard and cancellation behavior as a host.
+/// Search the profile and the active project with the usual block picker.
 #[cfg(windows)]
-pub(super) fn open_mint_tool(app: &mut Tern, target: super::mint_blocks::Target) {
-	let items = [
-		Item {
-			label:   tr!("mint_tool.example").into_owned(),
-			detail:  "Python".into(),
-			group:   String::new(),
-			icon:    Icon::Wrench,
+pub(super) fn tools(app: &mut Tern, menu: Rc<super::mint_tool::Menu>) {
+	let mut items = menu.entries().collect::<Vec<_>>();
+	let group = tr!("mint_library.sources").into_owned();
+	for (label, detail, icon) in [
+		(tr!("mint_tool.example"), "Python".to_owned(), Icon::Wrench),
+		(tr!("mint_tool.browse"), tr!("mint_tool.review").into_owned(), Icon::Folder),
+		(tr!("mint_library.import"), String::new(), Icon::FolderGo),
+	] {
+		items.push(Item {
+			label: label.into_owned(),
+			detail,
+			group: group.clone(),
+			icon,
 			current: false,
-		},
-		Item {
-			label:   tr!("mint_tool.browse").into_owned(),
-			detail:  tr!("mint_tool.review").into_owned(),
-			group:   String::new(),
-			icon:    Icon::Folder,
-			current: false,
-		},
-	];
+		});
+	}
 	open(
 		app,
-		Mode::MintTool(items.into(), target),
+		Mode::MintTool(items.into(), menu),
 		Icon::Wrench,
-		&tr!("core.commands.new_mint_tool_block"),
-		&tr!("mint_tool.source"),
+		&tr!("mint_library.title"),
+		&tr!("mint_library.search"),
 	);
 }
 
@@ -2143,7 +2142,7 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 			rows
 		},
 		#[cfg(windows)]
-		Some(Mode::MintTool(items, _)) => item_rows(items, query),
+		Some(Mode::MintTool(items, _)) => item_rows_matching(items, query, true),
 		Some(Mode::Items(items)) => item_rows(items, query),
 		Some(Mode::Text) => Vec::new(),
 	}
@@ -2331,11 +2330,23 @@ fn mint_rows(
 
 /// The rows of a plugin's items matching `query`, in the plugin's order.
 fn item_rows(items: &[Item], query: &str) -> Vec<Row> {
+	item_rows_matching(items, query, false)
+}
+
+fn item_rows_matching(items: &[Item], query: &str, include_origin: bool) -> Vec<Row> {
 	items
 		.iter()
 		.enumerate()
 		.filter_map(|(i, item)| {
-			let hits = fuzzy(query, &item.label)?.hits;
+			let hits = if let Some(m) = fuzzy(query, &item.label) {
+				m.hits
+			} else if include_origin
+				&& fuzzy(query, &format!("{} {}", item.group, item.detail)).is_some()
+			{
+				Vec::new()
+			} else {
+				return None;
+			};
 			Some(Row {
 				pick: Pick::Item(i),
 				group: Cow::Owned(item.group.clone()),
@@ -2947,9 +2958,9 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 			super::stage::focus_grid(app);
 		},
 		#[cfg(windows)]
-		(Mode::MintTool(_, target), Pick::Item(i)) => {
+		(Mode::MintTool(_, menu), Pick::Item(i)) => {
 			dismiss(app);
-			super::mint_tool::select(app, target, i);
+			menu.select(app, i);
 		},
 		(Mode::Items(_), Pick::Item(i)) => answer(app, Answer::Item(i)),
 		#[cfg(windows)]

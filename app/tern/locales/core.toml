@@ -47926,3 +47926,158 @@ zh-Hant = "片段庫已變更或忙碌中，請重新開啟核對。"
 en = "Reference only. Script missing or inaccessible"
 zh-Hans = "仅作引用。脚本缺失或无法访问"
 zh-Hant = "僅作參照。指令碼遺失或無法存取"
+
+[mint_library.title]
+en = "Tool library"
+zh-Hans = "工具库"
+zh-Hant = "工具庫"
+
+[mint_library.global]
+en = "Global"
+zh-Hans = "全局"
+zh-Hant = "全域"
+
+[mint_library.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[mint_library.local]
+en = "Local file"
+zh-Hans = "本地文件"
+zh-Hant = "本機檔案"
+
+[mint_library.sources]
+en = "More sources"
+zh-Hans = "其他来源"
+zh-Hant = "其他來源"
+
+[mint_library.search]
+en = "Find a tool, group or file"
+zh-Hans = "搜索工具、分组或文件"
+zh-Hant = "搜尋工具、群組或檔案"
+
+[mint_library.source]
+en = "Tool definition"
+zh-Hans = "工具定义"
+zh-Hant = "工具定義"
+
+[mint_library.invalid]
+en = "Check the v1 definition, fields, actions and local file names."
+zh-Hans = "请检查 v1 工具定义、参数、动作和本地文件名。"
+zh-Hant = "請檢查 v1 工具定義、參數、動作和本機檔名。"
+
+[mint_library.missing]
+en = "Definition or script unavailable. Check its location."
+zh-Hans = "找不到定义或脚本，请检查文件位置。"
+zh-Hant = "找不到定義或指令碼，請檢查檔案位置。"
+
+[mint_library.changed]
+en = "The source, library or project changed. Open it again to review."
+zh-Hans = "来源、工具库或项目已变更，请重新打开核对。"
+zh-Hant = "來源、工具庫或專案已變更，請重新開啟核對。"
+
+[mint_library.modified]
+en = "The definition or script has changed since it was saved. Review the actions again."
+zh-Hans = "工具定义或脚本在保存后发生了变化，请重新核对动作。"
+zh-Hant = "工具定義或指令碼在儲存後發生了變化，請重新核對動作。"
+
+[mint_library.conflict]
+en = "This file or group name is already in use. Check the catalog."
+zh-Hans = "此范围内已收录该文件或同组存在重名，请检查工具库。"
+zh-Hant = "此範圍內已收錄此檔案或同組存在重名，請檢查工具庫。"
+
+[mint_library.full]
+en = "This library can contain up to 128 entries."
+zh-Hans = "工具库最多可收录 128 项。"
+zh-Hant = "工具庫最多可收錄 128 項。"
+
+[mint_library.name]
+en = "Tool name"
+zh-Hans = "工具名称"
+zh-Hant = "工具名稱"
+
+[mint_library.group]
+en = "Group"
+zh-Hans = "分组"
+zh-Hant = "群組"
+
+[mint_library.actions]
+en = "Actions in this definition"
+zh-Hans = "包含的动作"
+zh-Hant = "包含的動作"
+
+[mint_library.allow]
+en = "Enable Run for this instance"
+zh-Hans = "允许在此工具块中运行"
+zh-Hant = "允許在此工具區塊中執行"
+
+[mint_library.permission]
+en = "Read-only by default. Each action runs locally only after you review it and click Run in the block."
+zh-Hans = "默认只读。启用后仍需在块内核对命令并点击运行，程序将在本机执行。"
+zh-Hant = "預設唯讀。啟用後仍需在區塊內核對命令並點選執行，程式將在本機執行。"
+
+[mint_library.only]
+en = "Only in {name}"
+zh-Hans = "仅在项目「{name}」中使用"
+zh-Hant = "只在專案「{name}」中使用"
+
+[mint_library.add]
+en = "Add to library"
+zh-Hans = "加入工具库"
+zh-Hant = "加入工具庫"
+
+[mint_library.save]
+en = "Save changes"
+zh-Hans = "保存修改"
+zh-Hant = "儲存變更"
+
+[mint_library.open]
+en = "Open block"
+zh-Hans = "打开工具块"
+zh-Hant = "開啟工具區塊"
+
+[mint_library.remove_title]
+en = "Remove {name} from the library?"
+zh-Hans = "从工具库移除「{name}」？"
+zh-Hant = "從工具庫移除「{name}」？"
+
+[mint_library.remove_note]
+en = "Your files and running blocks will remain untouched."
+zh-Hans = "源文件和已打开的工具块将保持不变。"
+zh-Hant = "來源檔案和已開啟的工具區塊將保持不變。"
+
+[mint_library.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_library.import]
+en = "Import tools…"
+zh-Hans = "导入工具…"
+zh-Hant = "匯入工具…"
+
+[mint_library.import_note]
+en = "Choose the references to add. No commands will run. Project tools appear in sessions bound to that project."
+zh-Hans = "勾选要收录的引用。导入时不会运行命令。项目工具只出现在已绑定该项目的会话中。"
+zh-Hant = "勾選要收錄的參照。匯入時不會執行命令。專案工具只會出現在已綁定該專案的工作階段中。"
+
+[mint_library.imported]
+en = "Added {count} tools to the library"
+zh-Hans = "已收录 {count} 个工具"
+zh-Hant = "已收錄 {count} 個工具"
+
+[mint_library.needs_project]
+en = "First import the matching project from this manifest."
+zh-Hans = "请先从这份清单导入对应项目。"
+zh-Hant = "請先從此清單匯入對應專案。"
+
+[mint_library.registered]
+en = "Already in the library"
+zh-Hans = "已在工具库中"
+zh-Hant = "已在工具庫中"
+
+[mint_library.copy]
+en = "Duplicate name, saved as a copy"
+zh-Hans = "存在同名工具，将另存为副本"
+zh-Hant = "存在同名工具，將另存為副本"

@@ -1,0 +1,78 @@
+/* Fixed inspector geometry. Only the source and actions scroll. */
+@scope (.tn-mint-tools) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 14px;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 630px;
+		height: 520px;
+		max-height: 100%;
+	}
+	:scope.mt-remove .mdl { max-width: 440px; height: auto; }
+	.mdl-body {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: 0;
+		padding: 16px 20px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		gap: 12px;
+		container-type: inline-size;
+		container-name: toolbody;
+	}
+	:scope.mt-remove .mdl-body { flex: none; }
+	.mt-file, .mt-command {
+		color: var(--t2);
+		font: 12px var(--mono);
+		overflow-wrap: anywhere;
+	}
+	.mt-file, .mt-note, .mt-change, .mt-command, .mt-action-label, .mt-heading {
+		flex: none;
+		min-width: 0;
+	}
+	.mt-heading { font-size: 13px; font-weight: 560; padding-top: 6px; }
+	.mt-note { color: var(--t2); font-size: 13px; }
+	.mt-change { color: var(--t1); font-size: 13px; font-weight: 540; }
+	.mt-form {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		flex: none;
+	}
+	.mt-form .btn { flex: none; }
+	.mt-field {
+		flex: 1 1 0;
+		min-width: 0;
+		font-size: 13px;
+		background: var(--bg-1);
+		border: 1px solid var(--l2);
+		color: var(--t1);
+		border-radius: 7px;
+		padding: 8px 10px;
+	}
+	.mt-field:focus { border-color: var(--accent); }
+	.mt-action, .mt-row {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 6px;
+		min-width: 0;
+	}
+	.mt-action { background: var(--fill-1); padding: 10px 12px; border-radius: 8px; }
+	.mt-action-label { font-weight: 500; font-size: 13px; overflow-wrap: anywhere; }
+	.mt-row { padding: 6px 0; }
+	.mt-row .mt-file { padding-left: 24px; }
+	.mt-row.mt-skipped .mt-file { padding-left: 0; }
+	.mt-limit, .mt-allow, .mt-pick { flex: none; }
+	.mt-allow { margin-top: 6px; }
+	@container toolbody (width < 440px) {
+		.mt-form { flex-wrap: wrap; }
+		.mt-name { flex: 1 0 100%; }
+	}
+}

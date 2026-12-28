@@ -80,7 +80,7 @@ pub(super) fn error(app: &mut Tern, message: &str) {
 pub(super) fn create(app: &mut Tern, command: Command) {
 	let mut target = Target::capture(app);
 	target.kind = Some(match command {
-		Command::NewMintToolBlock => return super::picker::open_mint_tool(app, target),
+		Command::NewMintToolBlock => return super::mint_tool::open(app, target),
 		Command::NewMintSshBlock => Kind::Ssh,
 		Command::NewMintSftpBlock => Kind::Sftp,
 		Command::NewMintSerialBlock => Kind::Serial,
