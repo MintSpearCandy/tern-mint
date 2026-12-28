@@ -248,13 +248,13 @@
 		padding: 9px 16px;
 	}
 	/* separators inset to the labels' edge, and as far from the card's right edge (a phone's run out to it) */
-	.pf-rows > *:not(:first-child) {
+	.pf-rows:not(.pf-flat) > *:not(:first-child) {
 		background-image: linear-gradient(var(--l1), var(--l1));
 		background-size: calc(100% - 32px) 1px;
 		background-position: 16px 0;
 		background-repeat: no-repeat;
 	}
-	.pf.sheet.stack .pf-rows > *:not(:first-child) {
+	.pf.sheet.stack .pf-rows:not(.pf-flat) > *:not(:first-child) {
 		background-size: calc(100% - 16px) 1px;
 	}
 	.pf-lbl {
