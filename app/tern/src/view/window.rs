@@ -1724,6 +1724,8 @@ impl Doc for Tern {
 			self.render();
 		} else {
 			super::git::window_focus(self, false);
+			#[cfg(native)]
+			super::input_offer::sync(self);
 			// Keys and buttons held on screens' hosts let go.
 			super::screen::window_blurred(self);
 			// ⌥'s release goes to whichever window has focus now, as does
