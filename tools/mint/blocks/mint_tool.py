@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE))  # Isolated Python, never the caller's working dir
 from mint_toolbox import ReviewedPanel, console_utf8, show
 
 
-def open_tool(path: Path | None):
+def open_tool(path: Path | None, *, expected=None, read_only=False, project=False):
     example = path is None
     if example:
         path = HERE / "demo.json"
@@ -25,7 +25,13 @@ def open_tool(path: Path | None):
         if (len(path.drive) != 2 or ":" in str(path)[2:]
                 or ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 6)):
             raise ValueError("Choose a JSON file on a local drive.")
-    return ReviewedPanel(path, "Example" if example else "Local", allow_run=True)
+    if (project or expected) and example:
+        raise ValueError("Choose a local definition for the reviewed tool.")
+    scope = "Project" if project else "Example" if example else "Local"
+    panel = ReviewedPanel(path, scope, allow_run=not read_only)
+    if expected is not None and expected != panel.source_stamp:
+        raise ValueError("The definition or script changed. Reopen the tool to review it.")
+    return panel
 
 
 def main():
@@ -33,10 +39,14 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--example", action="store_true")
     source.add_argument("--local", type=Path)
+    parser.add_argument("--source-stamp")
+    parser.add_argument("--read-only", action="store_true")
+    parser.add_argument("--project", action="store_true")
     options = parser.parse_args()
     with console_utf8():
         try:
-            panel = open_tool(options.local)
+            panel = open_tool(options.local, expected=options.source_stamp,
+                              read_only=options.read_only, project=options.project)
         except (OSError, ValueError, RecursionError) as error:
             # A malformed definition may include terminal control characters.
             parser.error("".join(c if c.isprintable() else " " for c in str(error))[:512])
