@@ -119,3 +119,104 @@ fn session_name_without_a_matching_source_and_root_cannot_bind_a_tool() {
 	book.projects[0].root.push("other");
 	assert!(project_scope("lab", &[p], &book).is_err());
 }
+
+#[test]
+fn authoring_does_not_publish_before_confirmation_or_adopt_existing_paths() {
+	use builder::Draft;
+	let tmp = tempfile::tempdir().unwrap();
+	let path = tmp.path().join("tool demo.json");
+	let mut d = Draft::load(None).unwrap();
+	d.def.title = "Run checks".into();
+	d.path = path.display().to_string();
+	d.def.fields.push(Field {
+		id:      "name".into(),
+		label:   "Name".into(),
+		choices: vec!["two words".into(), "other".into()],
+	});
+	d.def.actions[0] = Spec {
+		label:   "One".into(),
+		command: Some("mint-nonexistent".into()),
+		python:  None,
+		args:    vec!["--name".into(), "$form.name".into()],
+	};
+	let plan = d.preview().unwrap();
+	assert_eq!(plan.sample, vec![r#"["--name","two words"]"#]);
+	assert!(!path.exists());
+	fs::write(&path, b"concurrent").unwrap();
+	assert!(plan.save().is_err());
+	assert!(d.preview().is_err());
+	d.replace = true;
+	assert!(d.preview().is_err());
+	assert_eq!(fs::read(&path).unwrap(), b"concurrent");
+	fs::remove_file(&path).unwrap();
+	plan.save().unwrap();
+	assert_eq!(inspect(&path).unwrap(), plan.review);
+	assert!(!fs::read_to_string(&path).unwrap().contains("python"));
+	assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn edits_default_to_a_copy_and_only_replace_the_reviewed_source() {
+	let tmp = tempfile::tempdir().unwrap();
+	let path = definition(tmp.path(), "tool.json");
+	let stamp = inspect(&path).unwrap().stamp;
+	let mut d = builder::Draft::load(Some((path.clone(), stamp.clone()))).unwrap();
+	d.def.title = "Edited".into();
+	let copy = d.preview().unwrap();
+	assert_ne!(copy.file, path);
+	copy.save().unwrap();
+	assert_eq!(inspect(&path).unwrap().stamp, stamp);
+	assert_eq!(inspect(&copy.file).unwrap().title, "Edited");
+	d.replace = true;
+	let original = d.preview().unwrap();
+	assert_eq!(original.file, path);
+	original.save().unwrap();
+	assert_eq!(inspect(&path).unwrap().title, "Edited");
+	assert!(original.save().is_err());
+	assert!(builder::Draft::load(Some((path, stamp))).is_err());
+}
+
+#[test]
+fn changed_program_or_json_invalidates_both_copy_and_replace() {
+	let tmp = tempfile::tempdir().unwrap();
+	let path = definition(tmp.path(), "source.json");
+	let mut d = builder::Draft::load(Some((path.clone(), inspect(&path).unwrap().stamp))).unwrap();
+	let copy = d.preview().unwrap();
+	d.replace = true;
+	let replace = d.preview().unwrap();
+	let raw = fs::read(&path).unwrap();
+	fs::write(tmp.path().join("count.py"), b"raise RuntimeError").unwrap();
+	for p in [&copy, &replace] {
+		assert!(p.save().is_err())
+	}
+	assert_eq!(fs::read(&path).unwrap(), raw);
+	fs::write(tmp.path().join("count.py"), b"pass\n").unwrap();
+	fs::write(&path, b"external edit").unwrap();
+	for p in [&copy, &replace] {
+		assert!(p.save().is_err())
+	}
+	assert!(!copy.file.exists());
+	assert_eq!(fs::read(&path).unwrap(), b"external edit");
+	assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn reject_linked_overwrites_and_recheck_new_script_during_save() {
+	let tmp = tempfile::tempdir().unwrap();
+	let path = definition(tmp.path(), "tool.json");
+	let mut d = builder::Draft::load(Some((path.clone(), inspect(&path).unwrap().stamp))).unwrap();
+	d.replace = true;
+	let script = tmp.path().join("second.py");
+	fs::write(&script, b"pass").unwrap();
+	d.def.actions[0].python = Some("second.py".into());
+	let original = fs::read(&path).unwrap();
+	let plan = d.preview().unwrap();
+	fs::write(&script, b"pass # edited").unwrap();
+	assert!(plan.save().is_err());
+	let plan = d.preview().unwrap();
+	let alias = tmp.path().join("linked.json");
+	fs::hard_link(&path, &alias).unwrap();
+	assert!(plan.save().is_err());
+	assert_eq!(fs::read(&path).unwrap(), original);
+	assert_eq!(fs::read(&alias).unwrap(), original);
+}
