@@ -52,6 +52,8 @@ jobs:
          - name: Check isolated startup in Windows PowerShell 5.1
            shell: powershell
            run: |
+              $version = & ./target/debug/tern.com --version
+              if ($LASTEXITCODE -ne 0 -or $version -notmatch '^tern ') { throw 'Console launcher failed' }
               & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Test-MintProfile.ps1
               if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell startup check failed' }
 

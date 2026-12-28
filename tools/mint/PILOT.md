@@ -55,7 +55,10 @@ Set-Location -LiteralPath (Join-Path $HOME 'Mint Pilot v1')
 ## Build an internal ZIP from a clean checkout
 
 Use PowerShell 7.2+ and a trusted JSON build record containing the full Git
-`commit`, `tree` and SHA-256 `binarySha256` of the tested `target/debug/tern.exe`.
+`commit`, `tree`, `binarySha256` of the tested `target/debug/tern.exe` and
+`consoleSha256` of the matching `target/debug/tern.com`. Build the console
+launcher with `./tools/mint/launcher/Build.ps1` and use SHA-256 for both.
+Keep these files together so interactive commands retain the console until exit.
 Include `sshSha256` and/or `luauSha256` only for helpers built and verified at
 `tools/mint/ssh/target/debug/mint-ssh.exe` and `tools/mint/luau/target/debug/mint-luau.exe`
 respectively. Keep the record outside the
