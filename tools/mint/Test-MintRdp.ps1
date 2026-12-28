@@ -17,6 +17,8 @@ foreach ($bad in @(
     @{ Server = 'lab.invalid:3389' },
     @{ Server = 'lab..invalid' },
     @{ Server = '127.1' },
+    @{ Server = '0x7f000001' },
+    @{ Server = 'lab.invalid'; Panel = $true },
     @{ Server = 'lab.invalid'; Port = 65536 }
 )) {
     $failed = $false

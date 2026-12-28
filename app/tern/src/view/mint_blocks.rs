@@ -34,6 +34,7 @@ impl Target {
 			Some(Kind::Sftp) => tr!("core.commands.new_mint_sftp_block"),
 			Some(Kind::Ssh) => tr!("core.commands.new_mint_ssh_block"),
 			Some(Kind::Tcp) => tr!("core.commands.new_mint_tcp_block"),
+			Some(Kind::Rdp) => tr!("core.commands.new_mint_rdp_block"),
 			Some(Kind::Serial) => tr!("core.commands.new_mint_serial_block"),
 			_ => tr!("core.commands.mint_connections"),
 		}
@@ -85,6 +86,7 @@ pub(super) fn create(app: &mut Tern, command: Command) {
 		Command::NewMintSftpBlock => Kind::Sftp,
 		Command::NewMintSerialBlock => Kind::Serial,
 		Command::NewMintTcpBlock => Kind::Tcp,
+		Command::NewMintRdpBlock => Kind::Rdp,
 		_ => return,
 	});
 	super::mint::pick(app, target);
@@ -239,6 +241,11 @@ fn prepare(
 				entry.name
 			};
 			Ok(Prepared::Launch(argv, title))
+		},
+		Kind::Rdp => {
+			let argv = mint_store::rdp(&entry)?;
+			mint_store::remember(&entry);
+			Ok(Prepared::Launch(argv, format!("RDP · {}", entry.name)))
 		},
 		Kind::Web => {
 			mint_store::remember(&entry);

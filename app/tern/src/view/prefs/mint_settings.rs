@@ -274,6 +274,8 @@ impl Target {
 			value:     Connection { kind, password: kind == Kind::Ssh, ..Connection::default() },
 			port:      if matches!(kind, Kind::Ssh | Kind::Sftp) {
 				"22".into()
+			} else if kind == Kind::Rdp {
+				"3389".into()
 			} else {
 				String::new()
 			},
@@ -333,7 +335,7 @@ impl Target {
 
 	fn edited(&self) -> Result<Connection, Issue> {
 		let mut value = self.value.clone();
-		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
+		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp) {
 			value.port = port(&self.port).ok_or_else(|| Issue {
 				message: tr!("mint_settings.port_hint").into_owned(),
 				focus:   "tn-mint-port".into(),
@@ -1130,7 +1132,7 @@ impl Tree {
 		let tag = part(doc, kind, "tn-mint-protocol");
 		match item.kind {
 			Kind::Ssh => {},
-			Kind::Sftp | Kind::Tcp => doc.add_class(tag, "network"),
+			Kind::Sftp | Kind::Tcp | Kind::Rdp => doc.add_class(tag, "network"),
 			Kind::Serial => doc.add_class(tag, "serial"),
 			Kind::Web | Kind::Sqlite => doc.add_class(tag, "resource"),
 		}
@@ -1190,6 +1192,7 @@ fn glyph(kind: Kind) -> Icon {
 		Kind::Sftp => Icon::FolderGo,
 		Kind::Serial => Icon::Plug,
 		Kind::Tcp => Icon::Server,
+		Kind::Rdp => Icon::Monitor,
 		Kind::Web => Icon::Globe,
 		Kind::Sqlite => Icon::Database,
 	}
@@ -1841,6 +1844,7 @@ impl Form<'_> {
 			(Kind::Sftp, "SFTP".to_owned(), Icon::FolderGo),
 			(Kind::Serial, tr!("mint_settings.serial").into_owned(), Icon::Plug),
 			(Kind::Tcp, "TCP".to_owned(), Icon::Server),
+			(Kind::Rdp, "RDP".to_owned(), Icon::Monitor),
 			(Kind::Web, "Web".to_owned(), Icon::Globe),
 			(Kind::Sqlite, "SQLite".to_owned(), Icon::Database),
 		];
@@ -2244,7 +2248,7 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 		}
 	}
 	match kind {
-		Kind::Ssh | Kind::Sftp | Kind::Tcp => {
+		Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp => {
 			let host = if kind == Kind::Tcp {
 				tr!("mint_settings.ip")
 			} else {
@@ -2254,7 +2258,9 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 				form.field("tn-mint-host", &host, "", |d| &mut d.value.host);
 				form.field("tn-mint-port", &tr!("mint_settings.port"), "", |d| &mut d.port);
 			});
-			if kind != Kind::Tcp {
+			if kind == Kind::Rdp {
+				caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.rdp_hint"));
+			} else if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
 				if kind == Kind::Ssh {

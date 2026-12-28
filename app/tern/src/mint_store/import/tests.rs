@@ -59,16 +59,16 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 		Action::Optional,
 		Action::Add,
 		Action::Add,
-		Action::Skip,
+		Action::Add,
 		Action::Add,
 		Action::Add
 	]);
 	assert!(!dir.exists());
 	drop(plan);
 	assert!(!dir.exists());
-	open().apply([0, 1, 2, 3, 5, 6].into()).unwrap();
+	open().apply([0, 1, 2, 3, 4, 5, 6].into()).unwrap();
 	let saved = records(&dir).unwrap();
-	assert_eq!(saved.len(), 6);
+	assert_eq!(saved.len(), 7);
 	assert_eq!((saved[0].kind, saved[1].kind), (Kind::Ssh, Kind::Sftp));
 	for host in &saved[..2] {
 		assert_eq!(host.fingerprint, pin);
@@ -78,8 +78,9 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 	assert_eq!(saved[2].host, "COM7");
 	assert_eq!(saved[2].baud, 9600);
 	assert_eq!(saved[3].host, "::1");
-	assert_eq!(saved[4].host, "https://docs.test/");
-	assert_eq!(Path::new(&saved[5].host), db);
+	assert_eq!((saved[4].kind, saved[4].port), (Kind::Rdp, 3389));
+	assert_eq!(saved[5].host, "https://docs.test/");
+	assert_eq!(Path::new(&saved[6].host), db);
 	assert_eq!(fs::read(&root).unwrap(), before);
 	assert!(
 		!fs::read_to_string(dir.join(ENTRIES))
@@ -87,6 +88,32 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 			.contains("synthetic-command")
 	);
 	assert!(actions(&open()).iter().all(|a| *a == Action::Skip));
+}
+
+#[test]
+fn rdp_endpoints_are_selective_and_reject_embedded_credentials() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let manifest = tmp.path().join("manifest.json");
+	let source = tmp.path().join("endpoints.json");
+	fixture(&manifest, json!({"endpoints": "endpoints.json"}));
+	fixture(
+		&source,
+		json!([
+			{"id":"one","group":"Lab","type":"rdp","host":"lab.invalid","port":3390},
+			{"id":"two","group":"Lab","type":"RDP","host":"127.0.0.1"},
+			{"id":"auth","group":"Lab","type":"rdp","host":"lab.invalid","password":"invalid"},
+			{"id":"bad","group":"Lab","type":"rdp","host":"user@lab.invalid"}
+		]),
+	);
+	let before = fs::read(&source).unwrap();
+	let plan = Plan::preview(dir.clone(), manifest).unwrap();
+	assert_eq!(actions(&plan), [Action::Add, Action::Add, Action::Skip, Action::Skip]);
+	plan.apply([0].into()).unwrap();
+	let saved = records(&dir).unwrap();
+	assert_eq!(saved.len(), 1);
+	assert_eq!(saved[0].summary(), "RDP · lab.invalid:3390");
+	assert_eq!(fs::read(&source).unwrap(), before);
 }
 
 #[test]

@@ -44,7 +44,7 @@ const LEAVE_MS: f64 = 250.0;
 
 /// The blocks the strip offers, in its order: one icon per block type (no
 /// agents), + standing for the first ([`LEAD`]).
-pub const BLOCKS: [(&str, Command); 17] = [
+pub const BLOCKS: [(&str, Command); 18] = [
 	("stage.addstrip.terminal", Command::NewShellBlock),
 	("stage.crumbs.files", Command::NewFilesBlock),
 	("stage.addstrip.browser", Command::NewBrowserBlock),
@@ -59,6 +59,7 @@ pub const BLOCKS: [(&str, Command); 17] = [
 	("core.commands.new_mint_sftp_block", Command::NewMintSftpBlock),
 	("core.commands.new_mint_serial_block", Command::NewMintSerialBlock),
 	("core.commands.new_mint_tcp_block", Command::NewMintTcpBlock),
+	("core.commands.new_mint_rdp_block", Command::NewMintRdpBlock),
 	("core.commands.new_mint_tool_block", Command::NewMintToolBlock),
 	("core.commands.mint_services", Command::MintServices),
 	("core.commands.new_mint_ssh_block", Command::NewMintSshBlock),

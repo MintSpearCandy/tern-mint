@@ -70,6 +70,7 @@ impl Picker {
 			(Kind::Sftp, "tn-mint-template-sftp", tr!("mint_templates.sftp"), "sftp files"),
 			(Kind::Serial, "tn-mint-template-serial", tr!("mint_templates.serial"), "serial com uart"),
 			(Kind::Tcp, "tn-mint-template-tcp", tr!("mint_templates.tcp"), "tcp socket"),
+			(Kind::Rdp, "tn-mint-template-rdp", tr!("mint_templates.rdp"), "rdp remote desktop"),
 			(Kind::Web, "tn-mint-template-web", tr!("mint_templates.web"), "web http https"),
 			(Kind::Sqlite, "tn-mint-template-sqlite", tr!("mint_templates.sqlite"), "sqlite database"),
 		] {
@@ -213,9 +214,9 @@ pub(super) fn open(doc: &mut Document, prefs: Prefs, group: String) {
 		// viewport on a short screen and the results scroll inside it.
 		let copies = entries.len().min(6);
 		let height = if copies == 0 {
-			240.0
+			276.0
 		} else {
-			280.0 + 34.0 * copies as f32
+			316.0 + 34.0 * copies as f32
 		};
 		doc.style(list).set(P::Height, height);
 		let id = format!("mint-templates-{list:?}");
