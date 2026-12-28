@@ -170,6 +170,20 @@ pub(super) fn save(dir: &Path, mut changes: Object) -> io::Result<()> {
 	let mut old = read(&config)?;
 	let previous = old.clone();
 	take(&mut old);
+	// A stored Mint override equal to a built-in default was read too.
+	// Do not resurrect it when switching back to team inheritance.
+	#[cfg(windows)]
+	for (key, builtin) in [
+		("font_size", Value::from(super::DEFAULT_FONT)),
+		("scrollback_lines", Value::from(crate::profile::SCROLLBACK_LINES)),
+	] {
+		if !changes.contains_key(key)
+			&& old.get(key) == Some(&builtin)
+			&& super::team::Snapshot::active(dir)
+		{
+			old.remove(key);
+		}
+	}
 	super::keep_unread(&mut changes, old, &[], &Settings::default());
 	if previous != changes {
 		replace(&config, &changes)?;

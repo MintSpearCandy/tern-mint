@@ -941,6 +941,12 @@ impl PrefsModel for TernPrefsModel {
 				|| old.files.math_input != next.files.math_input
 				|| old.hibernate.enabled != next.hibernate.enabled
 				|| old.renderer != next.renderer;
+			#[cfg(windows)]
+			let rebuild = rebuild
+				|| (next.mint_defaults.is_some()
+					&& (old.mint_defaults != next.mint_defaults
+						|| old.font_size != next.font_size
+						|| old.scrollback_lines != next.scrollback_lines));
 			app.session.settings = next;
 			app.session.save_settings();
 			if keys {

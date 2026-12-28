@@ -708,6 +708,8 @@ fn integrate(app: &Tern, how: Integration) {
 /// completion, the native prompt and its style, what programs may do and
 /// what pasting confirms, and the built-in profile.
 pub fn terminal(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
+	#[cfg(windows)]
+	team_defaults(doc, prefs, model);
 	let sec = section(doc, prefs, &stencil_i18n::tr!("prefs.pages.scrolling"));
 	switch(
 		doc,
@@ -796,7 +798,11 @@ pub fn terminal(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMode
 		&stencil_i18n::tr!("prefs.pages.scrollback"),
 		&stencil_i18n::tr!("prefs.pages.lines_each_terminal_keeps_compressed_in_memory"),
 		|s| i64::try_from(s.scrollback_lines).unwrap_or(i64::MAX),
-		|s, v| s.scrollback_lines = usize::try_from(v).unwrap_or(profile::SCROLLBACK_LINES),
+		|s, v| {
+			s.scrollback_lines = usize::try_from(v).unwrap_or(profile::SCROLLBACK_LINES);
+			#[cfg(windows)]
+			settings::team::Field::Lines.select(s, settings::team::Source::Personal);
+		},
 		Steps::new(1_000, 10_000_000, 10_000).unit(stencil_i18n::tr!("prefs.units.lines")),
 	);
 
@@ -1586,4 +1592,67 @@ pub(super) fn copy(app: &mut Tern, text: &str) {
 	app.session.out.copy(text.to_owned());
 	stencil_kit::toast(&mut app.ui, &stencil_i18n::tr!("prefs.pages.copied"), text);
 	app.render();
+}
+
+#[cfg(windows)]
+fn team_defaults(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
+	use settings::team::{Field, Source};
+	let Some(snapshot) = model.settings.mint_defaults else {
+		return;
+	};
+	let title = match (snapshot.revision(), snapshot.invalid) {
+		(Some(v), false) => tr!("mint_defaults.team", revision = v),
+		(Some(v), true) => tr!("mint_defaults.previous", revision = v),
+		(None, true) => tr!("mint_defaults.invalid").into_owned(),
+		(None, false) => tr!("mint_defaults.none").into_owned(),
+	};
+	let sec = section(doc, prefs, &title);
+	let follow = tr!("mint_defaults.follow");
+	let personal = tr!("mint_defaults.personal");
+	let builtin = tr!("mint_defaults.fixed");
+	let follow = (Source::Follow, &*follow);
+	let personal = (Source::Personal, &*personal);
+	let builtin = (Source::Builtin, &*builtin);
+	for field in [Field::Font, Field::Lines] {
+		let now = field.value(&model.settings);
+		let default = field.builtin();
+		// With a built-in value, both ways of pinning do the same thing.
+		let options: &[_] = if now == default {
+			&[follow, builtin]
+		} else {
+			&[follow, personal, builtin]
+		};
+		let hint = match field.team(snapshot) {
+			Some(team) => tr!("mint_defaults.preview", team = team, builtin = default),
+			None => tr!("mint_defaults.fallback", builtin = default),
+		};
+		let control = match field {
+			Field::Font => choice(
+				doc,
+				prefs,
+				model,
+				sec,
+				&tr!("mint_defaults.font", value = now),
+				&hint,
+				options,
+				|s| Field::Font.source(s),
+				|s, v| Field::Font.select(s, v),
+			),
+			Field::Lines => choice(
+				doc,
+				prefs,
+				model,
+				sec,
+				&tr!("mint_defaults.lines", value = now),
+				&hint,
+				options,
+				|s| Field::Lines.source(s),
+				|s, v| Field::Lines.select(s, v),
+			),
+		};
+		doc.add_class(control, match field {
+			Field::Font => "tn-mint-default-font",
+			Field::Lines => "tn-mint-default-lines",
+		});
+	}
 }
