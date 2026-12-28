@@ -5,6 +5,11 @@ contain local build paths. Keep it off public download sites. The package
 does not install Tern or register file associations. User settings and
 session data live outside the package.
 
+Desktop kits include **TernMint.exe** in the extracted root. After checking
+the ZIP digest, double-click it to enter a local terminal. Use the link
+button or Ctrl+Shift+U to find connections. Manage them in Settings.
+See [the Windows guide](README.md) for requirements and profile names.
+
 ## Check and run
 
 Use Windows PowerShell 5.1 or PowerShell 7. Obtain the ZIP digest from the

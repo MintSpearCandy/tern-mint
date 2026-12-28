@@ -45,6 +45,10 @@ jobs:
          - name: Build the Windows x64 desktop app
            run: cargo build --locked -p tern --bin tern
 
+         - name: Build the Windows Mint launcher
+           shell: pwsh
+           run: ./tools/mint/launcher/Build.ps1
+
          - name: Check isolated startup in Windows PowerShell 5.1
            shell: powershell
            run: |

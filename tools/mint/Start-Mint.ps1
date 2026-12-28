@@ -49,6 +49,7 @@ $binary = Get-Item -LiteralPath $Executable -ErrorAction Stop
 $null = [IO.Directory]::CreateDirectory($config)
 $info = [Diagnostics.ProcessStartInfo]::new($binary.FullName)
 $info.UseShellExecute = $false
+$info.EnvironmentVariables['TERN_MINT'] = '1'
 $info.WorkingDirectory = $PWD.ProviderPath
 $info.EnvironmentVariables['TERN_CONFIG_DIR'] = $config
 $info.EnvironmentVariables['TERN_DAEMON_SOCKET'] = $socket

@@ -1623,6 +1623,18 @@ impl Session {
 	/// (one before [`crate::daemon::wire::LIMITS_LEVEL`]) starts nothing:
 	/// the pane says why.
 	fn start_in(&mut self, id: u64, limits: Option<TabLimits>, replace: bool) {
+		self.start_process(id, limits, replace, None);
+	}
+
+	/// Direct launches never pass through the user's shell or become a command
+	/// to replay when a closed tab is restored.
+	fn start_process(
+		&mut self,
+		id: u64,
+		limits: Option<TabLimits>,
+		replace: bool,
+		direct: Option<(String, Vec<String>)>,
+	) {
 		if !self.wakes.ready {
 			return;
 		}
@@ -1713,11 +1725,21 @@ impl Session {
 		// account's login shell): an empty program, which that host's
 		// daemon resolves and starts with its login flags.
 		let program = if here { program } else { String::new() };
-		pane.shell.clone_from(&program);
-		let args = pane.args(&program);
+		let keep_open = direct.is_some();
+		let (program, args) = match direct {
+			Some((program, args)) => {
+				pane.shell.clone_from(&program);
+				(program, args)
+			},
+			None => {
+				pane.shell.clone_from(&program);
+				let args = pane.args(&program);
+				(program, args)
+			},
+		};
 		// A shell block's first prompt shows at once and takes what is typed
 		// before the shell is up.
-		let shell = pane.agent.command.is_none() && pane.plugin.is_none();
+		let shell = !keep_open && pane.agent.command.is_none() && pane.plugin.is_none();
 		let reopens = pane.reopens.take();
 		if let Some(daemon) = daemon {
 			let spawn = crate::daemon::wire::Spawn {
@@ -1728,7 +1750,7 @@ impl Session {
 				cols,
 				rows,
 				theme: Some(Box::new(colors)),
-				keep_open: false,
+				keep_open,
 				prompt,
 				plugin: pane
 					.plugin
@@ -1966,6 +1988,45 @@ impl Session {
 			TabDir::Home if self.current_host() == hosts::LOCAL => self.local_home(),
 			TabDir::Home => hosts::remote_home(),
 		}
+	}
+
+	/// Open a local transport in a normal terminal block. Honor the chooser,
+	/// split edge and tab resource limits that were selected before the picker.
+	#[cfg(windows)]
+	pub(crate) fn open_mint_terminal(
+		&mut self,
+		mut argv: Vec<String>,
+		landing: Landing,
+		title: String,
+	) -> bool {
+		if argv.is_empty()
+			|| self.current_host() != hosts::LOCAL
+			|| !self.wakes.ready
+			|| self.opening_daemon()
+			|| self.restarting_daemon()
+			|| self
+				.host(hosts::LOCAL)
+				.and_then(|h| h.link.client())
+				.is_none()
+		{
+			return false;
+		}
+		let focus = self
+			.focus_id()
+			.filter(|&f| !self.indivisible(self.leaf_under(f)));
+		let replacing = focus.is_some_and(|id| self.nav.choosing == Some(id));
+		let limits = focus
+			.filter(|_| replacing || landing != Landing::Tab)
+			.and_then(|_| self.tab_limits(self.nav.active));
+		let id = self.id_on(hosts::LOCAL);
+		let cwd = self.start_dir();
+		self.push_pane(Pane { title, ..Pane::new(id, cwd, None) });
+		let program = argv.remove(0);
+		self.start_process(id, limits, false, Some((program, argv)));
+		let restore = std::mem::replace(&mut self.nav.landing, landing);
+		self.open_split(focus, id, None);
+		self.nav.landing = restore;
+		true
 	}
 
 	/// Opens a tab in the current space with one pane running `launch` (in

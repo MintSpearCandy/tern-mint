@@ -4,7 +4,45 @@ These tools are opt-in. Original Tern settings, endpoints and session
 pipes are separate. Keep configuration and credentials outside the source
 tree. Review any local executable, script and configuration before use.
 
-## Launch
+## Start with a terminal
+
+On Windows x64, double-click **TernMint.exe** at the root of a desktop kit.
+The first launch opens a local terminal. Neither Python nor a workbench
+configuration is needed for the terminal and saved SSH connections.
+
+- Select the link icon beside **+**, use **Ctrl+Shift+U**, or search the
+  command palette for connections. Search by name, group, user or host.
+- In **Settings → Connections**, add, edit or remove a connection. Choose
+  an OpenSSH Ed25519 private key and enter the server's SHA256 fingerprint
+  obtained from a trusted source. Enable the passphrase prompt for a
+  protected key. The prompt runs in the new terminal.
+- To choose placement, right-click **+** and select the SSH terminal.
+  With **Ask every time** enabled, choose SSH when opening a split.
+  Every launch starts a separate local SSH client. Removing a saved entry
+  leaves running terminals and the private key intact.
+
+The native list belongs to the local Mint profile. It is independent of
+older workbench catalogs and project files. The desktop launcher uses the
+`desktop` profile by default. Use `TernMint.exe --profile name` for an
+isolated profile. For the optional Surface tools, explicitly run
+`./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
+in a kit with Surface support.
+
+### Build from a Windows checkout
+
+From the repository root, after installing the Tern build prerequisites:
+
+~~~powershell
+cargo build --locked -p tern --bin tern
+cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
+./tools/mint/launcher/Build.ps1
+./target/debug/TernMint.exe
+~~~
+
+The last build step uses the Windows .NET Framework x64 compiler.
+The launcher starts the same native Tern window and exits.
+
+## PowerShell launch
 
 Use Windows PowerShell 5.1 or PowerShell 7 at the checkout or package root.
 The classic terminal works with the standalone Tern executable.

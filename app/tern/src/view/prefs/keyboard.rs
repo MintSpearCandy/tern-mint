@@ -691,6 +691,16 @@ fn rows(settings: &Settings, plugins: &PluginCommands, plugin_keys: &PluginKeys)
 				Command::SendToCloud | Command::CloudEnvironment | Command::SetUpCloudEnvironment,
 			) => !cloud(),
 			Action::Run(Command::NewWorkplane) => !workplane(),
+			Action::Run(Command::NewMintSshBlock) => {
+				#[cfg(windows)]
+				{
+					!super::super::mint::enabled()
+				}
+				#[cfg(not(windows))]
+				{
+					true
+				}
+			},
 			_ => false,
 		};
 		if !unsupported && seen.entry(action).1 {
@@ -1283,6 +1293,7 @@ const fn topic(command: Command) -> usize {
 		| Command::CloudEnvironment
 		| Command::SetUpCloudEnvironment => 0,
 		Command::NewShellBlock
+		| Command::NewMintSshBlock
 		| Command::NewAgentBlock
 		| Command::NewBrowserBlock
 		| Command::NewTaskManagerBlock

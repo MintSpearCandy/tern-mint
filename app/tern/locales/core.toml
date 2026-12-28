@@ -1665,6 +1665,16 @@ vi = "Thiết lập môi trường đám mây…"
 zh-Hans = "设置云端环境…"
 zh-Hant = "設定雲環境…"
 
+[core.commands.new_mint_ssh_block]
+en = "New SSH terminal"
+zh-Hans = "新建 SSH 终端"
+zh-Hant = "新增 SSH 終端機"
+
+[core.commands.mint_target_changed]
+en = "The local terminal target changed. Select the connection again."
+zh-Hans = "本地终端目标已变化，请重新选择连接。"
+zh-Hant = "本機終端機目標已變更，請重新選擇連線。"
+
 [core.commands.new_shell_block]
 en = "New shell block"
 ar = "كتلة جديدة لمفسّر الأوامر"

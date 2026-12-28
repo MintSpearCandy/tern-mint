@@ -168,6 +168,9 @@ pub enum Command {
 	/// Open a shell block beside the focused one.
 	#[key(label = "core.commands.new_shell_block", icon = Icon::Terminal)]
 	NewShellBlock,
+	/// Pick a saved SSH connection and open a new terminal for it.
+	#[key(label = "core.commands.new_mint_ssh_block", icon = Icon::Link)]
+	NewMintSshBlock,
 	/// Open an agent block beside the focused one.
 	#[key(label = "core.commands.new_agent_block", icon = Icon::Sparkle)]
 	NewAgentBlock,
@@ -1648,6 +1651,16 @@ impl Command {
 			}
 		}
 		match self {
+			Self::NewMintSshBlock => {
+				#[cfg(windows)]
+				{
+					super::mint::enabled() && app.session.current_host() == crate::session::hosts::LOCAL
+				}
+				#[cfg(not(windows))]
+				{
+					false
+				}
+			},
 			Self::BroadcastInput => super::broadcast::available(app),
 			Self::Save | Self::SaveAs | Self::Revert => {
 				file.is_some_and(|b| super::file::editor_host::can_save(b.kind, b.mode))
@@ -2102,6 +2115,13 @@ impl Command {
 				return;
 			},
 			Self::NewShellBlock => s.new_block(BlockKind::Shell),
+			Self::NewMintSshBlock => {
+				#[cfg(windows)]
+				if self.available(app) {
+					super::mint::open(app);
+				}
+				return;
+			},
 			Self::NewAgentBlock => s.new_block(BlockKind::Agent),
 			Self::NewBrowserBlock => {
 				super::browser::open(app, "");
