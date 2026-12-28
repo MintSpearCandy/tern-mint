@@ -1043,7 +1043,7 @@ impl PrefsModel for TernPrefsModel {
 		self.host = None;
 		#[cfg(windows)]
 		{
-			self.mint = mint_settings::State::default();
+			self.mint.reset(doc);
 			if page == Page::Mint {
 				kit::refresh(doc, self.kit);
 			}
@@ -1095,7 +1095,7 @@ impl PrefsModel for TernPrefsModel {
 	fn closed(&mut self, doc: &mut Document) {
 		#[cfg(windows)]
 		{
-			self.mint = mint_settings::State::default();
+			self.mint.reset(doc);
 		}
 		self.peek = Peek::default();
 		sync_look_values(doc, self.prefs(), self.phone, false, false);

@@ -18,6 +18,7 @@ versions (`src/changelog.rs`).
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
 - **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
 - **Serial and TCP terminals** on Windows keep a live console in a normal terminal block, with selectable Enter, Backspace, local echo and manual reconnect.
+- **Mint profile editor** opens in a dialog with protocol-specific fields, fixed actions and selectable groups, COM ports and serial presets. You can still type custom values.
 - **Mint serial** profiles let you set data bits, parity, stop bits and flow control.
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.
 - **Mint SSH** on Windows offers passwords, keys and interactive login prompts, server verification, keepalives and connection timeouts.

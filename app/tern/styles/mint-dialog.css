@@ -1,0 +1,92 @@
+/* A profile is a single task. The dialog handles scrolling and keeps its
+   actions in reach, independently of the settings page behind it. */
+@scope (.tn-mint-modal) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 16px;
+	}
+	.tn-mint-form {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		min-width: 0;
+	}
+	.tn-mint-pair, .tn-mint-protocols, .tn-mint-advanced-row, .tn-mint-toggle,
+	.tn-mint-form .tn-mint-field {
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		min-width: 0;
+	}
+	.tn-mint-pair {
+		flex-wrap: wrap;
+		align-items: flex-start;
+	}
+	.tn-mint-pair > .tn-mint-item {
+		flex: 1 1 168px;
+	}
+	.tn-mint-pair > .tn-mint-number {
+		flex: 0 1 132px;
+	}
+	.tn-mint-pair > .tn-mint-toggle {
+		align-self: flex-end;
+		min-height: var(--ctl-h);
+		gap: 10px;
+	}
+	.tn-mint-item, .tn-mint-switch-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		gap: 6px;
+	}
+	.tn-mint-form .tn-mint-field {
+		gap: 8px;
+	}
+	.tn-mint-form .pf-in {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.tn-mint-advanced-row, .tn-mint-toggle {
+		justify-content: space-between;
+	}
+	.tn-mint-label {
+		color: var(--t2);
+		font-size: 13px;
+		font-weight: 500;
+	}
+	.tn-mint-help {
+		color: var(--t3);
+		font-size: 12px;
+		line-height: 1.4;
+	}
+	.tn-mint-subhead {
+		border-top: 1px solid var(--l1);
+		padding-top: 14px;
+		font-weight: 600;
+		font-size: 14px;
+		color: var(--t1);
+	}
+	.tn-mint-form .tn-mint-choices {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.tn-mint-form .tn-mint-choices > .btn {
+		flex: 1 0 auto;
+		justify-content: center;
+	}
+	.tn-mint-protocols {
+		padding: 4px;
+		background: var(--fill-2);
+		border-radius: var(--ctl-r);
+	}
+	.tn-mint-protocols > .btn {
+		min-width: 80px;
+	}
+	.tn-mint-choices > .btn[aria-pressed="true"] {
+		background: var(--row-cur);
+		color: var(--t1);
+		font-weight: 600;
+	}
+}

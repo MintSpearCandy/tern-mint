@@ -46741,3 +46741,18 @@ zh-Hant = "開啟終端機時立即連線"
 en = "Keystrokes are sent immediately, and Ctrl+] disconnects."
 zh-Hans = "按键即时发送，按 Ctrl+] 断开连接。"
 zh-Hant = "按鍵即時傳送，按 Ctrl+] 中斷連線。"
+
+[mint_settings.choose]
+en = "Choose {field}"
+zh-Hans = "选择{field}"
+zh-Hant = "選擇{field}"
+
+[mint_settings.no_groups]
+en = "No groups yet. Type a group name."
+zh-Hans = "暂无分组，可直接输入组名。"
+zh-Hant = "暫無群組，可直接輸入群組名稱。"
+
+[mint_settings.no_ports]
+en = "No serial ports detected. Type a COM port."
+zh-Hans = "未检测到串口，可直接输入端口号。"
+zh-Hant = "未偵測到序列埠，可直接輸入埠號。"

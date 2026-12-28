@@ -20,7 +20,13 @@ configuration is needed for the terminal and saved SSH connections.
   host for that session only. For a known endpoint, use its saved profile.
   Never enter credentials or secrets into the search box.
 - In **Settings → Connections**, add, duplicate, edit, group or remove
-  profiles. Use paths like `Lab/Boards` to organize nested groups. Collapse
+  profiles. New, duplicate and edit open a dialog over the list. Pick the
+  protocol at the top. Switching protocols keeps drafts for this edit only.
+  Save with Ctrl+Enter or cancel with Esc. Only the form scrolls.
+  Use the arrow beside a group or serial setting to choose an existing
+  group, a detected COM port, a baud rate or a frame format. The fields
+  also accept manual input. Listing ports does not open them.
+  Use paths like `Lab/Boards` to organize nested groups. Collapse
   a group, create a connection inside it, or rename or move the whole group.
   Moving preserves profile IDs and rejects duplicate names for the same protocol.
   SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
