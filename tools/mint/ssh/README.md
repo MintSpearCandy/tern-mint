@@ -21,6 +21,24 @@ attempts. Leave the input empty to cancel. Never put a password in the
 inventory or command line. Redirected input or output, tasks and background SFTP
 require key authentication.
 
+Remembering a password is off by default. For a saved Windows connection,
+opt in with `"remember": true` and password authentication. The first
+successful manual login saves a local Windows Credential Manager entry.
+The client verifies the pinned host before trying the saved password.
+A rejected saved password counts as one attempt. Entering a new password
+updates the entry only after successful authentication. Cancellation leaves
+the previous entry intact. Quick connections do not use stored passwords.
+
+The desktop passes `--expected-sha256 HEX` and a single-record catalog at
+an absolute `<profile>/shell-<id>.json` path. The credential is scoped to
+that profile directory, record ID, username, host, port and host key pin.
+With the same arguments, replace `shell` with `credential-status` for
+`saved` or `missing`, or `credential-forget` to invalidate the generated
+catalog and remove the credential. Neither management command contacts
+the server or prints a password. Test this flow on Windows with
+`uv run --python 3.14 check_vault.py target/debug/mint-ssh.exe`. It uses
+a random temporary profile and cleans up its own loopback credential.
+
 For a server that requests a password and then a one-time code through
 SSH keyboard-interactive, choose `"auth": "interactive"` with the same
 empty identity and disabled key prompt. This method is available only

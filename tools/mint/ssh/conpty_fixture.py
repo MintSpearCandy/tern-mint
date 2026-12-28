@@ -1,6 +1,7 @@
 """Exercise the interactive client inside a private Windows pseudoconsole."""
 import asyncio
 import ctypes as c
+import hashlib
 import msvcrt
 import os
 import subprocess
@@ -32,7 +33,7 @@ def check(value):
 
 
 async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
-                  action="shell", steps=None, cwd=None):
+                  action="shell", steps=None, cwd=None, checked=False):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -59,6 +60,8 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
                               flags=subprocess.STARTF_USESTDHANDLES, stdin=-1, stdout=-1, stderr=-1)
         info = ProcessInfo()
         args = [catalog, "one", action] if quick is None else ["--quick-shell", *quick]
+        if checked:
+            args = ["--expected-sha256", hashlib.sha256(catalog.read_bytes()).hexdigest(), *args]
         cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, *args]))
         check(kernel.CreateProcessW(None, cmd, None, None, False, 0x80000, None, c.c_wchar_p(str(cwd)) if cwd else None,
                                     c.byref(startup), c.byref(info)))
