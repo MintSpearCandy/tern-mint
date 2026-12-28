@@ -412,15 +412,20 @@ mod tests {
 		d.lease_action(1, claim()).unwrap();
 		d.note(Note::Gone(1));
 		assert_eq!(d.leases.current(7), None);
-		d.request(2, raw("echo manual>manual.out\rexit\r"));
+		d.request(2, raw("echo manual>manual.out\r"));
+		let last = d.lease_action(6, claim()).unwrap();
+		d.lease_action(6, write(last, 1, "exit", true)).unwrap();
 		let deadline = Instant::now() + Duration::from_secs(8);
 		while Instant::now() < deadline {
 			d.pane_wrote(7);
-			if d.panes[&7].term.output_closed() {
+			d.reap();
+			if d.panes[&7].exited.is_some() {
 				break;
 			}
 			std::thread::sleep(Duration::from_millis(15));
 		}
+		assert_eq!(d.panes[&7].exited, Some(0));
+		assert_eq!(d.leases.current(7), None);
 		for (file, value) in [("script.out", "ok"), ("manual.out", "manual")] {
 			assert_eq!(
 				std::fs::read_to_string(dir.path().join(file))
