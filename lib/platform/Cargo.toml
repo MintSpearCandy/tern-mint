@@ -18,6 +18,7 @@ webview = [
 	"dep:objc2-web-kit",
 	"dep:serde_json",
 	"dep:webview2-com",
+	"dep:sha2",
 	"dep:xkbcommon-dl",
 ]
 # Driving web views' pages (`Host::webview_call`, `WebCall`).
@@ -176,6 +177,7 @@ windows-sys = { workspace = true, features = [
 	"Win32_UI_Accessibility",
 ] }
 webview2-com = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 getrandom = { workspace = true, optional = true }
 xkbcommon-dl = { workspace = true, optional = true }
 

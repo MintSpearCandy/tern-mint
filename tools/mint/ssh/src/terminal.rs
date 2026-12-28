@@ -477,6 +477,7 @@ async fn file_mode(
 }
 
 enum Event {
+	Copy(Vec<u8>),
 	Input(usize),
 	Send,
 	Resize,
@@ -535,7 +536,19 @@ pub(super) async fn run(
 	let mut acks = 0;
 	let mut reported = 0;
 	let mut waiting = 0;
+	let mut sync = crate::sync_input::Receiver::default();
+	let mut ended = false;
 	loop {
+		sync.online(
+			input
+				&& console.is_some()
+				&& !ended
+				&& status.is_none()
+				&& acks == 2
+				&& script.steps.is_empty()
+				&& send.is_empty()
+				&& reported == script.total,
+		);
 		if acks == 2 && !script.steps.is_empty() && send.is_empty() {
 			let next = script.total - script.steps.len() + 1;
 			if next != waiting {
@@ -552,9 +565,12 @@ pub(super) async fn run(
 			_ = poll.tick(), if console.is_some() => Event::Resize,
 			_ = tokio::time::sleep_until(script.deadline), if acks == 2 && !script.steps.is_empty() => Event::Timeout,
 			msg = channel.wait() => Event::Remote(msg),
+			bytes = sync.read() => Event::Copy(bytes),
 		};
 		match event {
+			Event::Copy(bytes) => channel.data(bytes.as_slice()).await?,
 			Event::Input(0) => {
+				sync.online(false);
 				send.clear();
 				channel.eof().await?;
 				input = false;
@@ -569,6 +585,7 @@ pub(super) async fn run(
 					err.flush().await?;
 				}
 				if console.is_some() && buf[..n] == [FILE_KEY] {
+					sync.online(false);
 					if !file_mode(session, &mut channel, &mut stdin, &mut cwd, &mut status).await? {
 						break;
 					}
@@ -628,8 +645,11 @@ pub(super) async fn run(
 								| ChannelMsg::ExitSignal { .. }
 								| ChannelMsg::Failure
 						)
-				) && !script.steps.is_empty()
-				{
+				) {
+					ended = true;
+					sync.online(false);
+				}
+				if ended && !script.steps.is_empty() {
 					progress(&mut err, script.total - script.steps.len() + 1, script.total, "stopped")
 						.await?;
 					script.cancel();

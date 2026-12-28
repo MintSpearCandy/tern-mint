@@ -49057,6 +49057,171 @@ en = "Duplicate name, saved as a copy"
 zh-Hans = "存在同名工具，将另存为副本"
 zh-Hant = "存在同名工具，將另存為副本"
 
+[mint_sync.title]
+en = "Local change package"
+zh-Hans = "本地变更包"
+zh-Hant = "本機變更套件"
+
+[mint_sync.limit]
+en = "Scan limit reached or selection exceeds 128 files or 64 MiB. Narrow the selection or checkout."
+zh-Hans = "扫描达到上限，或所选项超过 128 个文件或 64 MiB。请缩小选择或副本范围。"
+zh-Hant = "掃描達到上限，或所選項超過 128 個檔案或 64 MiB。請縮小選取或副本範圍。"
+
+[mint_sync.read]
+en = "Cannot safely read or verify the local path. Check permissions and links."
+zh-Hans = "无法安全读取或验证本机路径，请检查权限和链接。"
+zh-Hant = "無法安全讀取或驗證本機路徑，請檢查權限和連結。"
+
+[mint_sync.overlap]
+en = "Choose a checkout outside Mint profiles, Git metadata and earlier packages."
+zh-Hans = "请选用与 Mint 配置目录、Git 元数据及历史包无重叠的副本。"
+zh-Hant = "請選用與 Mint 設定目錄、Git 中繼資料及歷史套件無重疊的副本。"
+
+[mint_sync.empty]
+en = "Select at least one change to review."
+zh-Hans = "请先勾选需要复核的变更。"
+zh-Hant = "請先勾選需要複核的變更。"
+
+[mint_sync.drift]
+en = "The checkout changed. Go back and rescan before exporting."
+zh-Hans = "副本已变化，请返回并重新扫描后再生成。"
+zh-Hant = "副本已變更，請返回並重新掃描後再產生。"
+
+[mint_sync.occupied]
+en = "Cannot create a new directory here. Nothing was overwritten."
+zh-Hans = "无法新建输出目录，未覆盖任何文件。"
+zh-Hant = "無法建立輸出目錄，未覆寫任何檔案。"
+
+[mint_sync.partial]
+en = "Export failed. Do not use this incomplete directory — {path}"
+zh-Hans = "生成失败，请勿使用未完成的目录 {path}"
+zh-Hant = "產生失敗，請勿使用未完成的目錄 {path}"
+
+[mint_sync.unsupported]
+en = "Cannot fully read this Git repository. Use independent standard repositories without linked worktrees, submodules or external metadata."
+zh-Hans = "无法完整解析该 Git 仓库。请使用独立标准仓库，避免关联工作树、子模块和外部元数据。"
+zh-Hant = "無法完整解析該 Git 儲存庫。請使用獨立標準儲存庫，避免關聯工作樹、子模組和外部中繼資料。"
+
+[mint_sync.conflict]
+en = "Resolve index conflicts before packaging."
+zh-Hans = "请先解决索引冲突再生成变更包。"
+zh-Hant = "請先解決索引衝突再產生變更套件。"
+
+[mint_sync.none]
+en = "No supported Git repository found in this checkout."
+zh-Hans = "此副本中没有找到可用的 Git 仓库。"
+zh-Hant = "此副本中沒有找到可用的 Git 儲存庫。"
+
+[mint_sync.unsafe]
+en = "Hidden, sensitive, linked or unsupported path"
+zh-Hans = "隐藏项、敏感项、链接或不支持的路径"
+zh-Hant = "隱藏項、敏感項、連結或不支援的路徑"
+
+[mint_sync.outside]
+en = "Outside Git repositories"
+zh-Hans = "仓库外文件"
+zh-Hant = "儲存庫外檔案"
+
+[mint_sync.ignored]
+en = "Ignored by repository rules"
+zh-Hans = "由仓库规则忽略"
+zh-Hant = "由儲存庫規則忽略"
+
+[mint_sync.large]
+en = "Not a regular file or over 8 MiB"
+zh-Hans = "非常规文件或超过 8 MiB"
+zh-Hant = "非常規檔案或超過 8 MiB"
+
+[mint_sync.staged]
+en = "Staged"
+zh-Hans = "已暂存"
+zh-Hant = "已暫存"
+
+[mint_sync.modified]
+en = "Unstaged"
+zh-Hans = "未暂存"
+zh-Hant = "未暫存"
+
+[mint_sync.untracked]
+en = "Untracked"
+zh-Hans = "未跟踪"
+zh-Hant = "未追蹤"
+
+[mint_sync.deleted]
+en = "Deletion record only"
+zh-Hans = "仅记录删除"
+zh-Hant = "僅記錄刪除"
+
+[mint_sync.rescan]
+en = "Rescan"
+zh-Hans = "重新扫描"
+zh-Hant = "重新掃描"
+
+[mint_sync.hint]
+en = "Compare disk bytes without Git filters or global ignore rules. Line endings can appear as changes."
+zh-Hans = "按磁盘字节比较，不运行 Git 过滤器，不读取全局忽略规则。换行差异也会显示。"
+zh-Hant = "按磁碟位元組比較，不執行 Git 篩選器，不讀取全域忽略規則。換行差異也會顯示。"
+
+[mint_sync.changes]
+en = "Changes"
+zh-Hans = "变更"
+zh-Hant = "變更"
+
+[mint_sync.repositories]
+en = "Repositories"
+zh-Hans = "仓库"
+zh-Hant = "儲存庫"
+
+[mint_sync.skipped]
+en = "Skipped"
+zh-Hans = "已跳过"
+zh-Hant = "已略過"
+
+[mint_sync.prev]
+en = "Previous"
+zh-Hans = "上一页"
+zh-Hant = "上一頁"
+
+[mint_sync.next]
+en = "Next"
+zh-Hans = "下一页"
+zh-Hant = "下一頁"
+
+[mint_sync.selected]
+en = "{n} selected"
+zh-Hans = "已选 {n} 项"
+zh-Hant = "已選 {n} 項"
+
+[mint_sync.review]
+en = "Review package"
+zh-Hans = "复核变更包"
+zh-Hant = "複核變更套件"
+
+[mint_sync.no_items]
+en = "No entries"
+zh-Hans = "暂无条目"
+zh-Hant = "暫無項目"
+
+[mint_sync.notice]
+en = "Only the current disk version is copied. Deletions are recorded in the manifest. Check for sensitive files. Nothing is deleted, executed or uploaded."
+zh-Hans = "仅复制磁盘上的最终版本，删除项只写入清单。请检查是否含敏感文件。不会删除、执行或上传。"
+zh-Hant = "僅複製磁碟上的最終版本，刪除項只寫入清單。請檢查是否含敏感檔案。不會刪除、執行或上傳。"
+
+[mint_sync.size]
+en = "{n} entries · {bytes} B including manifest"
+zh-Hans = "{n} 项 · 含清单共 {bytes} 字节"
+zh-Hant = "{n} 項 · 含清單共 {bytes} 位元組"
+
+[mint_sync.export]
+en = "Create local package"
+zh-Hans = "生成本地包"
+zh-Hant = "產生本機套件"
+
+[mint_sync.done]
+en = "Local package created"
+zh-Hans = "本地变更包已生成"
+zh-Hant = "本機變更套件已產生"
+
 [checkout.title]
 en = "Code checkouts"
 zh-Hans = "代码副本"
@@ -49671,6 +49836,211 @@ zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案�
 en = "Use a relative path within the source folder."
 zh-Hans = "文件应位于来源目录下，请使用相对路径。"
 zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"
+
+[mint_prefs.title]
+en = "Personal settings"
+zh-Hans = "个人设置"
+zh-Hant = "個人設定"
+
+[mint_prefs.description]
+en = "Transfer the font size and scrollback limit."
+zh-Hans = "迁移字号和历史行数上限。"
+zh-Hant = "移轉字級和歷程行數上限。"
+
+[mint_prefs.export]
+en = "Export…"
+zh-Hans = "导出…"
+zh-Hant = "匯出…"
+
+[mint_prefs.import]
+en = "Import…"
+zh-Hans = "导入…"
+zh-Hant = "匯入…"
+
+[mint_prefs.undo]
+en = "Undo import…"
+zh-Hans = "撤回导入…"
+zh-Hant = "復原匯入…"
+
+[mint_prefs.write]
+en = "Export selected"
+zh-Hans = "导出所选项"
+zh-Hant = "匯出所選項目"
+
+[mint_prefs.apply]
+en = "Import selected"
+zh-Hans = "导入所选项"
+zh-Hant = "匯入所選項目"
+
+[mint_prefs.restore]
+en = "Restore selected"
+zh-Hans = "恢复所选项"
+zh-Hant = "還原所選項目"
+
+[mint_prefs.path]
+en = "Local JSON file"
+zh-Hans = "本地 JSON 文件"
+zh-Hant = "本機 JSON 檔案"
+
+[mint_prefs.export_hint]
+en = "Choose a new file and the settings to share. Following exports the policy only, without team values or terminal history."
+zh-Hans = "请选择新文件和要分享的设置。跟随项只导出跟随方式，不包含团队数值或终端历史。"
+zh-Hant = "請選擇新檔案和要分享的設定。跟隨項目僅匯出跟隨方式，不包含團隊數值或終端歷程。"
+
+[mint_prefs.import_hint]
+en = "Preview a personal settings file exported by Tern Mint. Nothing changes until you confirm."
+zh-Hans = "选择由 Tern Mint 导出的个人设置文件。预览不会更改设置。"
+zh-Hant = "選擇由 Tern Mint 匯出的個人設定檔案。預覽不會更改設定。"
+
+[mint_prefs.choose]
+en = "Current → after import. Choose each change. Following uses this device’s defaults."
+zh-Hans = "当前 → 导入后。请逐项勾选。跟随项使用本机的默认值。"
+zh-Hant = "目前 → 匯入後。請逐項勾選。跟隨項目使用本機的預設值。"
+
+[mint_prefs.undo_hint]
+en = "Current → before the last import in this window. Settings edited since then are skipped."
+zh-Hans = "当前 → 本窗口上次导入前。导入后另行修改的项目会跳过。"
+zh-Hant = "目前 → 本視窗上次匯入前。匯入後另行修改的項目會略過。"
+
+[mint_prefs.font]
+en = "Terminal font size (px)"
+zh-Hans = "终端字号（像素）"
+zh-Hant = "終端字級（像素）"
+
+[mint_prefs.lines]
+en = "Scrollback limit (lines)"
+zh-Hans = "滚动历史上限（行）"
+zh-Hant = "捲動歷程上限（行）"
+
+[mint_prefs.history]
+en = "Reducing the limit can discard older output. Restoring the limit cannot recover it."
+zh-Hans = "降低行数上限可能丢弃较早的输出，恢复设置无法找回这些内容。"
+zh-Hant = "降低行數上限可能捨棄較早的輸出，還原設定無法找回這些內容。"
+
+[mint_prefs.fallback]
+en = "Follow (built-in)"
+zh-Hans = "跟随（内置）"
+zh-Hant = "跟隨（內建）"
+
+[mint_prefs.personal]
+en = "Personal"
+zh-Hans = "个人"
+zh-Hant = "個人"
+
+[mint_prefs.pinned]
+en = "Fixed built-in"
+zh-Hans = "固定内置"
+zh-Hant = "固定內建"
+
+[mint_prefs.revision]
+en = "Follow team v{revision}"
+zh-Hans = "跟随团队 v{revision}"
+zh-Hant = "跟隨團隊 v{revision}"
+
+[mint_prefs.conflict]
+en = "Changed since import. Kept as is."
+zh-Hans = "导入后已修改，保留现状。"
+zh-Hant = "匯入後已修改，保留現況。"
+
+[mint_prefs.same]
+en = "Already matches"
+zh-Hans = "已相同"
+zh-Hant = "已相同"
+
+[mint_prefs.exported]
+en = "Selected settings exported"
+zh-Hans = "已导出所选设置"
+zh-Hant = "已匯出所選設定"
+
+[mint_prefs.applied]
+en = "Settings imported. Use Undo import in this window to revert."
+zh-Hans = "已导入，可在本窗口撤回导入。"
+zh-Hant = "已匯入，可在本視窗復原匯入。"
+
+[mint_prefs.restored]
+en = "Selected settings restored"
+zh-Hans = "已恢复所选设置"
+zh-Hant = "已還原所選設定"
+
+[mint_prefs.invalid]
+en = "Choose a valid Tern Mint settings file. Font size must be 8–32 and scrollback 1,000–10,000,000 lines."
+zh-Hans = "请选择有效的 Tern Mint 个人设置文件。字号须为 8–32，历史行数须为 1,000–10,000,000。"
+zh-Hant = "請選擇有效的 Tern Mint 個人設定檔案。字級須為 8–32，歷程行數須為 1,000–10,000,000。"
+
+[mint_prefs.destination]
+en = "Choose a new local .json file outside the Mint profile folders."
+zh-Hans = "请选择 Mint 配置目录以外的新本地 .json 文件。"
+zh-Hant = "請選擇 Mint 設定目錄以外的新本機 .json 檔案。"
+
+[mint_prefs.malformed]
+en = "Invalid or unsupported field at line {line}, column {column}. Use a Tern Mint personal settings file."
+zh-Hans = "第 {line} 行第 {column} 列的字段无效或不受支持。请使用 Tern Mint 个人设置文件。"
+zh-Hant = "第 {line} 行第 {column} 欄的欄位無效或不支援。請使用 Tern Mint 個人設定檔案。"
+
+[mint_prefs.read_only]
+en = "Your personal settings file is not writable."
+zh-Hans = "无法写入个人设置文件。"
+zh-Hant = "無法寫入個人設定檔案。"
+
+[mint_prefs.stale]
+en = "The file or your settings changed. Reload settings and review again."
+zh-Hans = "文件或设置已变更，请重新加载设置并再次预览。"
+zh-Hant = "檔案或設定已變更，請重新載入設定並再次預覽。"
+
+[sync_input.source]
+en = "Source"
+zh-Hans = "输入源"
+zh-Hant = "輸入來源"
+
+[sync_input.peer]
+en = "Recipient"
+zh-Hans = "接收端"
+zh-Hant = "接收端"
+
+[sync_input.paused]
+en = "Input copying stopped"
+zh-Hans = "已停止同步输入"
+zh-Hant = "已停止同步輸入"
+
+[sync_input.local]
+en = "Keys still follow the focused terminal. Check all panes before continuing."
+zh-Hans = "按键仍按当前焦点处理。继续前请核对各终端。"
+zh-Hant = "按鍵仍依目前焦點處理。繼續前請核對各終端。"
+
+[sync_input.start]
+en = "Start copying"
+zh-Hans = "开始同步"
+zh-Hant = "開始同步"
+
+[sync_input.changed]
+en = "Targets changed or are unavailable. Reopen to select again."
+zh-Hans = "目标已变化或暂不可用。请重新打开并选择。"
+zh-Hant = "目標已變更或暫時無法使用。請重新開啟並選擇。"
+
+[sync_input.unavailable]
+en = "Focus a local terminal and show at least two ready terminals in this tab."
+zh-Hans = "请聚焦本机终端，当前标签页需同时显示至少两个就绪的本机终端。"
+zh-Hant = "請聚焦本機終端，目前分頁需同時顯示至少兩個就緒的本機終端。"
+
+[sync_input.update]
+en = "Update the local daemon before copying input."
+zh-Hans = "请先更新本机守护进程，再同步输入。"
+zh-Hant = "請先更新本機背景服務，再同步輸入。"
+
+[sync_input.hint]
+en = "Select recipients for typing, Ctrl+C and short single-line pastes. Click a broadcast mark to stop before authentication. Some password prompts cannot be detected."
+zh-Hans = "勾选接收按键、Ctrl+C 和单行短粘贴的终端。认证前请点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "勾選接收按鍵、Ctrl+C 和單行短貼上的終端。驗證前請點選同步標記停止，部分密碼提示無法辨識。"
+
+[sync_input.helper]
+en = "Select live terminals for keys, Ctrl+C and short single-line pastes. Click a mark to stop before authentication. Password prompts may go undetected."
+zh-Hans = "仅在线时同步按键、Ctrl+C 和单行短粘贴。认证前点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "僅連線時同步按鍵、Ctrl+C 和單行短貼上。驗證前點選同步標記停止，部分密碼提示無法辨識。"
+
+[sync_input.limit]
+en = "Select up to 15 recipients."
+zh-Hans = "最多勾选 15 个接收端。"
+zh-Hant = "最多勾選 15 個接收端。"
 
 [mint_panel.side]
 en = "Dock right"

@@ -76,6 +76,8 @@ mod lenses;
 mod mint_actions;
 #[cfg(windows)]
 mod mint_settings;
+#[cfg(windows)]
+mod mint_transfer;
 mod notebooks;
 mod pages;
 mod phone;
@@ -442,6 +444,8 @@ struct ModelRef(Rc<RefCell<TernPrefsModel>>);
 /// Pure-Document model backing [`stencil_kit::prefs::Prefs`].
 #[derive(Default)]
 pub struct TernPrefsModel {
+	#[cfg(windows)]
+	undo_import: Option<crate::settings::team::transfer::Patch>,
 	#[cfg(windows)]
 	mint: mint_settings::State,
 	/// The kit page that owns this model's controls.

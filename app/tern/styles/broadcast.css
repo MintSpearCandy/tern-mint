@@ -1,0 +1,57 @@
+@scope (.tn-sync) {
+    .mdl {
+        width: 100%;
+        max-width: 408px;
+        max-height: 90%;
+    }
+    .mdl-body {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 4px 16px 10px;
+    }
+    .sync-note {
+        flex: none;
+        color: var(--t2);
+        font-size: 12px;
+        line-height: 18px;
+        white-space: normal;
+        margin-bottom: 6px;
+    }
+    .sync-row.btn {
+        flex: none;
+        width: 100%;
+        height: 34px;
+        justify-content: flex-start;
+        gap: 10px;
+        padding: 0 8px;
+    }
+    .sync-label {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--t1);
+    }
+    .sync-check {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 16px;
+        height: 16px;
+        border-radius: 5px;
+        background: var(--fill-2);
+        border: 1px solid var(--l2);
+    }
+    .picked .sync-check {
+        color: var(--accent-ink);
+        background: var(--accent-tint);
+        border-color: var(--accent-border);
+    }
+    .picked {
+        background: var(--fill-2);
+    }
+}

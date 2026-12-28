@@ -2,10 +2,15 @@
 mod browse;
 #[cfg(windows)]
 mod channel;
+#[cfg(windows)]
+use channel::sync_input;
 mod forward;
 mod interactive;
 mod prompt;
 mod route;
+#[cfg(not(windows))]
+#[path = "../../sync_input.rs"]
+mod sync_input;
 mod terminal;
 mod tree;
 mod vault;

@@ -492,6 +492,13 @@ pub struct TakenTerminal {
 /// News from the daemon the session applies on the UI thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Update {
+	/// A local terminal broadcast was acknowledged or interrupted.
+	Broadcast {
+		/// Selection identifier.
+		token:  u64,
+		/// Whether copies can now be sent.
+		active: bool,
+	},
 	/// A pane's scrollback arrived ([`Screen::restore_history`]).
 	History {
 		/// The pane.
@@ -1923,6 +1930,14 @@ impl Client {
 	/// failure arrives as [`Update::Failed`].
 	pub fn start(&self, spawn: Spawn) {
 		self.shared.send(&Request::Spawn(spawn));
+	}
+
+	/// Send a broadcast operation to a supporting local daemon.
+	#[cfg(windows)]
+	pub(crate) fn broadcast(&self, token: u64, action: wire::Broadcast) {
+		if self.level() >= wire::BROADCAST_LEVEL {
+			self.shared.send(&Request::Broadcast { token, action });
+		}
 	}
 
 	/// Writes `bytes` to pane `pane`'s program as they are.

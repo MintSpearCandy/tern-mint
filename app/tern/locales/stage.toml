@@ -55484,6 +55484,81 @@ vi = "đang làm việc"
 zh-Hans = "工作中"
 zh-Hant = "執行中"
 
+[stage.mint_web.shared]
+en = "Shared in this Mint profile"
+zh-Hans = "本配置共享"
+zh-Hant = "此設定檔共用"
+
+[stage.mint_web.private]
+en = "Temporary browsing"
+zh-Hans = "临时浏览"
+zh-Hant = "暫時瀏覽"
+
+[stage.mint_web.agent]
+en = "Agent environment"
+zh-Hans = "Agent 专用环境"
+zh-Hant = "Agent 專用環境"
+
+[stage.mint_web.legacy]
+en = "Previous script profile"
+zh-Hans = "旧脚本环境"
+zh-Hant = "舊指令碼環境"
+
+[stage.mint_web.agent_only]
+en = "Scripts cannot switch to your accounts"
+zh-Hans = "脚本不能切换到你的登录环境"
+zh-Hant = "指令碼無法切換至你的登入環境"
+
+[stage.mint_web.scope]
+en = "Switching reloads all tabs in this block"
+zh-Hans = "切换会重载此块的所有标签"
+zh-Hant = "切換會重新載入此區塊的所有分頁"
+
+[stage.mint_web.fresh]
+en = "Each page gets a fresh sign-in on reopen"
+zh-Hans = "每页独立登录，重开后需重新登录"
+zh-Hant = "每頁獨立登入，重開後需重新登入"
+
+[stage.mint_web.repo]
+en = "Repository"
+zh-Hans = "仓库"
+zh-Hant = "儲存庫"
+
+[stage.mint_web.session]
+en = "Session"
+zh-Hans = "会话"
+zh-Hant = "工作階段"
+
+[stage.mint_web.named]
+en = "Independent"
+zh-Hans = "独立环境"
+zh-Hant = "獨立環境"
+
+[stage.mint_web.upgrade]
+en = "Sign in again after upgrading to isolated profiles"
+zh-Hans = "首次升级到隔离环境后需重新登录"
+zh-Hant = "首次升級至隔離環境後需重新登入"
+
+[stage.mint_web.new]
+en = "New sign-in environment…"
+zh-Hans = "新建登录环境…"
+zh-Hant = "新增登入環境…"
+
+[stage.mint_web.inspect]
+en = "Open page DevTools"
+zh-Hans = "打开网页开发者工具"
+zh-Hant = "開啟網頁開發人員工具"
+
+[stage.mint_web.invalid]
+en = "Use up to 96 UTF-8 bytes without colons or control characters."
+zh-Hans = "名称最多 96 个 UTF-8 字节，不能包含冒号和控制符。"
+zh-Hant = "名稱最多 96 個 UTF-8 位元組，不可包含冒號和控制字元。"
+
+[stage.mint_web.script]
+en = "Mint scripts can only use Agent pages. Use open without profile or with a script profile name."
+zh-Hans = "Mint 脚本只能操作 Agent 网页。请用 open 新建，省略 profile 或指定脚本专用名称。"
+zh-Hant = "Mint 指令碼只能操作 Agent 網頁。請用 open 新增，省略 profile 或指定指令碼專用名稱。"
+
 [stage.webdata.clear_website_data]
 en = "Clear website data…"
 ar = "محو بيانات المواقع…"
