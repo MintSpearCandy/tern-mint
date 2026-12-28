@@ -162,6 +162,10 @@ pub struct Pane {
 	/// Optional local helper channel for this launch in its originating window.
 	#[cfg(windows)]
 	pub(crate) mint_channel:  Option<crate::mint_channel::Launch>,
+	/// Window-local return address only. Never restored or used as run
+	/// permission.
+	#[cfg(windows)]
+	pub(crate) mint_tool:     Option<super::ToolOrigin>,
 	/// Stable id (the view's grid key).
 	pub id:                   u64,
 	/// The program, `None` before it starts, after it exits or when it
@@ -640,6 +644,7 @@ impl Pane {
 		#[cfg(windows)]
 		{
 			self.mint_channel = None;
+			self.mint_tool = None;
 		}
 		self.wake_error = None;
 		if self.restarting
@@ -1143,6 +1148,8 @@ impl Pane {
 			id,
 			#[cfg(windows)]
 			mint_channel: None,
+			#[cfg(windows)]
+			mint_tool: None,
 			agent: AgentTurn {
 				command,
 				pending: false,

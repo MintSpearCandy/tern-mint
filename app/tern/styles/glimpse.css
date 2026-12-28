@@ -151,6 +151,11 @@
 		.tn-sm-foot {
 			display: flex;
 		}
+		/* The tool borrows the overlay for layout only. It has its own
+		   return controls and never leaves an inbox request. */
+		&:has(> .tn-head.tool) {
+			.tn-sm, .tn-sm-foot { display: none; }
+		}
 	}
 
 	/* The panes summoned after the front one: cards behind it, each peeking out 24px above the nearer one with the

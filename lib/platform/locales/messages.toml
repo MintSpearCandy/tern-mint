@@ -4723,6 +4723,11 @@ vi = "Tiến trình web của trang đã vượt quá giới hạn bộ nhớ"
 zh-Hans = "页面的网页进程超出了内存限制"
 zh-Hant = "頁面的網頁程序超出了記憶體限制"
 
+[webview.windows_profile]
+en = "The isolated page could not open. Update WebView2 and check profile permissions, data directory overrides and proxy settings."
+zh-Hans = "无法在隔离环境中打开页面。请更新 WebView2，检查配置目录权限、数据目录重定向和代理设置。"
+zh-Hant = "無法在隔離環境中開啟頁面。請更新 WebView2，檢查設定目錄權限、資料目錄重新導向和 Proxy 設定。"
+
 [webview.windows_handlers]
 en = "WebView2 refused its handlers"
 ar = "رفض WebView2 معالجاته"

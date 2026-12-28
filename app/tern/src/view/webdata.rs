@@ -15,8 +15,11 @@
 //! again in it. Settings › General › Browser picks the store new blocks
 //! and agents' pages start in and deletes profiles ([`delete_profile`]).
 //!
-//! Only macOS and Linux keep pages in stores of their choosing
-//! ([`STORES`]); elsewhere the chip stays hidden.
+//! macOS, Linux and Windows Mint keep pages in stores of their choosing
+//! when configured. Elsewhere the chip stays hidden.
+
+#[cfg(windows)]
+pub(super) mod mint_profiles;
 
 use stencil_i18n::tr;
 use stencil_kit::MenuItem;
@@ -42,6 +45,12 @@ pub const STORES: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 /// What browser block `id`'s profile chip says; `None` hides it (a build
 /// without stores, the peek's page, no browser block).
 pub fn chip_label(session: &Session, id: u64) -> Option<String> {
+	#[cfg(windows)]
+	if super::mint::enabled() && id != super::quicklook::BLOCK {
+		return session
+			.page_store(id)
+			.map(|store| mint_profiles::label(session, &store));
+	}
 	if !STORES || id == super::quicklook::BLOCK {
 		return None;
 	}
@@ -116,6 +125,11 @@ const fn kind(store: &Store) -> &'static str {
 
 /// Opens browser block `id`'s profile menu under its chip `chip`.
 pub fn menu(app: &mut Tern, id: u64, chip: NodeId) {
+	#[cfg(windows)]
+	if super::mint::enabled() {
+		mint_profiles::menu(app, id, chip);
+		return;
+	}
 	if !STORES {
 		return;
 	}
@@ -164,6 +178,16 @@ pub fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 /// Moves browser block `id`'s page to `profile`'s store: every window's
 /// web view of it is made again there, loading its address afresh.
 pub fn switch(app: &mut Tern, id: u64, profile: WebProfile) {
+	#[cfg(windows)]
+	if super::mint::enabled()
+		&& (mint_profiles::automated(&profile)
+			|| app
+				.session
+				.page_store(id)
+				.is_some_and(|s| mint_profiles::automated(&s.profile())))
+	{
+		return;
+	}
 	if app.session.set_page_profile(id, profile) {
 		tracing::debug!(id, "browser block moved to another website data store");
 		app.render();
@@ -176,6 +200,25 @@ pub fn switch(app: &mut Tern, id: u64, profile: WebProfile) {
 pub fn new_profile(app: &mut Tern, id: u64, input: &str) {
 	if input.trim().is_empty() {
 		return;
+	}
+	#[cfg(windows)]
+	if super::mint::enabled() {
+		if app
+			.session
+			.page_store(id)
+			.is_none_or(|s| mint_profiles::automated(&s.profile()))
+		{
+			return;
+		}
+		if !mint_profiles::valid(input.trim()) {
+			stencil_kit::toast_level(
+				&mut app.ui,
+				stencil_kit::ToastLevel::Error,
+				&tr!("stage.webdata.not_a_profile_name"),
+				&tr!("stage.mint_web.invalid"),
+			);
+			return;
+		}
 	}
 	let Some(name) = profile_name(input) else {
 		stencil_kit::toast_level(

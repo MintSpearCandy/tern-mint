@@ -19,10 +19,10 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Target {
-	space:           u64,
-	pane:            Option<u64>,
-	landing:         Landing,
-	pub(super) kind: Option<Kind>,
+	space:              u64,
+	pane:               Option<u64>,
+	pub(super) landing: Landing,
+	pub(super) kind:    Option<Kind>,
 }
 
 impl Target {
@@ -60,12 +60,26 @@ impl Target {
 	}
 
 	pub(super) fn launch(self, app: &mut Tern, argv: Vec<String>, title: String) {
+		self.launch_with_address(app, argv, title, None);
+	}
+
+	fn launch_with_address(
+		self,
+		app: &mut Tern,
+		argv: Vec<String>,
+		title: String,
+		quick_address: Option<String>,
+	) {
 		let landing = match self.landing {
 			Landing::Beside => Landing::Tab,
 			other => other,
 		};
 		let dedicated = argv.last().is_some_and(|arg| arg == "files");
-		if self.matches(app) && app.session.open_mint_terminal(argv, landing, title) {
+		if self.matches(app)
+			&& app
+				.session
+				.open_mint_terminal(argv, landing, title, quick_address)
+		{
 			app.render();
 			if dedicated {
 				super::mint_files::after_login(app);
@@ -162,7 +176,7 @@ enum Prepared {
 	Terminal(Box<(Connection, mint_store::projects::Launch)>),
 	Verify(Connection, String),
 	First(Box<mint_store::FirstRoute>),
-	Launch(Vec<String>, String),
+	Launch(Vec<String>, String, Option<String>),
 	Web(String),
 	Database(String),
 }
@@ -217,7 +231,11 @@ fn prepare(
 		let entry = mint_store::quick(entry)?;
 		if entry.kind == Kind::Ssh && confirmed.is_some() {
 			let argv = mint_store::quick_ssh(&entry, confirmed)?;
-			return Ok(Prepared::Launch(argv, entry.name));
+			return Ok(Prepared::Launch(
+				argv,
+				entry.name.clone(),
+				super::mint::quick::address_for_save(&entry),
+			));
 		}
 		entry
 	} else if let Some(pin) = confirmed {
@@ -247,12 +265,12 @@ fn prepare(
 			} else {
 				entry.name
 			};
-			Ok(Prepared::Launch(argv, title))
+			Ok(Prepared::Launch(argv, title, None))
 		},
 		Kind::Rdp => {
 			let argv = mint_store::rdp(&entry)?;
 			mint_store::remember(&entry);
-			Ok(Prepared::Launch(argv, format!("RDP · {}", entry.name)))
+			Ok(Prepared::Launch(argv, format!("RDP · {}", entry.name), None))
 		},
 		Kind::Web => {
 			mint_store::remember(&entry);
@@ -265,7 +283,11 @@ fn prepare(
 		kind @ (Kind::Serial | Kind::Tcp) => {
 			let argv = mint_store::device(kind, Some(&entry))?;
 			mint_store::remember(&entry);
-			Ok(Prepared::Launch(argv, entry.name))
+			Ok(Prepared::Launch(
+				argv,
+				entry.name.clone(),
+				super::mint::quick::address_for_save(&entry),
+			))
 		},
 	}
 }
@@ -314,7 +336,9 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 			let (entry, plan) = *pair;
 			preview_terminal(app, target, entry, plan, None);
 		},
-		Prepared::Launch(argv, title) => target.launch(app, argv, title),
+		Prepared::Launch(argv, title, address) => {
+			target.launch_with_address(app, argv, title, address)
+		},
 		Prepared::First(route) => super::mint_trust::open(app, target, *route),
 		Prepared::Verify(entry, pin) => {
 			let question = question(&entry, &pin, false);

@@ -105,6 +105,47 @@ pub(crate) fn parse(query: &str, kind: Option<Kind>) -> Option<Connection> {
 	mint_store::quick(entry).ok()
 }
 
+/// Keep only fields accepted by the quick-address grammar. Never inspect
+/// titles, command lines, authentication results or redirected pages.
+pub(crate) fn address_for_save(entry: &Connection) -> Option<String> {
+	if !entry.id.is_empty() {
+		return None;
+	}
+	let port = entry.port;
+	let host = &entry.host;
+	Some(match entry.kind {
+		Kind::Ssh | Kind::Tcp => {
+			let server = if host.contains(':') {
+				format!("[{host}]")
+			} else {
+				host.clone()
+			};
+			if entry.kind == Kind::Ssh {
+				format!("ssh://{}@{server}:{port}", entry.user)
+			} else {
+				format!("tcp://{server}:{port}")
+			}
+		},
+		Kind::Serial => format!("serial://{host}:{}", entry.baud),
+		Kind::Web => {
+			let url = url::Url::parse(host).ok()?;
+			if !matches!(url.scheme(), "http" | "https")
+				|| !url.username().is_empty()
+				|| url.password().is_some()
+			{
+				return None;
+			}
+			url.origin().ascii_serialization()
+		},
+		Kind::Rdp => format!("rdp://{host}:{port}"),
+		_ => return None,
+	})
+}
+
+pub(crate) fn draft(entry: &Connection) -> Option<Connection> {
+	parse(&address_for_save(entry)?, Some(entry.kind))
+}
+
 fn same_host(a: &str, b: &str) -> bool {
 	let (a, b) = (a.trim_end_matches('.'), b.trim_end_matches('.'));
 	a.eq_ignore_ascii_case(b)
@@ -132,6 +173,38 @@ pub(crate) fn matches(entry: &Connection, saved: &Connection) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn quick_save_rebuilds_only_the_address_and_login_name() {
+		let mut entry = parse("ssh://alice@[::1]:2202", None).unwrap();
+		let expected = entry.clone();
+		entry.name = "temporary title".into();
+		entry.remember = true;
+		entry.fingerprint = "temporary pin".into();
+		entry.identity = "key".into();
+		entry.note = "text".into();
+		entry.login.push(Default::default());
+		entry.forwards.push(Default::default());
+		entry.args = vec!["command".into()];
+		entry.jump = "other".into();
+		entry.route = "jump".into();
+		assert_eq!(draft(&entry).unwrap(), expected);
+		entry.id = "stored".into();
+		assert!(draft(&entry).is_none());
+	}
+
+	#[test]
+	fn quick_save_discards_page_tokens_and_device_state() {
+		let web = parse("http://[::1]:8080/once?token=private#fragment", None).unwrap();
+		assert_eq!(draft(&web).unwrap().host, "http://[::1]:8080");
+		for value in ["tcp://[::1]:1234", "serial://COM12:9600", "rdp://lab.invalid:3389"] {
+			let mut entry = parse(value, None).unwrap();
+			let expected = entry.clone();
+			entry.echo = true;
+			entry.receive_ms = 123;
+			assert_eq!(draft(&entry).unwrap(), expected);
+		}
+	}
 
 	#[test]
 	fn rdp_addresses_use_the_desktop_port_without_credentials() {
