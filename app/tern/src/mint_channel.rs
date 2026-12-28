@@ -43,6 +43,7 @@ fn helper(program: &str, args: &[String]) -> Option<&'static str> {
 	{
 		Some("files")
 	} else if file_name(program, "mint-device.exe")
+		&& !args.iter().any(|arg| arg == "--receive-ms")
 		&& args
 			.first()
 			.is_some_and(|s| matches!(s.as_str(), "tcp" | "serial"))
@@ -281,6 +282,17 @@ async fn pump(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn passive_devices_have_no_debug_channel() {
+		for mode in ["serial", "tcp"] {
+			let mut args = ["mint-device.exe", mode, "target", "80", "--receive-ms", "30"]
+				.map(str::to_owned)
+				.to_vec();
+			assert!(Launch::attach(&mut args).is_none());
+			assert_eq!(args.len(), 6);
+		}
+	}
 
 	#[test]
 	fn local_channel_is_ephemeral_per_terminal() {

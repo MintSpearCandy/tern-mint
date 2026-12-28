@@ -42,7 +42,7 @@ impl Session {
 	}
 }
 
-async fn open(endpoint: &Endpoint) -> io::Result<Session> {
+async fn open(endpoint: &Endpoint, _writable: bool) -> io::Result<Session> {
 	match endpoint {
 		Endpoint::Tcp(addr) => {
 			let socket = timeout(Duration::from_secs(10), TcpStream::connect(addr))
@@ -52,7 +52,7 @@ async fn open(endpoint: &Endpoint) -> io::Result<Session> {
 			Ok(Session::Tcp(socket))
 		},
 		#[cfg(windows)]
-		Endpoint::Serial(port) => windows::serial(port).map(Session::Serial),
+		Endpoint::Serial(port) => windows::serial(port, _writable).map(Session::Serial),
 		#[cfg(not(windows))]
 		Endpoint::Serial(_) => Err(io::Error::new(io::ErrorKind::Unsupported, "串口需要 Windows")),
 	}
@@ -248,8 +248,62 @@ async fn confirm(input: &mut (impl AsyncRead + Unpin), message: &str) -> io::Res
 	}
 }
 
+// Keep the legacy 1 MiB / 4096 read bounds. The receiver never sees a
+// writer, stdin, panel jobs or a reconnect prompt. Render binary traffic
+// as hex + printable ASCII so escape sequences cannot drive the terminal.
+async fn receive(
+	reader: &mut (impl AsyncRead + Unpin + ?Sized),
+	ms: u64,
+	tx: &tokio::sync::mpsc::Sender<view::Batch>,
+) -> io::Result<(&'static str, u64)> {
+	const LIMIT: usize = 1 << 20;
+	let mut rx = view::Receiver::default();
+	rx.view.hex = true;
+	rx.view.clock = view::Clock::Relative;
+	let mut buf = [0; 4096];
+	let end = tokio::time::sleep(Duration::from_millis(ms));
+	tokio::pin!(end);
+	for _ in 0..4096 {
+		let room = buf.len().min(LIMIT - rx.offset as usize);
+		if room == 0 {
+			break;
+		}
+		let n = tokio::select! {
+			biased;
+			_ = &mut end => return Ok(("时间到", rx.offset)),
+			n = reader.read(&mut buf[..room]) => n?,
+		};
+		if n == 0 {
+			return Ok(("对端关闭", rx.offset));
+		}
+		tx.try_send(rx.capture(&buf[..n]))
+			.map_err(|_| io::Error::other("接收显示中断"))?;
+	}
+	Ok(("已达接收上限", rx.offset))
+}
+
+async fn passive(target: Endpoint, ms: u64) -> io::Result<()> {
+	#[cfg(windows)]
+	let _restore = windows::terminal()?;
+	write!(io::stderr(), "限时只收 · {target} · {ms} ms · 不发送数据\r\n")?;
+	let mut session = open(&target, false).await?;
+	// One slot per permitted read. A stalled output cannot prolong the
+	// capture or hold the serial port open while the last rows are shown.
+	let (tx, rx) = tokio::sync::mpsc::channel(4096);
+	let display = tokio::spawn(view::display(rx));
+	let result = receive(session.stream(), ms, &tx).await;
+	drop(session);
+	drop(tx);
+	display.await.map_err(io::Error::other)??;
+	let (reason, received) = result?;
+	write!(io::stderr(), "\r\n{reason} · 已断开 · RX {received} B · TX 0 B\r\n")
+}
+
 async fn run() -> io::Result<()> {
 	let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+	if let Some((target, ms)) = options::passive(&args)? {
+		return passive(target, ms).await;
+	}
 	let mut listener = channel::prepare(&mut args)?;
 	let manual = args.len() == 1;
 	if manual && !options::ask(&mut args)? {
@@ -269,7 +323,7 @@ async fn run() -> io::Result<()> {
 	}
 	loop {
 		write!(io::stderr(), "\r\n──── 正在连接 {endpoint} ────\r\n")?;
-		match open(&endpoint).await {
+		match open(&endpoint, true).await {
 			Err(err) => write!(io::stderr(), "连接失败 · {err}\r\n")?,
 			Ok(stream) => {
 				let help = if keys.debug {

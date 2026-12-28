@@ -46998,9 +46998,29 @@ zh-Hans = "关闭"
 zh-Hant = "關閉"
 
 [mint_settings.terminal_input]
-en = "Terminal input"
-zh-Hans = "终端输入"
-zh-Hant = "終端機輸入"
+en = "Device mode"
+zh-Hans = "设备模式"
+zh-Hant = "裝置模式"
+
+[mint_settings.live_terminal]
+en = "Interactive terminal"
+zh-Hans = "交互终端"
+zh-Hant = "互動終端機"
+
+[mint_settings.receive_only]
+en = "Receive only"
+zh-Hans = "限时只收"
+zh-Hant = "限時只收"
+
+[mint_settings.receive_ms]
+en = "Receive window (ms)"
+zh-Hans = "接收时长（毫秒）"
+zh-Hant = "接收時間（毫秒）"
+
+[mint_settings.receive_hint]
+en = "10–60000 ms after connection. No sending, flow control or debugging. Disconnects at the time or capture limit (1 MiB or 4096 reads)."
+zh-Hans = "连接后接收 10–60000 毫秒，不发送数据，关闭流控与调试。到时或达到 1 MiB 或 4096 次读取上限即断开。"
+zh-Hant = "連線後接收 10–60000 毫秒，不傳送資料，關閉流量控制與偵錯。時間到或達到 1 MiB 或 4096 次讀取上限即中斷連線。"
 
 [mint_settings.enter]
 en = "Enter sends"
@@ -47978,9 +47998,9 @@ zh-Hans = "只读 · 打开时检查数据库"
 zh-Hant = "唯讀 · 開啟時檢查資料庫"
 
 [mint_import.device]
-en = "Live terminal · Keystrokes are sent when connected. Receive timeout omitted."
-zh-Hans = "持续终端 · 连接后按键直发，不迁入旧接收时限"
-zh-Hant = "持續終端機 · 連線後直接傳送按鍵，不匯入舊接收時限"
+en = "No sending or debugging. The old catalog defaults to 3000 ms."
+zh-Hans = "不发送数据，不开启调试。旧清单未指定时长时默认接收 3000 毫秒。"
+zh-Hant = "不傳送資料，不開啟偵錯。舊清單未指定時間時預設接收 3000 毫秒。"
 
 [mint_import.resource]
 en = "Key or database file missing or unsupported."

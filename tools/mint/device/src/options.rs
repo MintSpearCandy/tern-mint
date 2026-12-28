@@ -6,7 +6,7 @@ use std::{
 
 pub const USAGE: &str = "mint-device tcp IP PORT | serial COMn BAUD [--frame 8N1] [--flow \
                          rtscts|xonxoff]\n通用选项 [--enter cr|lf|crlf] [--backspace bs|del] \
-                         [--echo] [--no-debug]";
+                         [--echo] [--no-debug]\n限时只收 [--frame 8N1] --receive-ms 10..60000";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Flow {
@@ -59,6 +59,27 @@ pub struct Keys {
 
 fn invalid(msg: &'static str) -> io::Error {
 	io::Error::new(io::ErrorKind::InvalidInput, msg)
+}
+
+/// A separate grammar, checked before opening any debug channel. Nothing
+/// that configures transmission or flow control belongs in a capture.
+pub fn passive(args: &[String]) -> io::Result<Option<(Endpoint, u64)>> {
+	if !args.iter().any(|s| s == "--receive-ms") {
+		return Ok(None);
+	}
+	let [base @ .., flag, duration] = args else {
+		return Err(invalid(USAGE));
+	};
+	if flag != "--receive-ms" || !(base.len() == 3 || (base.len() == 5 && base[3] == "--frame")) {
+		return Err(invalid(USAGE));
+	}
+	let ms = duration
+		.parse::<u64>()
+		.ok()
+		.filter(|ms| (10..=60000).contains(ms) && duration.bytes().all(|b| b.is_ascii_digit()))
+		.ok_or_else(|| invalid(USAGE))?;
+	let (endpoint, _) = parse(base)?;
+	Ok(Some((endpoint, ms)))
 }
 
 pub fn parse(args: &[String]) -> io::Result<(Endpoint, Keys)> {

@@ -72,15 +72,15 @@ enum DeviceTarget {
 	Serial {
 		port:    String,
 		baud:    Option<u32>,
-		#[serde(rename = "receiveMs")]
-		receive: Option<u32>,
+		#[serde(rename = "receiveMs", default = "legacy_window")]
+		receive: u32,
 	},
 	#[serde(alias = "Tcp", alias = "TCP")]
 	Tcp {
 		host:    IpAddr,
 		port:    u16,
-		#[serde(rename = "receiveMs")]
-		receive: Option<u32>,
+		#[serde(rename = "receiveMs", default = "legacy_window")]
+		receive: u32,
 	},
 	#[serde(alias = "Web", alias = "WEB")]
 	Web { url: String },
@@ -167,11 +167,16 @@ fn rdp_port() -> u16 {
 	3389
 }
 
+// The old catalog was always receive-only, including when this key
+// was omitted. An explicit null or zero must never enable sending.
+const fn legacy_window() -> u32 {
+	3000
+}
+
 fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String> {
 	let Device { id, group, target } =
 		serde_json::from_str(raw).map_err(|_| tr!("mint_import.fields"))?;
 	let mut entry = Connection { name: id, group, ..Default::default() };
-	let mut duration = None;
 	match target {
 		DeviceTarget::Rdp { host, port } => {
 			entry.kind = Kind::Rdp;
@@ -182,13 +187,13 @@ fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String
 			entry.kind = Kind::Serial;
 			entry.host = port;
 			entry.baud = baud.unwrap_or(115200);
-			duration = receive;
+			entry.receive_ms = receive;
 		},
 		DeviceTarget::Tcp { host, port, receive } => {
 			entry.kind = Kind::Tcp;
 			entry.host = host.to_string();
 			entry.port = port;
-			duration = receive;
+			entry.receive_ms = receive;
 		},
 		DeviceTarget::Web { url } => {
 			let invalid = tr!("mint_import.url");
@@ -233,7 +238,9 @@ fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String
 		!endpoint || entry.name.starts_with(|c: char| c.is_ascii_alphabetic()),
 		&tr!("mint_import.fields"),
 	)?;
-	require(duration.is_none_or(|ms| (10..=60000).contains(&ms)), &tr!("mint_import.fields"))?;
+	if !endpoint {
+		require((10..=60000).contains(&entry.receive_ms), &tr!("mint_settings.receive_hint"))?;
+	}
 	Ok(entry)
 }
 
@@ -293,6 +300,7 @@ fn path_key(path: &Path) -> String {
 
 fn same_target(a: &Connection, b: &Connection) -> bool {
 	a.kind == b.kind
+		&& a.receive_ms == b.receive_ms
 		&& a.port == b.port
 		&& a.user == b.user
 		&& match a.kind {
@@ -323,7 +331,7 @@ fn same_target(a: &Connection, b: &Connection) -> bool {
 // share an ID just because they display the same user@host:port. Include only
 // supported normalized source fields, before assigning the local copy name.
 fn revision(entry: &Connection) -> String {
-	let data = serde_json::to_vec(&(
+	let mut data = serde_json::to_vec(&(
 		"mint-import-copy-v2",
 		&entry.id,
 		&entry.group,
@@ -340,6 +348,9 @@ fn revision(entry: &Connection) -> String {
 		entry.baud,
 	))
 	.expect("only strings, integers and booleans");
+	if entry.receive_ms != 0 {
+		data.extend_from_slice(&entry.receive_ms.to_le_bytes());
+	}
 	digest(&data)[..32].to_owned()
 }
 
@@ -421,6 +432,15 @@ impl Plan {
 		} else {
 			let mapped = self.reserved().any(|e| e.id == entry.id);
 			let named = self.reserved().any(|e| conflict(e, &entry));
+			// Older imports created interactive terminals. Even if renamed,
+			// never merge a receive-only copy into a terminal that can send.
+			let changed_window = entry.receive_ms != 0
+				&& self.reserved().any(|e| {
+					e.kind == entry.kind
+						&& e.host.eq_ignore_ascii_case(&entry.host)
+						&& e.port == entry.port
+						&& e.receive_ms != entry.receive_ms
+				});
 			if mapped {
 				entry.id = revision(&entry);
 			}
@@ -429,7 +449,7 @@ impl Plan {
 				self.items.push(item);
 				return;
 			}
-			if named || mapped {
+			if named || mapped || changed_window {
 				let name = entry.name.clone();
 				for n in 2.. {
 					entry.name = format!("{name} ({n})");
