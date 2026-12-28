@@ -46733,14 +46733,14 @@ zh-Hans = "连接"
 zh-Hant = "連線"
 
 [mint_settings.headline]
-en = "Servers, devices and files"
-zh-Hans = "服务器、设备和文件"
-zh-Hant = "伺服器、裝置和檔案"
+en = "Saved connections"
+zh-Hans = "已保存的连接"
+zh-Hant = "已儲存的連線"
 
 [mint_settings.lead]
-en = "Manage SSH, SFTP, serial, TCP, Web and SQLite connections for this Mint profile."
-zh-Hans = "管理当前 Mint 配置的 SSH、SFTP、串口、TCP、Web 和 SQLite 连接。"
-zh-Hant = "管理目前 Mint 設定檔的 SSH、SFTP、序列埠、TCP、Web 和 SQLite 連線。"
+en = "Group local and remote connections in this Mint profile."
+zh-Hans = "按组管理当前配置中的本地和远程连接。"
+zh-Hant = "依群組管理目前設定檔的本機與遠端連線。"
 
 [mint_settings.saved]
 en = "Saved connections"

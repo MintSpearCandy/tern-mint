@@ -85,13 +85,32 @@
 		text-overflow: ellipsis;
 		-stencil-ellipsis-at: middle;
 	}
-	.tn-mint-template-copy .tn-mint-template-title {
-		max-width: 60%;
+	.tn-mint-template-lines {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+		flex: 1 1 0;
+		min-width: 0;
+		.tn-mint-template-title {
+			max-width: 54%;
+		}
+	}
+	.tn-mint-template-network .tn-mint-template-detail {
+		-stencil-ellipsis-at: end;
 	}
 	.tn-mint-template-detail {
 		flex: 1;
 		color: var(--t3);
 		font-size: 12px;
+	}
+	@media (max-width: 540px) {
+		.tn-mint-template-lines {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 0;
+			.tn-mint-template-title { max-width: none; }
+			.tn-mint-template-detail { flex: none; }
+		}
 	}
 	.tn-mint-template-empty {
 		padding: 20px 8px;
