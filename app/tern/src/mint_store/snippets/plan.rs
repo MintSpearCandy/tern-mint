@@ -37,12 +37,16 @@ enum Op {
 		#[serde(default)]
 		enter: bool,
 	},
+	Wait {
+		ms: u32,
+	},
 	Capture {},
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum Action {
 	Input(String, bool),
+	Wait(u32),
 	Capture,
 }
 
@@ -201,8 +205,18 @@ impl Plan {
 		let invalid = tr!("snips.unsupported");
 		require((1..=32).contains(&ops.len()), &invalid)?;
 		let mut steps = Vec::new();
+		let mut wait_ms = 0;
 		for op in ops {
 			let (text, enter) = match op {
+				Op::Wait { ms } => {
+					// One wait per step, regardless of how many targets are
+					// selected.
+					require((1..=30_000).contains(&ms), &invalid)?;
+					wait_ms += ms;
+					require(wait_ms <= 60_000, &invalid)?;
+					steps.push(Action::Wait(ms));
+					continue;
+				},
 				Op::Capture {} => {
 					steps.push(Action::Capture);
 					continue;
@@ -215,6 +229,7 @@ impl Plan {
 			require(checked(&text), &invalid)?;
 			steps.push(Action::Input(text, enter));
 		}
+		require(steps.iter().any(|s| !matches!(s, Action::Wait(_))), &invalid)?;
 		Ok(Self { steps, session, pins })
 	}
 
@@ -306,6 +321,26 @@ mod tests {
 			Action::Capture
 		]);
 		assert!(p.expand(&[("name".into(), "a\rb".into())]).is_err());
+	}
+
+	#[test]
+	fn only_explicit_bounded_waits_are_accepted() {
+		let make = |ops: &str| imported(&format!(r#"{{"name":"test","steps":[{ops}]}}"#));
+		let e = make(r#"{"op":"send","text":"hi"},{"op":"wait","ms":225},{"op":"capture"}"#);
+		assert_eq!(Plan::prepare(&e).unwrap().expand(&[]).unwrap(), [
+			Action::Input("hi".into(), false),
+			Action::Wait(225),
+			Action::Capture
+		]);
+		for ops in [
+			r#"{"op":"wait","ms":200}"#,
+			r#"{"op":"capture"},{"op":"wait","ms":0}"#,
+			r#"{"op":"wait","ms":30001},{"op":"capture"}"#,
+			r#"{"op":"wait","ms":30000},{"op":"wait","ms":30000},{"op":"wait","ms":1},{"op":"capture"}"#,
+			r#"{"op":"wait","ms":20,"text":"more"},{"op":"capture"}"#,
+		] {
+			assert!(Plan::prepare(&make(ops)).is_err());
+		}
 	}
 
 	#[test]

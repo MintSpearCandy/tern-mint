@@ -223,7 +223,10 @@ use super::*;
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 99;
+pub const VERSION: u32 = 100;
+
+/// Atomic, connection-bound local script input leases.
+pub const INPUT_LEASE_LEVEL: u32 = 100;
 
 /// Local CLI observers can pull bounded PTY batches.
 pub const OBSERVE_LEVEL: u32 = 99;
