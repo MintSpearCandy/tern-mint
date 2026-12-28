@@ -7,8 +7,9 @@ tree. Review any local executable, script and configuration before use.
 ## Start with a terminal
 
 On Windows x64, double-click **TernMint.exe** at the root of a desktop kit.
-The first launch opens a local terminal. Neither Python nor a workbench
-configuration is needed for the terminal and saved SSH connections.
+The first launch opens a local terminal. The terminal and saved SSH
+connections work without Python or a catalog. If you still see the old
+dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
 
 - Select the link icon beside **+**, use **Ctrl+Shift+U**, or search the
   command palette for connections. Search by name, group, note, user or host.
@@ -74,7 +75,7 @@ configuration is needed for the terminal and saved SSH connections.
   leaves running terminals and the private key intact.
 
 The native list belongs to the local Mint profile. It is independent of
-older workbench catalogs and project files. Existing native SSH profiles
+older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
 in the profile's `mint-connections/entries-v5.json`. Older versions continue
 to read their original list. Later edits in an older version are not synced.
@@ -83,6 +84,23 @@ Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs.
 isolated profile. For the optional Surface tools, explicitly run
 `./tools/mint/Start-MintPanel.ps1 -View Tools -Profile desktop -Config C:/Private/workbench.json`
 in a kit with Surface support.
+
+### Upgrading from the dashboard
+
+1. Check your shortcut's target. The 0.1.0 portable kit's
+   `Start-TernMint.ps1` opens its own dashboard by default. Keep that kit
+   for rollback. Extract the new desktop kit into an empty directory and
+   point your shortcut at **TernMint.exe** in the new directory.
+2. If a previous tab is still live, save your work before closing that tab.
+   Two kits using the same profile can share a running session. To check the
+   new kit independently, run `.\TernMint.exe --profile check-new` from its
+   root with an unused profile name. This profile starts empty. Your old
+   settings and sessions stay in their original profile.
+3. On a cold start, a recognized old dashboard tab becomes a terminal.
+   Its scrollback remains readable. For existing catalogs, use a Surface kit
+   and [select an individual panel](panels.md). Opening a panel does not
+   import its contents into Settings → Connections. Leave the JSON and its
+   referenced files together.
 
 ### Create a block
 

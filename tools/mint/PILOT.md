@@ -32,10 +32,14 @@ Set-Location -LiteralPath $dir
 ```
 
 Stop on any verification error. Keep personal settings, connection files
-and project definitions outside this folder. Always launch with the script.
-Running tern.exe directly uses the regular Tern routing rules.
+and project definitions outside this folder. Use the script for a named
+pilot profile or **TernMint.exe** for the desktop profile. Running tern.exe
+directly uses the regular Tern routing rules.
 
 ## Switch versions or roll back
+
+If you still see the old dashboard, [check your shortcut and session](README.md#upgrading-from-the-dashboard).
+Never unpack over the old kit. A mixed folder can keep old launch scripts.
 
 Keep the previous folder. For a new trial, repeat the steps above with a
 new folder and a new profile such as `pilot-v2`. Different folders using

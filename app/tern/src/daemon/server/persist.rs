@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[cfg(windows)]
+mod mint;
+
 /// How a saved pane starts again ([`Daemon::restart_plan`]).
 pub(super) struct Restart {
 	/// The program: its own, a login shell in its place, or what its OSC
@@ -467,7 +470,30 @@ impl Daemon {
 			),
 		);
 		let running = pane.cut_off || seed.as_ref().is_some_and(|s| s.running);
-		let mut restart = self.restart_plan(&pane, running);
+		// The retired Mint Surface was a direct uv process, not a shell.
+		// Preserve its scrollback, but don't run uv without arguments or
+		// start a shell in an obsolete package's tools directory.
+		#[cfg(windows)]
+		let retired = pane.resume.is_empty()
+			&& pane.acp_session.is_none()
+			&& pane.omp_session_file.is_none()
+			&& crate::view::mint::enabled()
+			&& mint::retired_panel(&self.socket, &pane.program, &pane.args);
+		#[cfg(not(windows))]
+		let retired = false;
+		let mut restart = if retired {
+			Restart {
+				program:     String::new(),
+				args:        Vec::new(),
+				cwd:         "~".to_owned(),
+				relaunched:  false,
+				typed:       None,
+				resume_file: None,
+				awaits:      None,
+			}
+		} else {
+			self.restart_plan(&pane, running)
+		};
 		// Its program runs again in its own folder or nowhere: while that is
 		// not there, a login shell at home stands in for it.
 		let awaits = restart
@@ -526,9 +552,15 @@ impl Daemon {
 				}
 				// The caption windows seed the pane's title from.
 				let title: String = seed.title.chars().filter(|c| !c.is_control()).collect();
-				if !title.is_empty() {
+				if !retired && !title.is_empty() {
 					screen.feed(format!("\x1b]2;{title}\x07").as_bytes());
 				}
+			}
+			if retired {
+				let notice = stencil_i18n::tr!("daemon.server_persist.mint_panel_retired");
+				p.term
+					.screen_mut()
+					.feed(format!("\x1b[2m{notice}\x1b[0m\r\n").as_bytes());
 			}
 			if let Some(waiting) = &awaits {
 				let notice = stencil_i18n::tr!(
