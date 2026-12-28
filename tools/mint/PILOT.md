@@ -9,6 +9,7 @@ Desktop kits include **TernMint.exe** in the extracted root. After checking
 the ZIP digest, double-click it to enter a local terminal. Use the link
 button or Ctrl+Shift+U to find connections. Manage them in Settings.
 See [the Windows guide](README.md) for requirements and profile names.
+If upgrading, keep the old kit separate and [review each import](migration.md).
 
 ## Check and run
 

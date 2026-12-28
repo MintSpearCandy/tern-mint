@@ -15,8 +15,9 @@ Ending a kept terminal requires confirmation.
 
 This works in the primary window while the same local daemon is alive.
 It does not restart a program after reboot. A separate session called
-`Mint-Kept` holds these terminals. A similarly named session or the older
-script-managed `Mint-Retained` list is never adopted.
+`Mint-Kept` holds these terminals. Mint never adopts a session by name alone. Use
+[Kept terminals](terminals.md) to review and migrate a running terminal
+from the older script-managed `Mint-Retained` session.
 
 ## Start with a terminal
 
@@ -139,6 +140,9 @@ existing manifest. Review projects first if your tools are project-specific.
 
 ### Upgrading from the dashboard
 
+The old dashboard and its seven standalone views have retired.
+See [where to find each feature](migration.md) and how to import existing definitions.
+
 1. Check your shortcut's target. The 0.1.0 portable kit's
    `Start-TernMint.ps1` opens its own dashboard by default. Keep that kit
    for rollback. Extract the new desktop kit into an empty directory and
@@ -206,14 +210,9 @@ The classic terminal works with the standalone Tern executable.
 ./tools/mint/Start-Mint.ps1 -Profile dev
 ~~~
 
-The [Surface kit](PILOT.md) includes the matching Windows console host and
-Python SDK. With uv and Python 3.11+ installed, open a specific panel in a fresh
-profile. The optional [manifest](panels.md) lists definitions you
-want to see. No project task or network connection starts by default.
-
-~~~powershell
-./tools/mint/Start-MintPanel.ps1 -View Terminals -Profile desk
-~~~
+The [Surface kit](PILOT.md) includes the Windows console host and Python
+SDK for [interactive tools](toolbox.md). You can import existing definitions
+in the desktop app without installing Python.
 
 ## Choose an operation
 
@@ -229,7 +228,7 @@ want to see. No project task or network connection starts by default.
 | Run a pinned [SSH task or SFTP transfer](ssh/README.md) | `mint-ssh.exe` |
 | Preview [terminal actions](automation/README.md) or generate them in [Luau](luau/README.md) | `mint_automation.py` |
 | Read one [device stream](automation/streams.md) from multiple scripts in a process | `mint_streams.py` |
-| Define an interactive [tool](blocks/README.md) | `mint_block.py` |
+| Define an interactive [tool](toolbox.md) | `mint_block.py` |
 | Preview [repository metadata](handoff.md) for a local handoff | `New-MintHandoff.ps1` |
 
 ## Build and check

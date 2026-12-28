@@ -30,19 +30,32 @@ $null = New-Item -Path $folder -ItemType Directory
 try {
     foreach ($name in 'target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/Start-Mint.ps1',
             'tools/mint/Test-MintPackage.ps1', 'tools/mint/PILOT.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt',
-            'tools/mint/Start-MintPanel.ps1', 'tools/mint/blocks/mint_panel.py', 'tools/mint/blocks/mint_runtime.py',
-            'examples/workbench.json', 'examples/workbench.py') {
+            'tools/mint/migration.md', 'tools/mint/blocks/mint_review.py', 'tools/mint/blocks/mint_tool.py',
+            'examples/Start-MintPanel.ps1', 'examples/mint_panel.py', 'examples/panels.md',
+            'examples/workbench.json', 'examples/workbench.py', 'tools/mint/workbench.json',
+            'tools/mint/blocks/mint_panel.json', 'tools/mint/blocks/mint_toolbox.json') {
         Add-FixtureFile $name
     }
     $kit | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding UTF8
     if ((& $check -Directory $folder).Commit -ne $kit.commit) { throw 'Current kit rejected.' }
+    # A user's unlisted JSON still fails normal package integrity checks.
+    # It is neither a retired executable nor a file for the verifier to remove.
+    $private = 'private/workbench.json'
+    Add-FixtureFile $private
+    $digest = $kit.files[$private]
+    $kit.files.Remove($private)
+    Test-RejectedKit "Unexpected package file $private.*"
+    $kit.files[$private] = $digest
     Add-FixtureFile 'Start-TernMint.ps1'
     $kit.files.Remove('Start-TernMint.ps1')
     Test-RejectedKit '*Start-TernMint.ps1*'
     Remove-Item -LiteralPath (Join-Path $folder 'Start-TernMint.ps1')
-    foreach ($name in 'tools/mint/blocks/workbench.py', 'tools/mint/workbench.md', 'tools/mint/Start-MintWorkbench.ps1') {
+    foreach ($name in 'tools/mint/Start-MintPanel.ps1', 'tools/mint/panels.md', 'tools/mint/transfer.md',
+            'tools/mint/blocks/mint_panel.py', 'tools/mint/blocks/mint_runtime.py', 'tools/mint/blocks/mint_catalog.py',
+            'tools/mint/blocks/mint_snippets.py', 'tools/mint/blocks/mint_toolbox.py', 'tools/mint/blocks/mint_transfer.py',
+            'tools/mint/blocks/workbench.py', 'tools/mint/workbench.md', 'tools/mint/Start-MintWorkbench.ps1') {
         Add-FixtureFile $name
-        Test-RejectedKit "*$name*"
+        Test-RejectedKit "Retired Mint file at $name.*"
         if ($name -eq 'tools/mint/Start-MintWorkbench.ps1') {
             $kit.profile = 'release'
             $kit.version = '0.1.0'
@@ -53,6 +66,9 @@ try {
         }
         Remove-Item -LiteralPath (Join-Path $folder $name)
         $kit.files.Remove($name)
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $folder $private)).Hash -ne $digest) {
+        throw 'Package verification modified a private catalog.'
     }
 } finally {
     if ([IO.Path]::GetDirectoryName($folder) -eq $parent) {

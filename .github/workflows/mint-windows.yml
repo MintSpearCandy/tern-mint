@@ -102,10 +102,10 @@ jobs:
          - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
            with:
               enable-cache: false
-         - name: Test individual panel actions and review boundaries
+         - name: Test Surface tools, file transfers and device actions
            shell: pwsh
            run: |
-              foreach ($suite in 'block', 'snippets', 'transfer', 'toolbox', 'sftp', 'files', 'tool', 'device') {
+              foreach ($suite in 'block', 'files', 'tool', 'device') {
                  uv run --no-project --python 3.12 python -B -X utf8 "./tools/mint/blocks/test_mint_$suite.py"
                  if ($LASTEXITCODE -ne 0) { throw "$suite failed" }
               }
