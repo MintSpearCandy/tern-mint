@@ -34,7 +34,7 @@ def check(value):
 
 async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
                   action="shell", steps=None, cwd=None, checked=False, files_channel=None,
-                  started=None, timeout=10, first_route=False, prompted=None):
+                  started=None, timeout=10, first_route=False, prompted=None, expected_code=None):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -60,7 +60,8 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         startup = StartupInfo(cb=c.sizeof(StartupInfo), attrs=c.addressof(attrs),
                               flags=subprocess.STARTF_USESTDHANDLES, stdin=-1, stdout=-1, stderr=-1)
         info = ProcessInfo()
-        args = [catalog, "one", action] if quick is None else ["--quick-shell", *quick]
+        action_args = action if isinstance(action, list) else [action]
+        args = [catalog, "one", *action_args] if quick is None else ["--quick-shell", *quick]
         if checked:
             args = ["--expected-sha256", hashlib.sha256(catalog.read_bytes()).hexdigest(), *args]
         if first_route:
@@ -112,7 +113,7 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         assert all(word.encode() in output for word in visible), "missing authentication context"
         assert not any(word.encode() in output for word in absent), "unsafe prompt displayed"
         assert prompt_count == len(attempts)
-        assert status.value == (0 if success else 1)
+        assert status.value == (expected_code if expected_code is not None else (0 if success else 1)), status.value
         assert not pending
         if steps is None:
             assert (b"pty hello" in output) == success
