@@ -63,15 +63,19 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 		text(doc, body, "ms-meta", &tr!("snips.readonly"));
 		return;
 	}
+	if entry.linked() {
+		text(doc, body, "ms-meta", &tr!("snips.linked"));
+	}
 	text(doc, body, "ms-meta", &tr!("snips.compile_hint"));
 	let row = part(doc, body, "ms-row");
 	button(doc, row, body, "ms-plan", &tr!("snips.plan"), |doc, p| {
-		p.library.current()?;
+		let library = p.library.clone();
 		let entry = p.entry.clone();
 		background(
 			doc,
 			p.dialog,
 			move || {
+				library.current()?;
 				let plan = Plan::prepare(&entry)?;
 				let keys = plan.keys()?;
 				Ok((plan, keys))
@@ -125,7 +129,7 @@ pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(Str
 				("ms-all-fill", tr!("snips.fill"))
 			};
 			button(doc, row, body, class, &label, move |doc, p| {
-				choose(doc, p, Plan::text(&p.entry, enter), args.clone())
+				choose(doc, p, Plan::text(&p.entry, enter)?, args.clone())
 			});
 		}
 		text(doc, body, "ms-meta", &tr!("snips.intent"));

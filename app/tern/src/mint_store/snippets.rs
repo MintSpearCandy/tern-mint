@@ -339,7 +339,9 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 			}
 			.into_owned();
 		}
-		if plan::Plan::supported(&entry) {
+		if entry.link_large_plan() {
+			detail = tr!("snips.linked").into_owned();
+		} else if plan::Plan::supported(&entry) {
 			detail = tr!("snips.plan").into_owned();
 		}
 		if let Some(raw) = row["luau"].as_str() {

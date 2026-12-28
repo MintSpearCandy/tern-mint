@@ -47312,6 +47312,11 @@ en = "More than one project uses this session name. Make it unique before import
 zh-Hans = "多个项目使用此会话名。请先改为唯一名称再导入。"
 zh-Hant = "多個專案使用此工作階段名稱。請先改為唯一名稱再匯入。"
 
+[snips.linked]
+en = "File reference only. Preview checks the original list. If the definition changes, import it again."
+zh-Hans = "仅保存文件引用。预览时核对原始列表，定义变更后请重新导入。"
+zh-Hant = "僅儲存檔案參照。預覽時核對原始清單，定義變更後請重新匯入。"
+
 [snips.scope]
 en = "Different scope or unresolved project. Open its project directory and use the original manifest."
 zh-Hans = "作用域不符或项目未匹配。请选择对应目录并使用原清单。"
