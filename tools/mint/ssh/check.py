@@ -8,7 +8,9 @@ import argparse
 import asyncio
 import hashlib
 import json
+import secrets
 import stat
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -22,6 +24,9 @@ async def check(binary, count, desktop):
     active = peak = 0
     ready = asyncio.Event()
     connections = 0
+    logins = 0
+    secret = secrets.token_hex(16)
+    attempts = []
     tree_commands = []
 
     class Endpoint(asyncssh.SSHServer):
@@ -29,8 +34,20 @@ async def check(binary, count, desktop):
             nonlocal connections
             connections += 1
 
+        def begin_auth(self, username):
+            nonlocal logins
+            logins += 1
+            return True
+
         def public_key_auth_supported(self):
             return True
+
+        def password_auth_supported(self):
+            return True
+
+        def validate_password(self, username, password):
+            attempts.append(password == secret and username == "tester")
+            return attempts[-1]
 
         def validate_public_key(self, username, key):
             return username == "tester" and key == identity.convert_to_public()
@@ -88,6 +105,7 @@ async def check(binary, count, desktop):
         nonlocal active, peak
         if proc.command is None:
             assert proc.get_terminal_type() == "xterm-256color"
+            proc.stdout.write("READY\n")
             proc.stdout.write("pty " + await proc.stdin.readline())
             proc.exit(0)
         elif proc.command == "compile":
@@ -148,10 +166,11 @@ async def check(binary, count, desktop):
                         tasks={"build": "compile", "stream": "burst", "verify": "verify-tree",
                                "check": "check-upload"})
 
-            async def call(*args, expected=0, data=b"", inventory_sha=None):
+            async def call(*args, expected=0, data=b"", inventory_sha=None, probe=False):
                 flags = ["--expected-sha256", inventory_sha] if inventory_sha else []
+                flags += ["--fingerprint"] if probe else [catalog]
                 p = await asyncio.create_subprocess_exec(
-                    binary, *flags, catalog, *args, stdin=-1, stdout=-1, stderr=-1)
+                    binary, *flags, *args, stdin=-1, stdout=-1, stderr=-1)
                 try:
                     out, err = await asyncio.wait_for(p.communicate(data), 45)
                 finally:
@@ -174,15 +193,52 @@ async def check(binary, count, desktop):
                     unexpected.append(ctx)
 
             loop.set_exception_handler(on_error)
+            password_host = dict(item, auth="password", identity="", prompt=False)
             try:
+                host, port = item["host"], str(item["port"])
+                out, err = await call(host, port, probe=True)
+                assert out == (item["fingerprint"] + "\n").encode() and not err
+                assert connections == 1 and logins == 0
+                for args in [(host, "0"), (host, "65536"), (host, port, host)]:
+                    out, err = await call(*args, probe=True, expected=1)
+                    assert not out and err
+                assert connections == 1
                 assert b"host key" in (await call("one", "run", "build", expected=1))[1]
                 for args in [("list-json", "."), ("get", "f", root / "missing", "--max-bytes", "1")]:
                     out, err = await call("one", *args, expected=1)
                     assert out == b"" and b"host key" in err
+                assert logins == 0
+                if sys.platform == "win32":
+                    from conpty_fixture import console
+                    wrong = dict(password_host, fingerprint=identity.get_fingerprint())
+                    catalog.write_text(json.dumps([wrong]))
+                    await console(binary, catalog, [], False)
+                    assert logins == 0
+                    catalog.write_text(json.dumps([password_host]))
+                    await console(binary, catalog, [""], False)
+                    assert not attempts
+                    await console(binary, catalog, ["incorrect-one", "incorrect-two", "incorrect-three"], False)
+                    assert attempts == [False] * 3
+                    await console(binary, catalog, ["incorrect-four", secret], True)
+                    assert attempts == [False] * 4 + [True]
+                    print("PASS: interactive password login, cancellation, hidden input and retry")
                 await asyncio.sleep(0.1)
             finally:
                 loop.set_exception_handler(None)
             assert not unexpected, unexpected
+            before = connections
+            for invalid in [dict(prompt=True), dict(identity=str(key)), dict(fingerprint=""),
+                            dict(auth="unknown"), dict(password="")]:
+                catalog.write_text(json.dumps([dict(password_host, **invalid)]))
+                await call(expected=1)
+            catalog.write_text(json.dumps([password_host]))
+            assert b"lab/test/one" in (await call())[0]
+            for args in [("shell",), ("run", "build"), ("ls", "."), ("list-json", "."),
+                         ("put", "file", "file"), ("get", "file", "file"), ("put-tree", "plan")]:
+                out, err = await call("one", *args, expected=1)
+                assert not out and err
+            assert connections == before
+            print("PASS: fingerprint only, no user authentication, no password over pipes or tasks")
             catalog.write_text(json.dumps([dict(item, user="other")]))
             assert b"authentication failed" in (await call("one", "run", "build", expected=1))[1]
             catalog.write_text(json.dumps([item]))
