@@ -785,6 +785,20 @@ fn open_pane_menu(
 	}
 	if shell {
 		items.push(item(Command::Paste));
+		#[cfg(windows)]
+		if running && !chat && super::mint::enabled() {
+			items.push(
+				MenuItem::new(stencil_i18n::tr!("snips.title"))
+					.lead(Icon::Terminal)
+					.on_click(move |doc: &mut Document| {
+						super::defer(doc, move |app| {
+							if app.session.focus_id() == Some(id) {
+								super::mint_snippets::open(app);
+							}
+						});
+					}),
+			);
+		}
 		if !chat {
 			items.push(item(Command::SelectAll));
 		}

@@ -47726,3 +47726,203 @@ zh-Hant = "{count} 個項目"
 en = "Destination file name"
 zh-Hans = "目标文件名"
 zh-Hant = "目標檔名"
+
+[snips.title]
+en = "Terminal snippets"
+zh-Hans = "终端片段"
+zh-Hant = "終端片段"
+
+[snips.global]
+en = "Global"
+zh-Hans = "全局"
+zh-Hant = "全域"
+
+[snips.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[snips.library]
+en = "Library"
+zh-Hans = "片段库"
+zh-Hant = "片段庫"
+
+[snips.import]
+en = "Import"
+zh-Hans = "导入"
+zh-Hant = "匯入"
+
+[snips.add]
+en = "Import this item"
+zh-Hans = "导入此项"
+zh-Hant = "匯入此項"
+
+[snips.legacy]
+en = "Local path to a Mint manifest or snippets JSON"
+zh-Hans = "旧 Mint 清单或片段 JSON 本机路径"
+zh-Hant = "舊 Mint 清單或片段 JSON 本機路徑"
+
+[snips.bind]
+en = "Choose a local project directory. Does not change the terminal directory."
+zh-Hans = "输入本机项目目录。不会改变终端目录。"
+zh-Hant = "輸入本機專案目錄。不會改變終端目錄。"
+
+[snips.open]
+en = "Open"
+zh-Hans = "打开"
+zh-Hant = "開啟"
+
+[snips.scope]
+en = "Different scope or unresolved project. Open its project directory and use the original manifest."
+zh-Hans = "作用域不符或项目未匹配。请选择对应目录并使用原清单。"
+zh-Hant = "範圍不同或專案未匹配。請選擇對應目錄並使用原清單。"
+
+[snips.catalog]
+en = "Check the local JSON file and its references."
+zh-Hans = "请检查本机 JSON 文件和引用。"
+zh-Hant = "請檢查本機 JSON 檔案和參照。"
+
+[snips.pick]
+en = "Choose an item to copy. Import never sends or runs anything."
+zh-Hans = "选择要复制的片段。导入不会发送或执行。"
+zh-Hant = "選擇要複製的片段。匯入不會傳送或執行。"
+
+[snips.readonly]
+en = "Reference only. Review scripts and multi-step actions in the original trusted runner."
+zh-Hans = "仅作引用。请在原受信工具中复核脚本或多步操作。"
+zh-Hant = "僅作參照。請在原受信工具中複核指令碼或多步操作。"
+
+[snips.new]
+en = "New"
+zh-Hans = "新建"
+zh-Hant = "新增"
+
+[snips.general]
+en = "Ungrouped"
+zh-Hans = "未分组"
+zh-Hant = "未分組"
+
+[snips.search]
+en = "Search names, groups or text"
+zh-Hans = "搜索名称、分组或内容"
+zh-Hant = "搜尋名稱、群組或內容"
+
+[snips.empty]
+en = "No matches. Create a snippet or import a Mint list."
+zh-Hans = "暂无匹配项。可新建片段或导入 Mint 清单。"
+zh-Hant = "暫無符合項目。可新增片段或匯入 Mint 清單。"
+
+[snips.draft]
+en = "Draft"
+zh-Hans = "草稿"
+zh-Hant = "草稿"
+
+[snips.group]
+en = "Group or subgroup (optional, use /)"
+zh-Hans = "分组（可选，用 / 分层）"
+zh-Hant = "群組（選填，以 / 分層）"
+
+[snips.name]
+en = "Snippet name"
+zh-Hans = "片段名称"
+zh-Hant = "片段名稱"
+
+[snips.text]
+en = "Single line of text"
+zh-Hans = "单行文本"
+zh-Hant = "單行文字"
+
+[snips.help]
+en = "Parameters and file paths are inserted literally. One draft per group. Saved as plain text. Avoid secrets."
+zh-Hans = "参数和文件路径均原样插入。每组可留一份草稿，明文保存，请勿填写秘密。"
+zh-Hant = "參數和檔案路徑均原樣插入。每組可留一份草稿，明文儲存，請勿填寫機密。"
+
+[snips.literal]
+en = "Values are inserted without quoting. File parameters use a local path only. Values are not saved."
+zh-Hans = "原样插入，不自动加引号。文件参数仅用本机路径。参数值不保存。"
+zh-Hant = "原樣插入，不自動加引號。檔案參數僅用本機路徑。參數值不儲存。"
+
+[snips.save]
+en = "Save"
+zh-Hans = "保存片段"
+zh-Hant = "儲存片段"
+
+[snips.save_draft]
+en = "Save draft"
+zh-Hans = "存草稿"
+zh-Hant = "存草稿"
+
+[snips.delete]
+en = "Delete"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[snips.remove]
+en = "Confirm deletion"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
+
+[snips.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[snips.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[snips.check]
+en = "Check the prompt and existing input. Even without Enter, devices may act on text immediately."
+zh-Hans = "请核对提示符和已有输入。不加回车时，设备也可能立即响应。"
+zh-Hant = "請核對提示字元和已有輸入。不加換行時，裝置也可能立即回應。"
+
+[snips.send]
+en = "Send + Enter"
+zh-Hans = "发送并回车"
+zh-Hant = "傳送並換行"
+
+[snips.fill]
+en = "Insert only"
+zh-Hans = "仅填入"
+zh-Hant = "僅填入"
+
+[snips.offline]
+en = "Library only"
+zh-Hans = "仅浏览与编辑"
+zh-Hant = "僅瀏覽與編輯"
+
+[snips.blocked]
+en = "Target changed or unavailable. Check focus, password prompts and broadcast, then preview again."
+zh-Hans = "目标已变化或不可用。请检查焦点、密码提示和广播后重新预览。"
+zh-Hant = "目標已變更或無法使用。請檢查焦點、密碼提示和廣播後重新預覽。"
+
+[snips.duplicate]
+en = "Name or draft already exists. Edit the saved item instead."
+zh-Hans = "同组已有该名称或草稿，请编辑已有项。"
+zh-Hant = "同組已有該名稱或草稿，請編輯已有項目。"
+
+[snips.invalid]
+en = "Use nonempty single-line text up to 4096 bytes, without control characters."
+zh-Hans = "请使用非空单行文本，最多 4096 字节，不含控制符。"
+zh-Hant = "請使用非空單行文字，最多 4096 位元組，不含控制字元。"
+
+[snips.syntax]
+en = "Use up to eight named parameters. Script blocks are not supported."
+zh-Hans = "最多八个命名参数，不支持脚本块。"
+zh-Hant = "最多八個具名參數，不支援指令碼區塊。"
+
+[snips.limit]
+en = "Too many items or library too large."
+zh-Hans = "条目过多或片段库过大。"
+zh-Hant = "項目過多或片段庫過大。"
+
+[snips.changed]
+en = "Library changed or busy. Reopen and review again."
+zh-Hans = "片段库已变更或正忙，请重新打开核对。"
+zh-Hant = "片段庫已變更或忙碌中，請重新開啟核對。"
+
+[snips.missing]
+en = "Reference only. Script missing or inaccessible"
+zh-Hans = "仅作引用。脚本缺失或无法访问"
+zh-Hant = "僅作參照。指令碼遺失或無法存取"

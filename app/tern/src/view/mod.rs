@@ -137,6 +137,8 @@ mod mint_files;
 #[cfg(windows)]
 mod mint_keep;
 #[cfg(windows)]
+pub(crate) mod mint_snippets;
+#[cfg(windows)]
 mod mint_tool;
 #[cfg(windows)]
 mod mint_trust;
