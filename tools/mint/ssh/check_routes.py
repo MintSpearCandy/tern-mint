@@ -6,6 +6,7 @@
 
 import argparse
 import asyncio
+import base64
 from contextlib import AsyncExitStack, closing
 import hashlib
 import json
@@ -122,7 +123,8 @@ async def relay(reader, writer):
 class Proxy:
     """Verify CONNECT on the wire. Always dial the fixed fixture, never a supplied address."""
 
-    def __init__(self, kind, target):
+    def __init__(self, kind, target, auth=None):
+        self.auth = auth
         self.kind = kind
         self.target = target
         self.reject = False
@@ -134,12 +136,26 @@ class Proxy:
             if self.kind == "http":
                 headers = await reader.readuntil(b"\r\n\r\n")
                 line = f"CONNECT {LOCAL}:{self.target} HTTP/1.1\r\n".encode()
-                assert headers.startswith(line) and b"authorization:" not in headers.lower()
+                assert headers.startswith(line)
+                if self.auth is None:
+                    assert b"authorization:" not in headers.lower()
+                else:
+                    encoded = base64.b64encode(":".join(self.auth).encode())
+                    assert b"Proxy-Authorization: Basic " + encoded in headers.split(b"\r\n")
                 reply = b"HTTP/1.1 403 Forbidden\r\n\r\n" if self.reject else (
                     b"HTTP/1.1 200 Connection Established\r\nX-Fixture: yes\r\n\r\n")
             else:
-                assert await reader.readexactly(3) == b"\x05\x01\x00"
-                writer.write(b"\x05\x00")
+                if self.auth is None:
+                    assert await reader.readexactly(3) == b"\x05\x01\x00"
+                    writer.write(b"\x05\x00")
+                else:
+                    assert await reader.readexactly(3) == b"\x05\x01\x02"
+                    writer.write(b"\x05\x02")
+                    assert await reader.readexactly(1) == b"\x01"
+                    for value in self.auth:
+                        length = (await reader.readexactly(1))[0]
+                        assert await reader.readexactly(length) == value.encode()
+                    writer.write(b"\x01\x00")
                 prefix = await reader.readexactly(4)
                 assert prefix[:3] == b"\x05\x01\x00"
                 if prefix[3] == 1:

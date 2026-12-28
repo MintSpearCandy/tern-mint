@@ -2,6 +2,7 @@
 //! by the proxy or jump server, never by the local machine.
 use std::{net::IpAddr, sync::Arc};
 
+use base64ct::{Base64, Encoding};
 use russh::{
 	client,
 	keys::{Algorithm, PrivateKeyWithHashAlg, load_secret_key},
@@ -12,6 +13,7 @@ use tokio::{
 	net::TcpStream,
 	time::timeout,
 };
+use zeroize::Zeroizing;
 
 use super::{Auth, Error, Host, Pinned, Result, config, network_limit, require};
 
@@ -25,9 +27,18 @@ enum Kind {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Proxy {
-	kind: Kind,
-	host: String,
-	port: u16,
+	kind:            Kind,
+	host:            String,
+	port:            u16,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(super) user: String,
+}
+
+pub fn valid_user(user: &str) -> bool {
+	user.len() <= 255
+		&& user.trim() == user
+		&& !user.contains(':')
+		&& !user.chars().any(char::is_control)
 }
 
 pub fn valid_host(host: &str) -> bool {
@@ -56,23 +67,31 @@ pub fn validate(target: &Host) -> Result<()> {
 	require(target.proxy.is_none() || target.jump.is_none(), "跳板和代理不能同时使用")?;
 	if let Some(proxy) = &target.proxy {
 		require(valid_host(&proxy.host) && proxy.port != 0, "请检查代理主机和端口")?;
+		require(valid_user(&proxy.user), "请检查代理用户名")?;
 	}
 	if let Some(jump) = &target.jump {
+		let authentication = match jump.auth {
+			Auth::Key => jump.identity.is_absolute(),
+			Auth::Password => {
+				jump.identity.as_os_str().is_empty() && super::prompt::safe_user(&jump.user)
+			},
+			Auth::Interactive => false,
+		};
 		require(
 			jump.jump.is_none()
 				&& jump.proxy.is_none()
 				&& jump.forwards.is_empty()
 				&& jump.login.is_empty()
-				&& jump.auth == Auth::Key
+				&& authentication
+				&& !jump.remember
 				&& !jump.prompt
-				&& jump.identity.is_absolute()
 				&& valid_host(&jump.host)
 				&& jump.port != 0
 				&& !jump.user.is_empty()
 				&& super::valid_pin(&jump.fingerprint)
 				&& jump.timeout <= 120
 				&& jump.keepalive <= 3600,
-			"跳板须使用已核对的指纹和无口令私钥，不可嵌套、使用代理或转发",
+			"跳板须已核对指纹并使用无口令私钥或一次输入的密码，不可嵌套、使用代理或转发",
 		)?;
 	}
 	if target.proxy.is_some() || target.jump.is_some() {
@@ -84,59 +103,153 @@ pub fn validate(target: &Host) -> Result<()> {
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
-pub async fn dial(target: &Host) -> Result<Box<dyn Stream>> {
-	if let Some(jump) = &target.jump {
-		return timeout(network_limit(jump.timeout, 15), via_jump(jump, target))
-			.await
-			.map_err(|_| Error::Message("SSH 跳板连接超时"))?;
-	}
-	if let Some(proxy) = &target.proxy {
-		let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
-			.await
-			.map_err(|_| Error::Message("无法连接代理服务器"))?;
-		match proxy.kind {
-			Kind::Http => http(&mut socket, &target.host, target.port).await?,
-			Kind::Socks5 => socks5(&mut socket, &target.host, target.port).await?,
-		}
-		return Ok(Box::new(socket));
-	}
-	Ok(Box::new(TcpStream::connect((target.host.as_str(), target.port)).await?))
+pub fn requires_input(target: &Host) -> bool {
+	target
+		.jump
+		.as_ref()
+		.is_some_and(|jump| jump.auth == Auth::Password)
+		|| target
+			.proxy
+			.as_ref()
+			.is_some_and(|proxy| !proxy.user.is_empty())
 }
 
-async fn via_jump(jump: &Host, target: &Host) -> Result<Box<dyn Stream>> {
-	let key = load_secret_key(&jump.identity, None)
-		.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
-	require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
-	let mut tunnel = client::connect(
-		config(jump),
-		(jump.host.as_str(), jump.port),
-		Pinned(jump.fingerprint.clone(), Default::default()),
+pub async fn dial(
+	target: &Host,
+	mode: super::prompt::Mode,
+	limit: std::time::Duration,
+) -> Result<Box<dyn Stream>> {
+	if let Some(jump) = &target.jump {
+		return via_jump(jump, target, mode).await;
+	}
+	if let Some(proxy) = &target.proxy {
+		let secret = if proxy.user.is_empty() {
+			None
+		} else {
+			let role = match proxy.kind {
+				Kind::Http => "HTTP 代理",
+				Kind::Socks5 => "SOCKS5 代理",
+			};
+			Some(mode.ask(role, &proxy.user, &proxy.host, proxy.port)?)
+		};
+		let auth = secret
+			.as_ref()
+			.map(|password| (proxy.user.as_str(), password.as_str()));
+		let socket = timeout(limit, async {
+			let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
+				.await
+				.map_err(|_| Error::Message("无法连接代理服务器"))?;
+			match proxy.kind {
+				Kind::Http => http(&mut socket, &target.host, target.port, auth).await?,
+				Kind::Socks5 => socks5(&mut socket, &target.host, target.port, auth).await?,
+			}
+			Ok::<_, Error>(socket)
+		})
+		.await
+		.map_err(|_| Error::Message("代理连接超时"))??;
+		return Ok(Box::new(socket));
+	}
+	let socket = timeout(limit, TcpStream::connect((target.host.as_str(), target.port)))
+		.await
+		.map_err(|_| Error::Message("SSH 连接超时"))??;
+	Ok(Box::new(socket))
+}
+
+async fn via_jump(
+	jump: &Host,
+	target: &Host,
+	mode: super::prompt::Mode,
+) -> Result<Box<dyn Stream>> {
+	let limit = network_limit(jump.timeout, 15);
+	let mut tunnel = timeout(
+		limit,
+		client::connect(
+			config(jump),
+			(jump.host.as_str(), jump.port),
+			Pinned(jump.fingerprint.clone(), Default::default()),
+		),
 	)
 	.await
+	.map_err(|_| Error::Message("SSH 跳板连接超时"))?
 	.map_err(|_| Error::Message("跳板连接失败或主机指纹不匹配 (host key)"))?;
-	let auth = tunnel
-		.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
-		.await?;
-	require(auth.success(), "跳板私钥认证失败")?;
-	let channel = tunnel
-		.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0)
+	// Never ask before the independent bastion pin is checked. The input
+	// wait has no network deadline and never shares the target's vault.
+	if jump.auth == Auth::Password {
+		let secret = mode.ask("SSH 跳板", &jump.user, &jump.host, jump.port)?;
+		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
+			.await
+			.map_err(|_| Error::Message("跳板密码验证超时"))?
+			.map_err(|_| Error::Message("跳板密码验证中断"))?;
+		require(auth.success(), "跳板密码认证失败")?;
+	} else {
+		let key = load_secret_key(&jump.identity, None)
+			.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
+		require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
+		let auth = timeout(
+			limit,
+			tunnel.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None)),
+		)
 		.await
-		.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
+		.map_err(|_| Error::Message("跳板私钥验证超时"))??;
+		require(auth.success(), "跳板私钥认证失败")?;
+	}
+	let channel = timeout(
+		limit,
+		tunnel.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0),
+	)
+	.await
+	.map_err(|_| Error::Message("跳板连接目标超时"))?
+	.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
 	// The channel owns a session sender until the nested transport closes.
 	Ok(Box::new(channel.into_stream()))
 }
 
-async fn http(socket: &mut impl Stream, host: &str, port: u16) -> Result<()> {
+fn check_auth(user: &str, password: &str) -> Result<()> {
+	require(
+		!user.is_empty()
+			&& valid_user(user)
+			&& (1..=255).contains(&password.len())
+			&& !password.chars().any(char::is_control),
+		"请检查代理用户名和密码",
+	)
+}
+
+async fn http(
+	socket: &mut impl Stream,
+	host: &str,
+	port: u16,
+	auth: Option<(&str, &str)>,
+) -> Result<()> {
 	let addr = if host.contains(':') {
 		format!("[{host}]:{port}")
 	} else {
 		format!("{host}:{port}")
 	};
-	socket
-		.write_all(format!("CONNECT {addr} HTTP/1.1\r\nHost: {addr}\r\n\r\n").as_bytes())
-		.await?;
+	{
+		let mut request =
+			Zeroizing::new(format!("CONNECT {addr} HTTP/1.1\r\nHost: {addr}\r\n").into_bytes());
+		if let Some((user, password)) = auth {
+			check_auth(user, password)?;
+			let mut raw = Zeroizing::new(Vec::with_capacity(user.len() + 1 + password.len()));
+			raw.extend_from_slice(user.as_bytes());
+			raw.push(b':');
+			raw.extend_from_slice(password.as_bytes());
+			request.extend_from_slice(b"Proxy-Authorization: Basic ");
+			// Allocate the entire header before encoding so no reallocation leaves
+			// a copy.
+			let start = request.len();
+			let end = start + Base64::encoded_len(&raw);
+			request.resize(end + 4, 0);
+			Base64::encode(&raw, &mut request[start..end])
+				.map_err(|_| Error::Message("代理认证编码失败"))?;
+			request[end..].copy_from_slice(b"\r\n\r\n");
+		} else {
+			request.extend_from_slice(b"\r\n");
+		}
+		socket.write_all(&request).await?;
+	}
 	// Never consume the SSH identification string following the last CRLF.
-	let mut response = Vec::new();
+	let mut response = Zeroizing::new(Vec::with_capacity(8192));
 	while !response.ends_with(b"\r\n\r\n") {
 		require(response.len() < 8192, "HTTP 代理响应过长")?;
 		response.push(socket.read_u8().await?);
@@ -155,9 +268,30 @@ async fn http(socket: &mut impl Stream, host: &str, port: u16) -> Result<()> {
 	)
 }
 
-async fn socks5(socket: &mut impl Stream, host: &str, port: u16) -> Result<()> {
-	socket.write_all(&[5, 1, 0]).await?;
-	require(socket.read_u16().await? == 0x0500, "SOCKS5 代理不支持免认证连接")?;
+async fn socks5(
+	socket: &mut impl Stream,
+	host: &str,
+	port: u16,
+	auth: Option<(&str, &str)>,
+) -> Result<()> {
+	if let Some((user, password)) = auth {
+		check_auth(user, password)?;
+		// Offer only RFC 1929. Never accept anonymous access in this mode.
+		socket.write_all(&[5, 1, 2]).await?;
+		require(socket.read_u16().await? == 0x0502, "SOCKS5 代理未选择用户名密码认证")?;
+		{
+			let mut packet = Zeroizing::new(Vec::with_capacity(3 + user.len() + password.len()));
+			packet.extend([1, user.len() as u8]);
+			packet.extend_from_slice(user.as_bytes());
+			packet.push(password.len() as u8);
+			packet.extend_from_slice(password.as_bytes());
+			socket.write_all(&packet).await?;
+		}
+		require(socket.read_u16().await? == 0x0100, "SOCKS5 代理认证失败")?;
+	} else {
+		socket.write_all(&[5, 1, 0]).await?;
+		require(socket.read_u16().await? == 0x0500, "SOCKS5 代理不支持免认证连接")?;
+	}
 	let mut request = vec![5, 1, 0];
 	match host.parse() {
 		Ok(IpAddr::V4(ip)) => {
@@ -196,6 +330,87 @@ mod tests {
 
 	use super::*;
 
+	#[test]
+	fn proxy_user_defaults_to_anonymous_and_limits_wire_bytes() {
+		let legacy = json!({"kind":"http","host":"localhost","port":8080});
+		let proxy: Proxy = serde_json::from_value(legacy.clone()).unwrap();
+		assert!(proxy.user.is_empty() && valid_user(&proxy.user));
+		assert_eq!(serde_json::to_value(proxy).unwrap(), legacy);
+		assert!(valid_user(&"例".repeat(85)));
+		assert!(valid_user("one two"));
+		for bad in [" name", "name\u{3000}", "u:p", "a\nb", "a\u{7f}", &"例".repeat(86)] {
+			assert!(!valid_user(bad));
+		}
+	}
+
+	#[tokio::test]
+	async fn basic_is_sent_once_and_proxy_errors_are_redacted() {
+		for status in ["200 OK", "407 mock:42 dTptb2NrOjQy"] {
+			let (mut socket, mut peer) = duplex(1024);
+			peer
+				.write_all(format!("HTTP/1.1 {status}\r\n\r\nSSH").as_bytes())
+				.await
+				.unwrap();
+			peer.shutdown().await.unwrap();
+			let result = http(&mut socket, "::1", 22, Some(("u", "mock:42"))).await;
+			if status.starts_with("200") {
+				result.unwrap();
+				let mut banner = [0; 3];
+				socket.read_exact(&mut banner).await.unwrap();
+				assert_eq!(&banner, b"SSH");
+			} else {
+				let error = result.unwrap_err().to_string();
+				assert!(!error.contains("mock:42") && !error.contains("dTptb2NrOjQy"));
+			}
+			drop(socket);
+			let mut request = Vec::new();
+			peer.read_to_end(&mut request).await.unwrap();
+			assert_eq!(request, b"CONNECT [::1]:22 HTTP/1.1\r\nHost: [::1]:22\r\nProxy-Authorization: Basic dTptb2NrOjQy\r\n\r\n");
+		}
+	}
+
+	#[tokio::test]
+	async fn socks_only_connects_after_rfc1929_success() {
+		for (reply, selected, accepted) in [
+			(&b"\x05\x00"[..], false, false),
+			(b"\x05\xff", false, false),
+			(b"\x05\x02\x01\x01", true, false),
+			(b"\x05\x02\x02\x00", true, false),
+			(b"\x05\x02\x01\x00\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x16", true, true),
+		] {
+			let (mut socket, mut peer) = duplex(1024);
+			peer.write_all(reply).await.unwrap();
+			peer.shutdown().await.unwrap();
+			let result = socks5(&mut socket, "127.0.0.1", 22, Some(("é", "例"))).await;
+			assert_eq!(result.is_ok(), accepted);
+			drop(socket);
+			let mut request = Vec::new();
+			peer.read_to_end(&mut request).await.unwrap();
+			let mut expected = vec![5, 1, 2];
+			if selected {
+				expected.extend_from_slice("\x01\x02é\x03例".as_bytes());
+			}
+			if accepted {
+				expected.extend([5, 1, 0, 1, 127, 0, 0, 1, 0, 22]);
+			}
+			assert_eq!(request, expected);
+		}
+	}
+
+	#[tokio::test]
+	async fn invalid_credentials_never_start_anonymous_handshake() {
+		assert!(check_auth("user", &"x".repeat(255)).is_ok());
+		for pair in [("", "mock"), ("u:p", "mock"), ("u", ""), ("u", "a\rb"), ("u", &"x".repeat(256))]
+		{
+			let (mut socket, mut peer) = duplex(2048);
+			peer.shutdown().await.unwrap();
+			assert!(http(&mut socket, "::1", 22, Some(pair)).await.is_err());
+			assert!(socks5(&mut socket, "::1", 22, Some(pair)).await.is_err());
+			drop(socket);
+			assert_eq!(peer.read(&mut [0]).await.unwrap(), 0);
+		}
+	}
+
 	#[tokio::test]
 	async fn connect_keeps_immediate_ssh_banner_and_brackets_ipv6() {
 		let (mut socket, mut peer) = duplex(512);
@@ -203,7 +418,7 @@ mod tests {
 			.write_all(b"HTTP/1.1 200 OK\r\nX-Test: OK\r\n\r\nSSH-2.0")
 			.await
 			.unwrap();
-		http(&mut socket, "::1", 2222).await.unwrap();
+		http(&mut socket, "::1", 2222, None).await.unwrap();
 		let expected = b"CONNECT [::1]:2222 HTTP/1.1\r\nHost: [::1]:2222\r\n\r\n";
 		let mut request = vec![0; expected.len()];
 		peer.read_exact(&mut request).await.unwrap();
@@ -220,7 +435,9 @@ mod tests {
 			.write_all(b"\x05\x00\x05\x00\x00\x03\x03abc\x00\x16SSH")
 			.await
 			.unwrap();
-		socks5(&mut socket, "board.invalid", 22).await.unwrap();
+		socks5(&mut socket, "board.invalid", 22, None)
+			.await
+			.unwrap();
 		let expected = b"\x05\x01\x00\x05\x01\x00\x03\x0dboard.invalid\x00\x16";
 		let mut request = vec![0; expected.len()];
 		peer.read_exact(&mut request).await.unwrap();
@@ -238,13 +455,13 @@ mod tests {
 				.write_all(format!("{response}\r\n\r\n").as_bytes())
 				.await
 				.unwrap();
-			assert!(http(&mut socket, "board.invalid", 22).await.is_err());
+			assert!(http(&mut socket, "board.invalid", 22, None).await.is_err());
 		}
 		for response in [&b"\x05\x02"[..], b"\x05\x00\x05\x01\x00\x01", b"\x05\x00\x05\x00\x00\x04"] {
 			let (mut socket, mut peer) = duplex(512);
 			peer.write_all(response).await.unwrap();
 			peer.shutdown().await.unwrap();
-			assert!(socks5(&mut socket, "::1", 22).await.is_err());
+			assert!(socks5(&mut socket, "::1", 22, None).await.is_err());
 		}
 	}
 
