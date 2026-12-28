@@ -49671,3 +49671,33 @@ zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案�
 en = "Use a relative path within the source folder."
 zh-Hans = "文件应位于来源目录下，请使用相对路径。"
 zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"
+
+[mint_panel.side]
+en = "Dock right"
+zh-Hans = "停靠右侧"
+zh-Hant = "停靠右側"
+
+[mint_panel.peek]
+en = "Overlay"
+zh-Hans = "临时浮层"
+zh-Hant = "暫時浮層"
+
+[mint_panel.block]
+en = "Separate tab"
+zh-Hans = "独立标签"
+zh-Hant = "獨立分頁"
+
+[mint_panel.back]
+en = "Return to terminal #{pane} (Esc)"
+zh-Hans = "返回终端 #{pane}（Esc）"
+zh-Hant = "返回終端 #{pane}（Esc）"
+
+[mint_panel.destination]
+en = "Esc returns to terminal #{pane}. Tool actions run separately and do not type into this terminal."
+zh-Hans = "按 Esc 返回终端 #{pane}。工具操作独立运行，不会向此终端输入命令。"
+zh-Hant = "按 Esc 返回終端 #{pane}。工具操作獨立執行，不會向此終端輸入命令。"
+
+[mint_panel.unavailable]
+en = "Can’t move this tool. Check that the original terminal is still running in this session and broadcast is off."
+zh-Hans = "无法移动工具。请确认原终端仍在当前会话运行，且广播已关闭。"
+zh-Hant = "無法移動工具。請確認原終端仍在目前工作階段執行，且廣播已關閉。"
