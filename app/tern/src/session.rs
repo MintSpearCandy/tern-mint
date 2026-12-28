@@ -720,6 +720,8 @@ impl Session {
 			settings,
 			themes,
 			out: Outbox {
+				#[cfg(native)]
+				input_conflict: None,
 				toasts: Vec::new(),
 				commit_toasts: Vec::new(),
 				clipboard: None,

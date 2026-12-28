@@ -39,7 +39,13 @@ pub(super) fn browse(
 	});
 }
 
-fn labeled(doc: &mut Document, body: NodeId, class: &str, label: &str, value: &str) -> NodeId {
+pub(super) fn labeled(
+	doc: &mut Document,
+	body: NodeId,
+	class: &str,
+	label: &str,
+	value: &str,
+) -> NodeId {
 	let row = node(doc, body, Tag::Div, "pj-control");
 	text(doc, row, "pj-key", label);
 	field(doc, row, class, label, value)
@@ -54,7 +60,13 @@ impl Picker {
 			move || book.change(p, remove),
 			move |doc, book| {
 				ui.book = Rc::new(book);
-				if let Some(saved) = ui.book.projects.iter().find(|p| p.id == id) {
+				if let Some(saved) = ui
+					.book
+					.projects
+					.iter()
+					.flat_map(|base| ui.book.copies(base))
+					.find(|p| p.id == id)
+				{
 					ui.detail(doc, saved, None);
 				} else {
 					ui.list(doc);
@@ -82,7 +94,13 @@ impl Picker {
 				browse(doc, h, path, None, Some(name))
 			});
 			let count = old.map_or(0, |p| self.targets(p).len());
-			if count > 0 {
+			if let Some(p) = old
+				&& self.book.registered(p)
+			{
+				doc.set_attr(path, "readonly", true);
+				doc.set_attr(row, "inert", true);
+				text(doc, body, "pj-note", &tr!("checkout.root_fixed"));
+			} else if count > 0 {
 				text(doc, body, "pj-note", &tr!("projects.detach", n = count));
 			}
 			let bar = node(doc, body, Tag::Div, "pj-bar");
@@ -202,6 +220,14 @@ impl Picker {
 				tr!("projects.project_remove", sessions = self.targets(p).len(), tasks = p.tasks.len())
 			};
 			text(doc, body, "pj-note", &warning);
+			if !only_task && self.book.copies(p).count() > 1 {
+				text(
+					doc,
+					body,
+					"pj-note",
+					&tr!("checkout.cascade", n = self.book.copies(p).count() - 1),
+				);
+			}
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			self.back(doc, bar, Some(p));
 			let (ui, mut item) = (self.clone(), p.clone());

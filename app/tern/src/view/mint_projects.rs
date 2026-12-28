@@ -11,8 +11,10 @@ use stencil_window::system::{DialogResult, FileFilter, OpenDialog, Pick};
 use super::{Tern, defer};
 use crate::mint_store::projects::{self, Book, Identity, Launch, Project, Task, legacy};
 
+mod checkouts;
 mod edit;
 mod import;
+mod sync;
 
 #[derive(Clone)]
 struct Picker {
@@ -192,17 +194,31 @@ impl Picker {
 				doc.add_class(folder, "pj-folder");
 				let info = node(doc, row, Tag::Div, "pj-info");
 				text(doc, info, "pj-label", &p.name);
-				text(doc, info, "pj-path", &p.root.display().to_string());
-				let summary = if self.book.bound(&self.current) == Some(p) {
+				let active = self
+					.book
+					.bound(&self.current)
+					.filter(|c| self.book.owner(c) == p);
+				text(doc, info, "pj-path", &active.unwrap_or(p).root.display().to_string());
+				let count = self.book.copies(p).count();
+				let summary = if count > 1 {
+					if let Some(c) = active {
+						tr!("checkout.current", name = self.copy_name(c))
+					} else {
+						tr!("checkout.count", n = count)
+					}
+				} else if active.is_some() {
 					tr!("projects.current").into_owned()
 				} else {
 					tr!("projects.count", n = p.tasks.len())
 				};
 				text(doc, row, "pj-count", &summary);
 				let mut key = format!("{} {}", p.name, p.root.display());
-				for t in &p.tasks {
-					key.push(' ');
-					key.push_str(&t.name);
+				for copy in self.book.copies(p) {
+					key.push_str(&format!(" {} {}", copy.name, copy.root.display()));
+					for t in &copy.tasks {
+						key.push(' ');
+						key.push_str(&t.name);
+					}
 				}
 				fields.push((row, key.to_lowercase()));
 				let (ui, p) = (self.clone(), p.clone());
@@ -241,14 +257,30 @@ impl Picker {
 		self
 			.sessions
 			.iter()
-			.filter(|s| self.book.bound(s) == Some(p))
+			.filter(|s| {
+				self
+					.book
+					.bound(s)
+					.is_some_and(|c| self.book.owner(c) == self.book.owner(p))
+			})
 			.cloned()
 			.collect()
 	}
 
 	fn detail(&self, doc: &mut Document, p: &Project, selected: Option<Identity>) {
+		let base = self.book.owner(p);
 		let targets = self.targets(p);
 		let chosen = selected
+			.or_else(|| {
+				(p != base)
+					.then(|| {
+						targets
+							.iter()
+							.find(|s| self.book.bound(s) == Some(p))
+							.cloned()
+					})
+					.flatten()
+			})
 			.or_else(|| {
 				targets
 					.iter()
@@ -256,17 +288,28 @@ impl Picker {
 					.cloned()
 			})
 			.or_else(|| targets.first().cloned());
-		self.page(doc, &p.name, |doc, body| {
+		let p = chosen
+			.as_ref()
+			.and_then(|s| self.book.bound(s))
+			.unwrap_or(p);
+		self.page(doc, &base.name, |doc, body| {
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			self.back(doc, bar, None);
-			let (ui, item) = (self.clone(), p.clone());
+			let (ui, item) = (self.clone(), base.clone());
 			button(doc, bar, "pj-edit", &tr!("projects.edit"), move |doc| {
 				ui.project_form(doc, Some(&item))
+			});
+			let (ui, project, session) = (self.clone(), base.clone(), chosen.clone());
+			button(doc, bar, "pj-copies", &tr!("checkout.title"), move |doc| {
+				ui.copies(doc, &project, session.clone())
 			});
 			let (ui, item) = (self.clone(), p.clone());
 			button(doc, bar, "pj-new-task", &tr!("projects.add_task"), move |doc| {
 				ui.task_form(doc, &item, None)
 			});
+			if self.book.copies(base).count() > 1 {
+				text(doc, body, "pj-label pj-selected-copy", &self.copy_name(p));
+			}
 			text(doc, body, "pj-path", &p.root.display().to_string());
 			if let Some(source) = &p.source {
 				text(
@@ -289,7 +332,12 @@ impl Picker {
 			doc.toggle_class(create, "accent", targets.is_empty());
 			for target in targets {
 				let (ui, item) = (self.clone(), p.clone());
-				let label = session_label(&target);
+				let mut label = session_label(&target);
+				if self.book.copies(base).count() > 1
+					&& let Some(c) = self.book.bound(&target)
+				{
+					label.push_str(&format!(" · {}", self.copy_name(c)));
+				}
 				let active = chosen.as_ref() == Some(&target);
 				let b = button(doc, sessions, "pj-target", &label, move |doc| {
 					ui.detail(doc, &item, Some(target.clone()))
@@ -305,6 +353,13 @@ impl Picker {
 			}
 			if chosen.as_ref() == Some(&self.current) && !self.current.locked {
 				let actions = node(doc, body, Tag::Div, "pj-bar pj-links");
+				self.package_button(doc, actions, p);
+				if self.book.registered(p) {
+					let (me, copy) = (self.clone(), p.clone());
+					button(doc, actions, "pj-tab", &tr!("checkout.tab"), move |doc| {
+						me.open_tab(doc, &copy)
+					});
+				}
 				for (class, label) in [
 					("pj-tools", tr!("mint_library.title")),
 					("pj-snippets", tr!("snips.title")),
@@ -315,11 +370,15 @@ impl Picker {
 					button(doc, actions, class, &label, move |doc| {
 						let me = me.clone();
 						let root = project.root.clone();
+						let project_root = project.clone();
 						let book = (*me.book).clone();
 						job(
 							doc,
 							me.h,
-							move || book.verify(),
+							move || {
+								book.verify()?;
+								book.verify_root(&project_root)
+							},
 							move |doc, ()| {
 								defer(doc, move |app| {
 									if !me.h.is_open(&app.ui) {
@@ -368,13 +427,14 @@ impl Picker {
 
 	fn preview(&self, doc: &mut Document, p: &Project, task: &Task, target: Option<Identity>) {
 		let (ui, item, t) = (self.clone(), p.clone(), task.clone());
-		let (book, root, draft) = ((*self.book).clone(), p.root.clone(), task.clone());
+		let (book, local, draft) = ((*self.book).clone(), p.clone(), task.clone());
 		job(
 			doc,
 			self.h,
 			move || {
 				book.verify()?;
-				Launch::prepare(&root, &draft)
+				book.verify_root(&local)?;
+				Launch::prepare(&local.root, &draft)
 			},
 			move |doc, plan| {
 				ui.page(doc, &tr!("projects.confirm", name = t.name.as_str()), |doc, body| {
@@ -387,7 +447,8 @@ impl Picker {
 						.as_ref()
 						.map_or_else(|| tr!("projects.native").into_owned(), |s| s.display().to_string());
 					for (label, value) in [
-						(tr!("projects.project"), item.name.clone()),
+						(tr!("projects.project"), ui.book.owner(&item).name.clone()),
+						(tr!("checkout.label"), ui.copy_name(&item)),
 						(tr!("projects.source"), source),
 						(tr!("projects.session"), destination),
 						(tr!("projects.cwd"), plan.root.display().to_string()),
@@ -447,14 +508,22 @@ impl Picker {
 				return;
 			}
 			let new = target.is_none();
-			let dest = target.unwrap_or_else(|| app.session.project_identity(p.name.clone()));
+			let dest = target.unwrap_or_else(|| {
+				let base = ui.book.owner(&p);
+				let name = if base == &p {
+					p.name.clone()
+				} else {
+					format!("{} · {}", base.name, p.name)
+				};
+				app.session.project_identity(name)
+			});
 			let (book, to, root) = ((*ui.book).clone(), dest.clone(), p.root.clone());
 			job(
 				&mut app.ui,
 				h,
 				move || {
 					book.verify()?;
-					projects::check_root(&p.root)?;
+					book.verify_root(&p)?;
 					let launch = if let Some((task, plan)) = run {
 						if !p.tasks.contains(&task) || Launch::prepare(&p.root, &task)? != plan {
 							return Err(projects::stale());

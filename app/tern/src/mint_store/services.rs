@@ -204,7 +204,7 @@ fn check_available(dir: &Path, items: &[Entry], spec: &Spec) -> Result<(), Strin
 	let path = current(dir, &spec.name);
 	if let Some(data) = read(&path, FILE_LIMIT)? {
 		let record = runtime::record(dir, &spec.name, &data)?;
-		if !runtime::inactive(&record)? {
+		if !runtime::inactive(dir, &record)? {
 			return Err(conflict());
 		}
 	}

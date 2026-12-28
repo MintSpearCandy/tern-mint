@@ -122,11 +122,38 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Every new SSH login starts a separate local client. Removing a saved entry
   leaves running terminals and the private key intact.
 
+### Local terminals on Windows
+
+In **Settings → Connections**, choose a local shell, WSL distribution or
+custom CLI template. The connection picker also offers **Temporary local
+terminal**. Select **Preview temporary launch** to review a draft before
+starting it once. **Save as…** returns to a new editable profile. Only **Save**
+writes the profile. Saved entries also ask before starting a process.
+
+- **Local shell** starts Windows PowerShell or PowerShell 7 without loading
+  profiles, or Command Prompt with AutoRun disabled. PowerShell 7 must be
+  installed on a local executable search path.
+- **Custom CLI** takes an absolute path to a local Windows executable.
+  For both Windows templates, leave the directory blank for your home folder.
+- **WSL** takes the installed distribution name and absolute Linux paths
+  for the working directory and program. Mint passes them to the Windows
+  WSL launcher with `--cd` and `--exec`. Mint does not start a distribution
+  to discover or verify those paths.
+
+Each argument field represents one value, including any spaces. An empty row
+passes an empty string. Do not add shell quoting. An interpreter can still
+execute arguments as code. Review the full argument list and keep passwords
+and tokens out of profiles, which are stored as plain text. The process opens
+in a new terminal tab in the current local session. Restoring a closed daemon
+keeps the terminal history without rerunning the program.
+
+### Connection storage
+
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v8.json`. Explicit groups use
-`groups-v8.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v9.json`. Explicit groups use
+`groups-v9.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced
@@ -267,6 +294,20 @@ In **Settings → Terminal → Team defaults**, choose **Follow team** for each
 value you want to inherit on launch. Choosing the built-in value pins its
 current number. You can import a previous team revision to roll back.
 A damaged defaults file falls back to the last valid backup if available.
+
+### Transfer personal settings
+
+In **Settings → Terminal → Personal settings**, choose **Export…**, select
+the terminal font size or scrollback limit, and save a new local JSON file
+outside your Mint profiles. Only the selected choices travel. **Follow team**
+uses the receiving profile's defaults. The file contains no terminal output,
+connection details, paths or credentials.
+
+Choose **Import…** to preview the current and proposed sources and values.
+Check each change you want, then choose **Import selected**. **Undo import…**
+can restore individual choices from the most recent import in this window.
+It skips choices you have since changed. Reducing scrollback can discard
+older output permanently, even if you later restore the limit.
 
 ## Build and check
 

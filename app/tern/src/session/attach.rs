@@ -82,6 +82,34 @@ use crate::{
 /// as long as the daemon keeps the structure.
 pub const MIN_WINDOW: (u32, u32) = (720, 440);
 
+/// A rejected input attempt, tied to this attachment and PTY generation.
+/// Keep only the authorization identity, not the rejected input.
+#[cfg(native)]
+pub(crate) struct InputConflict {
+	pub pane:   u64,
+	pub grant:  u64,
+	pub client: Client,
+	space:      u64,
+	instance:   u64,
+}
+
+#[cfg(native)]
+impl InputConflict {
+	pub fn current(&self, session: &Session) -> bool {
+		session.window_focused
+			&& session.window_shown
+			&& self.space == session.space
+			&& session.pane_space(self.pane) == Some(self.space)
+			&& session.focus_id() == Some(self.pane)
+			&& session.pane(self.pane).is_some_and(|p| {
+				p.instance == self.instance && p.alive() && p.body.is_program() && !p.hibernated
+			})
+			&& session
+				.client_of(self.pane)
+				.is_some_and(|client| self.client.same(client))
+	}
+}
+
 /// The first wait before redialling this machine's lost daemon.
 #[cfg(native)]
 const REDIAL_FIRST: Duration = Duration::from_millis(250);
@@ -3190,6 +3218,24 @@ impl Session {
 				// when another window or a script was the requester.
 				Update::SleepAnswer { pane, error, input } => {
 					if let Some(error) = error {
+						#[cfg(native)]
+						if input && let Some(grant) = crate::daemon::client::input_lease_conflict(&error)
+						{
+							let pane = tag(pane);
+							if let Some(p) = self.pane(pane) {
+								let conflict = InputConflict {
+									pane,
+									grant,
+									client: daemon.clone(),
+									space: self.space,
+									instance: p.instance,
+								};
+								if conflict.current(self) {
+									self.out.input_conflict = Some(conflict);
+								}
+							}
+							continue;
+						}
 						if !input && let Some(p) = self.pane_mut(tag(pane)).filter(|p| p.waking) {
 							p.wake_failed(error);
 						} else {

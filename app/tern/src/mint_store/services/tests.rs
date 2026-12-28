@@ -112,7 +112,8 @@ fn bounded_log_and_exit_code_are_read_without_a_live_worker() {
 	fs::create_dir_all(&job).unwrap();
 	let mut record = json!({"Name":"api","Run":run,"Source":definition(dir,"api"),
 		"Program":entry.spec.program,"Cwd":dir,"Arguments":[],"Log":"preview","Port":null,
-		"Worker":0,"WorkerTime":0,"ProcessId":0,"ProcessTime":0});
+		"Worker":2147483644,"WorkerTime":1,"ProcessId":2147483640,"ProcessTime":2});
+	fs::write(job.join("started.json"), serde_json::to_vec(&record).unwrap()).unwrap();
 	fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
 	fs::write(job.join("exit"), "17").unwrap();
 	fs::write(job.join("service-preview.out.log"), format!("{}\x1bnewest", "a".repeat(64000)))
@@ -126,6 +127,23 @@ fn bounded_log_and_exit_code_are_read_without_a_live_worker() {
 			&& !snap.stdout.contains('\x1b')
 	);
 	assert_eq!(snap.stderr, "partial");
+	fs::write(job.join("service-preview.out.log.1"), b"old\rline\r\n\xe4").unwrap();
+	fs::write(job.join("service-preview.out.log"), b"\xb8\xad\x1bno newline").unwrap();
+	fs::write(job.join("service-preview.err.log.1"), vec![b'a'; 20000]).unwrap();
+	fs::write(job.join("incomplete"), b"").unwrap();
+	let tail = runtime::snapshot(dir, &entry, true).unwrap();
+	assert_eq!(tail.stdout, "old\nline\n中no newline");
+	assert_eq!(tail.stderr.len(), 8192);
+	assert!(tail.stderr.ends_with("partial") && tail.incomplete);
+	fs::write(job.join("started.json"), b"{}").unwrap();
+	assert_eq!(runtime::snapshot(dir, &entry, false).unwrap().state, State::Stale);
+	fs::write(job.join("started.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+	fs::remove_file(job.join("exit")).unwrap();
+	assert_eq!(runtime::snapshot(dir, &entry, false).unwrap().state, State::Interrupted);
+	fs::write(job.join("stop"), b"").unwrap();
+	assert_eq!(runtime::snapshot(dir, &entry, false).unwrap().state, State::Stopped);
+	fs::write(job.join("failure"), b"fault").unwrap();
+	assert_eq!(runtime::snapshot(dir, &entry, false).unwrap().state, State::Failed);
 	record["Source"] = json!(dir.join("other.json"));
 	assert!(runtime::record(dir, "api", &serde_json::to_vec(&record).unwrap()).is_err());
 	record["Run"] = json!("../outside");

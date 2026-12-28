@@ -144,6 +144,11 @@ Start-Sleep -Seconds 120
         Assert-Refused { & $manager @recovery -Action Stop } 'Stale'
     } finally { [IO.File]::WriteAllText($started, $originalStart) }
     if ((Wait-Listener).ProcessId -ne $first.ProcessId) { throw 'Rejected stop changed the running service.' }
+    $falseExit = Join-Path (Split-Path -Parent $ready.Stdout) 'exit'
+    try {
+        [IO.File]::WriteAllText($falseExit, '0')
+        Assert-Refused { & $manager @options -Action Restart } 'Stale'
+    } finally { [IO.File]::Delete($falseExit) }
     $next = & $manager @options -Action Restart -ExpectedRecordSha256 $reviewed
     Assert-Refused { & $manager @recovery -Action Stop -ExpectedRecordSha256 $reviewed } 'Definition changed'
     $ready = Wait-Listener
@@ -164,7 +169,74 @@ Start-Sleep -Seconds 120
     }
     $descendant.Dispose()
     if ((& $manager @recovery -Action Logs -Tail 1).Stdout -notcontains 'ready') { throw 'Missing retained output.' }
-    Set-Content -LiteralPath $program -Encoding Ascii -Value 'Start-Sleep -Milliseconds 1500; exit 7'
+    # A missing completion marker is not a clean stop. Simulate a worker
+    # disappearing only after this test's job and descendants have exited.
+    $stopPath = Join-Path (Split-Path -Parent $stopped.Stdout) 'stop'
+    [IO.File]::Delete($stopPath)
+    if ((& $manager @recovery -Action Status).State -ne 'Interrupted') { throw 'Lost interruption status.' }
+
+    # No newlines, back-to-back large writes on different pipes. The first
+    # byte of the final UTF-8 scalar belongs to the previous segment.
+    Set-Content -LiteralPath $program -Encoding Ascii -Value @'
+$ErrorActionPreference = 'Stop'
+if ([Console]::In.Read() -ne -1) { exit 9 }
+foreach ($stream in [Console]::OpenStandardError(), [Console]::OpenStandardOutput()) {
+    $buf = [Text.Encoding]::ASCII.GetBytes('x' * 65536)
+    for ($i = 0; $i -lt 47; $i++) { $stream.Write($buf, 0, $buf.Length) }
+    $stream.Write($buf, 0, $buf.Length-2)
+    $tail = [Text.Encoding]::UTF8.GetBytes(([char]10).ToString() + [char]0x4e2d + '-last')
+    $stream.Write($tail, 0, $tail.Length)
+    $stream.Flush()
+}
+Start-Sleep -Seconds 90
+'@
+    $spec.Remove('port')
+    $spec | ConvertTo-Json | Set-Content -LiteralPath $service -Encoding UTF8
+    $large = & $manager @options -Action Start
+    $deadline = [datetime]::UtcNow.AddSeconds(25)
+    $final = ([char]0x4e2d).ToString() + '-last'
+    do {
+        Start-Sleep -Milliseconds 150
+        $logs = & $manager @options -Action Logs -Tail 1
+        if ([datetime]::UtcNow -gt $deadline) { throw 'Live partial lines did not arrive.' }
+    } until ($logs.Stdout -contains $final -and $logs.Stderr -contains $final)
+    foreach ($file in $large.Stdout, $large.Stderr) {
+        if ((Get-Item -LiteralPath $file).Length -ne 7 -or
+            (Get-Item -LiteralPath "$file.1").Length -ne 1MB -or
+            (Test-Path -LiteralPath "$file.2")) { throw 'Incorrect rotation boundary.' }
+    }
+    $logs = & $manager @options -Action Logs -Tail 2
+    if ($logs.Stdout.Count -ne 2 -or $logs.Stdout[0].Length -gt 65536) { throw 'Unbounded tail.' }
+    if ((& $manager @options -Action Stop).State -ne 'Stopped') { throw 'Failed to stop noisy service.' }
+
+    # Hold just this job's log without delete sharing. The writer must
+    # fail visibly rather than growing past its bound or hanging the job.
+    Set-Content -LiteralPath $program -Encoding Ascii -Value @'
+$until = [datetime]::UtcNow.AddSeconds(60)
+while (!(Test-Path -LiteralPath 'rotate')) {
+    if ([datetime]::UtcNow -gt $until) { exit 8 }
+    Start-Sleep -Milliseconds 100
+}
+[Console]::Write('x' * 2MB)
+Start-Sleep -Seconds 90
+'@
+    $blocked = & $manager @options -Action Start
+    $deadline = [datetime]::UtcNow.AddSeconds(20)
+    while (![IO.File]::Exists($blocked.Stdout)) {
+        if ([datetime]::UtcNow -gt $deadline) { throw 'Missing service log.' }
+        Start-Sleep -Milliseconds 100
+    }
+    $held = [IO.File]::Open($blocked.Stdout, 'Open', 'Read', 'ReadWrite')
+    try {
+        [IO.File]::WriteAllText((Join-Path $cwd 'rotate'), '')
+        do {
+            Start-Sleep -Milliseconds 200
+            $failed = & $manager @options -Action Status
+        } until ($failed.State -eq 'Failed' -or [datetime]::UtcNow -gt $deadline)
+        if ($failed.State -ne 'Failed' -or $held.Length -gt 1MB) { throw 'Log failure went unnoticed.' }
+    } finally { $held.Dispose() }
+
+    Set-Content -LiteralPath $program -Encoding Ascii -Value 'exit 7'
     $spec | ConvertTo-Json | Set-Content -LiteralPath $service -Encoding UTF8
     $null = & $manager @options -Action Start
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -187,4 +259,4 @@ Start-Sleep -Seconds 120
         }
     }
 }
-"PASS: lifecycle, TCP ownership, logs, isolated routing, stale PID, recovery and descendant cleanup (PowerShell $($PSVersionTable.PSVersion))"
+"PASS: lifecycle, TCP ownership, rotation, blocked writer, live partial lines, interruption, exit status, isolated routing, stale PID, recovery and descendant cleanup (PowerShell $($PSVersionTable.PSVersion))"

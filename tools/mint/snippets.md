@@ -21,8 +21,21 @@ input delivery only. Capture reports a count up to 8192 characters, never
 the screen contents. A changed target, foreground job on a write, cancellation
 or missing acknowledgement stops subsequent operations. A command in flight
 might still have run. Do not retry without checking every terminal.
-The [Python client's writer and takeover](automation/README.md) are shared.
-Independent manual input and process changes can race the final checks.
+A confirmed batch containing input reserves its selected local terminals
+together for at most two minutes. Another client cannot write to those
+terminals during the run. An attempted keystroke offers **Take over** in
+the focused window. Confirming takes control of the entire batch. Retype
+the key if still needed. Stopping, switching away, losing a target or
+closing the script connection ends the reservation. An older daemon must
+be updated before running a batch with input. Review and capture alone
+do not reserve terminals. The [Python client](automation/README.md)
+continues to share the writer event for compatibility.
+
+To pause once between two steps across the whole selection, import a
+JSON step such as `{"op":"wait","ms":1500}`. Each wait can last from
+1 to 30,000 milliseconds, with 60,000 milliseconds total. A wait is
+cancellable and does not verify that a command has finished. Waiting
+alone is not a script. Login initialization does not accept these waits.
 
 ## Import
 
@@ -34,7 +47,7 @@ the chosen entry and never runs it. A simple send becomes editable text.
 The original templates or steps of a scripted entry remain read-only.
 
 Only review trusted definitions. **Review steps** accepts declarative
-send, named snippet and capture actions. An imported `.luau` file requires
+send, named snippet, wait and capture actions. An imported `.luau` file requires
 the original list and the bundled `mint-luau.exe` helper. The helper compiles
 a snapshot when you request a preview. The dispatcher rechecks the list
 and script without re-running the code. Parameters in generated text are

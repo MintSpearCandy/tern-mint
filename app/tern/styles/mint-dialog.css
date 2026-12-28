@@ -91,6 +91,19 @@
 		font-weight: 600;
 		border-bottom: 1px solid var(--l2);
 	}
+	.tn-mint-terminal-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.tn-mint-index {
+		min-width: 18px;
+		font-size: 12px;
+		text-align: right;
+		color: var(--t3);
+	}
 	@container mint-editor (max-width: 700px) {
 		.mdl-body {
 			overflow-y: auto;

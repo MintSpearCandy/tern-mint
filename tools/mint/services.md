@@ -8,6 +8,17 @@ in the block. Closing the view leaves a running service intact. Reopen
 **Local services** to inspect it, stop it or restart it. After a reboot
 check the definition and start the service again.
 
+Select **Both**, **Output** or **Errors** to read a stream. The two streams
+are grouped by source. They do not share a timestamp. **Pause** freezes the
+displayed text while the worker keeps writing and the status keeps updating.
+**Resume** shows the latest tail. During a long pause older output can
+rotate away.
+
+Use an ordinary terminal for interactive programs. The service worker closes
+stdin on launch. It drains stdout and stderr independently, including partial
+lines as soon as the program flushes them. Programs may buffer their own
+output when connected to pipes.
+
 ## Command-line use and file format
 
 Run `Manage-MintService.ps1` with Windows PowerShell 5.1 or PowerShell 7.
@@ -55,7 +66,18 @@ One hidden Windows PowerShell worker owns each running service's Windows job.
 Stop terminates the job's process tree immediately. Use this for foreground
 development servers that tolerate forced shutdown. The service remains
 independent of the Mint window. Start it manually after a reboot.
-A stale identity blocks operations on a still-live instance.
+The recorded worker and service IDs and creation times must match the run's
+startup record. A mismatch or a partially live pair reports `Stale`. Refresh
+after a few seconds to allow a normal exit to finish. Stop only signals the
+specific worker through its run directory. It never kills a process by port
+or by a saved PID.
+
+`Exited` carries the main program's exit code. `Interrupted` means both
+processes disappeared without a stop or exit record. Inspect the latest
+output and port before explicitly starting another instance. A worker or
+log failure can end the job and report `Failed`. There is no automatic retry.
+An `Incomplete` flag warns when output did not finish draining at exit,
+for example if a descendant retained the pipe.
 
 If a checkout switch removed the definition or an edit made it unreadable,
 use the original service name and explicit profile at the original elevation
@@ -74,9 +96,16 @@ trusted definition at its original path. Keep the saved service directory
 intact until the worker has stopped.
 
 The profile's `services` directory holds per-run argument snapshots and
-separate stdout and stderr logs. `Logs` reads the latest run as UTF-8.
-Retain or remove old run directories as appropriate. There is no automatic
-rotation. Keep secrets out of arguments and log output.
+separate stdout and stderr logs. For each stream the worker keeps the current
+1 MiB file and one previous 1 MiB segment with suffix `.1`. Older bytes are
+discarded. Log readers must allow file renames during rotation. The limit is
+per run. Remove old run directories manually when no longer needed.
+Existing workers adopt rotation on their next explicit restart.
+
+`Logs` reads at most the last 64 KiB per stream before applying `-Tail`.
+The service pane shows up to 16 KiB of stdout and 8 KiB of stderr. Both
+decode the tail as UTF-8 across segment boundaries. The oldest line may be
+partial. Keep secrets out of arguments and log output.
 
 Run `./tools/mint/Test-MintService.ps1` for an isolated loopback test covering
 profile routing, process and port ownership, restart, log retention, recovery

@@ -7,6 +7,57 @@ sessions. Each session can be bound to one project at a time. Bind an existing
 local session or open a fresh one. The current project's detail view links to
 its tools, snippets and the profile's local services.
 
+## Work on a second copy
+
+Open a project's checkout list, register a local directory and select the
+copy for this session. Open a new terminal there. Existing terminals and
+running tasks stay in their original directories. A different session can
+use a different copy of the same project.
+
+Each added copy has its own task definitions and tool scope. Review and
+configure those for the new directory. Registering a copy leaves the
+source tree and Git branches alone. A WSL or remote mapping is a note
+such as `build:/work/board`. It does not transfer files or open a connection.
+Removing a registration leaves its files on disk.
+
+Older builds cannot read the extended project list. The first local update
+from a compatible list saves the original bytes under the profile as
+`mint-projects-v1.pre-checkouts.json`. If the name already holds different
+bytes the snapshot has a digest suffix. Before reverting, close the
+profile, keep the current project file separately and verify the intended
+snapshot. Restore a copy of that snapshot as `mint-projects-v1.json`.
+Registrations and edits since that snapshot remain in the newer file.
+
+## Prepare a local change package
+
+In **Projects and tasks**, bind the current session to the intended checkout
+and choose **Local change package**. Check the repositories and skipped
+paths first. Select changes, review the full paths and byte counts, then
+generate the package. Rescan if the selection or disk contents have changed.
+
+Each repository uses its own HEAD, index and working files. Independent
+repositories can be siblings or live below an untracked directory in a
+larger repository. A path already tracked by the parent cannot also belong
+to a nested repository. Ignored directories are not searched for new
+repositories. Linked worktrees, submodules, external Git metadata, links
+and index conflicts are unsupported. Resolve conflicts before scanning.
+
+The scan reads files already on disk. Unsaved editor buffers are excluded.
+It compares bytes without Git filters or global ignore settings. Review line
+endings, untracked files and anything potentially sensitive. Filename checks
+are conservative and cannot identify all secrets. Only package trusted
+local checkouts. The scan allows common ASCII file names and basic Chinese
+ideographs. A file can be up to 8 MiB. Select at most 128 files and
+64 MiB of content across up to 32 repositories.
+
+The result is local to this profile under `mint-snapshots`. The `files`
+directory holds the final contents, even for files edited after staging.
+Only the manifest records deletions. Use the package only if `manifest.json`
+exists and its hashes agree. Review the contents before sharing them.
+Creating a package leaves the source, index and remote host untouched.
+
+## Run a task
+
 Choose a task to check the executable, arguments, folder and destination.
 Only an explicit start launches the task. Inspect output in its terminal.
 Restoring a previous terminal does not authorize running a task again.

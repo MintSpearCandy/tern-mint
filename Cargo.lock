@@ -9813,6 +9813,7 @@ dependencies = [
  "flate2",
  "flume",
  "getrandom 0.4.3",
+ "gix",
  "jiff",
  "js-sys",
  "libc",

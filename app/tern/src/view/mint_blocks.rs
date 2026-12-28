@@ -8,6 +8,8 @@ use std::{
 };
 
 use stencil_i18n::tr;
+mod terminal;
+pub(super) use terminal::preview_terminal;
 
 use super::{Tern, commands::Command};
 use crate::{
@@ -157,6 +159,7 @@ fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
 }
 
 enum Prepared {
+	Terminal(Box<(Connection, mint_store::projects::Launch)>),
 	Verify(Connection, String),
 	First(Box<mint_store::FirstRoute>),
 	Launch(Vec<String>, String),
@@ -224,6 +227,10 @@ fn prepare(
 		entry
 	};
 	match entry.kind {
+		Kind::Shell | Kind::Wsl | Kind::Cli => {
+			let plan = entry.terminal_plan()?;
+			Ok(Prepared::Terminal(Box::new((entry, plan))))
+		},
 		Kind::Ssh | Kind::Sftp => {
 			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
 			if entry.fingerprint.is_empty() {
@@ -303,6 +310,10 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 		return;
 	}
 	match prepared {
+		Prepared::Terminal(pair) => {
+			let (entry, plan) = *pair;
+			preview_terminal(app, target, entry, plan, None);
+		},
 		Prepared::Launch(argv, title) => target.launch(app, argv, title),
 		Prepared::First(route) => super::mint_trust::open(app, target, *route),
 		Prepared::Verify(entry, pin) => {

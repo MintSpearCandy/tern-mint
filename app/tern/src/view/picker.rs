@@ -2178,6 +2178,7 @@ fn mint_saved(i: usize, entry: &crate::mint_store::Connection, query: &str) -> O
 		Kind::Rdp => Icon::Monitor,
 		Kind::Web => Icon::Globe,
 		Kind::Sqlite => Icon::Database,
+		Kind::Shell | Kind::Cli | Kind::Wsl => Icon::Terminal,
 	};
 	let hits = if query.is_empty() {
 		Vec::new()
@@ -2321,6 +2322,23 @@ fn mint_rows(
 		}
 	}
 	rows.extend(saved.into_iter().map(|(_, row)| row));
+	if kind.is_none() {
+		let local = match query.as_str() {
+			"" | "local" | "shell" => Some(Kind::Shell),
+			"wsl" => Some(Kind::Wsl),
+			"cli" => Some(Kind::Cli),
+			_ if tr!("mint_local.temporary").to_lowercase().contains(&query) => Some(Kind::Shell),
+			_ => None,
+		};
+		if let Some(protocol) = local {
+			rows.push(mint_action(
+				Pick::MintTemporary(protocol),
+				Icon::Terminal,
+				tr!("mint_local.temporary"),
+				"Shell · WSL · CLI".to_owned(),
+			));
+		}
+	}
 	if clear && query.is_empty() {
 		rows.push(mint_action(
 			Pick::MintClearRecent,
@@ -3006,7 +3024,11 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 		#[cfg(windows)]
 		(Mode::Mint(_, _, target), Pick::MintTemporary(kind)) => {
 			dismiss(app);
-			target.temporary(app, kind);
+			if kind.local_terminal() {
+				super::prefs::new_mint(app, kind);
+			} else {
+				target.temporary(app, kind);
+			}
 		},
 		#[cfg(windows)]
 		(Mode::Mint(_, _, target), Pick::MintSettings { create }) => {
