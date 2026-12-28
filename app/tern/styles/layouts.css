@@ -397,7 +397,7 @@
 				padding 0.18s var(--ease),
 				opacity 0.14s var(--ease);
 			&.open {
-				max-width: 320px;
+				max-width: calc(15 * var(--tb-btn));
 				padding: 0 5px 0 3px;
 				opacity: 1;
 				transition:
@@ -478,7 +478,7 @@
 				padding 0.18s var(--ease),
 				opacity 0.14s var(--ease);
 			&.open {
-				max-height: 72px;
+				max-height: calc(4 * var(--tb-btn));
 				padding: 2px 8px 6px;
 				transition:
 					max-height 0.36s var(--out),

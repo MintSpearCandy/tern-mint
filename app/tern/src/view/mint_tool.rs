@@ -4,35 +4,19 @@
 use std::path::{Component, Path, Prefix};
 
 use stencil_i18n::tr;
-use stencil_window::system::{DialogResult, FileFilter, MessageBox, OpenDialog};
+use stencil_window::system::{DialogResult, FileFilter, OpenDialog};
 
 use super::{
-	Tern, ask,
+	Tern,
 	mint_blocks::{self, Target},
 };
 
-pub(super) fn open(app: &mut Tern) {
-	if !super::mint::enabled() {
-		return;
-	}
-	let target = Target::capture(app);
-	let question = MessageBox {
-		title: Some(tr!("core.commands.new_mint_tool_block").into_owned()),
-		message: tr!("mint_tool.source").into_owned(),
-		detail: Some(tr!("mint_tool.review").into_owned()),
-		buttons: vec![
-			tr!("mint_tool.example").into_owned(),
-			tr!("mint_tool.browse").into_owned(),
-			tr!("stage.ask.cancel").into_owned(),
-		],
-		cancel: Some(2),
-		..MessageBox::default()
-	};
-	ask::message_box_then(app, question, move |app, result| match result {
-		DialogResult::Message { button: 0, .. } => preview(app, target, vec!["--example".into()]),
-		DialogResult::Message { button: 1, .. } => choose(app, target),
+pub(super) fn select(app: &mut Tern, target: Target, index: usize) {
+	match index {
+		0 => preview(app, target, vec!["--example".into()]),
+		1 => choose(app, target),
 		_ => {},
-	});
+	}
 }
 
 fn local_json(path: &Path) -> Option<&str> {

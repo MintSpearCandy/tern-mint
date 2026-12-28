@@ -422,6 +422,15 @@ pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.delete(previous)
 }
 
+pub(crate) fn downloads() -> Result<PathBuf, String> {
+	let root = profile()?;
+	let downloads = root.parent().ok_or(PROFILE)?.join("Downloads");
+	local(&downloads)?;
+	fs::create_dir_all(&downloads).map_err(|_| IO)?;
+	local(&downloads)?;
+	Ok(downloads)
+}
+
 pub(crate) fn prepare(previous: &Connection) -> Result<Vec<String>, String> {
 	Store::open(profile()?)?.prepare(previous, &env::current_exe().map_err(|_| IO)?)
 }

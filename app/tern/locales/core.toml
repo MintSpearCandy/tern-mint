@@ -1665,6 +1665,71 @@ vi = "Thiết lập môi trường đám mây…"
 zh-Hans = "设置云端环境…"
 zh-Hant = "設定雲環境…"
 
+[core.commands.new_mint_sftp_block]
+en = "SFTP files"
+zh-Hans = "SFTP 文件"
+zh-Hant = "SFTP 檔案"
+
+[core.command_keywords.new_mint_sftp_block]
+en = "remote files|download|SFTP"
+zh-Hans = "远程文件|下载|SFTP"
+zh-Hant = "遠端檔案|下載|SFTP"
+
+[core.commands.new_mint_serial_block]
+en = "Serial monitor"
+zh-Hans = "串口调试"
+zh-Hant = "序列埠偵錯"
+
+[core.command_keywords.new_mint_serial_block]
+en = "serial|COM|UART"
+zh-Hans = "串口|串行|COM|UART"
+zh-Hant = "序列埠|COM|UART"
+
+[core.commands.new_mint_tcp_block]
+en = "TCP client"
+zh-Hans = "TCP 客户端"
+zh-Hant = "TCP 用戶端"
+
+[core.command_keywords.new_mint_tcp_block]
+en = "TCP|socket|network"
+zh-Hans = "TCP|套接字|网络调试"
+zh-Hant = "TCP|通訊端|網路偵錯"
+
+[core.commands.new_mint_tool_block]
+en = "Custom tool"
+zh-Hans = "自定义工具"
+zh-Hant = "自訂工具"
+
+[core.command_keywords.new_mint_tool_block]
+en = "tool|custom|script"
+zh-Hans = "工具|脚本|自定义"
+zh-Hant = "工具|指令碼|自訂"
+
+[mint_tool.source]
+en = "Try the line counter or open a trusted local JSON file."
+zh-Hans = "试用行数统计示例，或打开可信的本地 JSON 文件。"
+zh-Hant = "試用行數統計範例，或開啟可信任的本機 JSON 檔案。"
+
+[mint_tool.review]
+en = "Check the script and command preview before clicking Run. Tools run with your permissions."
+zh-Hans = "工具会使用你的权限运行。请先检查脚本和命令预览，再点击 Run。"
+zh-Hant = "工具會使用你的權限執行。請先檢查指令碼和命令預覽，再按一下 Run。"
+
+[mint_tool.example]
+en = "Try example"
+zh-Hans = "试用示例"
+zh-Hant = "試用範例"
+
+[mint_tool.browse]
+en = "Choose JSON…"
+zh-Hans = "选择 JSON…"
+zh-Hant = "選擇 JSON⋯"
+
+[mint_tool.local]
+en = "Choose a trusted local JSON file"
+zh-Hans = "请选择可信的本地 JSON 文件"
+zh-Hant = "請選擇可信任的本機 JSON 檔案"
+
 [core.commands.new_mint_ssh_block]
 en = "New SSH terminal"
 zh-Hans = "新建 SSH 终端"
