@@ -1004,6 +1004,33 @@ fn stale_instance_hibernated_and_waking_are_dropped_after_newer_snapshot() {
 }
 
 #[test]
+fn keep_open_applies_to_the_spawning_window_before_a_snapshot() {
+	let (client, sent) = recording(wire::HIBERNATE_LEVEL, None);
+	for (pane, keep_open) in [(7, true), (8, false)] {
+		let spawn = Spawn {
+			pane,
+			cwd: String::new(),
+			program: String::new(),
+			args: Vec::new(),
+			cols: 20,
+			rows: 4,
+			theme: None,
+			keep_open,
+			prompt: None,
+			plugin: None,
+			limits: None,
+			reopens: None,
+		};
+		let _term = client.spawn(spawn, Config::default());
+		client.shared.apply(Reply::Exited { pane, status: 0 });
+		assert_eq!(client.keeps_open(pane), keep_open);
+		client.kill(pane);
+		assert!(!client.shared.panes.lock().map.contains_key(&pane));
+		assert_eq!(sent.lock().last(), Some(&Request::Kill { pane }));
+	}
+}
+
+#[test]
 fn pane_restart_replaces_a_late_wake_atomically_and_supports_older_daemons() {
 	let spawn = Spawn {
 		pane:      4,
