@@ -522,6 +522,15 @@ pub struct Script {
 }
 
 impl Script {
+	/// Reserve a confirmed set of local terminals for a single bounded script.
+	///
+	/// # Errors
+	/// If unsupported, unavailable or already reserved. Never fall back to
+	/// ordinary input.
+	pub fn claim_input(&self, targets: &[(u64, u32)]) -> io::Result<super::client::InputLease> {
+		self.client.claim_input(targets)
+	}
+
 	pub(super) fn observe(
 		&self,
 		pane: u64,

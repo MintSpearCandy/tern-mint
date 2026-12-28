@@ -6,6 +6,13 @@ use super::*;
 /// timings as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
+	/// A successful input lease transaction.
+	InputLease {
+		/// Correlation id.
+		id:    u64,
+		/// Current grant, or zero when free.
+		grant: u64,
+	},
 	/// The next bounded page of PTY output.
 	Observed {
 		/// The request.

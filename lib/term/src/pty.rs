@@ -1089,6 +1089,17 @@ impl Terminal {
 		matches!(&self.backend, Backend::Remote { link, .. } if link.holds_input())
 	}
 
+	/// A script must not enqueue text for later replay or answer an
+	/// authentication prompt.
+	#[must_use]
+	pub fn accepts_script_input(&self) -> bool {
+		#[cfg(unix)]
+		if self.asking.is_some() {
+			return false;
+		}
+		self.held.is_none() && !self.deferring_input() && !self.input_held() && !self.password_input()
+	}
+
 	/// Whether the far end tells the program's surfaces its size
 	/// ([`Link::sizes_surfaces`]): this window then leaves the `resize`
 	/// events to it.

@@ -374,7 +374,9 @@ pub fn reply(client: u64, reply: &Reply) {
 /// Records request `request` that client `client` sent its daemon (but the
 /// recording's own pane saves).
 pub fn request(client: u64, request: &Request) {
-	if ON.load(Ordering::Acquire) && !matches!(request, Request::PaneSave { .. }) {
+	if ON.load(Ordering::Acquire)
+		&& !matches!(request, Request::PaneSave { .. } | Request::InputLease { .. })
+	{
 		frame(client, true, request.encode());
 	}
 }
