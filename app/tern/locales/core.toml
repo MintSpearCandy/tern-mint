@@ -47128,9 +47128,9 @@ zh-Hans = "保存到本机"
 zh-Hant = "儲存至本機"
 
 [mint_debug.storage_note]
-en = "Saved as plain text in this profile. Keep secrets out."
-zh-Hans = "当前配置内明文保存，请勿存入密码。"
-zh-Hant = "在目前設定檔中以明文儲存，請勿存入密碼。"
+en = "Saved as plain text for all devices in this profile. Avoid secrets."
+zh-Hans = "此配置内跨设备共享。明文保存，勿存密码。"
+zh-Hant = "在此設定檔內跨裝置共用。明文儲存，勿存密碼。"
 
 [mint_debug.storage_error]
 en = "Shortcuts unavailable or changed. Reopen this panel."
