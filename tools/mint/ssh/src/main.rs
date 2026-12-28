@@ -5,6 +5,7 @@ mod interactive;
 mod route;
 mod terminal;
 mod tree;
+mod vault;
 
 use std::{
 	collections::{BTreeMap, HashSet},
@@ -78,6 +79,8 @@ struct Host {
 	identity:    PathBuf,
 	#[serde(default)]
 	auth:        Auth,
+	#[serde(default)]
+	remember:    bool,
 	#[serde(default = "default_keepalive")]
 	keepalive:   u16,
 	#[serde(default)]
@@ -126,6 +129,8 @@ fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
 				"使用密码或交互式验证时请清空私钥路径并关闭私钥口令提示",
 			)?,
 		}
+		require(!h.remember || h.auth == Auth::Password, "只有密码登录可保存密码")?;
+		require(!h.jump.as_ref().is_some_and(|jump| jump.remember), "跳板不可保存密码")?;
 		route::validate(h)?;
 		forward::validate(&h.forwards)?;
 		terminal::validate(&h.login)?;
@@ -239,23 +244,39 @@ fn prompt(message: &str) -> Result<Zeroizing<String>> {
 async fn password_login(
 	h: &Host,
 	mut session: client::Handle<Pinned>,
+	vault: Option<&vault::Binding>,
 ) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
 	println!("SSH 已核对主机 {:?} 端口 {}", h.host, h.port);
+	// Only this pinned connection can retrieve a saved password. A stale one
+	// counts towards the same three-attempt limit as a manual entry.
+	let mut saved = match vault.map(vault::Binding::password).transpose() {
+		Ok(secret) => secret.flatten(),
+		Err(_) => {
+			eprintln!("无法读取 Windows 凭据，请手动输入 SSH 密码");
+			None
+		},
+	};
 	for attempt in 1..=3 {
-		let secret = prompt(if attempt == 1 {
-			"请输入 SSH 密码（输入时不显示，留空取消）："
-		} else {
-			"登录失败，请重新输入 SSH 密码（留空取消）："
-		})?;
+		let manual = saved.is_none();
+		let secret = match saved.take() {
+			Some(secret) => secret,
+			None if attempt == 1 => prompt("请输入 SSH 密码（输入时不显示，留空取消）：")?,
+			None => prompt("登录失败，请重新输入 SSH 密码（留空取消）：")?,
+		};
 		require(!secret.is_empty(), "已取消 SSH 登录")?;
 		// russh takes an owned String. Erase our input buffer after each attempt.
 		let reply = timeout(limit, session.authenticate_password(&h.user, secret.as_str()))
 			.await
 			.map_err(|_| Error::Message("SSH 密码验证超时"))?
 			.map_err(|_| Error::Message("SSH 密码验证中断，请重新连接"))?;
-		drop(secret);
 		let client::AuthResult::Failure { remaining_methods, partial_success } = reply else {
+			if manual
+				&& let Some(vault) = vault
+				&& vault.store(&secret).is_err()
+			{
+				eprintln!("SSH 已登录，但未能保存密码。请检查连接设置与 Windows 凭据管理器");
+			}
 			return Ok(session);
 		};
 		require(!partial_success, "服务器需要额外的身份验证")?;
@@ -264,13 +285,17 @@ async fn password_login(
 	Err(Error::Message("SSH 登录失败，已尝试三次，请核对用户名和密码"))
 }
 
-async fn connect(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
+async fn connect(
+	h: &Host,
+	gate: forward::Gate,
+	vault: Option<&vault::Binding>,
+) -> Result<client::Handle<Pinned>> {
 	if h.auth != Auth::Key {
 		let session = timeout(network_limit(h.timeout, 15), handshake(h, gate))
 			.await
 			.map_err(|_| Error::Message("SSH 连接超时"))??;
 		return if h.auth == Auth::Password {
-			password_login(h, session).await
+			password_login(h, session, vault).await
 		} else {
 			interactive::login(h, session).await
 		};
@@ -387,6 +412,7 @@ fn quick_host(args: &[String]) -> Result<Host> {
 		user: user.clone(),
 		fingerprint: pin.clone(),
 		auth: Auth::Password,
+		remember: false,
 		identity: PathBuf::new(),
 		prompt: false,
 		keepalive: default_keepalive(),
@@ -404,7 +430,7 @@ async fn start() -> Result<ExitCode> {
 	let first = args.next().ok_or(Error::Message(USAGE))?;
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(&h, vec!["shell".into()]).await;
+		return dispatch(&h, vec!["shell".into()], None).await;
 	}
 	if first == "--fingerprint" {
 		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
@@ -429,7 +455,9 @@ async fn start() -> Result<ExitCode> {
 	} else {
 		(first, None)
 	};
-	let bytes = std::fs::read(path)?;
+	let mut catalog = std::fs::File::open(&path)?;
+	let mut bytes = Vec::new();
+	std::io::Read::read_to_end(&mut catalog, &mut bytes)?;
 	if let Some(expected) = &expected {
 		let mut actual = String::with_capacity(64);
 		for byte in Sha256::digest(&bytes) {
@@ -456,10 +484,39 @@ async fn start() -> Result<ExitCode> {
 		println!("{}", routed_probe(h).await?);
 		return Ok(ExitCode::SUCCESS);
 	}
-	dispatch(h, args).await
+	let binding = if h.remember {
+		require(hosts.len() == 1 && expected.is_some(), "保存密码需要单个已核对摘要的连接")?;
+		Some(vault::Binding::new(h, &path, bytes, &catalog)?)
+	} else {
+		None
+	};
+	drop(catalog);
+	if let [op] = args.as_slice()
+		&& matches!(op.as_str(), "credential-status" | "credential-forget")
+	{
+		let binding = binding.ok_or(Error::Message("请先启用保存密码"))?;
+		if op == "credential-status" {
+			println!(
+				"{}",
+				if binding.exists()? {
+					"saved"
+				} else {
+					"missing"
+				}
+			);
+		} else {
+			binding.forget()?;
+		}
+		return Ok(ExitCode::SUCCESS);
+	}
+	dispatch(h, args, binding.as_ref()).await
 }
 
-async fn dispatch(h: &Host, args: Vec<String>) -> Result<ExitCode> {
+async fn dispatch(
+	h: &Host,
+	args: Vec<String>,
+	binding: Option<&vault::Binding>,
+) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
 	if h.auth != Auth::Key || files {
 		require(
@@ -497,7 +554,7 @@ async fn dispatch(h: &Host, args: Vec<String>) -> Result<ExitCode> {
 		_ => return Err(Error::Message(USAGE)),
 	};
 	let gate = forward::Gate::default();
-	let session = connect(h, gate.clone()).await?;
+	let session = connect(h, gate.clone(), binding).await?;
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
