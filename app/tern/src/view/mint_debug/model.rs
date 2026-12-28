@@ -84,44 +84,6 @@ impl Window {
 	}
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Draft {
-	pub kind:  usize,
-	pub data:  String,
-	pub count: u16,
-	pub delay: u64,
-}
-pub(super) const FORMATS: [&str; 5] = ["hex", "txt", "cr", "lf", "crlf"];
-impl Draft {
-	pub fn bytes(&self) -> Option<Vec<u8>> {
-		let Self { kind, data, count, delay } = self;
-		if data.is_empty()
-			|| data.len() > 4090
-			|| data.chars().any(char::is_control)
-			|| !(1..=1000).contains(count)
-			|| !(50..=60000).contains(delay)
-		{
-			return None;
-		}
-		if *kind == 0 {
-			let mut bytes = Vec::new();
-			for part in data.split_ascii_whitespace() {
-				bytes.extend(hex::decode(part.as_bytes())?);
-			}
-			return (!bytes.is_empty()).then_some(bytes);
-		}
-		let mut bytes = data.as_bytes().to_vec();
-		bytes.extend_from_slice(match kind {
-			1 => b"",
-			2 => b"\r",
-			3 => b"\n",
-			4 => b"\r\n",
-			_ => return None,
-		});
-		Some(bytes)
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use serde_json::json;
@@ -139,15 +101,5 @@ mod tests {
 		assert!(window.gap);
 		assert_eq!(window.len(), 512);
 		assert!(window.render(false).starts_with("00000263  0A"));
-	}
-	#[test]
-	fn preview_counts_encoded_bytes_and_rejects_partial_groups() {
-		let mut draft = Draft { kind: 0, data: "1 2".into(), count: 1, delay: 200 };
-		assert!(draft.bytes().is_none());
-		draft.data = "00 ff".into();
-		assert_eq!(draft.bytes().unwrap(), [0, 255]);
-		draft.kind = 4;
-		draft.data = "中".into();
-		assert_eq!(draft.bytes().unwrap(), "中\r\n".as_bytes());
 	}
 }

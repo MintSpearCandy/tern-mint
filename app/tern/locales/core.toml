@@ -47123,9 +47123,24 @@ zh-Hans = "快捷项名称"
 zh-Hant = "快速項目名稱"
 
 [mint_debug.save]
-en = "Save in panel"
-zh-Hans = "在面板中保存"
-zh-Hant = "儲存於面板"
+en = "Save locally"
+zh-Hans = "保存到本机"
+zh-Hant = "儲存至本機"
+
+[mint_debug.storage_note]
+en = "Saved as plain text in this profile. Keep secrets out."
+zh-Hans = "当前配置内明文保存，请勿存入密码。"
+zh-Hant = "在目前設定檔中以明文儲存，請勿存入密碼。"
+
+[mint_debug.storage_error]
+en = "Shortcuts unavailable or changed. Reopen this panel."
+zh-Hans = "快捷项无法访问或已更改，请重新打开面板。"
+zh-Hant = "快速項目無法存取或已變更，請重新開啟面板。"
+
+[mint_debug.confirm_remove]
+en = "Confirm removal"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
 
 [mint_debug.remove]
 en = "Remove"

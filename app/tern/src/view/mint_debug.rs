@@ -4,42 +4,48 @@ mod model;
 
 use std::{cell::Cell, rc::Rc};
 
-use model::{Draft, FORMATS, Window};
+use model::Window;
 use serde_json::{Value, json};
 use stencil_i18n::tr;
 use stencil_kit::{Dialog, DialogHandle};
 use stencil_ui::{Document, EventKind, NodeId, ScrollBehavior, Tag};
 
 use super::{Tern, defer, mint_blocks, mint_channels};
-use crate::mint_channel::Client;
+use crate::{
+	mint_channel::Client,
+	mint_store::device_shortcuts::{self as shortcuts, Draft, Entry, FORMATS},
+};
 
 struct Inspector {
-	dialog:    DialogHandle,
-	client:    Option<Client>,
-	launch:    String,
-	ready:     bool,
-	window:    Window,
-	frozen:    Option<Window>,
-	as_text:   bool,
-	view:      [NodeId; 2],
-	pause:     NodeId,
-	viewport:  NodeId,
-	content:   NodeId,
-	stats:     NodeId,
-	clock:     NodeId,
-	formats:   Vec<NodeId>,
-	kind:      usize,
-	payload:   NodeId,
-	count:     NodeId,
-	delay:     NodeId,
-	name:      NodeId,
-	saved:     NodeId,
-	shortcuts: Vec<(String, Draft)>,
-	notice:    NodeId,
-	preview:   Option<Draft>,
-	action:    NodeId,
-	number:    u64,
-	sending:   bool,
+	dialog:       DialogHandle,
+	client:       Option<Client>,
+	launch:       String,
+	ready:        bool,
+	window:       Window,
+	frozen:       Option<Window>,
+	as_text:      bool,
+	view:         [NodeId; 2],
+	pause:        NodeId,
+	viewport:     NodeId,
+	content:      NodeId,
+	stats:        NodeId,
+	clock:        NodeId,
+	formats:      Vec<NodeId>,
+	kind:         usize,
+	payload:      NodeId,
+	count:        NodeId,
+	delay:        NodeId,
+	name:         NodeId,
+	saved:        NodeId,
+	shortcuts:    Vec<Entry>,
+	save_button:  NodeId,
+	storage_note: NodeId,
+	removing:     Option<usize>,
+	notice:       NodeId,
+	preview:      Option<Draft>,
+	action:       NodeId,
+	number:       u64,
+	sending:      bool,
 }
 
 fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
@@ -298,13 +304,73 @@ impl Inspector {
 		doc.set_text(self.notice, "TX 0 B");
 	}
 
+	fn storage(&mut self, doc: &mut Document, next: Option<Vec<Entry>>) {
+		let owner = self.saved;
+		let owner_for_body = self.dialog.body;
+		doc.set_attr(owner, "inert", true);
+		doc.set_attr(self.save_button, "disabled", true);
+		let previous = self.shortcuts.clone();
+		let added = next
+			.as_ref()
+			.is_some_and(|changes| changes.len() > previous.len());
+		let (tx, rx) = flume::bounded(1);
+		let wake = doc.receive(owner, rx, move |doc, result: Result<Vec<Entry>, String>| {
+			doc.with_node_state::<Self, _>(owner_for_body, |doc, p| {
+				if !p.dialog.is_open(doc) {
+					return;
+				}
+				doc.remove_attr(owner, "inert");
+				match result {
+					Ok(entries) => {
+						p.shortcuts = entries;
+						p.removing = None;
+						if added
+							&& p
+								.shortcuts
+								.last()
+								.is_some_and(|item| item.name == doc.input_value(p.name).trim())
+						{
+							doc.set_input_value(p.name, "");
+						}
+						p.list(doc);
+						doc.remove_attr(p.save_button, "disabled");
+					},
+					Err(_) => {
+						doc.set_text(p.storage_note, &tr!("mint_debug.storage_error"));
+						doc.set_attr(owner, "inert", true);
+					},
+				}
+			});
+		});
+		if stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+			let result = match next {
+				None => shortcuts::load(),
+				Some(entries) => shortcuts::replace(&previous, entries),
+			};
+			if tx.send(result).is_ok() {
+				wake.wake();
+			}
+		})
+		.is_err()
+		{
+			doc.set_text(self.storage_note, &tr!("mint_debug.storage_error"));
+		}
+	}
+
 	fn save(&mut self, doc: &mut Document) {
+		if doc.attr(self.save_button, "disabled").is_some() {
+			return;
+		}
 		let name = doc.input_value(self.name).trim().to_owned();
 		self.invalidate(doc);
 		if name.is_empty()
 			|| name.len() > 64
-			|| self.shortcuts.len() >= 8
-			|| self.shortcuts.iter().any(|(n, _)| *n == name)
+			|| name.chars().any(char::is_control)
+			|| self.shortcuts.len() >= shortcuts::MAX
+			|| self
+				.shortcuts
+				.iter()
+				.any(|item| item.name.eq_ignore_ascii_case(&name))
 		{
 			doc.set_text(self.notice, &tr!("mint_debug.name_error"));
 			return;
@@ -313,36 +379,43 @@ impl Inspector {
 			doc.set_text(self.notice, &tr!("mint_debug.invalid"));
 			return;
 		};
-		self.shortcuts.push((name, draft));
-		doc.set_input_value(self.name, "");
-		self.list(doc);
+		let mut next = self.shortcuts.clone();
+		next.push(Entry { name, draft });
+		self.storage(doc, Some(next));
 	}
 
 	fn list(&self, doc: &mut Document) {
 		for child in doc.children(self.saved).to_vec() {
 			doc.remove(child);
 		}
-		for (i, (name, _)) in self.shortcuts.iter().enumerate() {
+		for (i, entry) in self.shortcuts.iter().enumerate() {
 			let row = part(doc, self.saved, "md-row");
-			button(doc, row, self.dialog.body, "md-load", name, move |doc, p| {
-				let (_, draft) = &p.shortcuts[i];
+			button(doc, row, self.dialog.body, "md-load", &entry.name, move |doc, p| {
+				let draft = &p.shortcuts[i].draft;
 				p.kind = draft.kind;
 				doc.set_input_value(p.payload, &draft.data);
 				doc.set_input_value(p.count, &draft.count.to_string());
-				doc.set_input_value(p.delay, &draft.delay.max(50).to_string());
+				doc.set_input_value(p.delay, &draft.delay.to_string());
 				p.invalidate(doc);
-			});
-			button(
-				doc,
-				row,
-				self.dialog.body,
-				"md-remove",
-				&tr!("mint_debug.remove"),
-				move |doc, p| {
-					p.shortcuts.remove(i);
+				if p.removing.take().is_some() {
 					p.list(doc);
-				},
-			);
+				}
+			});
+			let remove = if self.removing == Some(i) {
+				tr!("mint_debug.confirm_remove")
+			} else {
+				tr!("mint_debug.remove")
+			};
+			button(doc, row, self.dialog.body, "md-remove", &remove, move |doc, p| {
+				if p.removing == Some(i) {
+					let mut next = p.shortcuts.clone();
+					next.remove(i);
+					p.storage(doc, Some(next));
+				} else {
+					p.removing = Some(i);
+					p.list(doc);
+				}
+			});
 		}
 	}
 }
@@ -433,7 +506,9 @@ pub(super) fn open(app: &mut Tern, id: &str) {
 		let notice = text(doc, body, "md-notice", "");
 		let bar = part(doc, body, "md-row");
 		let name = input(doc, bar, "md-name", &tr!("mint_debug.name"), "");
-		button(doc, bar, body, "md-save", &tr!("mint_debug.save"), |doc, p| p.save(doc));
+		let save_button =
+			button(doc, bar, body, "md-save", &tr!("mint_debug.save"), |doc, p| p.save(doc));
+		let storage_note = text(doc, body, "md-meta", &tr!("mint_debug.storage_note"));
 		let saved = part(doc, body, "md-shortcuts");
 		for field in [payload, count, delay] {
 			doc.on_event(field, EventKind::Input, move |doc, _| {
@@ -465,6 +540,9 @@ pub(super) fn open(app: &mut Tern, id: &str) {
 			name,
 			saved,
 			shortcuts: Vec::new(),
+			save_button,
+			storage_note,
+			removing: None,
 			notice,
 			preview: None,
 			action,
@@ -473,6 +551,7 @@ pub(super) fn open(app: &mut Tern, id: &str) {
 		};
 		state.invalidate(doc);
 		state.draw(doc);
+		state.storage(doc, None);
 		doc.set_state(body, state);
 	});
 }

@@ -81,8 +81,10 @@ desktop subscribes only while its inspector is open.
 
 The inspector shows the last 512 received bytes with the latest batch's
 UTC timestamp and gap. It accepts HEX or UTF-8 payloads and optional
-line endings. Choose Preview before Send. Shortcuts live only in the open
-inspector. Closing it cancels pending sends. While the inspector is sending,
+line endings. Choose Preview before Send. Save locally stores a named draft
+as plain text in this Mint profile. Keep secrets out. Choosing a saved item
+only fills the editor. It never sends automatically, including on reconnect.
+Closing the inspector cancels pending sends. While the inspector is sending,
 ordinary terminal input is rejected and Ctrl+] remains available. Exit
 the local command prompt before starting an inspector send.
 

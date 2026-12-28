@@ -1,6 +1,8 @@
 //! Windows Mint profile connections. SSH launch catalogs contain only the
 //! selected host and its pin. Passwords are entered in the client terminal.
 
+pub(crate) mod device_shortcuts;
+
 use std::{
 	env,
 	fs::{self, File, OpenOptions},

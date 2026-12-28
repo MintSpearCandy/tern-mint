@@ -156,4 +156,18 @@
 			font-size: 11px;
 		}
 	}
+	@container device (max-width: 320px) {
+		.md-stream {
+			padding-inline: 6px;
+			font-size: 10.5px;
+		}
+		.md-count, .md-delay {
+			flex-basis: 48px;
+			width: 48px;
+			padding-inline: 4px;
+		}
+		.md-row .md-action {
+			min-width: 56px;
+		}
+	}
 }
