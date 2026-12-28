@@ -12,8 +12,7 @@ fn unsupported() -> String {
 	tr!("mint_sync.unsupported").into_owned()
 }
 
-fn allowed(name: &str) -> bool {
-	let lower = name.to_ascii_lowercase();
+pub(super) fn portable(name: &str) -> bool {
 	plain(name)
 		&& name.len() <= 128
 		&& !name.starts_with(['.', ' '])
@@ -21,6 +20,11 @@ fn allowed(name: &str) -> bool {
 		&& name.chars().all(|c| {
 			c.is_ascii_alphanumeric() || " ._+-".contains(c) || matches!(c, '\u{4e00}'..='\u{9fff}')
 		})
+}
+
+fn allowed(name: &str) -> bool {
+	let lower = name.to_ascii_lowercase();
+	portable(name)
 		&& !lower.starts_with("id_")
 		&& lower != PACKAGES
 		&& ![

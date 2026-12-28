@@ -12,6 +12,11 @@ try {
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 using System.Threading;
 using System.Runtime.InteropServices;
 
@@ -78,6 +83,225 @@ public sealed class MintLogPump {
     }
 }
 
+// One private, local operation per connection. Never forward a prefix until
+// the whole frame, its sequence and the caller's process have been checked.
+// No payload, command or persistent write permission goes into the profile.
+public sealed class MintManualInput {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Security { public int Size; public IntPtr Descriptor; public int Inherit; }
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern SafeFileHandle CreateNamedPipe(string name, uint mode, uint flags,
+        int instances, int outbound, int inbound, int timeout, ref Security security);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool ConnectNamedPipe(SafeFileHandle pipe, IntPtr overlapped);
+    [DllImport("kernel32.dll")]
+    static extern bool DisconnectNamedPipe(SafeFileHandle pipe);
+    [DllImport("kernel32.dll")]
+    static extern bool PeekNamedPipe(SafeFileHandle pipe, IntPtr data, int size, IntPtr read,
+        out int available, IntPtr left);
+    [DllImport("kernel32.dll")]
+    static extern bool GetNamedPipeClientProcessId(SafeFileHandle pipe, out int pid);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool SetNamedPipeHandleState(SafeFileHandle pipe, ref int mode, IntPtr a, IntPtr b);
+    [DllImport("kernel32.dll")]
+    static extern bool WriteFile(SafeFileHandle pipe, byte[] bytes, int size, out int n, IntPtr o);
+    [DllImport("kernel32.dll")]
+    static extern bool ReadFile(SafeFileHandle pipe, byte[] bytes, int size, out int n, IntPtr o);
+    [DllImport("kernel32.dll")]
+    static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+    [DllImport("advapi32.dll")]
+    static extern bool OpenProcessToken(IntPtr process, int access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError=true)]
+    static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int cap, out int size);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    static extern bool MoveFileEx(string source, string target, int flags);
+
+    readonly string run, dir, image, sid, rights;
+    readonly Process worker;
+    readonly IntPtr process;
+    readonly int child;
+    readonly long created;
+    readonly FileStream input;
+    readonly SafeFileHandle server;
+    long sequence;
+    bool closed;
+
+    static string Rights(IntPtr token) {
+        const int TokenElevation = 20, TokenIntegrityLevel = 25;
+        IntPtr value = Marshal.AllocHGlobal(512);
+        try {
+            int size;
+            if (!GetTokenInformation(token, TokenElevation, value, 4, out size)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            int elevated = Marshal.ReadInt32(value);
+            if (!GetTokenInformation(token, TokenIntegrityLevel, value, 512, out size)) throw new IOException("integrity");
+            return elevated + ":" + new SecurityIdentifier(Marshal.ReadIntPtr(value)).Value;
+        } finally { Marshal.FreeHGlobal(value); }
+    }
+
+    public MintManualInput(Process service, string directory, string id, string client) {
+        run = id;
+        dir = directory;
+        image = client;
+        worker = Process.GetCurrentProcess();
+        child = service.Id;
+        process = service.Handle;
+        created = service.StartTime.ToUniversalTime().Ticks;
+        input = (FileStream)service.StandardInput.BaseStream;
+        // The child still has a blocking reader. Only the worker's private
+        // writer becomes nonblocking, so stopping never waits on a full pipe.
+        int nowait = 1;
+        if (!SetNamedPipeHandleState(input.SafeFileHandle, ref nowait, IntPtr.Zero, IntPtr.Zero))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        using (WindowsIdentity me = WindowsIdentity.GetCurrent()) {
+            sid = me.User.Value;
+            rights = Rights(me.Token);
+        }
+        var acl = new RawSecurityDescriptor("D:P(A;;GA;;;" + sid + ")");
+        byte[] data = new byte[acl.BinaryLength];
+        acl.GetBinaryForm(data, 0);
+        var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try {
+            Security s = new Security { Size=Marshal.SizeOf(typeof(Security)), Descriptor=pin.AddrOfPinnedObject() };
+            // DUPLEX | FIRST_PIPE_INSTANCE, REJECT_REMOTE_CLIENTS, one instance.
+            server = CreateNamedPipe(@"\\.\pipe\tern-mint-stdin-" + run,
+                0x80003, 8, 1, 512, 66048, 0, ref s);
+            if (server.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        } finally { pin.Free(); }
+        Publish("ready", 0);
+        var listener = new Thread(new ThreadStart(Listen));
+        listener.IsBackground = true;
+        listener.Start();
+    }
+
+    void Publish(string state, int count) {
+        string target = Path.Combine(dir, "input-state");
+        string temp = target + ".tmp";
+        byte[] bytes = Encoding.ASCII.GetBytes(state + " " + sequence + " " + count);
+        using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+            file.Write(bytes, 0, bytes.Length);
+        if (!MoveFileEx(temp, target, 1)) throw new IOException("publish");
+    }
+
+    bool Trusted(Process peer) {
+        IntPtr token;
+        if (peer.SessionId != worker.SessionId ||
+            !String.Equals(peer.MainModule.FileName, image, StringComparison.OrdinalIgnoreCase) ||
+            !OpenProcessToken(peer.Handle, 8, out token)) return false;
+        try {
+            using (var who = new WindowsIdentity(token))
+                return who.User.Value == sid && Rights(token) == rights;
+        } finally { CloseHandle(token); }
+    }
+
+    int Available() {
+        int n;
+        return PeekNamedPipe(server, IntPtr.Zero, 0, IntPtr.Zero, out n, IntPtr.Zero) ? n : -1;
+    }
+
+    byte[] Receive(int size, Stopwatch timer) {
+        byte[] data = new byte[size];
+        while (Available() < size) {
+            if (timer.ElapsedMilliseconds > 1500 || Available() < 0) throw new IOException();
+            Thread.Sleep(5);
+        }
+        int n;
+        if (!ReadFile(server, data, size, out n, IntPtr.Zero) || n != size) throw new IOException();
+        return data;
+    }
+
+    void Reply(byte code, int count) {
+        byte[] bytes = new byte[5];
+        bytes[0] = code;
+        BitConverter.GetBytes(count).CopyTo(bytes, 1);
+        int n;
+        if (!WriteFile(server, bytes, bytes.Length, out n, IntPtr.Zero)) return;
+        Stopwatch timer = Stopwatch.StartNew();
+        // DisconnectNamedPipe discards unread data. Wait for the client's
+        // close, bounded even if it disappears without reading the receipt.
+        while (Available() >= 0 && timer.ElapsedMilliseconds < 1000) Thread.Sleep(5);
+    }
+
+    bool Live(Process peer) {
+        return WaitForSingleObject(process, 0) == 258 && !peer.HasExited &&
+            Available() == 0 && !File.Exists(Path.Combine(dir, "stop")) &&
+            File.Exists(Path.Combine(dir, "accepted"));
+    }
+
+    void Exchange(Process peer) {
+        if (!Trusted(peer)) return;
+        Stopwatch timer = Stopwatch.StartNew();
+        // TSI1 + run[32] + three (pid, UTC ticks) pairs + sequence + length.
+        byte[] h = Receive(84, timer);
+        int length = BitConverter.ToInt32(h, 80);
+        if (Encoding.ASCII.GetString(h, 0, 36) != "TSI1" + run ||
+            BitConverter.ToInt32(h, 36) != worker.Id ||
+            BitConverter.ToInt64(h, 40) != worker.StartTime.ToUniversalTime().Ticks ||
+            BitConverter.ToInt32(h, 48) != child || BitConverter.ToInt64(h, 52) != created ||
+            BitConverter.ToInt32(h, 60) != peer.Id ||
+            BitConverter.ToInt64(h, 64) != peer.StartTime.ToUniversalTime().Ticks ||
+            BitConverter.ToInt64(h, 72) != sequence ||
+            (length != -1 && (length <= 0 || length > 65536))) {
+            Reply(1, 0);
+            return;
+        }
+        byte[] bytes = length == -1 ? null : Receive(length, timer);
+        if (!Live(peer)) return;
+        sequence++;
+        int count = 0;
+        try {
+            Publish("busy", 0);
+            if (length == -1) {
+                if (!Live(peer)) throw new IOException();
+                input.Close();
+                closed = true;
+                Publish("eof", 0);
+                Reply(0, 0);
+                return;
+            }
+            byte[] chunk = new byte[4096];
+            timer.Restart();
+            while (count < length && Live(peer) && timer.ElapsedMilliseconds < 1500) {
+                int size = Math.Min(length - count, chunk.Length);
+                Buffer.BlockCopy(bytes, count, chunk, 0, size);
+                int n;
+                if (!WriteFile(input.SafeFileHandle, chunk, size, out n, IntPtr.Zero)) throw new IOException();
+                if (n == 0) Thread.Sleep(10);
+                count += n;
+            }
+            bool done = count == length;
+            Publish(done ? "ready" : "partial", count);
+            Reply((byte)(done ? 0 : 2), count);
+        } catch (Exception) {
+            closed = true;
+            try { Publish("failed", count); } catch (Exception) {}
+            Reply(3, count);
+        } finally {
+            if (bytes != null) Array.Clear(bytes, 0, bytes.Length);
+        }
+    }
+
+    void Listen() {
+        try {
+            while (!closed) {
+                if (!ConnectNamedPipe(server, IntPtr.Zero) && Marshal.GetLastWin32Error() != 535) {
+                    DisconnectNamedPipe(server);
+                    Thread.Sleep(25);
+                    continue;
+                }
+                try {
+                    int pid;
+                    if (GetNamedPipeClientProcessId(server, out pid))
+                        using (Process peer = Process.GetProcessById(pid)) Exchange(peer);
+                } catch (Exception) {
+                    // Invalid, incomplete or disconnected callers cannot stop the service.
+                } finally { DisconnectNamedPipe(server); }
+            }
+        } finally { server.Dispose(); }
+    }
+}
+
 public static class MintServiceJob {
     [StructLayout(LayoutKind.Sequential)]
     struct Limits {
@@ -136,7 +360,7 @@ public static class MintServiceJob {
     }
     $launch.Arguments = $quoted -join ' '
     $child = [Diagnostics.Process]::Start($launch)
-    $child.StandardInput.Close()
+    if (!$request.InputClient) { $child.StandardInput.Close() }
     $prefix = Join-Path $RunDirectory "service-$($request.Log)"
     $outPump = [MintLogPump]::new($child.StandardOutput.BaseStream, "$prefix.out.log")
     $errPump = [MintLogPump]::new($child.StandardError.BaseStream, "$prefix.err.log")
@@ -148,6 +372,10 @@ public static class MintServiceJob {
         WorkerTime = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks
         ProcessId = $child.Id
         ProcessTime = $child.StartTime.ToUniversalTime().Ticks
+    }
+    if ($request.InputClient) {
+        $manual = [MintManualInput]::new($child, $RunDirectory, $request.Run, $request.InputClient)
+        $state.Manual = $true
     }
     $pending = Join-Path $RunDirectory 'started.tmp'
     [IO.File]::WriteAllText($pending, ($state | ConvertTo-Json))

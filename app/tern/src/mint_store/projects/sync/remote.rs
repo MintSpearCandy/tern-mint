@@ -1,0 +1,222 @@
+//! Review a single Linux build against saved SSH endpoints. Only the
+//! terminal helper connects. No executable command is stored in a session.
+use super::*;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Target {
+	pub(crate) endpoint: Connection,
+	pub(crate) jump:     Option<Connection>,
+}
+
+impl Target {
+	fn capture(rows: &[Connection], endpoint: &Connection) -> Option<Self> {
+		if endpoint.kind != Kind::Ssh || endpoint.fingerprint.is_empty() {
+			return None;
+		}
+		let jump = if endpoint.route == "jump" {
+			Some(
+				rows
+					.iter()
+					.find(|j| j.id == endpoint.jump && j.can_be_jump())?
+					.clone(),
+			)
+		} else {
+			None
+		};
+		Some(Self { endpoint: endpoint.clone(), jump })
+	}
+
+	pub(crate) fn available() -> Result<Vec<Self>, String> {
+		let rows = crate::mint_store::load()?;
+		let mut hosts = rows
+			.iter()
+			.filter_map(|e| Self::capture(&rows, e))
+			.collect::<Vec<_>>();
+		hosts
+			.sort_by_cached_key(|e| (e.endpoint.group.to_lowercase(), e.endpoint.name.to_lowercase()));
+		Ok(hosts)
+	}
+
+	fn resolve(&self, store: &Store) -> Result<serde_json::Value, String> {
+		let e = &self.endpoint;
+		store.ensure_current(e)?;
+		require(Self::capture(&store.rows, e).as_ref() == Some(self), &stale())?;
+		// Use the same saved transport as SFTP, without shell actions.
+		store.launch_host(e, true)
+	}
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct Options {
+	pub(crate) base:      String,
+	pub(crate) argv:      Vec<String>,
+	pub(crate) artifacts: Vec<String>,
+}
+
+// Reject invisible direction/format controls before a literal argument
+// appears on the confirmation screen. The helper repeats these checks.
+fn visible(s: &str) -> bool {
+	!s.chars().any(|c|c.is_control() || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+
+fn clean_path(path: &str, absolute: bool) -> bool {
+	let relative = if absolute {
+		let Some(path) = path.strip_prefix('/') else {
+			return false;
+		};
+		path
+	} else {
+		path
+	};
+	visible(relative)
+		&& path.trim() == path
+		&& !relative.contains(['\\', ':'])
+		&& relative.split('/').all(|part| {
+			part.len() <= 255 && !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git")
+		})
+		&& (absolute
+			|| (relative.split('/').count() <= 16 && relative.split('/').all(scan::portable)))
+}
+
+impl Options {
+	fn validate(&self) -> Result<(), String> {
+		require(
+			self.base.len() <= 1024 && clean_path(&self.base, true),
+			&tr!("mint_build.bad_base"),
+		)?;
+		require(
+			(1..=64).contains(&self.argv.len())
+				&& !self.argv[0].trim().is_empty()
+				&& self.argv[0] == self.argv[0].trim()
+				&& self.argv.iter().all(|a| a.len() <= 4096 && visible(a)),
+			&tr!("mint_build.bad_args"),
+		)?;
+		let mut seen = BTreeSet::new();
+		require(
+			self.artifacts.len() <= 16
+				&& self.artifacts.iter().all(|p| {
+					p.len() <= 512 && clean_path(p, false) && seen.insert(p.to_ascii_lowercase())
+				}),
+			&tr!("mint_build.bad_files"),
+		)
+	}
+}
+
+// Keep the exact bytes behind the confirmation instead of reconstructing
+// inputs from UI controls after the user has reviewed them.
+#[derive(Clone)]
+pub(crate) struct Review {
+	pub(crate) target:   Target,
+	pub(crate) options:  Options,
+	pub(crate) run_id:   String,
+	pub(crate) manifest: String,
+	plan:                Vec<u8>,
+	package:             Package,
+}
+
+impl Review {
+	pub(crate) fn new(package: &Package, target: &Target, options: Options) -> Result<Self, String> {
+		options.validate()?;
+		let p = &package.preview;
+		require(
+			(1..=32).contains(&p.repos.len())
+				&& p.repos.iter().all(|r| r.head.is_some())
+				&& package.manifest.len() <= LIMIT,
+			&tr!("mint_build.bad_repos"),
+		)?;
+		let run_id = format!("{:032x}", crate::random().ok_or_else(err)?);
+		let manifest = digest(&package.manifest);
+		let plan = serde_json::to_vec(&serde_json::json!({
+			"format":"mint-remote-build-v1", "run_id":run_id, "manifest_sha256":manifest,
+			"base":options.base,"argv":options.argv,"artifacts":options.artifacts,
+		}))
+		.map_err(|_| err())?;
+		require(plan.len() <= 64 * 1024, &tr!("mint_build.bad_args"))?;
+		Ok(Self { target: target.clone(), options, run_id, manifest, plan, package: package.clone() })
+	}
+
+	/// Blocking worker. Check the endpoint both sides of a potentially long
+	/// local export and use the regular fingerprint-bound catalog location
+	/// for Windows Credential Manager. The helper checks both SHA-256 digests.
+	pub(crate) fn prepare(self, book: &Book, session: &Identity) -> Result<Vec<String>, String> {
+		let exe = client(&env::current_exe().map_err(|_| io())?)?;
+		let host = self.target.resolve(&Store::open(profile()?)?)?;
+		self.package.save(book, session)?;
+		let p = &self.package.preview;
+		let path = p.destination.join("build.json");
+		require(
+			bytes(&p.destination.join("manifest.json"), LIMIT)? == self.package.manifest,
+			&stale(),
+		)?;
+		put(&path, &self.plan)?;
+		book.verify()?;
+		book.verify_root(&p.project)?;
+		let store = Store::open(profile()?)?;
+		require(self.target.resolve(&store)? == host, &stale())?;
+		let e = &self.target.endpoint;
+		let mut args = store.catalog(e, exe, host, "build-checkout")?;
+		let program = args.remove(0);
+		args.push(
+			dunce::simplified(&path)
+				.to_str()
+				.ok_or_else(err)?
+				.to_owned(),
+		);
+		args.push(digest(&self.plan));
+		Launch::prepare(&p.project.root, &Task { name: "build".into(), program, args })?.encode()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn remote_build_paths_and_arguments_are_not_shell_words() {
+		let mut options = Options {
+			base:      "/srv/board ref".into(),
+			argv:      vec!["ninja".into(), "-C".into(), "out dir".into(), "$name;true".into()],
+			artifacts: vec!["out dir/板.bin".into()],
+		};
+		assert!(options.validate().is_ok());
+		for part in [
+			"",
+			"/",
+			"//x",
+			"x",
+			"/x//b",
+			"/x/../y",
+			"/x/./y",
+			"/x/.Git/a",
+			"/x\\y",
+			"/line\n",
+			"/a:b",
+		] {
+			options.base = part.into();
+			assert!(options.validate().is_err(), "{part}");
+		}
+		options.base = "/opt/ref".into();
+		for part in ["", "/abs", "../y", "x//b", "./y", ".Git/a", "x\\y", "x\u{202e}y"] {
+			options.artifacts = vec![part.into()];
+			assert!(options.validate().is_err(), "{part}");
+		}
+		options.artifacts = vec!["out".into(), "OUT".into()];
+		assert!(options.validate().is_err());
+		options.artifacts.clear();
+		for argv in [vec![], vec!["".into()], vec!["a".into(), "x\ny".into()], vec!["a".into(); 65]] {
+			options.argv = argv;
+			assert!(options.validate().is_err());
+		}
+	}
+	#[test]
+	fn remote_build_excludes_non_ssh_and_missing_pins() {
+		let mut e = Connection { kind: Kind::Ssh, ..Connection::default() };
+		assert!(Target::capture(&[], &e).is_none());
+		e.fingerprint = "present".into();
+		assert!(Target::capture(&[], &e).is_some());
+		e.route = "jump".into();
+		assert!(Target::capture(&[], &e).is_none());
+		e.route.clear();
+		e.kind = Kind::Sftp;
+		assert!(Target::capture(&[], &e).is_none());
+	}
+}

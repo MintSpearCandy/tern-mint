@@ -1,0 +1,92 @@
+/* Fixed inspector, with the live source left visible behind it. */
+@scope (.tn-mint-filter) {
+	:scope {
+		position: fixed;
+		padding: 12px;
+		align-items: center;
+		justify-content: flex-end;
+		background: transparent;
+		backdrop-filter: none;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 520px;
+		height: 640px;
+		max-height: 100%;
+	}
+	.mdl-head {
+		flex: none;
+		padding: 14px 16px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.mdl-foot { display: none; }
+	.mdl-body {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		gap: 10px;
+		padding: 12px 16px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.mf-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		flex: none;
+		min-width: 0;
+		gap: 6px;
+	}
+	.mf-row .btn { flex: none; }
+	.mf-confirm {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 10px;
+		background: var(--fill-2);
+		border-radius: var(--r-ctl);
+		font-size: 13px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.mf-row .mf-hidden, .mdl-body .mf-hidden { display: none; }
+	.mf-stats, .mf-status {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font-variant-numeric: tabular-nums;
+		font-size: 12px;
+		flex: none;
+		color: var(--t2);
+	}
+	.mf-view {
+		flex: 1 1 160px;
+		min-height: 80px;
+		color: var(--t1);
+		background: var(--bg-1);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font-size: 12px;
+		font-family: var(--mono);
+		line-height: 1.5;
+		padding: 10px 16px;
+		margin-inline: -16px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.mdl-body .mf-query {
+		flex: none;
+		min-width: 0;
+		width: 100%;
+		min-height: 32px;
+		padding: 4px 8px;
+		background: var(--bg-1);
+		color: var(--t1);
+		border: 1px solid var(--l2);
+		border-radius: var(--r-ctl);
+		font-size: 13px;
+	}
+	.mdl-body .mf-query:focus { border-color: var(--accent); }
+}

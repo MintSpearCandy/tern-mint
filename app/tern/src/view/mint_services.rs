@@ -1,5 +1,6 @@
 //! Native service block. The view owns neither the worker nor its job.
 mod editor;
+mod input;
 use std::{
 	cell::{Cell, RefCell},
 	path::PathBuf,
@@ -103,7 +104,7 @@ fn field(doc: &mut Document, parent: NodeId, class: &str, label: &str, value: &s
 	let input = node(
 		doc,
 		parent,
-		if class == "ms-args" {
+		if matches!(class, "ms-args" | "ms-input-text") {
 			Tag::Textarea
 		} else {
 			Tag::Input
@@ -231,6 +232,7 @@ impl Panel {
 	}
 
 	fn message(&self, doc: &mut Document, msg: &str) {
+		doc.remove_class(self.notice, "ms-confirmed");
 		doc.toggle_class(self.notice, "ms-hidden", msg.is_empty());
 		doc.set_text(self.notice, msg);
 	}
@@ -386,7 +388,11 @@ impl Panel {
 		let empty = text(doc, logs, "ms-empty", &tr!("mint_services.no_output"));
 		doc.add_class(out, "ms-hidden");
 		doc.add_class(err, "ms-hidden");
+		let dock = part(doc, page, "ms-dock");
+		doc.add_class(dock, "ms-hidden");
 		let session = Rc::new(Watch {
+			dock,
+			sending: Cell::new(false),
 			panel: self.clone(),
 			page,
 			item,
@@ -462,7 +468,12 @@ impl Panel {
 				description(&item.spec)
 			));
 		}
-		if action != Action::Start {
+		if action == Action::StartManual {
+			detail.push_str(&format!("\n{}", tr!("mint_services.input_start_hint")));
+		} else if action != Action::Stop {
+			detail.push_str(&format!("\n{}", tr!("mint_services.input_readonly")));
+		}
+		if matches!(action, Action::Restart | Action::Stop) {
 			detail.push_str(&format!(
 				"\nPID {} · {}",
 				snap.pid.unwrap_or_default(),
@@ -539,6 +550,7 @@ fn ask(app: &mut Tern, label: &str, detail: &str, then: impl FnOnce(&mut Tern) +
 fn action_name(a: Action) -> String {
 	match a {
 		Action::Start => tr!("mint_services.start"),
+		Action::StartManual => tr!("mint_services.input_start"),
 		Action::Stop => tr!("mint_services.stop"),
 		Action::Restart => tr!("mint_services.restart"),
 	}
@@ -578,6 +590,8 @@ enum Channel {
 }
 
 struct Watch {
+	dock:      NodeId,
+	sending:   Cell<bool>,
 	panel:     Rc<Panel>,
 	item:      Entry,
 	page:      NodeId,
@@ -658,6 +672,7 @@ impl Watch {
 				Ok(snap) => self.update(&mut app.ui, snap),
 				Err(e) => {
 					clear(&mut app.ui, self.actions);
+					self.close_input(&mut app.ui);
 					app.ui.toggle_class(self.status, "ms-running", false);
 					app.ui.toggle_class(self.status, "ms-error", true);
 					app.ui.set_text(self.status, &e);
@@ -708,6 +723,20 @@ impl Watch {
 			.is_some_and(|active| active != &self.item.spec)
 		{
 			status.push_str(&format!(" · {}", tr!("mint_services.changed")));
+		} else if let Some(input) = &snap.input {
+			status.push_str(" · ");
+			status.push_str(&input::caption(input));
+		}
+		let changed = self
+			.last
+			.borrow()
+			.as_ref()
+			.is_some_and(|old| old.input != snap.input);
+		if changed {
+			if !doc.children(self.dock).is_empty() {
+				self.panel.message(doc, &tr!("mint_services.input_changed"));
+			}
+			self.close_input(doc);
 		}
 		doc.set_text(self.status, &status);
 		doc.toggle_class(self.status, "ms-running", running);
@@ -716,25 +745,29 @@ impl Watch {
 			"ms-error",
 			matches!(snap.state, State::Failed | State::Stale | State::Interrupted)
 				|| matches!(snap.state, State::Exited(code) if code!=0)
-				|| snap.incomplete,
+				|| snap.incomplete
+				|| snap.input.as_ref().is_some_and(|i| {
+					matches!(i.state, services::InputState::Partial | services::InputState::Failed)
+				}),
 		);
 		if self
 			.last
 			.borrow()
 			.as_ref()
-			.is_none_or(|old| old.state != snap.state || old.pid != snap.pid)
+			.is_none_or(|old| old.state != snap.state || old.pid != snap.pid || changed)
 		{
 			clear(doc, self.actions);
 			if snap.state != State::Stale {
 				let actions = if running {
 					&[Action::Stop, Action::Restart][..]
 				} else {
-					&[Action::Start][..]
+					&[Action::Start, Action::StartManual][..]
 				};
 				for &action in actions {
 					let watch = self.clone();
 					let class = match action {
 						Action::Start => "ms-start",
+						Action::StartManual => "ms-start-manual",
 						Action::Stop => "ms-stop",
 						Action::Restart => "ms-restart",
 					};
@@ -747,6 +780,20 @@ impl Watch {
 						doc.add_class(b, "accent");
 					}
 				}
+			}
+			if snap.active.as_ref() == Some(&self.item.spec)
+				&& let Some(input) = snap.input.as_ref().filter(|i| i.writable())
+			{
+				let watch = self.clone();
+				let ticket = input.clone();
+				button(
+					doc,
+					self.actions,
+					"ms-open-input",
+					&tr!("mint_services.input_open"),
+					None,
+					move |app| watch.open_input(app, &ticket),
+				);
 			}
 			text(doc, self.actions, "ms-caption", &tr!("mint_services.tail"));
 		}

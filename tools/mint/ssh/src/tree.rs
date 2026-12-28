@@ -80,7 +80,7 @@ pub(super) fn plain(path: &Path, directory: bool) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn open_file(path: &Path, root: &Path) -> Result<File> {
+pub(super) fn open_file(path: &Path, root: &Path) -> Result<File> {
 	use std::{
 		ffi::OsString,
 		os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
@@ -119,7 +119,7 @@ fn open_file(path: &Path, root: &Path) -> Result<File> {
 }
 
 #[cfg(unix)]
-fn open_file(path: &Path, root: &Path) -> Result<File> {
+pub(super) fn open_file(path: &Path, root: &Path) -> Result<File> {
 	use std::os::unix::fs::MetadataExt;
 	let file = OpenOptions::new().read(true).open(path)?;
 	require(
@@ -129,7 +129,7 @@ fn open_file(path: &Path, root: &Path) -> Result<File> {
 	Ok(file)
 }
 
-fn bounded(file: File, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn bounded(file: File, limit: u64) -> Result<Vec<u8>> {
 	let mut data = Vec::new();
 	file.take(limit + 1).read_to_end(&mut data)?;
 	require(data.len() as u64 <= limit, "Plan or files exceed size limits")?;
@@ -164,16 +164,7 @@ fn snapshot(root: &Path, relative: &str, remaining: u64) -> Result<Vec<u8>> {
 	Ok(data)
 }
 
-pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option<Batch>> {
-	let expected = match args {
-		[] => None,
-		[flag, digest] if flag == "--apply" => Some(digest),
-		_ => return Err(Error::Message(super::USAGE)),
-	};
-	let bytes = bounded(File::open(path)?, 65536)?;
-	let Plan { root, directory, files, task } =
-		serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
-			.map_err(|_| Error::Message("Invalid put-tree plan"))?;
+pub(super) fn local_root(root: &Path) -> Result<PathBuf> {
 	require(
 		root.is_absolute() && !root.components().any(|c| matches!(c, Component::ParentDir)),
 		"Provide an absolute checkout root",
@@ -207,6 +198,20 @@ pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option
 			)?;
 		}
 	}
+	Ok(root)
+}
+
+pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option<Batch>> {
+	let expected = match args {
+		[] => None,
+		[flag, digest] if flag == "--apply" => Some(digest),
+		_ => return Err(Error::Message(super::USAGE)),
+	};
+	let bytes = bounded(File::open(path)?, 65536)?;
+	let Plan { root, directory, files, task } =
+		serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))
+			.map_err(|_| Error::Message("Invalid put-tree plan"))?;
+	let root = local_root(&root)?;
 	require(
 		safe_name(&directory)
 			&& directory.len() <= 64

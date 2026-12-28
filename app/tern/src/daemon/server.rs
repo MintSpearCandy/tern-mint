@@ -4365,7 +4365,11 @@ impl Daemon {
 		env.extend_from_slice(extra_env);
 		self.filter_spawn(&mut program, &mut args, &mut cwd, &mut env);
 		#[cfg(windows)]
-		let sync_id = broadcast::prepare(&program, &args, &mut env);
+		let sync_id = if project_task && broadcast::pipe::helper(&program) {
+			Some(broadcast::Link::ManualOnly)
+		} else {
+			broadcast::prepare(&program, &args, &mut env).map(broadcast::Link::Channel)
+		};
 		#[cfg(windows)]
 		if project_task {
 			let plan = crate::mint_store::projects::Launch::unpack(&cwd, &spawn.args)?;

@@ -14,10 +14,47 @@ displayed text while the worker keeps writing and the status keeps updating.
 **Resume** shows the latest tail. During a long pause older output can
 rotate away.
 
-Use an ordinary terminal for interactive programs. The service worker closes
-stdin on launch. It drains stdout and stderr independently, including partial
-lines as soon as the program flushes them. Programs may buffer their own
-output when connected to pipes.
+The worker drains stdout and stderr independently, including partial lines
+as soon as the program flushes them. Programs may buffer their own output
+when connected to pipes.
+
+## Manual standard input
+
+**Start** and **Restart** close the new process's stdin immediately. For a
+program that accepts commands over a pipe, choose **Start with stdin** and
+review the launch. This enables manual input for this instance alone. A
+definition, import or restored pane cannot opt in. Use an ordinary terminal
+for applications that need a console, raw keyboard events or a PTY.
+
+1. Select the running service and choose **Write stdin**. Check the program,
+   PID and run ID. A new observer has no pending input. Closing the view
+   discards its draft and keeps the service and its input pipe open.
+2. Select **UTF-8** for the exact text or **+ LF** / **+ CRLF** to append
+   one line ending. Enter edits the draft. In **HEX**, supply pairs of
+   digits such as `00 7F FF 0A`, with optional whitespace between bytes.
+   Invalid or oversized drafts are rejected as a whole.
+3. Choose **Preview**, inspect the byte count and pages of hex, then
+   **Send once**. The limit is 65,536 bytes. The hex view is authoritative
+   when a UTF-8 character spans two pages. A competing write, a changed
+   definition or a new process invalidates an earlier review.
+4. Choose **Close stdin (EOF)** and confirm to discard the draft and
+   permanently close this run's input. The program can read buffered bytes
+   first and may exit. To reopen stdin, stop the process if necessary and
+   start a fresh instance with input enabled.
+
+The worker writes one confirmed operation at a time in chunks of at most
+4096 bytes. Counts describe bytes accepted by the pipe. Only the service
+can say whether it processed them. After 1.5 seconds of backpressure, the
+worker reports the accepted prefix and discards the rest. If a receipt is
+lost, check the run before deciding what to send next. Nothing retries
+automatically. Closing the pane cannot undo an already confirmed operation.
+
+Use the same local account, privilege level, Windows session, profile and
+application path to reconnect. Input is independent of terminal broadcasts,
+shell keys and agents. The worker keeps only per-run status, sequence and
+byte counts. The service itself can echo or log what it receives. Never
+enter credentials. Run `Test-MintServiceInput.ps1` to check a disposable
+local service with synthetic bytes, full pipes, reconnects and EOF.
 
 ## Command-line use and file format
 

@@ -103,6 +103,37 @@ pub(crate) fn connect_helper(socket: &Path, expected: &Path) -> io::Result<Async
 	into_async(stream)
 }
 
+/// Redeem a single-use raw subscription as the originating window, without
+/// changing daemon admission rules or sending anything down the terminal.
+#[cfg(windows)]
+pub(crate) fn raw_reader(window: &str, pane: u64, child: u32) -> io::Result<AsyncClientStream> {
+	use std::time::{Duration, Instant};
+
+	let socket = super::socket_path().ok_or(io::ErrorKind::NotFound)?;
+	let (client, _) =
+		super::client::Client::connect_as(&socket, super::wire::ClientKind::Cli, window)?;
+	let (pid, ticket) = client.observe_raw(pane)?;
+	if pid == 0
+		|| pid != child
+		|| ticket.len() != 32
+		|| !ticket.bytes().all(|b| b.is_ascii_hexdigit())
+	{
+		return Err(io::ErrorKind::PermissionDenied.into());
+	}
+	let name = format!(r"\\.\pipe\tern-mint-rx-reader-{ticket}");
+	let deadline = Instant::now() + Duration::from_secs(2);
+	loop {
+		match connect(Path::new(&name)) {
+			Ok(stream) if stream.server_pid()? == pid => return into_async(stream),
+			Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+			Err(err) if err.kind() == io::ErrorKind::NotFound && Instant::now() < deadline => {
+				std::thread::sleep(Duration::from_millis(10));
+			},
+			Err(err) => return Err(err),
+		}
+	}
+}
+
 /// The daemon's hold on its socket: dropping it gives the socket up (on
 /// Unix the socket file goes, unless it is no longer this daemon's, then
 /// the lock; on Windows the listener stops and closes its waiting

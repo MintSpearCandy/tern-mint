@@ -157,6 +157,7 @@ fn session_label(s: &Identity) -> String {
 
 impl Picker {
 	fn page(&self, doc: &mut Document, title: &str, body: impl FnOnce(&mut Document, NodeId)) {
+		doc.remove_class(self.h.card, "pj-sync");
 		self.h.set_title(doc, title);
 		self.h.set_error(doc, None);
 		self.h.set_body(doc, body);

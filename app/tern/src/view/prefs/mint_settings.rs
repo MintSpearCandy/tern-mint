@@ -1101,9 +1101,9 @@ impl Tree {
 			doc.add_class(row, "tn-mint-folder");
 			doc.add_class(row, "tn-resource-row");
 			doc.add_class(ctl, "tn-resource-actions");
-			doc.style(row)
-				.set(P::PaddingLeft, 2.0 + f32::from(depth) * 14.0);
+			doc.style(row).var("--tn-branch-depth", f32::from(depth));
 			let label = doc.children(row)[0];
+			doc.set_attr(label, "title", path.clone());
 			let title = doc.children(label)[0];
 			leading_icon(doc, title, Icon::Folder);
 			let tree = self.clone();
@@ -1177,8 +1177,8 @@ impl Tree {
 		let ctl = actions(doc, prefs, self.rows, &item.name, "");
 		let row = doc.parent(ctl).unwrap();
 		doc.add_class(row, "tn-mint-entry");
-		doc.style(row)
-			.set(P::PaddingLeft, 40.0 + f32::from(depth) * 14.0);
+		doc.add_class(row, "tn-mint-link");
+		doc.style(row).var("--tn-branch-depth", f32::from(depth));
 		let label = doc.children(row)[0];
 		leading_icon(doc, row, glyph(item.kind));
 		if item.favorite {
@@ -1186,13 +1186,16 @@ impl Tree {
 			doc.add_class(star, "tn-mint-star");
 			doc.insert_before(row, star, Some(label));
 		}
-		let detail = if item.note.is_empty() {
-			address.to_owned()
-		} else {
-			format!("{address} · {}", item.note)
-		};
+		let mut detail = target_first(item, address);
+		if !item.note.is_empty() {
+			detail.push_str(" · ");
+			detail.push_str(&item.note);
+		}
 		caption(doc, label, "h", &detail);
-		doc.set_attr(label, "title", format!("{}\n{detail}", item.name));
+		doc.set_attr(label, "title", format!("{}\n{protocol} · {detail}", item.name));
+		if matches!(item.kind, Kind::Ssh | Kind::Sftp) {
+			doc.add_class(label, "tn-mint-endpoint");
+		}
 		doc.add_class(row, "tn-resource-row");
 		doc.add_class(ctl, "tn-resource-actions");
 		let entries = self.entries.clone();
@@ -1205,14 +1208,16 @@ impl Tree {
 					mint_blocks::open(app, entry, target);
 				});
 			});
-		doc.set_attr(open, "aria-label", format!("{} {}", tr!("mint_settings.open"), item.name));
+		let destination = format!("{} · {summary}", item.name);
+		doc.set_attr(open, "title", format!("{}\n{destination}", tr!("mint_settings.open")));
+		doc.set_attr(open, "aria-label", format!("{} {destination}", tr!("mint_settings.open")));
 		let more = tr!("mint_tree.more");
 		let anchor = doc.mount_component::<stencil_kit::IconButton>(
 			ctl,
 			stencil_kit::IconButton::default()
 				.icon(Icon::More)
-				.title(more.as_ref())
-				.label(format!("{more} · {}", item.name)),
+				.title(format!("{more}\n{destination}"))
+				.label(format!("{more} · {destination}")),
 		);
 		doc.add_class(anchor, "tn-mint-more");
 		doc.set_attr(anchor, "aria-haspopup", "menu");
@@ -1278,6 +1283,20 @@ impl Tree {
 				doc.add_class(node, class);
 			}
 		}
+	}
+}
+
+/// Give the host the first visible characters even when an account or note
+/// is very long. Search and connection commands still use the original data.
+fn target_first(item: &Connection, address: &str) -> String {
+	if matches!(item.kind, Kind::Ssh | Kind::Sftp)
+		&& let Some(host) = address
+			.strip_prefix(item.user.as_str())
+			.and_then(|rest| rest.strip_prefix('@'))
+	{
+		format!("{host} · {}", item.user)
+	} else {
+		address.to_owned()
 	}
 }
 

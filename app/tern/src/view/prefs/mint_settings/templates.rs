@@ -41,9 +41,19 @@ fn matches(query: &str, title: &str, detail: &str) -> bool {
 
 // Only index the visible fields, never a private key path or login script.
 fn saved_row(entry: &Connection, query: &str) -> Option<(String, String)> {
-	let title = format!("{} / {}", entry.group, entry.name);
-	let detail = entry.summary();
-	matches(query, &title, &detail).then_some((title, detail))
+	let title = format!("{} · {}", entry.name, entry.group);
+	let summary = entry.summary();
+	if !matches(query, &title, &summary) {
+		return None;
+	}
+	let detail = if matches!(entry.kind, Kind::Ssh | Kind::Sftp)
+		&& let Some((protocol, address)) = summary.split_once(" · ")
+	{
+		format!("{protocol} · {}", target_first(entry, address))
+	} else {
+		summary
+	};
+	Some((title, detail))
 }
 
 struct Picker {
@@ -130,8 +140,18 @@ impl Picker {
 		doc.set_attr(node, "id", format!("mint-option-{list:?}-{index}"));
 		doc.append(list, node);
 		stencil_kit::decorative_icon(doc, glyph(kind), node);
-		caption(doc, node, "tn-mint-template-title", label);
-		caption(doc, node, "tn-mint-template-detail", detail);
+		let text = if matches!(source, Source::Saved(_)) {
+			doc.set_attr(node, "title", format!("{label}\n{detail}"));
+			let lines = part(doc, node, "tn-mint-template-lines");
+			if matches!(kind, Kind::Ssh | Kind::Sftp) {
+				doc.add_class(lines, "tn-mint-template-network");
+			}
+			lines
+		} else {
+			node
+		};
+		caption(doc, text, "tn-mint-template-title", label);
+		caption(doc, text, "tn-mint-template-detail", detail);
 		doc.on_event(node, EventKind::Click, move |doc, ev| {
 			ev.stop();
 			doc.with_node_state::<Self, _>(list, |doc, picker| picker.choose(doc, source));
@@ -287,6 +307,40 @@ mod tests {
 		};
 		assert_eq!(blank.current.value.kind, Kind::Serial);
 		assert_eq!(blank.current.value.group, "Rack");
+	}
+
+	#[test]
+	fn same_name_copies_lead_with_host_and_still_match_user_at_host() {
+		let mut entry = Connection {
+			group: "Lab/Power".into(),
+			name: "Bench".into(),
+			host: "device1.example.invalid".into(),
+			user: "operator".into(),
+			port: 22,
+			..Default::default()
+		};
+		let (title, detail) = saved_row(&entry, "operator@device1").unwrap();
+		assert!(title.starts_with("Bench"));
+		assert_eq!(detail, "SSH · device1.example.invalid:22 · operator");
+		entry.host = "device2.example.invalid".into();
+		assert!(saved_row(&entry, "operator@device1").is_none());
+		let (_, detail) = saved_row(&entry, "").unwrap();
+		assert!(detail.starts_with("SSH · device2"));
+	}
+
+	#[test]
+	fn copy_target_keeps_ipv6_and_account_boundaries() {
+		let mut entry = Connection {
+			kind: Kind::Sftp,
+			user: "operator@team".into(),
+			host: "2001:db8::1".into(),
+			port: 2222,
+			..Default::default()
+		};
+		let (_, detail) = saved_row(&entry, "operator@team").unwrap();
+		assert_eq!(detail, "SFTP · [2001:db8::1]:2222 · operator@team");
+		entry.kind = Kind::Tcp;
+		assert_eq!(saved_row(&entry, "").unwrap().1, entry.summary());
 	}
 
 	#[test]
