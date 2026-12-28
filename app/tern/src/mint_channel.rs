@@ -144,6 +144,17 @@ pub(crate) struct Client {
 
 impl Client {
 	pub(crate) fn open(kind: &str, id: &str) -> Result<Self, String> {
+		Self::wait(kind, id, if kind == "trust" { 15 } else { 2 })
+	}
+
+	/// Wait off the UI thread while the dedicated SFTP terminal handles login.
+	/// Peer identity and the one-launch pipe name are still checked on every
+	/// attempt.
+	pub(crate) fn files_after_login(id: &str) -> Result<Self, String> {
+		Self::wait("files", id, 300)
+	}
+
+	fn wait(kind: &str, id: &str, seconds: u64) -> Result<Self, String> {
 		let (component, file) = match kind {
 			"files" | "trust" => ("ssh", "mint-ssh.exe"),
 			"debug" => ("device", "mint-device.exe"),
@@ -159,12 +170,12 @@ impl Client {
 		let (close, dropped) = oneshot::channel();
 		let wake = Arc::new(OnceLock::new());
 		let mailbox = Mailbox { inbox, signal: notify, wake: wake.clone() };
-		let first_login = kind == "trust";
 		// Retrying a not-yet-ready helper must not monopolize a blocking
 		// worker. Cancelling a tab also cancels the next attempt immediately.
 		stencil_os::io(Qos::User).spawn(async move {
 			let work = async {
-				let deadline = Instant::now() + Duration::from_secs(if first_login { 15 } else { 2 });
+				let deadline = Instant::now() + Duration::from_secs(seconds);
+				let mut interval = Duration::from_millis(60);
 				let pipe = loop {
 					let (send, receive) = oneshot::channel();
 					let path = path.clone();
@@ -182,7 +193,8 @@ impl Client {
 						Err(err)
 							if err.kind() == io::ErrorKind::NotFound && Instant::now() < deadline =>
 						{
-							tokio::time::sleep(Duration::from_millis(80)).await;
+							tokio::time::sleep(interval).await;
+							interval = (interval * 2).min(Duration::from_millis(550));
 						},
 						Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
 							return Err("无法验证本地连接进程 / Cannot verify helper".into());

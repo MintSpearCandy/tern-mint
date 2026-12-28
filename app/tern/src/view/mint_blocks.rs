@@ -61,8 +61,12 @@ impl Target {
 			Landing::Beside => Landing::Tab,
 			other => other,
 		};
+		let dedicated = argv.last().is_some_and(|arg| arg == "files");
 		if self.matches(app) && app.session.open_mint_terminal(argv, landing, title) {
 			app.render();
+			if dedicated {
+				super::mint_files::after_login(app);
+			}
 		} else {
 			error(app, &tr!("core.commands.mint_target_changed"));
 		}
@@ -137,27 +141,17 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 }
 
 fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
-	let (mut argv, interactive) = mint_store::prepare(entry)?;
+	let (mut argv, _) = mint_store::prepare(entry)?;
 	if !files {
 		return Ok(argv);
 	}
 	if argv.pop().as_deref() != Some("shell") {
 		return Err("Invalid SSH launch arguments".into());
 	}
-	if interactive {
-		argv.push("files".into());
-		return Ok(argv);
-	}
-	let downloads = mint_store::downloads()?;
-	let mut args = vec![
-		"--downloads".into(),
-		downloads
-			.to_str()
-			.ok_or("Invalid download path")?
-			.to_owned(),
-	];
-	args.extend(argv);
-	surface("mint_files.py", args)
+	// Dedicated SFTP does not run startup scripts or forward ports. The
+	// terminal remains available for authentication and as a CLI fallback.
+	argv.push("files".into());
+	Ok(argv)
 }
 
 enum Prepared {

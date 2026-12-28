@@ -57,7 +57,7 @@ impl Page {
 	}
 }
 
-fn safe(name: &str) -> bool {
+pub(super) fn safe(name: &str) -> bool {
 	!matches!(name, "" | "." | "..")
 		&& name.len() <= 255
 		&& !name.contains(['/', '\\', ':'])
@@ -183,6 +183,22 @@ impl Preview {
 		}
 	}
 
+	/// A name field never changes either parent or the reviewed source.
+	pub fn rename_to(&mut self, name: &str) -> bool {
+		if !safe(name) {
+			return false;
+		}
+		match self.source {
+			Side::Local => {
+				let prefix = self.remote.rsplit_once('/').map_or(0, |(p, _)| p.len() + 1);
+				self.remote.truncate(prefix);
+				self.remote.push_str(name);
+			},
+			Side::Remote => self.local.set_file_name(name),
+		}
+		true
+	}
+
 	pub fn request(&self, id: u64) -> Value {
 		let op = if self.source == Side::Local {
 			"put"
@@ -231,6 +247,21 @@ mod tests {
 		e.kind = "file".into();
 		e.size = None;
 		assert!(Preview::new(dir, ".", Side::Remote, &e).is_none());
+	}
+
+	#[test]
+	fn save_as_changes_only_the_destination_leaf() {
+		let file = Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4) };
+		for (source, dst) in [(Side::Remote, r"D:\out\other.txt"), (Side::Local, "/sub/other.txt")] {
+			let mut p = Preview::new(Path::new(r"D:\out"), "/sub", source, &file).unwrap();
+			let before = p.paths();
+			for invalid in ["", "..", "./x", r"e:\out", r"..\run", "/another"] {
+				assert!(!p.rename_to(invalid));
+				assert_eq!(before, p.paths());
+			}
+			assert!(p.rename_to("other.txt"));
+			assert_eq!(p.paths(), (before.0, dst.into()));
+		}
 	}
 
 	#[test]

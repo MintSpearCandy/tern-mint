@@ -348,6 +348,10 @@ enum Action {
 	Run(Command),
 	#[cfg(windows)]
 	MintConnections,
+	#[cfg(windows)]
+	MintFiles,
+	#[cfg(windows)]
+	MintDebug,
 	/// Run git row `n` of [`Palette::git`].
 	Git(usize),
 	/// Run a SQLite block action in the focused block.
@@ -1905,6 +1909,26 @@ fn command_items(app: &Tern, query: &str) -> Vec<Item> {
 	out.extend(agent_items(app));
 	#[cfg(windows)]
 	if super::mint::enabled() {
+		let helper = match super::mint_channels::kind(app) {
+			Some("files") => {
+				Some((Action::MintFiles, Icon::FolderGo, stencil_i18n::tr!("mint_files.title")))
+			},
+			Some("debug") => {
+				Some((Action::MintDebug, Icon::Terminal, stencil_i18n::tr!("mint_debug.title")))
+			},
+			_ => None,
+		};
+		if let Some((action, icon, label)) = helper {
+			out.push(Item {
+				action,
+				group: "Commands".into(),
+				icon: icon.any(),
+				label: label.into_owned(),
+				sub: "Mint".into(),
+				keys: Vec::new(),
+				danger: false,
+			});
+		}
 		out.push(Item {
 			action: Action::MintConnections,
 			group:  "Commands".into(),
@@ -2260,6 +2284,11 @@ fn ranked(app: &Tern, query: &str) -> Vec<(Item, Vec<usize>, f64, usize)> {
 			}
 			if let Some(m) = fuzzy(query, &item.label) {
 				return Some((item, m.hits, m.score, i));
+			}
+			#[cfg(windows)]
+			if item.action == Action::MintDebug {
+				let m = fuzzy(query, "Mint Serial TCP HEX Bytes")?;
+				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			#[cfg(windows)]
 			if item.action == Action::MintConnections {
@@ -2861,6 +2890,10 @@ fn choose_action(app: &mut Tern, action: Action, how: Option<Where>) {
 			}
 		},
 		Action::Run(command) => command.run(app),
+		#[cfg(windows)]
+		Action::MintFiles => super::mint_files::open(app),
+		#[cfg(windows)]
+		Action::MintDebug => super::mint_channels::inspect(app),
 		#[cfg(windows)]
 		Action::MintConnections => super::mint::open(app),
 		Action::Sqlite(chord) => super::sqlite::run_chord(app, chord),

@@ -72,12 +72,12 @@ profile can also select a route.
   The proxy or jump host resolves the target. A failed route stops the
   operation. There is no fallback to a direct connection.
 - For routes needing passwords, use an interactive shell or files terminal.
-  The desktop first-contact probe uses a one-time Windows credential dialog.
-  Verify the displayed role, account and host before entering a password.
-  The probe never logs into the destination. The terminal makes a new
-  connection and asks for the route password again. Enter a known target
-  fingerprint in advance to skip the probe. Background tasks and automated
-  file transfers require a route without password prompts.
+  On the first interactive connection, verify the displayed role, account
+  and host before entering the route password. The helper waits for the
+  original desktop to confirm the target key. It checks the current profiles
+  and continues on the same transport. Losing the confirmation window, an
+  expired request, a changed profile or a rejected key cancels authentication.
+  Background tasks and automated transfers require a route without password prompts.
 - **Forwarding** supports up to eight TCP rules per shell. Local example
   `127.0.0.1:18080 → localhost:8080` reaches port 8080 on the SSH server.
   Remote reverses those roles. Only request remote forwards on trusted

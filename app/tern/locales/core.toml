@@ -47561,3 +47561,23 @@ zh-Hant = "找不到連線記錄。"
 en = "The source or local connections changed. Preview again before importing."
 zh-Hans = "来源或本地连接已变更，请重新预览。"
 zh-Hant = "來源或本機連線已變更，請重新預覽。"
+
+[mint_files.reuse]
+en = "Use the current SSH connection"
+zh-Hans = "使用当前 SSH 连接"
+zh-Hant = "使用目前 SSH 連線"
+
+[mint_files.reuse_note]
+en = "Open a file block without signing in again"
+zh-Hans = "新建文件块，无需重新登录"
+zh-Hant = "新增檔案區塊，無須再次登入"
+
+[mint_files.count]
+en = "Items · {count}"
+zh-Hans = "{count} 项"
+zh-Hant = "{count} 個項目"
+
+[mint_files.save_as]
+en = "Destination file name"
+zh-Hans = "目标文件名"
+zh-Hant = "目標檔名"

@@ -26,9 +26,11 @@ pub(super) struct Sessions {
 struct Browser {
 	key:         String,
 	terminal:    u64,
+	auto:        bool,
 	block:       Option<u64>,
 	dialog:      Option<DialogHandle>,
 	view:        Option<surface::View>,
+	position:    Option<surface::Position>,
 	client:      Option<Client>,
 	host:        String,
 	local:       Option<PathBuf>,
@@ -62,7 +64,7 @@ enum Action {
 	Page(Side, bool),
 	Choose,
 	Row(Side, usize, u64),
-	Confirm(u64),
+	Confirm(u64, NodeId),
 	Cancel,
 	Dismiss,
 	Reconnect,
@@ -73,9 +75,11 @@ impl Browser {
 		Self {
 			key: key.into(),
 			terminal,
+			auto: false,
 			block: None,
 			dialog: None,
 			view: None,
+			position: None,
 			client: None,
 			host: String::new(),
 			local: None,
@@ -88,6 +92,7 @@ impl Browser {
 			ticket: 0,
 			job: None,
 			preview: None,
+			position: None,
 			progress: 0,
 			cancelling: false,
 			notice: String::new(),
@@ -119,7 +124,8 @@ impl Browser {
 		if let Some(mut view) = self.view.take()
 			&& app.ui.contains(view.root)
 		{
-			view.draw(&mut app.ui, self);
+			let position = self.position.take();
+			view.draw(&mut app.ui, self, position);
 			self.view = Some(view);
 		}
 	}
@@ -130,7 +136,12 @@ impl Browser {
 		self.preview = None;
 		self.message("", false);
 		self.serial += 1;
-		match Client::open("files", &self.key) {
+		let client = if self.auto {
+			Client::files_after_login(&self.key)
+		} else {
+			Client::open("files", &self.key)
+		};
+		match client {
 			Ok(client) => {
 				let key = self.key.clone();
 				client.watch(&mut app.ui, app.stage.root(), move |doc| {
@@ -144,6 +155,7 @@ impl Browser {
 	}
 
 	fn ended(&mut self, message: String) {
+		self.auto = false;
 		self.client = None;
 		self.job = None;
 		self.cancelling = false;
@@ -238,6 +250,21 @@ impl Browser {
 				msg["port"]
 			);
 			self.job = None;
+			if std::mem::take(&mut self.auto) {
+				// Finish login in place. Do not interrupt a different session
+				// or open a hidden folder because focus changed while waiting.
+				if mint_channels::focused(app, "files").as_ref() != Some(&self.key)
+					|| app.session.focus_id() != Some(self.terminal)
+					|| app
+						.ui
+						.query_all_in(app.regions.panel, ".mdl")
+						.is_ok_and(|items| !items.is_empty())
+				{
+					return;
+				}
+				show(app, self);
+				self.scan(app, self.local.clone(), self.local_page.offset);
+			}
 			self.list(self.remote.clone(), self.remote_page.offset);
 			return;
 		}
@@ -375,7 +402,7 @@ impl Browser {
 			return;
 		}
 		self.message("", false);
-		if !matches!(action, Action::Confirm(_)) {
+		if !matches!(action, Action::Confirm(..)) {
 			self.preview = None;
 		}
 		match action {
@@ -404,8 +431,18 @@ impl Browser {
 			},
 			Action::Choose => self.choose(app),
 			Action::Row(side, index, version) => self.pick(app, side, index, version),
-			Action::Confirm(serial) if serial == self.ticket => {
-				if let Some(t) = self.preview.take() {
+			Action::Confirm(serial, input) if serial == self.ticket => {
+				if !app.ui.contains(input) {
+					return;
+				}
+				let name = app.ui.input_value(input);
+				if !model::safe(name) {
+					return;
+				}
+				if let Some(mut t) = self.preview.take() {
+					if !t.rename_to(name) {
+						return;
+					}
 					self.serial += 1;
 					match self.send(t.request(self.serial)) {
 						Ok(()) => {
@@ -427,7 +464,7 @@ fn update(app: &mut Tern, key: &str, run: impl FnOnce(&mut Tern, &mut Browser)) 
 		return;
 	};
 	run(app, &mut browser);
-	if !browser.visible() && !browser.copying() {
+	if !browser.visible() && !browser.copying() && !browser.auto {
 		browser.client = None;
 		browser.job = None;
 		browser.preview = None;
@@ -450,10 +487,19 @@ pub(super) fn collect(app: &mut Tern) {
 			.pane(b.terminal)
 			.and_then(|p| p.mint_channel.as_ref())
 			.is_some_and(|c| c.id == *key);
+		if b.auto
+			&& !app
+				.session
+				.pane(b.terminal)
+				.is_some_and(|p| p.exited.is_none() && p.error.is_none())
+		{
+			return false;
+		}
 		if let Some(block) = b.block
 			&& !app.session.pane(block).is_some_and(|p| p.is_mint_sftp())
 		{
 			b.block = None;
+			b.position = None;
 			b.view = None;
 			if !b.copying() {
 				b.client = None;
@@ -465,7 +511,32 @@ pub(super) fn collect(app: &mut Tern) {
 	});
 }
 
+pub(super) fn after_login(app: &mut Tern) {
+	let Some(key) = mint_channels::focused(app, "files") else {
+		return;
+	};
+	let Some(terminal) = app.session.focus_id() else {
+		return;
+	};
+	let mut browser = Browser::new(&key, terminal);
+	browser.auto = true;
+	browser.connect(app);
+	app.mint_files.items.insert(key, browser);
+}
+
 pub(super) fn open(app: &mut Tern) {
+	present(app, None);
+}
+
+pub(super) fn reuse(app: &mut Tern, id: &str) {
+	if mint_channels::focused(app, "files").as_deref() == Some(id) {
+		present(app, Some(Where::Beside));
+	} else {
+		super::mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+	}
+}
+
+fn present(app: &mut Tern, placement: Option<Where>) {
 	let Some(key) = mint_channels::focused(app, "files") else {
 		return;
 	};
@@ -486,15 +557,44 @@ pub(super) fn open(app: &mut Tern) {
 		.items
 		.entry(key.clone())
 		.or_insert_with(|| Browser::new(&key, terminal));
-	let close = key.clone();
-	let pin = key.clone();
+	update(app, &key, |app, b| {
+		if let Some(how) = placement {
+			b.block = Some(app.session.new_mint_sftp(how));
+		} else {
+			show(app, b);
+		}
+		if !b.copying() {
+			b.scan(app, b.local.clone(), b.local_page.offset);
+			if !std::mem::take(&mut b.auto) {
+				b.connect(app);
+			}
+		}
+	});
+}
+
+fn show(app: &mut Tern, b: &mut Browser) {
+	let close = b.key.clone();
+	let pin = b.key.clone();
 	let dialog = Dialog::new(tr!("mint_files.title"))
 		.cancel(tr!("mint_files.back"))
 		.primary(tr!("mint_files.pin"), move |doc| {
 			let pin = pin.clone();
 			defer(doc, move |app| {
 				update(app, &pin, |app, b| {
+					if app.session.focus_id() != Some(b.terminal) {
+						stencil_kit::toast(
+							&mut app.ui,
+							&b.host,
+							&tr!("core.commands.mint_target_changed"),
+						);
+						return;
+					}
 					if let Some(dialog) = b.dialog.take() {
+						b.position = b
+							.view
+							.as_ref()
+							.filter(|v| app.ui.contains(v.root))
+							.map(|v| v.position(&app.ui, b));
 						b.view = None;
 						dialog.close(&mut app.ui);
 						b.block = Some(app.session.new_mint_sftp(Where::Beside));
@@ -521,15 +621,9 @@ pub(super) fn open(app: &mut Tern) {
 	if let Some(pin) = dialog.primary {
 		app.ui.add_class(pin, "mf-pin");
 	}
-	update(app, &key, |app, b| {
-		b.dialog = Some(dialog);
-		dialog.set_body(&mut app.ui, |doc, body| {
-			b.view = Some(surface::View::new(doc, body, b));
-		});
-		if !b.copying() {
-			b.scan(app, b.local.clone(), b.local_page.offset);
-			b.connect(app);
-		}
+	b.dialog = Some(dialog);
+	dialog.set_body(&mut app.ui, |doc, body| {
+		b.view = Some(surface::View::new(doc, body, b));
 	});
 }
 

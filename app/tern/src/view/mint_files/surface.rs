@@ -6,6 +6,46 @@ use tern_icons::Icon;
 
 use super::{Action, Browser, Document, Job, NodeId, Side, Tag, defer, model, update};
 
+/// Keep the final path components in view, with the full path in the tooltip.
+fn compact(path: &str, width: usize) -> String {
+	if path.chars().count() <= width {
+		return path.into();
+	}
+	// Prefer whole trailing components to fragments of a profile or job id.
+	let root = if path.as_bytes().get(1) == Some(&b':') && path.as_bytes().get(2) == Some(&b'\\') {
+		&path[..3]
+	} else if path.starts_with('/') {
+		"/"
+	} else {
+		""
+	};
+	let available = width.saturating_sub(root.chars().count() + 1);
+	let suffix = path
+		.char_indices()
+		.rev()
+		.nth(available.saturating_sub(1))
+		.map_or(0, |(i, _)| i);
+	let tail = &path[suffix..];
+	let pos = tail
+		.find(['/', '\\'])
+		.filter(|i| i + 1 < tail.len())
+		.unwrap_or(0);
+	format!("{root}…{}", &tail[pos..])
+}
+
+#[cfg(test)]
+mod tests {
+	use super::compact;
+
+	#[test]
+	fn compact_keeps_root_and_whole_trailing_names() {
+		assert_eq!(compact(r"C:\Users\one_very_long_name\Downloads", 20), r"C:\…\Downloads");
+		assert_eq!(compact("/srv/example/a/中文.txt", 12), "/…/a/中文.txt");
+		assert_eq!(compact("中文.txt", 9), "中文.txt");
+		assert_eq!(compact("abcde长名字.txt", 7), "…名字.txt");
+	}
+}
+
 fn node(doc: &mut Document, parent: NodeId, class: &str, tag: Tag) -> NodeId {
 	let id = doc.create(tag);
 	doc.add_class(id, class);
@@ -93,6 +133,7 @@ struct Column {
 	next:     NodeId,
 	range:    NodeId,
 	revision: Option<u64>,
+	selected: Option<NodeId>,
 }
 
 impl Column {
@@ -139,7 +180,33 @@ impl Column {
 			Action::Page(side, true),
 		);
 		doc.add_class(next, "mf-next");
-		Self { side, title, path, list, up, bar, prev, next, range, revision: None }
+		Self { side, title, path, list, up, bar, prev, next, range, revision: None, selected: None }
+	}
+
+	fn mark_source(&mut self, doc: &mut Document, b: &Browser) {
+		let source = b.preview.as_ref().or(match &b.job {
+			Some(Job::Copy(t)) => Some(t),
+			_ => None,
+		});
+		let selected = source.filter(|p| p.source == self.side).and_then(|p| {
+			let index = b
+				.selected(self.side)
+				.entries
+				.iter()
+				.position(|e| e.name == p.name)?;
+			doc.children(self.list).get(index).copied()
+		});
+		if self.selected != selected {
+			if let Some(old) = self.selected
+				&& doc.contains(old)
+			{
+				doc.remove_class(old, "mf-source");
+			}
+			if let Some(new) = selected {
+				doc.add_class(new, "mf-source");
+			}
+			self.selected = selected;
+		}
 	}
 
 	fn update(&mut self, doc: &mut Document, b: &Browser) {
@@ -181,6 +248,7 @@ impl Column {
 			return;
 		}
 		self.revision = Some(page.revision);
+		self.selected = None;
 		let path = if local {
 			b.local
 				.as_ref()
@@ -188,11 +256,13 @@ impl Column {
 		} else {
 			b.remote.clone()
 		};
-		doc.set_text(self.path, &path);
+		doc.set_text(self.path, &compact(&path, 34));
 		if let Some(parent) = doc.parent(self.path) {
 			doc.patch_attr(parent, "title", path);
 		}
-		let mut range = if page.entries.is_empty() {
+		let mut range = if page.offset == 0 && !page.truncated {
+			tr!("mint_files.count", count = page.entries.len())
+		} else if page.entries.is_empty() {
 			"0".to_string()
 		} else {
 			format!("{}–{}", page.offset + 1, page.offset + page.entries.len())
@@ -243,6 +313,12 @@ impl Column {
 	}
 }
 
+pub(super) struct Position {
+	local:  (u64, f32),
+	remote: (u64, f32),
+	draft:  Option<(u64, String)>,
+}
+
 pub(super) struct View {
 	pub root: NodeId,
 	local:    Column,
@@ -250,6 +326,7 @@ pub(super) struct View {
 	status:   NodeId,
 	mode:     Option<(u8, u64)>,
 	line:     Option<NodeId>,
+	name:     Option<NodeId>,
 }
 
 impl View {
@@ -259,10 +336,20 @@ impl View {
 		let local = Column::new(doc, pair, Side::Local, &b.key);
 		let remote = Column::new(doc, pair, Side::Remote, &b.key);
 		let status = part(doc, root, "mf-strip");
-		Self { root, local, remote, status, mode: None, line: None }
+		Self { root, local, remote, status, mode: None, line: None, name: None }
 	}
 
-	pub fn draw(&mut self, doc: &mut Document, b: &Browser) {
+	pub fn position(&self, doc: &Document, b: &Browser) -> Position {
+		Position {
+			local:  (b.local_page.revision, doc.node(self.local.list).scroll.y),
+			remote: (b.remote_page.revision, doc.node(self.remote.list).scroll.y),
+			draft:  self
+				.name
+				.map(|id| (b.ticket, doc.input_value(id).to_owned())),
+		}
+	}
+
+	pub fn draw(&mut self, doc: &mut Document, b: &Browser, position: Option<Position>) {
 		let mode = match (&b.job, &b.preview) {
 			(Some(Job::Copy(_)), _) => {
 				if b.cancelling {
@@ -284,23 +371,66 @@ impl View {
 			_ => 0,
 		};
 		let tag = (mode, if mode == 1 { b.ticket } else { b.serial });
+		// Keep a partially edited destination (including a temporarily invalid
+		// one) intact when a delayed input event arrives or a disabled button is
+		// tapped.
+		if self.mode == Some(tag) && mode == 1 {
+			return;
+		}
 		if self.mode == Some(tag) && matches!(mode, 2 | 3) {
 			self.progress(doc, b);
 			return;
 		}
 		self.local.update(doc, b);
 		self.remote.update(doc, b);
+		self.local.mark_source(doc, b);
+		self.remote.mark_source(doc, b);
+		if let Some(ref position) = position {
+			if position.local.0 == b.local_page.revision {
+				doc.set_scroll(self.local.list, 0., position.local.1);
+			}
+			if position.remote.0 == b.remote_page.revision {
+				doc.set_scroll(self.remote.list, 0., position.remote.1);
+			}
+		}
 		self.mode = Some(tag);
 		for n in doc.children(self.status).to_vec() {
 			doc.remove(n);
 		}
+		doc.toggle_class(self.status, "mf-reviewing", b.preview.is_some());
 		let details = part(doc, self.status, "mf-details");
 		self.line = None;
+		self.name = None;
 		if let Some(preview) = &b.preview {
 			let (src, dst) = preview.paths();
-			words(doc, details, "mf-lead", &format!("{} · {}", src, model::bytes(preview.size)));
-			words(doc, details, "mf-hint", &format!("→ {dst}"));
+			let directory = if preview.source == Side::Local {
+				b.remote.clone()
+			} else {
+				b.local
+					.as_ref()
+					.map(|p| p.display().to_string())
+					.unwrap_or_default()
+			};
+			words(
+				doc,
+				details,
+				"mf-lead",
+				&format!("{} · {}", model::bytes(preview.size), compact(&src, 46)),
+			);
+			words(doc, details, "mf-hint", &format!("→ {}", compact(&directory, 46)));
 			doc.set_attr(details, "title", format!("{src}\n→ {dst}"));
+			let input = node(doc, self.status, "mf-filename", Tag::Input);
+			doc.set_attr(input, "aria-label", tr!("mint_files.save_as").into_owned());
+			doc.set_attr(input, "placeholder", tr!("mint_files.save_as").into_owned());
+			doc.set_attr(input, "title", tr!("mint_files.save_as").into_owned());
+			doc.set_attr(input, "spellcheck", "false");
+			doc.set_attr(input, "autocomplete", "off");
+			self.name = Some(input);
+			let draft = position
+				.and_then(|p| p.draft)
+				.filter(|(ticket, _)| *ticket == b.ticket);
+			let name = draft.as_ref().map_or(&preview.name, |(_, name)| name);
+			doc.set_input_value(input, name);
 			let label = if preview.source == Side::Local {
 				tr!("mint_files.upload")
 			} else {
@@ -314,9 +444,24 @@ impl View {
 				&tr!("mint_files.cancel"),
 				Action::Dismiss,
 			);
-			let ok =
-				control(doc, self.status, &b.key, "mf-confirm", &label, Action::Confirm(b.ticket));
-			doc.add_class(ok, "primary");
+			let ok = control(
+				doc,
+				self.status,
+				&b.key,
+				"mf-confirm",
+				&label,
+				Action::Confirm(b.ticket, input),
+			);
+			doc.add_class(ok, "accent");
+			if !model::safe(name) {
+				disable(doc, ok, true);
+				doc.add_class(input, "mf-invalid");
+			}
+			doc.on_event(input, EventKind::Input, move |doc, _| {
+				let invalid = !model::safe(doc.input_value(input));
+				disable(doc, ok, invalid);
+				doc.toggle_class(input, "mf-invalid", invalid);
+			});
 		} else if let Some(job) = &b.job {
 			match job {
 				Job::Copy(t) => {

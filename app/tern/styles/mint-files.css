@@ -140,7 +140,7 @@
 		border-radius: 6px;
 		text-align: left;
 	}
-	.mf-row:focus-visible, .mf-tool:focus-visible { background: var(--row-cur); }
+	.mf-row.mf-source, .mf-row:focus-visible, .mf-tool:focus-visible { background: var(--row-cur); }
 	.mf-directory { font-weight: 520; }
 	.mf-size, .mf-range, .mf-hint {
 		font-size: 12px;
@@ -167,6 +167,18 @@
 	.mf-lead { font-size: 13px; font-weight: 520; }
 	.mf-error { color: var(--bad); font-size: 12px; }
 	.mf-strip .btn { flex: none; }
+	.mf-filename {
+		flex: 0 1 180px;
+		min-width: 72px;
+		padding: 7px 10px;
+		color: var(--t1);
+		background: var(--bg-1);
+		border: 1px solid var(--l2);
+		border-radius: 6px;
+		font-size: 13px;
+	}
+	.mf-filename:focus { border-color: var(--accent); }
+	.mf-filename.mf-invalid { border-color: var(--bad); }
 	@container sftp (width < 640px) {
 		.mf-columns { flex-direction: column; }
 		.mf-remote { border-left: none; border-top: 1px solid var(--l1); }
@@ -174,6 +186,9 @@
 		.mf-path { margin: 0 8px 4px; padding: 5px 8px; }
 		.mf-range { padding: 0 8px 4px 12px; }
 		.mf-strip { padding: 8px 12px; }
+		.mf-strip.mf-reviewing { flex-wrap: wrap; gap: 6px; }
+		.mf-reviewing .mf-details { flex: 1 0 100%; }
+		.mf-filename { flex: 1 1 64px; }
 		.mf-row { height: 29px; }
 	}
 }
