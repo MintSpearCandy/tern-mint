@@ -432,6 +432,15 @@ pub enum Command {
 	/// Mission Control: every block of every tab of every session (or back).
 	#[key(label = "core.commands.mission_control", icon = Icon::Grid)]
 	MissionControl,
+	/// Keep the focused local terminal running in the Mint holding session.
+	#[key(label = "mint_keep.keep", icon = Icon::Cards, keywords = "mint_keep.keywords")]
+	KeepTerminal,
+	/// Choose another local session for the focused live terminal.
+	#[key(label = "mint_keep.move_to", icon = Icon::ArrowRight, keywords = "mint_keep.move_words")]
+	MoveLiveTerminal,
+	/// Find terminals explicitly kept in this Mint profile.
+	#[key(label = "mint_keep.list", icon = Icon::Cards, keywords = "mint_keep.list_words")]
+	KeptTerminals,
 	/// Park the focused pane in the session's deck (`super::park`).
 	#[key(
 		label = "core.commands.park_pane",
@@ -1663,6 +1672,16 @@ impl Command {
 			}
 		}
 		match self {
+			Self::KeepTerminal | Self::KeptTerminals | Self::MoveLiveTerminal => {
+				#[cfg(windows)]
+				{
+					super::mint_keep::available(app, self, app.session.focus_id())
+				}
+				#[cfg(not(windows))]
+				{
+					false
+				}
+			},
 			Self::NewMintSshBlock
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
@@ -2599,6 +2618,12 @@ impl Command {
 			},
 			Self::Peek => {
 				super::peek::toggle_peek(app);
+				return;
+			},
+			Self::KeepTerminal | Self::KeptTerminals | Self::MoveLiveTerminal => {
+				palette::close(app);
+				#[cfg(windows)]
+				super::mint_keep::run(app, self, app.session.focus_id());
 				return;
 			},
 			Self::ParkPane => {

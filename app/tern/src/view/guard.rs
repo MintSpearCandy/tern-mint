@@ -83,6 +83,16 @@ fn whole(app: &Tern, target: Target) -> Target {
 	}
 }
 
+fn needs_confirmation(app: &Tern, targets: &[Target], running: usize) -> bool {
+	#[cfg(windows)]
+	if !super::mint_keep::impact(app, targets).is_empty() {
+		return true;
+	}
+	#[cfg(not(windows))]
+	let _ = targets;
+	asks(app.session.settings.confirm_close, running)
+}
+
 /// Closes `target`, refusing in a locked session and asking first as
 /// [`Settings::confirm_close`](crate::settings::Settings::confirm_close)
 /// says.
@@ -102,7 +112,7 @@ pub fn close(app: &mut Tern, target: Target) -> Closing {
 		return Closing::Asking;
 	}
 	let running = running(app, target);
-	if asks(app.session.settings.confirm_close, running.len()) {
+	if needs_confirmation(app, &[target], running.len()) {
 		super::ask::close(app, vec![target], &running);
 		Closing::Asking
 	} else if perform(app, target) {
@@ -137,7 +147,7 @@ pub fn window_requested(app: &mut Tern) -> bool {
 		return true;
 	}
 	let running = running(app, Target::Window);
-	if !asks(app.session.settings.confirm_close, running.len()) {
+	if !needs_confirmation(app, &[Target::Window], running.len()) {
 		super::windows::close(app);
 		return false;
 	}
@@ -164,7 +174,7 @@ pub fn close_tabs(app: &mut Tern, ids: &[u64]) -> Closing {
 		return Closing::Asking;
 	}
 	let running: Vec<String> = targets.iter().flat_map(|&t| running(app, t)).collect();
-	if asks(app.session.settings.confirm_close, running.len()) {
+	if needs_confirmation(app, &targets, running.len()) {
 		super::ask::close(app, targets, &running);
 		return Closing::Asking;
 	}
