@@ -469,6 +469,25 @@ mod tests {
 	}
 
 	#[test]
+	fn blank_group_is_saved_under_the_default_label() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let mut entry = fixture(root.path());
+		entry.group.clear();
+		let first = Store::open(dir.clone()).unwrap().save(None, entry).unwrap();
+		assert_eq!(first.group, "未分组");
+		assert_eq!(records(&dir).unwrap(), [first.clone()]);
+		let mut edit = first.clone();
+		edit.group = "   ".into();
+		let saved = Store::open(dir.clone())
+			.unwrap()
+			.save(Some(&first), edit)
+			.unwrap();
+		assert_eq!(saved.group, first.group);
+		assert_eq!(records(&dir).unwrap(), [saved]);
+	}
+
+	#[test]
 	fn prepare_pins_only_the_selected_host_and_never_includes_key_material() {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().join("profile");
