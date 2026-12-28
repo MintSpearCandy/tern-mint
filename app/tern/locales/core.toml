@@ -1850,6 +1850,146 @@ en = "Exit code"
 zh-Hans = "退出码"
 zh-Hant = "結束代碼"
 
+[mint_services.input_changed]
+en = "The process or its input status changed. Draft discarded. Nothing sent."
+zh-Hans = "进程或输入状态已变化。草稿已清空，未发送。"
+zh-Hant = "處理程序或輸入狀態已變更。草稿已清空，未傳送。"
+
+[mint_services.input_start]
+en = "Start with stdin"
+zh-Hans = "带输入启动"
+zh-Hant = "啟動並開放輸入"
+
+[mint_services.input_start_hint]
+en = "Manual input is enabled only for this run. Closing the view keeps stdin open. The program may echo input to its logs."
+zh-Hans = "仅本次运行开放手工输入。关闭视图不会关闭输入端。程序可能将输入回显到日志。"
+zh-Hant = "僅本次執行開放手動輸入。關閉檢視不會關閉輸入端。程式可能將輸入回顯到記錄。"
+
+[mint_services.input_readonly]
+en = "Read-only logs. The new process receives EOF on startup."
+zh-Hans = "仅观察日志。新进程启动时立即收到 EOF。"
+zh-Hant = "僅檢視記錄。新處理程序啟動時立即收到 EOF。"
+
+[mint_services.input_open]
+en = "Write stdin"
+zh-Hans = "手工输入"
+zh-Hant = "手動輸入"
+
+[mint_services.input_chunks]
+en = "Chunks (≤ 4096 B each)"
+zh-Hans = "分片数（每片最多 4096 B）"
+zh-Hant = "分段數（每段最多 4096 B）"
+
+[mint_services.input_format]
+en = "Encoding and appended line ending"
+zh-Hans = "编码和追加的换行符"
+zh-Hant = "編碼與附加的換行字元"
+
+[mint_services.input_hint]
+en = "UTF-8 text. Enter inserts a line break."
+zh-Hans = "输入文本，Enter 换行"
+zh-Hant = "輸入文字，Enter 換行"
+
+[mint_services.input_privacy]
+en = "Keep secrets out. The service may log input."
+zh-Hans = "不要输入凭据，服务可能记录输入内容。"
+zh-Hant = "請勿輸入憑證，服務可能記錄輸入內容。"
+
+[mint_services.input_limit]
+en = "Enter 1–65536 bytes, including the line ending."
+zh-Hans = "请输入 1–65536 字节，含换行符。"
+zh-Hant = "請輸入 1–65536 位元組，含換行字元。"
+
+[mint_services.input_hex]
+en = "Use pairs of hex digits, e.g. 00 7F FF."
+zh-Hans = "请输入成对的十六进制数字，例如 00 7F FF。"
+zh-Hant = "請輸入成對的十六進位數字，例如 00 7F FF。"
+
+[mint_services.input_preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[mint_services.input_send]
+en = "Send once"
+zh-Hans = "发送一次"
+zh-Hant = "傳送一次"
+
+[mint_services.input_back]
+en = "Back to draft"
+zh-Hans = "返回编辑"
+zh-Hant = "返回編輯"
+
+[mint_services.input_dismiss]
+en = "Discard"
+zh-Hans = "收起并清空"
+zh-Hant = "收合並清空"
+
+[mint_services.input_prev]
+en = "Previous bytes"
+zh-Hans = "上一页字节"
+zh-Hant = "上一頁位元組"
+
+[mint_services.input_next]
+en = "Next bytes"
+zh-Hans = "下一页字节"
+zh-Hant = "下一頁位元組"
+
+[mint_services.input_eof]
+en = "Close stdin (EOF)"
+zh-Hans = "结束输入 (EOF)"
+zh-Hant = "結束輸入 (EOF)"
+
+[mint_services.input_eof_hint]
+en = "Discard the draft and permanently close stdin for this run. The process may exit. Starting again creates a new process."
+zh-Hans = "丢弃草稿并永久关闭本次运行的输入端。进程可能随即退出，重新启动会创建新进程。"
+zh-Hant = "捨棄草稿並永久關閉本次執行的輸入端。處理程序可能隨即結束，重新啟動會建立新處理程序。"
+
+[mint_services.input_ready]
+en = "Manual stdin open"
+zh-Hans = "可手工输入"
+zh-Hant = "可手動輸入"
+
+[mint_services.input_written]
+en = "Written to pipe"
+zh-Hans = "已写入管道"
+zh-Hant = "已寫入管道"
+
+[mint_services.input_busy]
+en = "Writing to stdin…"
+zh-Hans = "正在写入标准输入…"
+zh-Hant = "正在寫入標準輸入…"
+
+[mint_services.input_partial]
+en = "Stalled or interrupted. Remainder discarded. Bytes written"
+zh-Hans = "背压或中断，余下内容已丢弃。已写入"
+zh-Hant = "背壓或中斷，剩餘內容已捨棄。已寫入"
+
+[mint_services.input_closed]
+en = "stdin closed (EOF)"
+zh-Hans = "输入已结束 (EOF)"
+zh-Hant = "輸入已結束 (EOF)"
+
+[mint_services.input_failed]
+en = "stdin unavailable. Confirmed bytes"
+zh-Hans = "输入不可用。已确认写入"
+zh-Hant = "輸入不可用。已確認寫入"
+
+[mint_services.input_untrusted]
+en = "Could not verify the local service worker. Nothing sent."
+zh-Hans = "无法核实本机服务管理进程，未发送。"
+zh-Hant = "無法核對本機服務管理程序，未傳送。"
+
+[mint_services.input_unknown]
+en = "Write outcome unknown. Check the process before sending again."
+zh-Hans = "写入结果不确定。请核对进程后再决定是否发送。"
+zh-Hant = "寫入結果不確定。請核對處理程序後再決定是否傳送。"
+
+[mint_services.input_unavailable]
+en = "Input busy or unavailable. Nothing sent."
+zh-Hans = "输入正忙或不可用，未发送。"
+zh-Hant = "輸入忙碌或無法使用，未傳送。"
+
 [mint_services.start]
 en = "Start"
 zh-Hans = "启动"

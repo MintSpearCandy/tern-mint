@@ -1,5 +1,7 @@
 //! The existing job worker remains the only process-tree owner. This reader
 //! never opens a handle with terminate access or starts a shell to read logs.
+pub(crate) mod input;
+
 use std::{
 	ffi::OsString,
 	io::{Read, Seek, SeekFrom},
@@ -27,6 +29,7 @@ use super::{super::open_local, *};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
 	Start,
+	StartManual,
 	Stop,
 	Restart,
 }
@@ -50,16 +53,19 @@ pub(crate) struct Snapshot {
 	pub stderr:     String,
 	pub active:     Option<Spec>,
 	pub incomplete: bool,
+	pub input:      Option<input::Input>,
 	hash:           String,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "PascalCase")]
 struct Instance {
 	worker:       u32,
 	worker_time:  u64,
 	process_id:   u32,
 	process_time: u64,
+	#[serde(default)]
+	manual:       bool,
 }
 
 impl Instance {
@@ -284,6 +290,7 @@ pub(super) fn snapshot(dir: &Path, entry: &Entry, output: bool) -> Result<Snapsh
 		stderr:     String::new(),
 		active:     None,
 		incomplete: false,
+		input:      None,
 	};
 	if let Some(data) = read(&path, FILE_LIMIT)? {
 		let r = record(dir, &entry.spec.name, &data)?;
@@ -297,6 +304,9 @@ pub(super) fn snapshot(dir: &Path, entry: &Entry, output: bool) -> Result<Snapsh
 			snap.stderr = tail(&run.join(format!("service-{}.err.log", r.log)), 8 * 1024)?;
 		}
 		if snap.state == State::Running {
+			if r.identity.manual {
+				snap.input = Some(input::observe(&run, r.run, r.identity));
+			}
 			let active = Spec {
 				name:    r.name,
 				cwd:     r.cwd,
@@ -362,7 +372,7 @@ pub(crate) fn control(entry: &Entry, preview: &Snapshot, action: Action) -> Resu
 	if now.hash != preview.hash
 		|| now.state != preview.state
 		|| now.state == State::Stale
-		|| (action == Action::Start) == (now.state == State::Running)
+		|| (matches!(action, Action::Start | Action::StartManual)) == (now.state == State::Running)
 	{
 		return Err(stale());
 	}
@@ -386,12 +396,17 @@ pub(crate) fn control(entry: &Entry, preview: &Snapshot, action: Action) -> Resu
 	if action == Action::Stop {
 		cmd.args(["-Action", "Stop", "-Name", &entry.spec.name]);
 	} else {
+		if action == Action::StartManual {
+			let exe = env::current_exe().map_err(|_| io())?;
+			cmd.arg("-ManualInputClient").arg(dunce::simplified(&exe));
+		}
 		let spec = entry.spec.clone().resolve(None)?;
 		if spec != entry.spec {
 			return Err(stale());
 		}
 		if let Some(port) = spec.port
-			&& (action == Action::Start || now.active.as_ref().is_none_or(|s| s.port != Some(port)))
+			&& (matches!(action, Action::Start | Action::StartManual)
+				|| now.active.as_ref().is_none_or(|s| s.port != Some(port)))
 			&& listeners(port, None).is_some()
 		{
 			return Err(tr!("mint_services.occupied").into_owned());
