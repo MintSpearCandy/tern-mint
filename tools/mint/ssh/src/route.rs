@@ -130,7 +130,7 @@ pub async fn dial(
 				Kind::Http => "HTTP 代理",
 				Kind::Socks5 => "SOCKS5 代理",
 			};
-			Some(mode.ask(role, &proxy.user, &proxy.host, proxy.port)?)
+			Some(mode.ask(role, &proxy.user, &proxy.host, proxy.port).await?)
 		};
 		let auth = secret
 			.as_ref()
@@ -166,7 +166,7 @@ async fn via_jump(
 		client::connect(
 			config(jump),
 			(jump.host.as_str(), jump.port),
-			Pinned(jump.fingerprint.clone(), Default::default()),
+			Pinned::known(jump, Default::default()),
 		),
 	)
 	.await
@@ -175,7 +175,9 @@ async fn via_jump(
 	// Never ask before the independent bastion pin is checked. The input
 	// wait has no network deadline and never shares the target's vault.
 	if jump.auth == Auth::Password {
-		let secret = mode.ask("SSH 跳板", &jump.user, &jump.host, jump.port)?;
+		let secret = mode
+			.ask("SSH 跳板", &jump.user, &jump.host, jump.port)
+			.await?;
 		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
 			.await
 			.map_err(|_| Error::Message("跳板密码验证超时"))?

@@ -1,5 +1,6 @@
 //! Optional file access for one authenticated interactive session. A GUI
 //! connection is one lease; no queue, retries, TCP listener or PTY input.
+pub(crate) mod first;
 mod pipe;
 mod transfer;
 
