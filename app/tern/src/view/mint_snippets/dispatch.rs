@@ -176,6 +176,7 @@ impl Request {
 		approved: &[Front],
 		cancel: Arc<AtomicBool>,
 		report: impl Fn(Event),
+		step_number: &mut Option<usize>,
 	) -> Result {
 		let start = Instant::now();
 		let (mut client, socket) = self.connect()?;
@@ -226,6 +227,7 @@ impl Request {
 			None
 		};
 		for (i, step) in self.steps.iter().enumerate() {
+			*step_number = Some(i + 1);
 			for (n, target) in self.targets.iter().enumerate() {
 				check()?;
 				if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
@@ -267,7 +269,7 @@ impl Request {
 								report(Event::Failed(i, n, Fault::Unknown));
 								tr!("snips.uncertain")
 							};
-							format!("{} · #{} · {reason}", i + 1, pane)
+							format!("#{pane} · {reason}")
 						})?;
 						None
 					},

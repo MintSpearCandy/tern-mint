@@ -104,11 +104,37 @@ fn run() -> Result<()> {
 	Ok(())
 }
 
+// The UI needs an offset, never the failed source, the path, or a script's
+// own error payload. Leave the original CLI diagnostics alone.
+fn source_line(error: &Error) -> Option<u32> {
+	let diagnostic = match error {
+		Error::SyntaxError { message, .. } | Error::RuntimeError(message) => {
+			message.lines().next()?
+		},
+		Error::CallbackError { traceback, .. } => traceback,
+		_ => return None,
+	};
+	diagnostic.lines().find_map(|line| {
+		let line = line.trim_start();
+		let suffix = line
+			.strip_prefix("[string \"steps\"]:")
+			.or_else(|| line.strip_prefix("steps:"))?;
+		let line = suffix.split_once(':')?.0.parse::<u32>().ok()?;
+		(1..=65537).contains(&line).then_some(line)
+	})
+}
+
 fn main() -> ExitCode {
 	match run() {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(e) => {
-			eprintln!("{e}");
+			if std::env::var_os("TERN_MINT_LUAU_LINE").as_deref() == Some("1".as_ref()) {
+				if let Some(line) = source_line(&e) {
+					println!("{line}");
+				}
+			} else {
+				eprintln!("{e}");
+			}
 			ExitCode::FAILURE
 		},
 	}
@@ -117,6 +143,14 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn errors_point_to_a_chunk_line_without_returning_its_contents() {
+		for bad in ["local x = )", "mint.capture(1)", "error('private text')"] {
+			let error = compile(&format!("mint.capture()\n{bad}")).unwrap_err();
+			assert_eq!(source_line(&error), Some(2), "{error}");
+		}
+		assert_eq!(source_line(&Error::runtime("unknown\nsteps:4: fake")), None);
+	}
 	#[test]
 	fn generate() -> Result<()> {
 		let steps = compile(
