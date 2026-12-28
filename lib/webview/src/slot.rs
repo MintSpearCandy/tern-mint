@@ -512,6 +512,12 @@ impl WebSlot {
 		self.focused && !self.hidden
 	}
 
+	/// A navigation or reload can restart a slot whose controller died.
+	/// Visibility changes, snapshots and stop/back must not restart it.
+	pub(crate) fn restart_requested(&self) -> bool {
+		self.load.is_some() || self.navs.contains(&WebNav::Reload)
+	}
+
 	/// The address its web view loads for [`Self::url`] ([`WebRoute::load`]).
 	pub fn load_url(&self) -> Cow<'_, str> {
 		self

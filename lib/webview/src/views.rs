@@ -229,6 +229,8 @@ struct Live {
 	node:      NodeId,
 	/// The host's web view.
 	id:        WebViewId,
+	/// This controller is closed. The page owns the timing of its retry.
+	lost:      bool,
 	/// The store it keeps its data in (its slot's when it was made).
 	profile:   WebProfile,
 	/// The proxy it loads through (its slot's when it was made).
@@ -337,17 +339,15 @@ impl Views {
 		self.live.retain(|live| {
 			let slot = slots.web_slot(live.node);
 			let kept = slot.is_some_and(|s| {
-				s.profile == live.profile
+				!(live.lost && s.restart_requested())
+					&& s.profile == live.profile
 					&& s.proxy == live.proxy
 					&& s.addresses == live.addresses
 					&& s.needs == live.needs
 			});
 			if !kept {
 				if slot.is_some() {
-					tracing::debug!(
-						id = live.id.0,
-						"remaking a web view in another store or route, or for other needs"
-					);
+					tracing::debug!(id = live.id.0, lost = live.lost, "remaking a web view");
 					if live.stand_in.is_some() {
 						stood_in.push(live.node);
 					}
@@ -379,6 +379,7 @@ impl Views {
 				continue;
 			};
 			match self.live.iter_mut().find(|l| l.node == node) {
+				Some(live) if live.lost => {},
 				Some(live) => {
 					if requests.load {
 						host.webview_navigate(live.id, &slot.load_url());
@@ -462,6 +463,7 @@ impl Views {
 					self.live.push(Live {
 						node,
 						id,
+						lost: false,
 						profile: slot.profile.clone(),
 						proxy: slot.proxy.clone(),
 						addresses: slot.addresses.clone(),
@@ -525,6 +527,13 @@ impl Views {
 			let Some(live) = self.live.iter_mut().find(|l| l.node == layer.node) else {
 				continue;
 			};
+			if live.lost {
+				// Leave the document's retry or failure message uncovered.
+				live.show = false;
+				live.freeze = false;
+				changed |= live.shown || live.frozen;
+				continue;
+			}
 			// A page the document draws takes no input where anything paints
 			// over it: its holes and the boxes over it (listed after them).
 			let holes = if live.in_scene {
@@ -695,14 +704,40 @@ impl Views {
 		(self.frame > 0).then_some(self.evidence)
 	}
 
+	/// Ignore late messages (particularly progress, which can cancel a
+	/// scheduled reload) and settle outstanding calls once. Keeping the
+	/// slot until its next load preserves the app's retry budget.
+	pub fn controller_lost(&mut self, id: WebViewId) {
+		let Some(live) = self.live.iter_mut().find(|l| l.id == id) else {
+			return;
+		};
+		live.lost = true;
+		live.cover = Cover::Off;
+		live.retake = None;
+		self.awaited.retain(|&(of, node, call)| {
+			if of == id {
+				self.orphans.push((node, call));
+			}
+			of != id
+		});
+	}
+
 	/// The element host web view `id` fills.
 	pub fn node(&self, id: WebViewId) -> Option<NodeId> {
-		self.live.iter().find(|l| l.id == id).map(|l| l.node)
+		self
+			.live
+			.iter()
+			.find(|l| l.id == id && !l.lost)
+			.map(|l| l.node)
 	}
 
 	/// The host web view filling element `node`, while it has one.
 	pub fn id_of(&self, node: NodeId) -> Option<WebViewId> {
-		self.live.iter().find(|l| l.node == node).map(|l| l.id)
+		self
+			.live
+			.iter()
+			.find(|l| l.node == node && !l.lost)
+			.map(|l| l.id)
 	}
 
 	/// The elements whose native view [`Self::sync`] made since the last
@@ -834,6 +869,7 @@ mod tests {
 		views.live.push(Live {
 			node: page,
 			id: WebViewId(1),
+			lost: false,
 			profile: WebProfile::Default,
 			proxy: None,
 			addresses: None,
@@ -876,6 +912,35 @@ mod tests {
 			bytes:  vec![255; 16],
 		});
 		slot::take_in(doc, page, &WebEvent::Snapshot { key, size: [2, 2] });
+	}
+
+	#[test]
+	fn a_closed_controller_waits_for_a_load_and_ignores_late_events() {
+		use crate::WebNav;
+
+		let (mut doc, page, _, mut views) = scene();
+		let id = views.id_of(page).unwrap();
+		doc.take_web_requests(page);
+		views.await_answer(id, page, 42);
+		views.await_answer(WebViewId(2), page, 43);
+		views.controller_lost(id);
+		assert_eq!(views.node(id), None);
+		assert_eq!(views.id_of(page), None);
+		assert_eq!(views.take_orphans(), vec![(page, 42)]);
+		frame(&mut doc, &mut views, page, 1.0);
+		assert!(!views.live[0].show);
+		assert!(views.next.is_empty());
+		views.controller_lost(id);
+		assert!(views.take_orphans().is_empty());
+		assert_eq!(views.awaited, vec![(WebViewId(2), page, 43)]);
+		doc.web_snapshot(page);
+		doc.web_nav(page, WebNav::Stop);
+		assert!(!doc.web_slot(page).unwrap().restart_requested());
+		doc.web_nav(page, WebNav::Reload);
+		assert!(doc.web_slot(page).unwrap().restart_requested());
+		doc.take_web_requests(page);
+		doc.embed_web(page, "https://b.example/");
+		assert!(doc.web_slot(page).unwrap().restart_requested());
 	}
 
 	#[test]

@@ -283,6 +283,10 @@ impl WebViews {
 		};
 		let event = match convert::web_event(event) {
 			WebIn::Event(event) => event,
+			WebIn::ControllerLost(message) => {
+				self.views.controller_lost(id);
+				WebEvent::Gone(message)
+			},
 			WebIn::Report(report) => {
 				if let WebReport::Answer { call, .. } = &report {
 					self.views.answered(id, *call);

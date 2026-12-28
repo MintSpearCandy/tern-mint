@@ -272,6 +272,9 @@ pub enum WebViewEvent {
 	/// another load. Unlike [`Self::Failed`], the page that was showing is
 	/// gone too.
 	Gone(String),
+	/// The browser process closed this controller. Loading again requires
+	/// a new native view. A renderer-only exit still uses [`Self::Gone`].
+	ControllerLost(String),
 	/// Whether history can go back and forward now.
 	History {
 		/// [`WebNav::Back`] has somewhere to go.
