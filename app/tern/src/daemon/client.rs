@@ -1435,6 +1435,26 @@ impl Client {
 		self.shared.recording
 	}
 
+	#[cfg(native)]
+	pub(super) fn observe(
+		&self,
+		pane: u64,
+		start: bool,
+		replay: bool,
+		sink: u64,
+	) -> io::Result<wire::Observation> {
+		if self.level() < wire::OBSERVE_LEVEL {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				stencil_i18n::tr!("daemon.cli.observe_old").into_owned(),
+			));
+		}
+		match self.ask(|id| Request::Observe { id, pane, start, replay, sink }, Some(QUERY))? {
+			Reply::Observed { page, .. } => Ok(page),
+			_ => Err(unexpected()),
+		}
+	}
+
 	/// The daemon's protocol level, as its last welcome said.
 	pub fn level(&self) -> u32 {
 		self.shared.level()

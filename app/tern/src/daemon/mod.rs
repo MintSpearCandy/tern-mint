@@ -309,6 +309,25 @@
 //! machine) asks for it ([`Request::Blobs`](wire::Request::Blobs)), and the
 //! daemon answers that window alone with what its screens or blob cache hold.
 //!
+//! A local CLI follows one live terminal with `tern observe ID` (level 99,
+//! [`Request::Observe`](wire::Request::Observe)). Use the numeric block id
+//! from `tern ls`, optionally `--contains TEXT` for a case-sensitive literal.
+//! This shows PTY output, including possible echoes or sensitive messages.
+//! It neither reads keyboard input nor captures the original serial bytes or
+//! separate SSH channels. No terminal emulation or replies. The CLI strips
+//! control sequences and shows nonempty CR/LF-delimited UTF-8 lines (lossy,
+//! first 16 KiB per line). An unterminated line waits until the stream ends.
+//!
+//! Each active program has a shared, volatile 256 KiB history starting with
+//! its first observer. By default readers start live. `--replay` includes
+//! retained output and reports the live boundary. Gaps, truncation and end
+//! positions use half-open byte offsets, unrelated to screen sequence numbers.
+//! Use `--json` for one event per line with the pane, generation and range.
+//! A generation belongs to one daemon run and ends on exit, close, restart,
+//! transfer to another window, hibernation or detected password input. Closing
+//! the last reader frees the ring. A reader stalled for two minutes expires on
+//! the periodic sweep.
+//!
 //! A window records a pane ([`Request::Record`](wire::Request::Record),
 //! level 65): the daemon writes the pane's output, exactly as its program
 //! wrote it, into an `.ompcast` v2 clip (gzipped JSON lines, from a keyframe

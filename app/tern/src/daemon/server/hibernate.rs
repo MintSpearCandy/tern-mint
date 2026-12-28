@@ -1566,6 +1566,7 @@ impl Daemon {
 		p.seq += 1;
 		p.sent.invalidate(p.seq);
 		p.state_dirty = true;
+		self.streams.end(pane);
 		p.sleep = Sleep::Hibernating(Box::new(HibernatingPane {
 			cold: HibernatedPane {
 				snapshot_path: path,

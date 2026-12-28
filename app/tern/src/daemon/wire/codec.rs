@@ -96,6 +96,9 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
+			&Request::Observe { id, pane, start, replay, sink } => {
+				Kind::Observe(request::Observe { id, pane, start, replay, sink })
+			},
 			&Request::Capture { id, pane, format, scrollback, surfaces } => {
 				Kind::Capture(request::Capture {
 					id,
@@ -428,6 +431,13 @@ impl TryFrom<pb::Request> for Request {
 				bytes:  m.bytes,
 				done:   m.done,
 				mode:   m.mode,
+			},
+			Kind::Observe(m) => Self::Observe {
+				id:     m.id,
+				pane:   m.pane,
+				start:  m.start,
+				replay: m.replay,
+				sink:   m.sink,
 			},
 			Kind::Capture(m) => Self::Capture {
 				id:         m.id,
@@ -786,6 +796,16 @@ impl From<&Reply> for pb::Reply {
 			},
 			Reply::Process { id, process } => Kind::Process(reply::Process::from((*id, process))),
 			&Reply::Put { id } => Kind::Put(reply::Put { id }),
+			Reply::Observed { id, page } => Kind::Observed(reply::Observed {
+				id:         *id,
+				generation: page.generation,
+				cursor:     page.cursor,
+				offset:     page.offset,
+				live:       page.live,
+				tail:       page.tail,
+				data:       page.data.clone(),
+				ended:      page.ended,
+			}),
 			Reply::Capture { id, text } => {
 				Kind::Capture(reply::Capture { id: *id, text: text.clone() })
 			},
@@ -1111,6 +1131,18 @@ impl TryFrom<pb::Reply> for Reply {
 				Self::Process { id, process }
 			},
 			Kind::Put(m) => Self::Put { id: m.id },
+			Kind::Observed(m) => Self::Observed {
+				id:   m.id,
+				page: Observation {
+					generation: m.generation,
+					cursor:     m.cursor,
+					offset:     m.offset,
+					live:       m.live,
+					tail:       m.tail,
+					data:       m.data,
+					ended:      m.ended,
+				},
+			},
 			Kind::Capture(m) => Self::Capture { id: m.id, text: m.text },
 			Kind::Waited(m) => Self::Waited { id: m.id, status: m.status },
 			Kind::Error(m) => Self::Error { id: m.id, error: m.error },

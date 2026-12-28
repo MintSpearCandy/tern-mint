@@ -261,6 +261,7 @@ fn every_message_round_trips_through_a_frame() {
 			done:   true,
 			mode:   Some(0o755),
 		},
+		Request::Observe { id: 1, pane: 2, start: true, replay: true, sink: 3 },
 		Request::Capture {
 			id:         3,
 			pane:       7,
@@ -861,6 +862,18 @@ fn every_message_round_trips_through_a_frame() {
 				child:      None,
 				group:      None,
 				foreground: None,
+			},
+		},
+		Reply::Observed {
+			id:   1,
+			page: Observation {
+				generation: 2,
+				cursor:     3,
+				offset:     4,
+				live:       5,
+				tail:       5,
+				data:       Bytes::from_static(b"a"),
+				ended:      true,
 			},
 		},
 		Reply::Capture { id: 5, text: String::from("<pre>ü</pre>\n") },

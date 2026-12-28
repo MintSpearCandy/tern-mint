@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Read-only terminal output** with `tern observe ID` lets local command-line tools follow a specific running terminal, filter text and see when they missed output. Use `--replay` to include recent data held for an existing observer.
 - **Tools and snippets** in Mint settings lists global entries and those for the current project. Filter by name, group or type and open a preview. Resume a group draft or fill a terminal without sending the text.
 - **Team defaults** in Mint on Windows let you choose a personal value, the team setting or the built-in value separately for terminal font size and scrollback.
 - **New tool** in Mint for Windows lets you build a form with choices and command buttons, review the arguments and save a local definition. Editing starts with a copy. Saving never runs the tool.
