@@ -167,7 +167,7 @@ fn review(app: &mut Tern, target: &Rc<Target>) {
 	let pane = native(target.conflict.pane).to_string();
 	let message = MessageBox {
 		kind: MessageKind::Warning,
-		title: Some(tr!("stage.input.confirm", pane = &pane).into_owned()),
+		title: Some(tr!("stage.input.confirm", pane = &pane)),
 		message: tr!("stage.input.effect").into_owned(),
 		buttons: vec![tr!("stage.ask.cancel").into_owned(), tr!("stage.input.take").into_owned()],
 		default: 0,

@@ -49262,6 +49262,36 @@ en = "No receipt. Input may have arrived. Check before retrying."
 zh-Hans = "未收到回执，输入可能已送达，请核对后再试。"
 zh-Hant = "未收到回執，輸入可能已送達，請核對後再試。"
 
+[snips.wait]
+en = "Wait"
+zh-Hans = "等待"
+zh-Hant = "等待"
+
+[snips.reserve]
+en = "During dispatch, only this script can type in the selected terminals. Stop pending steps to return control."
+zh-Hans = "派发期间仅此脚本可向选中的终端输入。停止剩余步骤即可交还控制权。"
+zh-Hant = "傳送期間只有此指令碼可向選取的終端輸入。停止剩餘步驟即可交還控制權。"
+
+[snips.older]
+en = "To reserve input, save your work and restart the local daemon with the current build. No commands sent."
+zh-Hans = "当前后台版本不支持独占输入。请先保存工作，再使用新版重启本机后台。本次未发送命令。"
+zh-Hant = "目前背景版本不支援獨佔輸入。請先儲存工作，再使用新版重新啟動本機背景程序。本次未傳送命令。"
+
+[snips.reserve_failed]
+en = "Could not reserve every terminal. Check the selection and any password prompts. No commands sent."
+zh-Hans = "未能同时取得所有终端的输入权，请检查选中目标和密码提示。本次未发送命令。"
+zh-Hant = "無法同時取得所有終端的輸入權，請檢查選取的目標和密碼提示。本次未傳送命令。"
+
+[snips.interrupted]
+en = "Input control was released. Remaining steps stopped."
+zh-Hans = "已交还输入权，后续步骤已停止。"
+zh-Hant = "已交還輸入權，後續步驟已停止。"
+
+[snips.rejected]
+en = "Terminal declined input. Remaining steps stopped."
+zh-Hans = "终端拒绝输入，后续步骤已停止。"
+zh-Hant = "終端拒絕輸入，後續步驟已停止。"
+
 [snips.capture]
 en = "Capture screen (up to 8192 characters)"
 zh-Hans = "采集屏幕（最多 8192 字符）"

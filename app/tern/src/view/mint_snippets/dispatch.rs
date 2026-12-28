@@ -80,8 +80,21 @@ pub(super) struct Request {
 
 pub(super) enum Event {
 	Check(usize, usize, flume::Sender<bool>),
+	Waiting(usize, u32),
 	Done(usize, u64, Option<usize>),
 	Final(Result),
+}
+
+fn wait_for(ms: u32, check: impl Fn() -> Result) -> Result {
+	let deadline = Instant::now() + Duration::from_millis(u64::from(ms));
+	loop {
+		check()?;
+		let left = deadline.saturating_duration_since(Instant::now());
+		if left.is_zero() {
+			return Ok(());
+		}
+		std::thread::sleep(left.min(Duration::from_millis(50)));
+	}
 }
 
 impl Request {
@@ -182,9 +195,31 @@ impl Request {
 				return Err(stopped());
 			}
 		}
+		// Keep the named event for older Python writers. Only the daemon can
+		// order manual, remote and script input against the same PTYs.
+		let mut reserved = if lease.is_some() {
+			check()?;
+			let targets = self
+				.targets
+				.iter()
+				.map(|t| (t.pane, t.pid))
+				.collect::<Vec<_>>();
+			Some(client.claim_input(&targets).map_err(|e| {
+				if e.kind() == std::io::ErrorKind::Unsupported {
+					tr!("snips.older").into_owned()
+				} else {
+					tr!("snips.reserve_failed").into_owned()
+				}
+			})?)
+		} else {
+			None
+		};
 		for (i, step) in self.steps.iter().enumerate() {
 			for (n, target) in self.targets.iter().enumerate() {
 				check()?;
+				if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
+					return Err(tr!("snips.interrupted").into_owned());
+				}
 				client.reload().map_err(|_| stopped())?;
 				let now = self.inspect(&client, target)?;
 				if matches!(step, Action::Input(..)) && now != approved[n] {
@@ -200,15 +235,20 @@ impl Request {
 				let pane = target.pane;
 				let captured = match step {
 					Action::Input(text, enter) => {
-						let result = if *enter {
-							client.run(pane, text)
-						} else {
-							client.type_text(pane, text)
-						};
-						result
-							.map_err(|_| format!("{} · #{} · {}", i + 1, pane, tr!("snips.uncertain")))?;
+						let input = reserved.as_mut().ok_or_else(stopped)?;
+						input.send(pane, text, *enter).map_err(|e| {
+							use std::io::ErrorKind;
+							let reason = if matches!(e.kind(), ErrorKind::Other | ErrorKind::InvalidInput)
+							{
+								tr!("snips.rejected")
+							} else {
+								tr!("snips.uncertain")
+							};
+							format!("{} · #{} · {reason}", i + 1, pane)
+						})?;
 						None
 					},
+					Action::Wait(_) => continue,
 					Action::Capture => {
 						let output = client
 							.capture(
@@ -222,6 +262,17 @@ impl Request {
 				};
 				report(Event::Done(i, pane, captured));
 			}
+			// A wait is one barrier for the whole selection. No PTY is written.
+			if let Action::Wait(ms) = step {
+				report(Event::Waiting(i, *ms));
+				wait_for(*ms, || {
+					check()?;
+					if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
+						return Err(tr!("snips.interrupted").into_owned());
+					}
+					Ok(())
+				})?;
+			}
 		}
 		Ok(())
 	}
@@ -232,6 +283,24 @@ mod tests {
 	use windows_sys::Win32::System::Threading::SetEvent;
 
 	use super::*;
+	#[test]
+	fn wait_stops_on_revocation_and_preserves_the_requested_interval() {
+		let start = Instant::now();
+		wait_for(15, || Ok(())).unwrap();
+		assert!(start.elapsed() >= Duration::from_millis(15));
+		let calls = std::cell::Cell::new(0);
+		let result = wait_for(30_000, || {
+			calls.set(calls.get() + 1);
+			if calls.get() >= 2 {
+				Err(stopped())
+			} else {
+				Ok(())
+			}
+		});
+		assert!(result.is_err());
+		assert_eq!(calls.get(), 2);
+	}
+
 	#[test]
 	fn writer_is_exclusive_until_it_releases_the_event() {
 		let key = format!("test-{}", std::process::id());

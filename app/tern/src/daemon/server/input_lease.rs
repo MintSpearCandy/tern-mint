@@ -127,7 +127,16 @@ impl Daemon {
 		let Some(grant) = self.leases.current(pane) else {
 			return false;
 		};
-		if from != 0 {
+		// ConPTY requests focus reports in every pane. Opening or dismissing
+		// the takeover dialog emits one too. Keep the write gate closed, but
+		// never report a focus change as a second refused keystroke.
+		let focus_report = matches!(request, Request::Input { bytes, .. }
+			if matches!(bytes.as_ref(), b"\x1b[I" | b"\x1b[O"))
+			&& self
+				.clients
+				.get(&from)
+				.is_some_and(|c| c.conn.kind == ClientKind::Window);
+		if from != 0 && !focus_report {
 			self.send(from, &Reply::SleepAnswer {
 				id: 0,
 				pane,
@@ -358,6 +367,20 @@ mod tests {
 				.any(|r| matches!(r, Reply::Inspect { id: 76, .. }))
 		);
 		let before = d.panes[&7].last_input_at;
+		for report in ["\x1b[I", "\x1b[O"] {
+			d.request(2, raw(report));
+			assert!(
+				!heard(&gui)
+					.iter()
+					.any(|r| matches!(r, Reply::SleepAnswer { .. }))
+			);
+			d.request(1, raw(report));
+			assert!(
+				heard(&cli)
+					.iter()
+					.any(|r| matches!(r, Reply::SleepAnswer { input: true, .. }))
+			);
+		}
 		for (id, rx) in [(1, &cli), (2, &gui), (3, &remote), (6, &agent)] {
 			for request in [
 				raw("bad"),
