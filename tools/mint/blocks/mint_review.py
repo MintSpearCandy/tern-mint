@@ -44,7 +44,6 @@ class ReviewedPanel(Panel):
         super().__init__(path, scope, allow_run)
         if path.read_bytes() != raw:
             raise ValueError("读取时工具定义发生变化。")
-        # A daemon-created tab may resolve PATH differently from the panel.
         # The native chooser reads only local data, never resolves programs.
         # Bind this instance to the same definition and ordered script bytes.
         sources = hashlib.sha256(hashlib.sha256(raw).digest())

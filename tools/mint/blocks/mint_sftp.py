@@ -5,7 +5,6 @@ import ctypes
 import json
 import re
 import stat
-import subprocess
 import tempfile
 from contextlib import ExitStack, contextmanager
 from ctypes import wintypes
@@ -102,6 +101,8 @@ def reason(item):
 
 
 class Browser:
+    """Navigation and staged downloads. The Surface supplies request() and submit()."""
+
     def __init__(self, panel, host, destination, command):
         self.panel = panel
         self.host = host
@@ -110,19 +111,6 @@ class Browser:
         self.current = None
         self.page = 0
         self.selected = None
-
-    def request(self, *operation):
-        self.panel.check_files()
-        args = self.command(self.host, self.panel.options["Executable"], self.panel.digest(self.host.source),
-                            operation)
-        try:
-            return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
-                                  timeout=30 if operation[0] == "list-json" else 120, check=True).stdout
-        except subprocess.TimeoutExpired:
-            raise ValueError("SFTP 请求超时，请检查连接并刷新目录。") from None
-        except subprocess.CalledProcessError:
-            raise ValueError("SFTP 请求失败，请检查主机指纹、密钥、文件权限和客户端版本。") from None
 
     def refresh(self, parts):
         self.selected = None
@@ -191,47 +179,3 @@ class Browser:
                 else:
                     self.selected = item
                 return
-
-    def view(self, main, controls, button, line, choices):
-        main.append(line(f"SFTP · {self.host.name} · {self.host.target}", "sftp-host", "strong"))
-        controls.append(button("返回连接", "sftp-back"))
-        controls.append(button("刷新目录", "sftp-refresh"))
-        if self.panel.pending or self.current is None:
-            return
-        current = self.current
-        nav = []
-        if current.parts:
-            nav.append(button("上一级", "sftp-up"))
-        if self.page:
-            nav.append(button("上一页", "sftp-prev"))
-        start = self.page * PAGE
-        if start + PAGE < len(current.items):
-            nav.append(button("下一页", "sftp-next"))
-        path = "/".join(current.parts) or "."
-        if len(current.items) > PAGE:
-            path += f"    第 {self.page + 1} / {(len(current.items) + PAGE - 1) // PAGE} 页"
-        main.append(line(path, "sftp-path"))
-        if nav:
-            main.append(choices(nav, "sftp-nav"))
-        if current.truncated:
-            main.append(line("此目录只显示部分条目。", "sftp-truncated"))
-        if not current.items and not current.truncated:
-            main.append(line("目录为空。", "sftp-empty"))
-        for i, item in enumerate(current.items[start:start + PAGE]):
-            disabled = reason(item)
-            label = item.name + ("/" if item.kind == "dir" else "")
-            if disabled:
-                label += f" · {disabled}"
-            elif item.kind == "file":
-                label += f" · {item.size:,} 字节"
-            main.append(choices([button(label, f"sftp-row-{i}", on=item == self.selected,
-                                        disabled=bool(disabled))], f"sftp-line-{i}"))
-        if self.selected:
-            item = self.selected
-            remote = "/".join((*current.parts, item.name))
-            main.append(line(f"远端  {remote} · {item.size:,} 字节", "sftp-source", "strong"))
-            if self.destination:
-                main.append(line(f"本机  {self.destination / item.name}", "sftp-dest"))
-                controls.append(button("确认下载新文件", "sftp-download", variant="primary"))
-            else:
-                main.append(line("仅浏览。请在连接目录中配置 downloadDir 后重新打开此视图。", "sftp-help"))

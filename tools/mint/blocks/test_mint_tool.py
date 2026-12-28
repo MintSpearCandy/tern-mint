@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from mint_tool import HERE, open_tool
 
@@ -86,6 +87,27 @@ class NativeToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             open_tool(None, expected=stamp)
         self.assertFalse(self.result.exists())
+
+    def test_reject_unsafe_script_paths(self):
+        spec = json.loads(self.path.read_text())
+        for path in ("../report.py", "C:/report.py", "//remote/report.py", "file:alt.py"):
+            spec["actions"][0]["python"] = path
+            self.path.write_text(json.dumps(spec))
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                open_tool(self.path)
+
+    def test_program_replaced_after_preview(self):
+        program = self.root / "report.exe"
+        program.write_bytes(b"fixture")
+        spec = json.loads(self.path.read_text())
+        spec["actions"] = [{"label": "Report", "command": "report", "args": []}]
+        self.path.write_text(json.dumps(spec))
+        with patch("mint_block.shutil.which", return_value=str(program)), patch("mint_block.subprocess.Popen") as start:
+            panel = open_tool(self.path)
+            panel.view()
+            program.write_bytes(b"replacement")
+            panel.dispatch("run")
+            start.assert_not_called()
 
     def test_no_implicit_source_or_relative_file(self):
         for args in [(), ("--local", self.path.name), ("--example", "--local", self.path)]:

@@ -3,7 +3,8 @@
 Right-click **+** and choose **Custom tool**, or search for it in the
 command palette. Search saved names, groups and filenames. Choose the
 line counter for a bundled example. To inspect your own tool, select
-**Choose JSON** and browse to a trusted [v1 definition](blocks/README.md).
+**Choose JSON** and browse to a trusted v1 definition.
+The Surface kit includes the format guide in `tools/mint/blocks/README.md`.
 
 ## Save a tool
 
@@ -21,7 +22,7 @@ the tool's working directory.
 ## Import an existing list
 
 Choose **Import tools** and select a local manifest. For example, copy
-[example.json](blocks/example.json) and [count_lines.py](blocks/count_lines.py)
+`example.json` and `count_lines.py` from the Surface kit’s `tools/mint/blocks`
 together into an `inspect` subdirectory. Save this file beside the directory.
 
 ```json
@@ -53,5 +54,4 @@ Imported dependencies, executable contents and input data remain outside
 these checks. Use trusted tools and PATH entries. Programs run with your
 privileges. Avoid secrets in arguments or output.
 
-See [runtime limits](blocks/README.md) and [terminal snippets](snippets.md)
-for the separate terminal automation workflow.
+See [terminal snippets](snippets.md) for the separate terminal automation workflow.
