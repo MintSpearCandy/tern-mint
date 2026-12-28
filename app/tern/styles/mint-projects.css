@@ -1,0 +1,164 @@
+/* One picker for selecting a project, its session and the reviewed task.
+   Keep paths and arguments readable even on a narrow display. */
+@scope (.tn-projects) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 16px;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 660px;
+		max-height: 100%;
+		container-name: projects;
+		container-type: inline-size;
+	}
+	.mdl-head {
+		padding: 14px 18px 10px;
+	}
+	.mdl-foot {
+		display: none;
+	}
+	.mdl-body {
+		padding: 6px 18px 16px;
+		min-height: 0;
+		gap: 12px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		font-size: 13px;
+	}
+	.mdl-body > * {
+		flex-shrink: 0;
+	}
+	.pj-bar, .pj-row, .pj-project, .pj-pair {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.pj-bar {
+		flex-wrap: wrap;
+	}
+	.pj-target {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.pj-target.on {
+		background: var(--fill-4);
+	}
+	.pj-input {
+		width: 100%;
+		height: var(--ctl-h);
+		min-width: 0;
+		padding: 0 10px;
+		border: 0;
+		border-radius: var(--ctl-r);
+		background: var(--bg-1);
+		box-shadow: inset 0 0 0 1px var(--l1);
+		font-size: 13px;
+		color: var(--t1);
+	}
+	.pj-input:focus {
+		box-shadow: inset 0 0 0 1px var(--accent-ring);
+	}
+	.pj-bar .pj-input {
+		flex: 1 1 140px;
+	}
+	.pj-search {
+		background: transparent;
+		border-radius: 0;
+		box-shadow: inset 0 -1px 0 var(--l1);
+		padding: 0;
+	}
+	.pj-search:focus {
+		box-shadow: inset 0 -1px 0 var(--accent-ring);
+	}
+	.pj-list, .pj-info, .pj-control {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.pj-list {
+		max-height: 390px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.pj-list > * {
+		flex-shrink: 0;
+	}
+	.pj-control {
+		gap: 6px;
+	}
+	.pj-info {
+		flex: 1 1 0;
+		gap: 4px;
+	}
+	.pj-project, .pj-row {
+		padding: 10px 0;
+		text-align: left;
+	}
+	.pj-project {
+		background: transparent;
+		border: 0;
+		color: var(--t1);
+		border-radius: 6px;
+		padding: 10px;
+	}
+	.pj-project:hover, .pj-project:focus-visible {
+		background: var(--fill-2);
+	}
+	.pj-folder {
+		width: 17px;
+		height: 17px;
+		color: var(--t2);
+		flex-shrink: 0;
+	}
+	.pj-row + .pj-row {
+		border-top: 1px solid var(--l1);
+	}
+	.pj-import-row, .pj-pair {
+		align-items: flex-start;
+	}
+	.pj-import-check {
+		flex: none;
+	}
+	.pj-label, .pj-value, .pj-path, .pj-note, .pj-key {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		font-size: 13px;
+		color: var(--t1);
+		text-align: left;
+	}
+	.pj-label {
+		font-weight: 600;
+	}
+	.pj-pair .pj-key {
+		flex: 0 0 140px;
+	}
+	.pj-pair .pj-value {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.pj-path, .pj-note, .pj-count, .pj-key {
+		font-size: 12px;
+		color: var(--t2);
+	}
+	.pj-list .pj-hidden, .pj-bar .pj-hidden {
+		display: none;
+	}
+	@container projects (max-width: 480px) {
+		.pj-pair {
+			flex-direction: column;
+			gap: 4px;
+		}
+		.pj-pair .pj-key, .pj-pair .pj-value {
+			flex: 0 0 auto;
+			width: 100%;
+		}
+		.pj-bar .pj-search {
+			flex-basis: 100%;
+		}
+	}
+}
