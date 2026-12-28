@@ -16,7 +16,8 @@ param(
     [Parameter(Mandatory, ParameterSetName='Recorded')]
     [string] $Profile = 'default',
     [string] $ExpectedSha256,
-    [ValidateRange(1, 10000)][int] $Tail = 100
+    [ValidateRange(1, 10000)][int] $Tail = 100,
+    [string] $ExpectedRecordSha256
 )
 $ErrorActionPreference = 'Stop'
 $profileInfo = & (Join-Path $PSScriptRoot 'Start-Mint.ps1') -Profile $Profile -Describe
@@ -201,8 +202,23 @@ Assert-Unlinked $lockPath
 $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     $record = $null
+    # The desktop confirms a particular run, not whichever instance happens
+    # to own the name once this controller acquires its exclusive lock.
+    if ($ExpectedRecordSha256) {
+        Assert-Unlinked $current
+        if ($ExpectedRecordSha256 -eq 'absent') {
+            if ([IO.File]::Exists($current)) { throw 'Service instance changed.' }
+        } else {
+            if (![IO.File]::Exists($current)) { throw 'Service instance changed.' }
+            $verified = & (Join-Path $PSScriptRoot 'Read-MintDefinition.ps1') -Path $current -ExpectedSha256 $ExpectedRecordSha256
+            $record = $verified | ConvertFrom-Json
+        }
+    }
     if ([IO.File]::Exists($current)) {
-        $record = [IO.File]::ReadAllText($current) | ConvertFrom-Json
+        if (!$record) {
+            if ($ExpectedRecordSha256) { throw 'Service instance changed.' }
+            $record = [IO.File]::ReadAllText($current) | ConvertFrom-Json
+        }
         if ($record.Source -isnot [string] -or (!$byName -and $record.Source -ne $file.FullName) -or
             $record.Name -isnot [string] -or $record.Name -ne $serviceName -or
             $record.Run -isnot [string] -or $record.Run -cnotmatch '\A[0-9a-f]{32}\z' -or

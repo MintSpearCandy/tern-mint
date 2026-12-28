@@ -1,0 +1,149 @@
+/* One surface. The list and selection stay mounted independently of logs. */
+@scope (.tn-services) {
+	:scope {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+		width: 100%;
+		height: 100%;
+		background: var(--bg-3);
+		color: var(--t1);
+		font-size: var(--fs-chrome);
+		overflow: hidden;
+	}
+	.ms-toolbar, .ms-actions, .ms-head, .ms-field-row {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		flex-shrink: 0;
+		gap: 6px;
+	}
+	.ms-toolbar {
+		padding: 10px 12px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.ms-field {
+		min-width: 0;
+		flex: 1 1 0;
+		border: 1px solid var(--l2);
+		border-radius: var(--ctl-r);
+		background: var(--bg-1);
+		color: var(--t1);
+		padding: 5px 8px;
+		height: var(--ctl-h);
+		font-size: var(--fs-chrome);
+	}
+	.ms-field:focus { border-color: var(--accent); }
+	.ms-args { height: 88px; }
+	.ms-field:disabled { color: var(--t3); }
+	.ms-notice { padding: 8px 12px; color: var(--warn-ink); }
+	.ms-hidden { display: none; }
+	.ms-split {
+		display: flex;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+	}
+	.ms-list, .ms-body, .ms-detail, .ms-form {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		min-width: 0;
+		min-height: 0;
+	}
+	.ms-list {
+		width: 30%;
+		max-width: 242px;
+		padding: 8px;
+		gap: 4px;
+		border-right: 1px solid var(--l1);
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.ms-body { flex: 1 1 0; padding: 12px 16px; gap: 10px; }
+	.ms-detail, .ms-form { flex: 1 1 0; gap: 8px; }
+	.ms-row {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex-shrink: 0;
+		padding: 8px 10px;
+		gap: 4px;
+		text-align: left;
+		border-radius: var(--row-r);
+		color: var(--t1);
+	}
+	.ms-row:hover { background: var(--fill-2); }
+	.ms-row.ms-current { background: var(--row-cur); }
+	.ms-row:focus-visible { background: var(--row-focus); }
+	.ms-name, .ms-caption, .ms-title {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ms-name { font-weight: 500; }
+	.ms-title { flex: 1 1 0; font-size: var(--fs-copy); font-weight: 600; }
+	.ms-caption, .ms-muted, .ms-status, .ms-label, .ms-empty {
+		font-size: var(--fs-meta);
+		color: var(--t3);
+	}
+	.ms-label, .ms-status { color: var(--t2); }
+	.ms-command, .ms-muted, .ms-label, .ms-status, .ms-candidate, .ms-error, .ms-empty {
+		flex-shrink: 0;
+		overflow-wrap: anywhere;
+	}
+	.ms-command, .ms-stdout, .ms-stderr {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: text;
+	}
+	.ms-config, .ms-form, .ms-logs {
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.ms-config {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		max-height: 30%;
+	}
+	.ms-running { color: var(--ok-ink); }
+	.ms-actions { flex-wrap: wrap; }
+	.ms-actions .ms-caption { margin-left: auto; }
+	.ms-logs {
+		flex: 1 1 0;
+		min-height: 0;
+		padding: 10px 0;
+		border-top: 1px solid var(--l1);
+		font-size: var(--fs-meta);
+		line-height: 1.5;
+	}
+	.ms-stderr, .ms-error { color: var(--bad-ink); }
+	.ms-candidate {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 8px;
+		border-top: 1px solid var(--l1);
+		padding: 12px 0;
+	}
+	:scope.ms-narrow .ms-split { flex-direction: column; }
+	:scope.ms-narrow .ms-list {
+		width: 100%;
+		max-width: none;
+		max-height: 24%;
+		border-right: 0;
+		border-bottom: 1px solid var(--l1);
+	}
+	:scope.ms-narrow .ms-row {
+		flex-direction: row;
+		align-items: center;
+		gap: 12px;
+	}
+	:scope.ms-narrow .ms-name { flex: 1 1 0; }
+	:scope.ms-narrow .ms-toolbar { padding: 8px; gap: 4px; }
+	:scope.ms-narrow .ms-body { padding: 10px; }
+}

@@ -696,7 +696,8 @@ fn rows(settings: &Settings, plugins: &PluginCommands, plugin_keys: &PluginKeys)
 				| Command::NewMintSftpBlock
 				| Command::NewMintSerialBlock
 				| Command::NewMintTcpBlock
-				| Command::NewMintToolBlock,
+				| Command::NewMintToolBlock
+				| Command::MintServices,
 			) => {
 				#[cfg(windows)]
 				{
@@ -1304,6 +1305,7 @@ const fn topic(command: Command) -> usize {
 		| Command::NewMintSerialBlock
 		| Command::NewMintTcpBlock
 		| Command::NewMintToolBlock
+		| Command::MintServices
 		| Command::NewAgentBlock
 		| Command::NewBrowserBlock
 		| Command::NewTaskManagerBlock

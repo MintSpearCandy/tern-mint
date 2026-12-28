@@ -160,6 +160,10 @@ fn default_strip_rows() -> u8 {
 /// Persistent state of a Files (Explorer) block.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExplorerBlock {
+	/// Only the view is restored. A service action is never serialized.
+	#[cfg(windows)]
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	mint_services:     bool,
 	/// Current directory shown in the block (absolute on its host).
 	pub dir:           PathBuf,
 	/// Back history stack, most recent last.
@@ -208,6 +212,8 @@ impl ExplorerBlock {
 	/// Creates a new Files block rooted at `dir`.
 	pub fn new(dir: PathBuf) -> Self {
 		Self {
+			#[cfg(windows)]
+			mint_services: false,
 			dir,
 			back: Vec::new(),
 			forward: Vec::new(),
@@ -227,6 +233,14 @@ impl ExplorerBlock {
 
 	/// Display name of the current folder (used in tab titles and headers).
 	pub fn name(&self) -> &str {
+		#[cfg(windows)]
+		if self.mint_services {
+			if let std::borrow::Cow::Borrowed(label) = stencil_i18n::tr!("core.commands.mint_services")
+			{
+				return label;
+			}
+			return "Services";
+		}
 		self
 			.dir
 			.file_name()
@@ -317,6 +331,8 @@ impl Pane {
 	/// An Explorer block's state.
 	pub fn explorer(&self) -> Option<&ExplorerBlock> {
 		match &self.body {
+			#[cfg(windows)]
+			Body::Explorer(block) if block.mint_services => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
@@ -325,18 +341,41 @@ impl Pane {
 	/// An Explorer block's state, mutably.
 	pub fn explorer_mut(&mut self) -> Option<&mut ExplorerBlock> {
 		match &mut self.body {
+			#[cfg(windows)]
+			Body::Explorer(block) if block.mint_services => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
 	}
 
+	#[cfg(windows)]
+	pub(crate) const fn is_mint_services(&self) -> bool {
+		matches!(&self.body, Body::Explorer(block) if block.mint_services)
+	}
+
 	/// Whether this pane is a Files (Explorer) block.
 	pub const fn is_explorer(&self) -> bool {
+		#[cfg(windows)]
+		if self.is_mint_services() {
+			return false;
+		}
 		matches!(self.body, Body::Explorer(_))
 	}
 }
 
 impl Session {
+	#[cfg(windows)]
+	pub(crate) fn new_mint_services(&mut self) -> u64 {
+		let id = self.id_on(hosts::LOCAL);
+		let focus = self.focus_id();
+		let dir = super::home_dir();
+		let mut block = ExplorerBlock::new(dir.clone());
+		block.mint_services = true;
+		self.push_pane(Pane::explorer_block(id, dir, block));
+		self.open_split(focus, id, None);
+		id
+	}
+
 	/// Opens a Files (Explorer) block at `dir` on `host` using `how` placement.
 	pub fn new_explorer(&mut self, host: hosts::HostId, dir: PathBuf, how: Where) -> u64 {
 		let dir = crate::pathlink::tree_dir(host, dir);

@@ -183,6 +183,9 @@ pub enum Command {
 	/// Custom tool in a dedicated Mint pane.
 	#[key(label = "core.commands.new_mint_tool_block", keywords = "core.command_keywords.new_mint_tool_block", icon = Icon::Wrench)]
 	NewMintToolBlock,
+	/// Open the native service list and selected service's output.
+	#[key(label = "core.commands.mint_services", keywords = "core.command_keywords.mint_services", icon = Icon::Activity)]
+	MintServices,
 	/// Open an agent block beside the focused one.
 	#[key(label = "core.commands.new_agent_block", icon = Icon::Sparkle)]
 	NewAgentBlock,
@@ -1667,7 +1670,8 @@ impl Command {
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
 			| Self::NewMintTcpBlock
-			| Self::NewMintToolBlock => {
+			| Self::NewMintToolBlock
+			| Self::MintServices => {
 				#[cfg(windows)]
 				{
 					super::mint::enabled() && app.session.current_host() == crate::session::hosts::LOCAL
@@ -2131,6 +2135,13 @@ impl Command {
 				return;
 			},
 			Self::NewShellBlock => s.new_block(BlockKind::Shell),
+			Self::MintServices => {
+				#[cfg(windows)]
+				if Self::MintServices.available(app) {
+					super::mint_services::open(app);
+				}
+				return;
+			},
 			cmd @ (Self::NewMintSshBlock
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock

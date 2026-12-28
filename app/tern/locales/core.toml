@@ -1705,6 +1705,251 @@ en = "tool|custom|script"
 zh-Hans = "工具|脚本|自定义"
 zh-Hant = "工具|指令碼|自訂"
 
+[core.commands.mint_services]
+en = "Local services"
+zh-Hans = "本机服务"
+zh-Hant = "本機服務"
+
+[core.command_keywords.mint_services]
+en = "service server process logs start stop restart stream"
+zh-Hans = "服务 进程 日志 启动 停止 重启 输出"
+zh-Hant = "服務 程序 記錄 啟動 停止 重新啟動 輸出"
+
+[mint_services.search]
+en = "Find a service, program or port"
+zh-Hans = "搜索服务、程序或端口"
+zh-Hant = "搜尋服務、程式或連接埠"
+
+[mint_services.new]
+en = "New service"
+zh-Hans = "新建服务"
+zh-Hant = "新增服務"
+
+[mint_services.refresh]
+en = "Refresh services"
+zh-Hans = "刷新服务"
+zh-Hant = "重新整理服務"
+
+[mint_services.import]
+en = "Import services"
+zh-Hans = "导入服务"
+zh-Hant = "匯入服務"
+
+[mint_services.edit]
+en = "Edit service"
+zh-Hans = "编辑服务"
+zh-Hant = "編輯服務"
+
+[mint_services.delete]
+en = "Remove definition"
+zh-Hans = "删除定义"
+zh-Hant = "移除定義"
+
+[mint_services.name]
+en = "Name (start with a letter, use A–Z, 0–9, _ or -)"
+zh-Hans = "名称（以英文字母开头，可用字母、数字、_ 和 -）"
+zh-Hant = "名稱（以英文字母開頭，可用字母、數字、_ 和 -）"
+
+[mint_services.program]
+en = "Local program (.exe)"
+zh-Hans = "本机程序（.exe）"
+zh-Hant = "本機程式（.exe）"
+
+[mint_services.cwd]
+en = "Working directory"
+zh-Hans = "工作目录"
+zh-Hant = "工作目錄"
+
+[mint_services.args]
+en = "Arguments, one per line"
+zh-Hans = "程序参数，每行一个"
+zh-Hant = "程式引數，每行一個"
+
+[mint_services.no_secret]
+en = "Arguments are stored as plain text. Keep credentials out of this field."
+zh-Hans = "参数会明文保存，请勿填写口令或令牌。"
+zh-Hant = "引數會以明文儲存，請勿填寫密碼或權杖。"
+
+[mint_services.port]
+en = "TCP port to observe (optional)"
+zh-Hans = "观察 TCP 端口（选填）"
+zh-Hant = "觀察 TCP 連接埠（選填）"
+
+[mint_services.back]
+en = "Back to service"
+zh-Hans = "返回服务"
+zh-Hant = "返回服務"
+
+[mint_services.save]
+en = "Save definition"
+zh-Hans = "保存定义"
+zh-Hant = "儲存定義"
+
+[mint_services.browse]
+en = "Choose a local path"
+zh-Hans = "选择本机路径"
+zh-Hant = "選取本機路徑"
+
+[mint_services.source]
+en = "Source JSON file"
+zh-Hans = "来源 JSON 文件"
+zh-Hant = "來源 JSON 檔案"
+
+[mint_services.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[mint_services.copy]
+en = "Import this service"
+zh-Hans = "导入此服务"
+zh-Hant = "匯入此服務"
+
+[mint_services.import_hint]
+en = "Choose a local service or manifest JSON. Import saves a copy in this profile and leaves the original and running services untouched."
+zh-Hans = "选择本机服务或清单 JSON。导入只保存副本，不会改动原文件或启动服务。"
+zh-Hant = "選取本機服務或清單 JSON。匯入僅儲存副本，不會變更原檔或啟動服務。"
+
+[mint_services.empty]
+en = "Create a local service or import a JSON definition to get started."
+zh-Hans = "新建本机服务或导入 JSON 定义后，可在这里查看运行状态与输出。"
+zh-Hant = "新增本機服務或匯入 JSON 定義後，可在此查看執行狀態與輸出。"
+
+[mint_services.none]
+en = "No matches"
+zh-Hans = "没有匹配的服务"
+zh-Hant = "沒有符合的服務"
+
+[mint_services.busy]
+en = "Working…"
+zh-Hans = "处理中…"
+zh-Hant = "處理中…"
+
+[mint_services.running]
+en = "Running"
+zh-Hans = "运行中"
+zh-Hant = "執行中"
+
+[mint_services.stopped]
+en = "Stopped"
+zh-Hans = "已停止"
+zh-Hant = "已停止"
+
+[mint_services.exited]
+en = "Exit code"
+zh-Hans = "退出码"
+zh-Hant = "結束代碼"
+
+[mint_services.start]
+en = "Start"
+zh-Hans = "启动"
+zh-Hant = "啟動"
+
+[mint_services.stop]
+en = "Stop"
+zh-Hans = "停止"
+zh-Hant = "停止"
+
+[mint_services.restart]
+en = "Restart"
+zh-Hans = "重启"
+zh-Hant = "重新啟動"
+
+[mint_services.tail]
+en = "Output / errors · last 16 / 8 KiB"
+zh-Hans = "输出 / 错误 · 末尾 16 / 8 KiB"
+zh-Hant = "輸出 / 錯誤 · 末端 16 / 8 KiB"
+
+[mint_services.lifetime]
+en = "Runs in the background after you close the pane or window. Stop it here when finished."
+zh-Hans = "关闭分栏或窗口后仍在后台运行。使用完毕请在这里停止服务。"
+zh-Hant = "關閉分欄或視窗後仍會在背景執行。使用完畢請在此停止服務。"
+
+[mint_services.review]
+en = "Check the local service, program, arguments and working directory before continuing."
+zh-Hans = "请核对本机服务、程序、参数与工作目录。"
+zh-Hant = "請核對本機服務、程式、引數與工作目錄。"
+
+[mint_services.next]
+en = "After restart"
+zh-Hans = "重启后使用"
+zh-Hant = "重新啟動後使用"
+
+[mint_services.force]
+en = "Stops this process and its children immediately."
+zh-Hans = "将立即终止该进程及其子进程。"
+zh-Hant = "將立即終止此程序及其子程序。"
+
+[mint_services.occupied]
+en = "Port in use"
+zh-Hans = "端口已占用"
+zh-Hant = "連接埠已佔用"
+
+[mint_services.listening]
+en = "Listening"
+zh-Hans = "正在监听"
+zh-Hant = "正在監聽"
+
+[mint_services.not_seen]
+en = "No listener detected"
+zh-Hans = "未检测到监听"
+zh-Hant = "未偵測到監聽"
+
+[mint_services.invalid]
+en = "Check the service name, executable, working directory and JSON fields."
+zh-Hans = "请检查服务名、本机程序、工作目录与 JSON 字段。"
+zh-Hant = "請檢查服務名稱、本機程式、工作目錄與 JSON 欄位。"
+
+[mint_services.invalid_port]
+en = "Use a TCP port from 1 to 65535."
+zh-Hans = "TCP 端口范围为 1 至 65535。"
+zh-Hant = "TCP 連接埠範圍為 1 到 65535。"
+
+[mint_services.stale]
+en = "The definition or process changed. Refresh before continuing."
+zh-Hans = "定义或进程已变化，请刷新后重新核对。"
+zh-Hant = "定義或程序已變更，請重新整理後再次核對。"
+
+[mint_services.unsafe_args]
+en = "Remove credentials and control characters from the arguments."
+zh-Hans = "请移除参数中的凭据与控制字符。"
+zh-Hant = "請移除引數中的憑證與控制字元。"
+
+[mint_services.conflict]
+en = "Duplicate, already imported or reserved service name. No changes made."
+zh-Hans = "服务重名、已导入或名称已被占用，未覆盖。"
+zh-Hant = "服務同名、已匯入或名稱已被佔用，未覆寫。"
+
+[mint_services.io]
+en = "Cannot read or save the local service data."
+zh-Hans = "无法读取或保存本机服务数据。"
+zh-Hant = "無法讀取或儲存本機服務資料。"
+
+[mint_services.missing]
+en = "Cannot find the definition, executable or working directory."
+zh-Hans = "找不到定义文件、本机程序或工作目录。"
+zh-Hant = "找不到定義檔、本機程式或工作目錄。"
+
+[mint_services.stop_first]
+en = "Stop the service before removing its definition."
+zh-Hans = "请先停止服务，再删除定义。"
+zh-Hant = "請先停止服務，再移除定義。"
+
+[mint_services.changed]
+en = "Changes take effect on restart"
+zh-Hans = "修改将在重启后生效"
+zh-Hant = "變更將於重新啟動後生效"
+
+[mint_services.controller]
+en = "The bundled service controller is unavailable."
+zh-Hans = "找不到随附的服务控制脚本。"
+zh-Hant = "找不到隨附的服務控制指令碼。"
+
+[mint_services.failed]
+en = "Service action failed. Refresh and check the instance, executable and port."
+zh-Hans = "服务操作失败。请刷新并检查进程实例、程序和端口。"
+zh-Hant = "服務操作失敗。請重新整理並檢查程序執行個體、程式與連接埠。"
+
 [mint_tool.source]
 en = "Try the line counter or open a trusted local JSON file."
 zh-Hans = "试用行数统计示例，或打开可信的本地 JSON 文件。"
