@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Local change package** in Projects and tasks lets you select saved changes from several Git repositories, review the result and keep a copy for a build. Files stay on this machine.
 - **Reviewed terminal batches** in Mint for Windows reserve selected terminals while writing. Take over from the focused terminal to stop a batch. JSON scripts can pause once per step across all targets.
 - **Local shell, WSL and custom CLI** templates in Mint for Windows let you review a one-time launch, save a profile and edit each argument separately.
 - **Project checkouts** in Mint for Windows let each session use a different local copy. New terminals open there and existing terminals keep their directories. Additional checkouts have separate tasks and tool permissions.
