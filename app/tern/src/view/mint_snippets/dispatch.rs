@@ -91,6 +91,11 @@ impl Request {
 		if self.plan.expand(&self.args)? != self.steps
 			|| self.targets.is_empty()
 			|| self.targets.len() > 16
+			|| super::holding(&self.name)
+			|| self
+				.targets
+				.iter()
+				.any(|t| t.space != self.space || t.session != self.name)
 			|| self.plan.session.as_ref().is_some_and(|s| *s != self.name)
 		{
 			return Err(tr!("snips.changed").into_owned());

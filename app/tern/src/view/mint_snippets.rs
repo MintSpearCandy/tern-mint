@@ -17,6 +17,8 @@ type Result<T = ()> = std::result::Result<T, String>;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Target {
+	space:      u64,
+	session:    String,
 	pane:       u64,
 	pid:        u32,
 	generation: u64,
@@ -24,6 +26,12 @@ struct Target {
 	cwd:        String,
 	cursor:     (i64, u16),
 	stamp:      u64,
+}
+
+// Both the native holding session and the older script's marker session
+// can be visible. Neither is an interactive destination for automation.
+fn holding(name: &str) -> bool {
+	name.eq_ignore_ascii_case("Mint-Kept") || name.eq_ignore_ascii_case("Mint-Retained")
 }
 
 fn sensitive(line: &str) -> bool {
@@ -53,6 +61,7 @@ impl Target {
 
 	fn at(app: &Tern, id: u64) -> Option<Self> {
 		if app.session.pane_space(id) != Some(app.session.space)
+			|| holding(&app.session.current_space().name)
 			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
 		{
 			return None;
@@ -84,6 +93,8 @@ impl Target {
 			return None;
 		}
 		Some(Self {
+			space: app.session.space,
+			session: app.session.current_space().name.clone(),
 			pane: p.id,
 			pid: app.session.local_child_pid(p)?,
 			generation: p.commands.generation,
@@ -712,6 +723,14 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn holding_sessions_are_never_snippet_targets() {
+		for name in ["Mint-Kept", "Mint-Retained", "MINT-KEPT", "mint-retained"] {
+			assert!(super::holding(name));
+		}
+		assert!(!super::holding("Mint-Kept-demo"));
+	}
+
 	#[test]
 	fn common_password_prompts_block_dispatch() {
 		for prompt in
