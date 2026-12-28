@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Tools and snippets** in Mint settings lists global entries and those for the current project. Filter by name, group or type and open a preview. Resume a group draft or fill a terminal without sending the text.
+- **Team defaults** in Mint on Windows let you choose a personal value, the team setting or the built-in value separately for terminal font size and scrollback.
 - **New tool** in Mint for Windows lets you build a form with choices and command buttons, review the arguments and save a local definition. Editing starts with a copy. Saving never runs the tool.
 - **SSH login** in Mint for Windows can copy commands from a named global snippet. Check each expanded line before saving. Restoring or restarting an old terminal skips these steps. Open the profile again to run them.
 - **Projects and tasks** in Mint on Windows can bind several local sessions to a project. Review the directory and arguments before running a task. Open project tools, terminal snippets and services from the bound session.
