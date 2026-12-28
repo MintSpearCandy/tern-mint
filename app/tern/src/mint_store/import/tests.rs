@@ -257,6 +257,95 @@ fn different_logins_for_one_host_remain_separate() {
 }
 
 #[test]
+fn revised_login_is_an_explicit_copy_even_with_an_unchanged_endpoint() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let hosts = tmp.path().join("hosts.json");
+	let open = || Plan::preview(dir.clone(), hosts.clone()).unwrap();
+	let write = |auth: &str, timeout: u16, keepalive: u16| {
+		fixture(
+			&hosts,
+			json!([{"id":"server","group":"Lab","user":"tester",
+			"host":"same.test","port":22,"auth":auth,"timeout":timeout,"keepalive":keepalive,
+			"fingerprint":format!("SHA256:{}", "A".repeat(43))}]),
+		)
+	};
+	write("password", 10, 30);
+	open().apply([0].into()).unwrap();
+	let original = records(&dir).unwrap().remove(0);
+	let edited = Store::open(dir.clone())
+		.unwrap()
+		.save(Some(&original), Connection {
+			name: "local".into(),
+			group: "personal".into(),
+			timeout: 20,
+			..original.clone()
+		})
+		.unwrap();
+	for (auth, timeout, keepalive) in
+		[("interactive", 10, 30), ("password", 40, 30), ("password", 40, 0)]
+	{
+		write(auth, timeout, keepalive);
+		let before = fs::read(dir.join(ENTRIES)).unwrap();
+		assert_eq!(actions(&open()), [Action::Copy]);
+		drop(open());
+		assert_eq!(fs::read(dir.join(ENTRIES)).unwrap(), before);
+		open().apply([0].into()).unwrap();
+		assert_eq!(actions(&open()), [Action::Skip]);
+	}
+	let all = records(&dir).unwrap();
+	assert_eq!(all.len(), 4);
+	assert_eq!(all[0], edited);
+	assert!(all[1].interactive);
+	assert!(!all[2].interactive && all[2].timeout == 40 && all[2].keepalive == 30);
+	assert_eq!(all[3].keepalive, 0);
+}
+
+#[test]
+fn failed_replace_preserves_both_files_and_can_be_retried_after_review() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let src = tmp.path().join("items.json");
+	let dst = dir.join(ENTRIES);
+	let open = || Plan::preview(dir.clone(), src.clone()).unwrap();
+	fixture(
+		&src,
+		json!({"items":[
+			{"id":"one","group":"Lab","type":"tcp","host":"127.0.0.1","port":1111},
+			{"id":"two","group":"Lab","type":"tcp","host":"127.0.0.1","port":2222}
+		]}),
+	);
+	let raw = fs::read(&src).unwrap();
+	open().apply([0].into()).unwrap();
+	let reviewed = open();
+	// A reformat changes no parsed rows but still belongs to another writer.
+	let current = [fs::read(&dst).unwrap(), b" \n".to_vec()].concat();
+	fs::write(&dst, &current).unwrap();
+	assert!(reviewed.apply([1].into()).is_err());
+	assert_eq!(fs::read(&dst).unwrap(), current);
+	let files = || fs::read_dir(&dir).unwrap().count();
+	let count = files();
+	// Simulate an editor that permits readers but denies the final rename.
+	let busy = File::options()
+		.read(true)
+		.share_mode(FILE_SHARE_READ)
+		.open(&dst)
+		.unwrap();
+	assert!(open().apply([1].into()).is_err());
+	assert_eq!(files(), count);
+	assert_eq!(fs::read(&dst).unwrap(), current);
+	drop(busy);
+	let editor = File::options().write(true).open(&src).unwrap();
+	assert!(open().apply([1].into()).is_err());
+	assert_eq!(fs::read(&dst).unwrap(), current);
+	drop(editor);
+	open().apply([1].into()).unwrap();
+	assert_eq!(actions(&open()), [Action::Skip, Action::Skip]);
+	assert_eq!(records(&dir).unwrap().len(), 2);
+	assert_eq!(fs::read(&src).unwrap(), raw);
+}
+
+#[test]
 fn catalog_references_cannot_escape_the_selected_folder() {
 	let tmp = tempfile::tempdir().unwrap();
 	let root = tmp.path().join("root.json");
