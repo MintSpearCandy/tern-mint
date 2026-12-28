@@ -15,7 +15,7 @@
 		padding: 16px 18px 10px;
 	}
 	.mdl-sub {
-		white-space: normal;
+		white-space: pre-wrap;
 	}
 	.mdl-body {
 		min-height: 0;
@@ -77,6 +77,15 @@
 	.tn-keep-message {
 		padding: 8px 0;
 		flex-shrink: 0;
+		white-space: normal;
+	}
+	.tn-keep-path {
+		color: var(--t2);
+		font-size: 13px;
+		padding-bottom: 12px;
+		overflow-wrap: anywhere;
+		overflow-y: auto;
+		max-height: 120px;
 	}
 	.tn-keep-actions {
 		display: flex;
