@@ -93,6 +93,23 @@ impl Target {
 		}
 	}
 
+	// Show the effective key bindings for existing profiles without rewriting
+	// an implicit default just because the editor was opened.
+	fn enter(&self) -> &str {
+		match self.value.enter.as_str() {
+			"" => "cr",
+			sequence => sequence,
+		}
+	}
+
+	fn backspace(&self) -> &str {
+		match self.value.backspace.as_str() {
+			"" if self.value.kind == Kind::Serial => "bs",
+			"" => "del",
+			sequence => sequence,
+		}
+	}
+
 	fn edited(&self) -> Result<Connection, String> {
 		let mut value = self.value.clone();
 		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
@@ -764,6 +781,35 @@ impl Form<'_> {
 		}
 	}
 
+	fn terminal_input(&mut self) {
+		self.sec = form_section(self.doc, self.prefs, &tr!("mint_settings.terminal_input"));
+		let ctl = self.choices(&tr!("mint_settings.enter"));
+		for (class, label, value) in [
+			("tn-mint-enter-cr", "CR", "cr"),
+			("tn-mint-enter-lf", "LF", "lf"),
+			("tn-mint-enter-crlf", "CRLF", "crlf"),
+		] {
+			self.choice(ctl, class, label, self.target.enter() == value, move |d| {
+				value.clone_into(&mut d.current.value.enter);
+			});
+		}
+		let ctl = self.choices(&tr!("mint_settings.backspace"));
+		for (class, label, value) in [
+			("tn-mint-backspace-bs", "BS (0x08)", "bs"),
+			("tn-mint-backspace-del", "DEL (0x7F)", "del"),
+		] {
+			self.choice(ctl, class, label, self.target.backspace() == value, move |d| {
+				value.clone_into(&mut d.current.value.backspace);
+			});
+		}
+		self.toggle(
+			"tn-mint-echo",
+			&tr!("mint_settings.echo"),
+			&tr!("mint_settings.echo_hint"),
+			|d| &mut d.echo,
+		);
+	}
+
 	fn authentication(&mut self) {
 		self.sec = form_section(self.doc, self.prefs, &tr!("mint_settings.security"));
 		let ssh = self.target.value.kind == Kind::Ssh;
@@ -939,7 +985,22 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 			);
 		},
 	}
-	let ctl = actions(form.doc, prefs, form.sec, "", "");
+	let ctl = if matches!(kind, Kind::Serial | Kind::Tcp) {
+		form.terminal_input();
+		let ctl = actions(
+			form.doc,
+			prefs,
+			form.sec,
+			&tr!("mint_settings.connect_on_open"),
+			&tr!("mint_settings.terminal_hint"),
+		);
+		if !prefs.wide(form.doc) {
+			kit::stack(form.doc, ctl);
+		}
+		ctl
+	} else {
+		actions(form.doc, prefs, form.sec, "", "")
+	};
 	cancel(doc, ctl, prefs);
 	let save = button(doc, ctl, "tn-mint-save", &tr!("mint_settings.save"), move |doc| {
 		let next = with_model(doc, prefs, |model| {
@@ -1109,6 +1170,35 @@ mod tests {
 			target.value.frame = frame.to_owned();
 			assert!(target.edited().is_err());
 		}
+	}
+
+	#[test]
+	fn terminal_key_bindings_follow_the_protocol_without_overwriting_defaults() {
+		let Screen::Edit(mut draft) = Draft::open(Target::blank(Kind::Serial), None) else {
+			unreachable!()
+		};
+		assert_eq!(draft.current.enter(), "cr");
+		assert_eq!(draft.current.backspace(), "bs");
+		let original = draft.current.edited().unwrap();
+		assert!(original.enter.is_empty() && original.backspace.is_empty() && !original.echo);
+		draft.current.value.enter = "crlf".into();
+		draft.current.value.backspace = "del".into();
+		draft.current.value.echo = true;
+		draft.switch(Kind::Tcp);
+		assert_eq!(draft.current.enter(), "cr");
+		assert_eq!(draft.current.backspace(), "del");
+		assert!(!draft.current.value.echo);
+		draft.current.port = "8080".into();
+		draft.current.value.enter = "lf".into();
+		draft.current.value.backspace = "bs".into();
+		let tcp = Target::from_entry(draft.current.edited().unwrap());
+		assert_eq!(tcp.enter(), "lf");
+		assert_eq!(tcp.backspace(), "bs");
+		draft.switch(Kind::Serial);
+		let serial = Target::from_entry(draft.current.edited().unwrap());
+		assert_eq!(serial.enter(), "crlf");
+		assert_eq!(serial.backspace(), "del");
+		assert!(serial.value.echo);
 	}
 
 	#[test]

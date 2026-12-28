@@ -1676,24 +1676,24 @@ zh-Hans = "远程文件|下载|SFTP"
 zh-Hant = "遠端檔案|下載|SFTP"
 
 [core.commands.new_mint_serial_block]
-en = "Serial monitor"
-zh-Hans = "串口调试"
-zh-Hant = "序列埠偵錯"
+en = "Serial terminal"
+zh-Hans = "串口终端"
+zh-Hant = "序列埠終端機"
 
 [core.command_keywords.new_mint_serial_block]
-en = "serial|COM|UART"
-zh-Hans = "串口|串行|COM|UART"
-zh-Hant = "序列埠|COM|UART"
+en = "serial|COM|UART|terminal|console"
+zh-Hans = "串口|串行|COM|UART|serial|终端|控制台"
+zh-Hant = "序列埠|COM|UART|serial|終端機|主控台"
 
 [core.commands.new_mint_tcp_block]
-en = "TCP client"
-zh-Hans = "TCP 客户端"
-zh-Hant = "TCP 用戶端"
+en = "TCP terminal"
+zh-Hans = "TCP 终端"
+zh-Hant = "TCP 終端機"
 
 [core.command_keywords.new_mint_tcp_block]
-en = "TCP|socket|network"
-zh-Hans = "TCP|套接字|网络调试"
-zh-Hant = "TCP|通訊端|網路偵錯"
+en = "TCP|socket|network|terminal|client"
+zh-Hans = "TCP|socket|套接字|网络|终端|客户端"
+zh-Hant = "TCP|socket|通訊端|網路|終端機|用戶端"
 
 [core.commands.new_mint_tool_block]
 en = "Custom tool"
@@ -1796,9 +1796,9 @@ zh-Hans = "仅本次信任"
 zh-Hant = "僅本次信任"
 
 [core.mint.temporary]
-en = "Open without a saved profile"
-zh-Hans = "打开临时连接"
-zh-Hant = "開啟臨時連線"
+en = "Temporary terminal (enter address manually)"
+zh-Hans = "临时终端（手动输入地址）"
+zh-Hant = "臨時終端機（手動輸入位址）"
 
 [core.mint.checking]
 en = "Checking SSH host key…"
@@ -46706,3 +46706,38 @@ zh-Hant = "流量控制"
 en = "Off"
 zh-Hans = "关闭"
 zh-Hant = "關閉"
+
+[mint_settings.terminal_input]
+en = "Terminal input"
+zh-Hans = "终端输入"
+zh-Hant = "終端機輸入"
+
+[mint_settings.enter]
+en = "Enter sends"
+zh-Hans = "回车键发送"
+zh-Hant = "Enter 鍵傳送"
+
+[mint_settings.backspace]
+en = "Backspace sends"
+zh-Hans = "退格键发送"
+zh-Hant = "退格鍵傳送"
+
+[mint_settings.echo]
+en = "Local echo"
+zh-Hans = "本地回显"
+zh-Hant = "本機回顯"
+
+[mint_settings.echo_hint]
+en = "Show what you type locally, including passwords."
+zh-Hans = "在本地显示键入的内容，包括密码。"
+zh-Hant = "在本機顯示輸入的內容，包括密碼。"
+
+[mint_settings.connect_on_open]
+en = "Connects as soon as you open the terminal"
+zh-Hans = "打开终端时立即连接"
+zh-Hant = "開啟終端機時立即連線"
+
+[mint_settings.terminal_hint]
+en = "Keystrokes are sent immediately, and Ctrl+] disconnects."
+zh-Hans = "按键即时发送，按 Ctrl+] 断开连接。"
+zh-Hant = "按鍵即時傳送，按 Ctrl+] 中斷連線。"

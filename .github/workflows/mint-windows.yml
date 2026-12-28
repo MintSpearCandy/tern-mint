@@ -103,6 +103,9 @@ jobs:
                  if ($LASTEXITCODE -ne 0) { throw "$suite failed" }
               }
          - run: rustup toolchain install
+         - run: cargo build --locked --manifest-path tools/mint/device/Cargo.toml
+         - run: cargo test --locked --manifest-path tools/mint/device/Cargo.toml
+         - run: uv run --no-project --python 3.12 python -B -X utf8 tools/mint/device/check.py tools/mint/device/target/debug/mint-device.exe
          - run: cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
          - run: cargo build --locked --manifest-path tools/mint/luau/Cargo.toml
          - run: cargo test --locked --manifest-path tools/mint/luau/Cargo.toml
