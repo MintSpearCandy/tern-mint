@@ -46756,3 +46756,168 @@ zh-Hant = "暫無群組，可直接輸入群組名稱。"
 en = "No serial ports detected. Type a COM port."
 zh-Hans = "未检测到串口，可直接输入端口号。"
 zh-Hant = "未偵測到序列埠，可直接輸入埠號。"
+
+[mint_settings.tabs]
+en = "Connection settings"
+zh-Hans = "连接设置"
+zh-Hant = "連線設定"
+
+[mint_settings.basic]
+en = "General"
+zh-Hans = "基本"
+zh-Hant = "基本"
+
+[mint_settings.route]
+en = "Route"
+zh-Hans = "路由"
+zh-Hant = "路由"
+
+[mint_settings.forwards]
+en = "Forwarding"
+zh-Hans = "转发"
+zh-Hant = "轉送"
+
+[mint_settings.login]
+en = "Login script"
+zh-Hans = "登录脚本"
+zh-Hant = "登入指令碼"
+
+[mint_settings.via]
+en = "Connect via"
+zh-Hans = "连接方式"
+zh-Hant = "連線方式"
+
+[mint_settings.direct]
+en = "Direct"
+zh-Hans = "直连"
+zh-Hant = "直接連線"
+
+[mint_settings.jump]
+en = "Jump host"
+zh-Hans = "跳板机"
+zh-Hant = "跳板主機"
+
+[mint_settings.choose_jump]
+en = "Choose a jump host"
+zh-Hans = "请选择跳板机"
+zh-Hant = "請選擇跳板主機"
+
+[mint_settings.jump_missing]
+en = "Jump host unavailable. Select another."
+zh-Hans = "跳板机不可用，请重新选择。"
+zh-Hant = "跳板主機無法使用，請重新選擇。"
+
+[mint_settings.jump_hint]
+en = "Choose a direct SSH connection with a verified host fingerprint and an unencrypted Ed25519 key."
+zh-Hans = "请选择已固定主机指纹、使用无口令 Ed25519 私钥的直连 SSH 配置。"
+zh-Hant = "請選擇已固定主機指紋且使用無密碼 Ed25519 私鑰的 SSH 直連設定。"
+
+[mint_settings.no_jump]
+en = "No eligible SSH connections"
+zh-Hans = "没有符合条件的 SSH 连接"
+zh-Hant = "沒有符合條件的 SSH 連線"
+
+[mint_settings.proxy_host]
+en = "Proxy host"
+zh-Hans = "代理主机"
+zh-Hant = "代理主機"
+
+[mint_settings.proxy_hint]
+en = "Use a proxy that does not require authentication."
+zh-Hans = "仅支持无需身份验证的代理。"
+zh-Hant = "僅支援無需身分驗證的代理伺服器。"
+
+[mint_settings.proxy_required]
+en = "Enter a proxy hostname or IP address."
+zh-Hans = "请输入代理主机名或 IP 地址。"
+zh-Hant = "請輸入代理主機名稱或 IP 位址。"
+
+[mint_settings.forward]
+en = "Forward"
+zh-Hans = "转发规则"
+zh-Hant = "轉送規則"
+
+[mint_settings.add_forward]
+en = "Add forward"
+zh-Hans = "添加转发"
+zh-Hant = "新增轉送"
+
+[mint_settings.forward_hint]
+en = "SSH shell only. The listener requests 127.0.0.1 on the selected side. The other side connects to the destination."
+zh-Hans = "仅用于 SSH 终端。在所选一端请求监听 127.0.0.1，另一端连接目标。"
+zh-Hant = "僅用於 SSH 終端機。在所選的一端要求監聽 127.0.0.1，由另一端連線至目標。"
+
+[mint_settings.forward_invalid]
+en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
+zh-Hans = "请检查目标地址和端口（1 至 65535）。同一端的监听端口不能重复。"
+zh-Hant = "請檢查目標位址和連接埠（1 至 65535）。同一端的監聽連接埠不可重複。"
+
+[mint_settings.listen_on]
+en = "Listen on"
+zh-Hans = "监听位置"
+zh-Hant = "監聽位置"
+
+[mint_settings.local]
+en = "Local"
+zh-Hans = "本机"
+zh-Hant = "本機"
+
+[mint_settings.remote]
+en = "Remote"
+zh-Hans = "远程服务器"
+zh-Hant = "遠端伺服器"
+
+[mint_settings.remote_hint]
+en = "Only use a trusted server. Its binding policy may expose this port beyond the loopback interface."
+zh-Hans = "仅在信任服务器的回环绑定策略时使用。服务器可能将端口开放到外部网络。"
+zh-Hant = "僅在信任伺服器的回送位址繫結原則時使用。伺服器可能將連接埠開放至外部網路。"
+
+[mint_settings.listen]
+en = "Listen port"
+zh-Hans = "监听端口"
+zh-Hant = "監聽連接埠"
+
+[mint_settings.destination_host]
+en = "Destination host"
+zh-Hans = "目标主机"
+zh-Hant = "目標主機"
+
+[mint_settings.destination_port]
+en = "Destination port"
+zh-Hans = "目标端口"
+zh-Hant = "目標連接埠"
+
+[mint_settings.step]
+en = "Step"
+zh-Hans = "步骤"
+zh-Hant = "步驟"
+
+[mint_settings.add_step]
+en = "Add step"
+zh-Hans = "添加步骤"
+zh-Hant = "新增步驟"
+
+[mint_settings.login_hint]
+en = "SSH shell only. Steps are stored in plain text. Never enter passwords or secrets. Each step waits up to 15 seconds for the exact text, then sends one line followed by CR. Leave the wait field blank to send immediately."
+zh-Hans = "仅用于 SSH 终端。步骤以明文保存，请勿填写密码或密钥。每步最多等待 15 秒，匹配指定文本后发送一行并追加回车。等待文本留空则立即发送。"
+zh-Hant = "僅用於 SSH 終端機。步驟以明文儲存，請勿填入密碼或金鑰。每步最多等待 15 秒，符合指定文字後傳送一行並加上歸位字元。等待文字留空則立即傳送。"
+
+[mint_settings.expect]
+en = "Wait for text (optional)"
+zh-Hans = "等待文本（可留空）"
+zh-Hant = "等待文字（可留空）"
+
+[mint_settings.send]
+en = "Send line"
+zh-Hans = "发送内容"
+zh-Hant = "傳送內容"
+
+[mint_settings.send_required]
+en = "Use one line per field. Wait text can be up to 256 bytes. Enter a line to send, up to 1024 bytes."
+zh-Hans = "每项限一行。等待文本最多 256 字节，发送内容必填，最多 1024 字节。"
+zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必填，最多 1024 位元組。"
+
+[mint_settings.session_sftp]
+en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
+zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
+zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
