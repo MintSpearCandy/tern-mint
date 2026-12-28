@@ -20,14 +20,40 @@ and `"prompt": false`. Start `shell` in a terminal. After checking the
 server fingerprint, the client prompts without echo for up to three
 attempts. Leave the input empty to cancel. Never put a password in the
 inventory or command line. Redirected input or output, tasks and SFTP
-require key authentication. Keyboard-interactive challenges are unsupported.
+require key authentication.
+
+For a server that requests a password and then a one-time code through
+SSH keyboard-interactive, choose `"auth": "interactive"` with the same
+empty identity and disabled key prompt. This method is available only
+for an interactive `shell`. It never falls back to a different method.
+The client checks the host fingerprint before displaying any challenges.
+Server text is labeled separately. Check the destination before replying.
+Responses stay hidden even when the server requests echo. Leave a reply
+empty to cancel. The client allows eight rounds, four questions per round
+and twelve questions in total. Each response may contain up to 1024 UTF-8
+bytes. Unsafe control characters and oversized challenges abort login.
+
+The optional inventory fields `keepalive` and `timeout` use whole seconds.
+Keepalive defaults to 30 seconds. Set it to 0 to disable it or choose an
+interval from 1 to 3600. The login timeout accepts 1 to 120 seconds.
+Omitting it or specifying 0 gives the default of 15 seconds. For key
+authentication this covers connection and authentication together. For
+password and keyboard-interactive it applies separately to the connection
+and each network exchange. Time spent typing is excluded.
 
 To inspect one selected host before adding it, run
 `./target/debug/mint-ssh.exe --fingerprint board.example.invalid 22`.
 This prints one OpenSSH SHA256 fingerprint and stops before user
-authentication. The query times out after eight seconds. It saves nothing.
+authentication. Append an optional timeout of 1 to 120 seconds, or use
+0 or omit it for the eight-second default. The query saves nothing.
 Compare the entire result with the fingerprint from the administrator
 before using it. Stop and investigate any mismatch.
+
+For a one-off password session without an inventory, run
+`./target/debug/mint-ssh.exe --quick-shell HOST PORT USER SHA256:FINGERPRINT`
+with the independently verified fingerprint. Only these four arguments are
+accepted. Type the password in the terminal after the host check. The
+client never writes a host entry for this session.
 
 The workbench passes `--expected-sha256 HEX` before the inventory path.
 This optional argument takes the lowercase SHA-256 of the inventory bytes,
@@ -189,7 +215,9 @@ Use the absolute path to the client from your own build or checked package.
 Run `uv run check.py target/debug/mint-ssh.exe` for local tests. Append
 `--desktop ../../..` to include a built Mint desktop. The temporary servers
 only bind to loopback. On Windows, a private ConPTY also checks hidden
-password input, cancellation, retries and rejection before prompting.
+password and OTP input, multiple rounds, quick sessions, cancellation,
+retries, hostile prompts and rejection before prompting. Loopback tests
+also observe SSH keepalive traffic and timeouts against a silent listener.
 The servers use fresh
 keys and separate ports. This checks a PTY via a pipe, status and stream
 delivery, host rejection, safe SFTP creation, the project task path, and
