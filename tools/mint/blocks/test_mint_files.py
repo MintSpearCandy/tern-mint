@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mint_files
-from mint_sftp import LIMIT, PAGE
+from mint_sftp import LIMIT, PAGE, listing, safe_name
 from tern_sdk.reconcile import View
 
 
@@ -149,6 +150,56 @@ class FileTests(unittest.TestCase):
         self.act("refresh", "row-0")
         self.assertNotIn("download", controls(self.panel))
         self.assertEqual(self.popen.call_count, 2)
+
+    def test_unsafe_names_and_malformed_lists(self):
+        for name in ("..", ".", "/foo", "C:bar", "a\\b", "b:ads", "NUL.log", "PRN .txt", "a.",
+                     "CONOUT$", "COM¹.txt", "Lpt1", "foo ", "\n", "\u202eexe"):
+            self.assertFalse(safe_name(name), name)
+        for bad in ([item("../file")], [item("one")] * 2, [item("bad", size=True)]):
+            with self.assertRaises(ValueError):
+                listing((), json.dumps(dict(entries=bad, truncated=False)).encode())
+
+    def test_download_directory_replaced_with_junction_after_preview(self):
+        real_popen = subprocess.Popen
+        self.start()
+        self.act("row-0")
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.args.downloads.rmdir()
+        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        # Use the unpatched constructor to create a real local junction.
+        create = "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:DEST -Target outside"
+        with real_popen([shell, "-NoProfile", "-NonInteractive", "-Command", create],
+                        creationflags=subprocess.CREATE_NO_WINDOW, cwd=self.root,
+                        env={**os.environ, "DEST": str(self.args.downloads)}, stdout=subprocess.DEVNULL) as proc:
+            self.assertEqual(proc.wait(10), 0)
+        try:
+            self.assertTrue(self.args.downloads.samefile(outside))
+            self.act("download")
+            self.assertEqual(self.popen.call_count, 1)
+            self.assertFalse(list(outside.iterdir()))
+        finally:
+            self.args.downloads.rmdir()
+
+    def test_size_change_and_destination_race_clean_up_staging(self):
+        self.start()
+
+        def changed(timeout):
+            Path(self.popen.call_args.args[0][7]).write_bytes(b"grew")
+            return b"", None
+
+        def race(timeout):
+            self.target.write_bytes(b"concurrent")
+            return self.reply(timeout)
+
+        self.child.communicate.side_effect = changed
+        self.act("row-0", "download")
+        self.assertEqual(self.popen.call_count, 2)
+        self.assertFalse(list(self.args.downloads.iterdir()))
+        self.child.communicate.side_effect = race
+        self.act("row-0", "download")
+        self.assertEqual(self.target.read_bytes(), b"concurrent")
+        self.assertEqual(list(self.args.downloads.iterdir()), [self.target])
 
     def test_timeout_cleans_staging_and_allows_refresh(self):
         self.start()

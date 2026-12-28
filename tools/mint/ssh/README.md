@@ -161,10 +161,10 @@ with the independently verified fingerprint. Only these four arguments are
 accepted. Type the password in the terminal after the host check. The
 client never writes a host entry for this session.
 
-The panel passes `--expected-sha256 HEX` before the inventory path.
+The desktop app passes `--expected-sha256 HEX` before the inventory path.
 This optional argument takes the lowercase SHA-256 of the inventory bytes,
 including any UTF-8 BOM. A mismatch stops the client before parsing, key
-loading or connection. Reopen the panel after editing the file.
+loading or connection. After editing the file, review it again before updating the expected digest.
 
 ~~~json
 [{

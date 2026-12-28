@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# Decode the very same bytes checked against the panel preview.
+# Decode the very same bytes checked against the preview.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Path,
@@ -11,7 +11,7 @@ if ($ExpectedSha256) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
     finally { $sha.Dispose() }
-    if ($ExpectedSha256 -ne $digest) { throw 'Definition changed. Reopen the panel and review the current target.' }
+    if ($ExpectedSha256 -ne $digest) { throw 'Definition changed. Review the current target before trying again.' }
 }
 $offset = 0
 if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) { $offset = 3 }
