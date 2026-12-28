@@ -279,6 +279,7 @@ fn every_message_round_trips_through_a_frame() {
 		Request::Broadcast { token: 11, action: Broadcast::Text("hello".into()) },
 		Request::Broadcast { token: 11, action: Broadcast::Paste("hello".into()) },
 		Request::Broadcast { token: 11, action: Broadcast::Key("c".into(), Mods::CTRL) },
+		Request::RawObserve { id: 42, pane: 7 },
 		Request::Broadcast { token: 11, action: Broadcast::Stop },
 		Request::Observe { id: 1, pane: 2, start: true, replay: true, sink: 3 },
 		Request::Capture {
@@ -884,6 +885,7 @@ fn every_message_round_trips_through_a_frame() {
 			},
 		},
 		Reply::InputLease { id: 4, grant: 9 },
+		Reply::RawGrant { id: 42, pid: 12, ticket: "test".into() },
 		Reply::Broadcast { token: 11, active: false },
 		Reply::Observed {
 			id:   1,

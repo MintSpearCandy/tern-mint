@@ -52,12 +52,20 @@ enum Screen {
 	#[default]
 	List,
 	Edit(Box<Draft>),
-	Delete(Box<Connection>, String),
+	Delete(Box<Connection>, Result<Vec<(String, String)>, String>, String),
 	Move(MoveGroup),
 	DeleteGroup(String, String),
 }
 
+impl Screen {
+	fn remove(entry: Connection, issue: String) -> Self {
+		let impact = mint_store::delete_impact(&entry);
+		Self::Delete(Box::new(entry), impact, issue)
+	}
+}
+
 struct Draft {
+	quick:    bool,
 	previous: Option<Connection>,
 	current:  Target,
 	others:   Vec<Target>,
@@ -430,7 +438,7 @@ fn seconds(input: &str, max: u16) -> Option<u16> {
 
 impl Draft {
 	fn open(current: Target, previous: Option<Connection>) -> Screen {
-		Screen::Edit(Box::new(Self { previous, current, others: Vec::new() }))
+		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), quick: false }))
 	}
 
 	fn existing(mut value: Connection, copy: bool, entries: &[Connection]) -> Screen {
@@ -485,7 +493,9 @@ impl State {
 // The list remains mounted behind the dialog. The kit owns focus trapping,
 // Escape, keyboard activation and the fixed header and action row.
 fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
-	let title = if draft.previous.is_some() {
+	let title = if draft.quick {
+		tr!("mint_quick.save")
+	} else if draft.previous.is_some() {
 		tr!("mint_settings.edit_title")
 	} else {
 		tr!("mint_settings.add")
@@ -519,11 +529,11 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 }
 
 fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
-	let Some((handle, mut target)) = with_model(doc, prefs, |m| {
+	let Some((handle, mut target, quick)) = with_model(doc, prefs, |m| {
 		let Screen::Edit(draft) = &m.mint.screen else {
 			return None;
 		};
-		Some((m.mint.dialog?, draft.current.clone()))
+		Some((m.mint.dialog?, draft.current.clone(), draft.quick))
 	}) else {
 		return;
 	};
@@ -531,7 +541,7 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 	if let Some(save) = handle.primary {
 		doc.remove_attr(save, "disabled");
 	}
-	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body));
+	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body, quick));
 	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
 		&& let Some(&node) = nodes.first()
 	{
@@ -658,7 +668,17 @@ pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
 
 pub(super) fn prefill(doc: &mut Document, prefs: Prefs, mut value: Connection) {
 	value.id.clear();
-	show(doc, prefs, Draft::open(Target::from_entry(value), None));
+	let quick = !value.kind.local_terminal();
+	show(
+		doc,
+		prefs,
+		Screen::Edit(Box::new(Draft {
+			current: Target::from_entry(value),
+			previous: None,
+			others: Vec::new(),
+			quick,
+		})),
+	);
 }
 
 pub(super) fn back(doc: &mut Document, prefs: Prefs) -> bool {
@@ -758,25 +778,46 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 				show(doc, prefs, next);
 			});
 		},
-		Screen::Delete(previous, issue) => {
+		Screen::Delete(previous, impact, issue) => {
 			error(doc, prefs, issue);
 			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
 			let detail = row(doc, prefs, sec, &previous.name, &previous.summary());
 			if let Some(parent) = doc.parent(detail) {
 				doc.add_class(parent, "tn-mint-remove");
 			}
-			let ctl = actions(doc, prefs, sec, &previous.group, &tr!("mint_settings.delete_hint"));
+			let hint = if impact.as_ref().is_ok_and(|rows| !rows.is_empty()) {
+				tr!("mint_quick.references")
+			} else if previous.has_vault_scope() {
+				tr!("mint_quick.forget")
+			} else {
+				tr!("mint_settings.delete_hint")
+			};
+			let ctl = actions(doc, prefs, sec, &previous.group, &hint);
 			if !prefs.wide(doc) {
 				kit::stack(doc, ctl);
 			}
 			cancel(doc, ctl, prefs);
+			match impact {
+				Err(reason) => return error(doc, prefs, reason),
+				Ok(rows) if !rows.is_empty() => {
+					let sec = form_section(doc, prefs, &tr!("mint_quick.dependents"));
+					for (name, detail) in rows {
+						let slot = row(doc, prefs, sec, name, detail);
+						if let Some(parent) = doc.parent(slot) {
+							doc.add_class(parent, "tn-mint-dependent");
+						}
+					}
+					return;
+				},
+				_ => {},
+			}
 			let previous = previous.clone();
 			button(doc, ctl, "tn-mint-confirm", &tr!("mint_settings.confirm"), move |doc| {
 				let old = previous.clone();
 				let finish = move |doc: &mut Document, result| {
 					let next = match result {
 						Ok(()) => Screen::List,
-						Err(message) => Screen::Delete(old.clone(), message),
+						Err(message) => Screen::remove(*old.clone(), message),
 					};
 					show(doc, prefs, next);
 				};
@@ -1224,7 +1265,7 @@ impl Tree {
 					.lead(Icon::Trash)
 					.danger()
 					.on_click(move |doc| {
-						show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
+						show(doc, prefs, Screen::remove(entries[index].clone(), String::new()));
 					}),
 			)
 			.open_below(doc, anchor);
@@ -2319,9 +2360,19 @@ impl Form<'_> {
 	}
 }
 
-fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
+fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, quick: bool) {
 	let sec = part(doc, body, "tn-mint-form");
 	let meta = part(doc, sec, "tn-mint-meta");
+	if quick {
+		let note = if target.value.kind == Kind::Web {
+			tr!("mint_quick.web")
+		} else if !target.value.fingerprint.is_empty() {
+			tr!("mint_quick.pin")
+		} else {
+			tr!("mint_quick.review")
+		};
+		caption(doc, meta, "tn-mint-quick-review", &note);
+	}
 	let mut form = Form { doc, prefs, target, sec: meta };
 	form.protocol();
 	form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);

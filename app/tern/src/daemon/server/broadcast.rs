@@ -1,7 +1,7 @@
 //! Replicate only explicit manual input. The source follows the ordinary
 //! input path. No selection survives its owning connection or an interruption.
 #[cfg(windows)]
-mod pipe;
+pub(super) mod pipe;
 
 use stencil_hash::HashMap;
 use stencil_term::{Key, Mods};
@@ -82,6 +82,20 @@ pub(super) fn prepare(
 }
 
 impl Groups {
+	#[cfg(windows)]
+	pub(super) fn rx_ticket(
+		&self,
+		pane: u64,
+		program: &str,
+		pid: u32,
+		reader: u32,
+	) -> Option<String> {
+		if !pipe::helper(program) {
+			return None;
+		}
+		pipe::Peer::grant(self.launches.get(&pane)?, pid, reader)
+	}
+
 	#[cfg(windows)]
 	pub(super) fn check_links(&mut self, clients: &Clients) {
 		let mut lost = Vec::new();

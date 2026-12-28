@@ -361,6 +361,7 @@ impl Picker {
 					});
 				}
 				for (class, label) in [
+					("pj-connections", tr!("core.commands.mint_connections")),
 					("pj-tools", tr!("mint_library.title")),
 					("pj-snippets", tr!("snips.title")),
 					("pj-services", tr!("core.commands.mint_services")),
@@ -390,6 +391,7 @@ impl Picker {
 									}
 									me.h.close(&mut app.ui);
 									match class {
+										"pj-connections" => super::mint::open(app),
 										"pj-tools" => super::mint_tool::open(
 											app,
 											super::mint_blocks::Target::capture(app),

@@ -96,6 +96,7 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
+			&Request::RawObserve { id, pane } => Kind::RawObserve(request::RawObserve { id, pane }),
 			Request::Broadcast { token, action } => {
 				use request::{
 					broadcast::{Action, Start},
@@ -477,6 +478,7 @@ impl TryFrom<pb::Request> for Request {
 				done:   m.done,
 				mode:   m.mode,
 			},
+			Kind::RawObserve(m) => Self::RawObserve { id: m.id, pane: m.pane },
 			Kind::Broadcast(m) => {
 				use request::broadcast::Action;
 				let action = match m.action.ok_or(DecodeError::Unknown)? {
@@ -873,6 +875,9 @@ impl From<&Reply> for pb::Reply {
 			},
 			Reply::Process { id, process } => Kind::Process(reply::Process::from((*id, process))),
 			&Reply::Put { id } => Kind::Put(reply::Put { id }),
+			Reply::RawGrant { id, pid, ticket } => {
+				Kind::RawGrant(reply::RawGrant { id: *id, pid: *pid, ticket: ticket.clone() })
+			},
 			Reply::Broadcast { token, active } => {
 				Kind::Broadcast(reply::Broadcast { token: *token, active: *active })
 			},
@@ -1214,6 +1219,7 @@ impl TryFrom<pb::Reply> for Reply {
 				Self::Process { id, process }
 			},
 			Kind::Put(m) => Self::Put { id: m.id },
+			Kind::RawGrant(m) => Self::RawGrant { id: m.id, pid: m.pid, ticket: m.ticket },
 			Kind::Broadcast(m) => Self::Broadcast { token: m.token, active: m.active },
 			Kind::InputLease(m) => Self::InputLease { id: m.id, grant: m.grant },
 			Kind::Observed(m) => Self::Observed {

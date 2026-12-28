@@ -531,6 +531,14 @@ impl Script {
 		self.client.claim_input(targets)
 	}
 
+	#[cfg(windows)]
+	pub(super) fn observe_raw(&self, pane: u64) -> io::Result<(u32, String)> {
+		if pane_here(&self.socket) == Some(pane) {
+			return Err(io::Error::other(stencil_i18n::tr!("daemon.cli.observe_self").into_owned()));
+		}
+		self.client.observe_raw(pane)
+	}
+
 	pub(super) fn observe(
 		&self,
 		pane: u64,

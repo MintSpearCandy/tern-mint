@@ -1006,19 +1006,21 @@ enum Under {
 #[derive(Debug, Default)]
 pub struct Keymap {
 	/// The keyboard its keys are read on ([`Settings::keyboard`]).
-	keyboard: Keyboard,
+	keyboard:        Keyboard,
 	/// Bound keys in display order: the user's first, then the preset's,
 	/// then the defaults'.
-	binds:    Layer,
+	binds:           Layer,
 	/// Index into `binds` by keys.
-	index:    HashMap<Vec<Shortcut>, usize>,
+	index:           HashMap<Vec<Shortcut>, usize>,
 	/// Every bound sequence's chords before its last: keys that wait for
 	/// the next.
-	prefixes: HashSet<Vec<Shortcut>>,
+	prefixes:        HashSet<Vec<Shortcut>>,
+	/// Prefixes of valid user-defined sequences, for a focus change hint.
+	custom_prefixes: HashSet<Vec<Shortcut>>,
 	/// The chords the user gave plugin commands of a built-in block.
-	recorded: Vec<(Shortcut, Action)>,
+	recorded:        Vec<(Shortcut, Action)>,
 	/// The plugin commands of a built-in block ([`native_scope`]), by name.
-	native:   HashSet<String>,
+	native:          HashSet<String>,
 }
 
 impl Keymap {
@@ -1064,6 +1066,11 @@ impl Keymap {
 		}
 		if !keybinds.is_empty() {
 			let user = user_layer(&map, plugin, keybinds, &mut errors);
+			map.custom_prefixes = user
+				.iter()
+				.filter(|(_, actions)| !actions.is_empty())
+				.flat_map(|(keys, _)| (1..keys.len()).map(|n| keys[..n].to_vec()))
+				.collect();
 			map.recorded = user
 				.iter()
 				.filter_map(|(keys, actions)| {
@@ -1311,6 +1318,10 @@ impl Keymap {
 	/// the next key.
 	pub fn starts(&self, keys: &[Shortcut]) -> bool {
 		self.prefixes.contains(keys)
+	}
+
+	pub(super) fn custom_prefix(&self, keys: &[Shortcut]) -> bool {
+		self.custom_prefixes.contains(keys)
 	}
 
 	/// A scoped shortcut must leave every sequence intact, including
