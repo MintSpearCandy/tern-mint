@@ -5,7 +5,7 @@ use russh::client::{self, KeyboardInteractiveAuthResponse as Reply};
 use tokio::time::timeout;
 use zeroize::Zeroizing;
 
-use super::{Error, Host, Pinned, Result, handshake, network_limit, prompt, require};
+use super::{Error, Host, Pinned, Result, network_limit, prompt, require};
 
 // Treat line breaks as spaces. Reject terminal escapes, direction overrides,
 // invisible formatting characters and non-ASCII whitespace before any output.
@@ -33,11 +33,11 @@ async fn exchange(
 		.map_err(|_| Error::Message("SSH 交互式验证中断，请重新连接"))
 }
 
-pub(super) async fn login(h: &Host) -> Result<client::Handle<Pinned>> {
+pub(super) async fn login(
+	h: &Host,
+	mut session: client::Handle<Pinned>,
+) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
-	let mut session = timeout(limit, handshake(h))
-		.await
-		.map_err(|_| Error::Message("SSH 连接超时"))??;
 	let mut reply =
 		exchange(limit, session.authenticate_keyboard_interactive_start(&h.user, None)).await?;
 	let mut rounds = 0;

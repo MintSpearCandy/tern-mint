@@ -137,15 +137,16 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 }
 
 fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
-	if files && (entry.prompt || entry.password) {
-		return Err("SFTP 需要无口令私钥 / SFTP requires a non-interactive identity".into());
-	}
 	let mut argv = mint_store::prepare(entry)?;
 	if !files {
 		return Ok(argv);
 	}
 	if argv.pop().as_deref() != Some("shell") {
 		return Err("Invalid SSH launch arguments".into());
+	}
+	if entry.password || entry.prompt {
+		argv.push("files".into());
+		return Ok(argv);
 	}
 	let downloads = mint_store::downloads()?;
 	let mut args = vec![
@@ -167,7 +168,8 @@ enum Prepared {
 }
 
 // Probe only the explicitly selected server, outside the window event loop.
-// No authentication is attempted until the pinned connection is opened.
+// A pinned jump may authenticate, but the target never receives credentials
+// here.
 fn fingerprint(entry: &Connection) -> Result<String, String> {
 	use std::{os::windows::process::CommandExt as _, process::Command};
 
@@ -193,7 +195,15 @@ fn fingerprint(entry: &Connection) -> Result<String, String> {
 			.bytes()
 			.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'+' | b'/'))
 	{
-		return Err("无法获取服务器指纹，请检查地址、端口及网络 / Cannot read SSH host key".into());
+		return Err(
+			if entry.route.is_empty() {
+				"无法获取服务器指纹，请检查地址、端口及网络 / Cannot read SSH host key"
+			} else {
+				"无法通过指定路由获取指纹，请检查跳板机凭据、代理与目标地址 / Cannot read host key via \
+				 selected route"
+			}
+			.into(),
+		);
 	}
 	Ok(pin.to_owned())
 }

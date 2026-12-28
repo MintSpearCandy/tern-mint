@@ -44,8 +44,18 @@ configuration is needed for the terminal and saved SSH connections.
   combine an SSH key with a second authentication method. Advanced settings
   let you change keepalive (30 seconds by default, 0 disables it) and timeout
   (0 uses the built-in defaults of 8 seconds for a probe and 15 for login).
+- **Route** selects direct access, a pinned SSH jump profile, SOCKS5 or
+  HTTP CONNECT. First contact, subsequent logins and SFTP take the same
+  route. The jump host authenticates with its own key during a probe.
+- **Forwarding** creates local or remote loopback listeners for the
+  lifetime of that shell. **Login** waits for literal output and sends
+  single lines. These lines are stored as plain text. Never use secrets.
+  Duplicating a profile clears forwarding and login steps.
+- Press **Ctrl+]** in a connected SSH terminal to open an SFTP prompt on
+  the same connection. Type `help` for commands and `exit` to return.
+  See [SSH options and file locations](ssh/README.md).
 - Enter the SSH server's trusted SHA256 fingerprint when available.
-  Otherwise the first launch retrieves it without authenticating. Compare
+  Otherwise the first launch retrieves it before authenticating to the target. Compare
   the displayed fingerprint with the administrator's value before saving.
   Cancelling leaves the host untrusted. A changed key blocks login. Verify
   the change independently before updating the saved fingerprint.
@@ -57,7 +67,7 @@ configuration is needed for the terminal and saved SSH connections.
 The native list belongs to the local Mint profile. It is independent of
 older workbench catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v4.json`. Older versions continue
+in the profile's `mint-connections/entries-v5.json`. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
@@ -70,12 +80,12 @@ in a kit with Surface support.
 Right-click **+**, search the command palette, or choose a type when
 opening a split with **Ask every time** enabled. The new types appear next
 to Terminal, Files and Git. SSH, serial and TCP use bundled native clients.
-SFTP files and custom tools require the desktop kit with Surface support,
+The graphical SFTP browser and custom tools require the desktop kit with Surface support,
 uv on PATH and an installed Python 3.11 or later.
 
 | Block | First action | Scope |
 | --- | --- | --- |
-| SFTP files | Pick an SFTP profile or a compatible SSH key profile. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
+| SFTP files | Pick an SFTP or SSH profile. | A key without a passphrase opens the graphical browser with confirmed downloads up to 64 MiB each to the profile's Downloads folder. Other SSH profiles open an interactive SFTP terminal with a fresh login. |
 | Serial terminal | Select a profile or enter a COM port and baud rate. | Interactive console, including TTL, with selectable framing and flow control. |
 | TCP terminal | Select a profile or enter an IP address and port. | Continuous plain TCP client for text protocols. No Telnet negotiation or TLS. |
 | Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |

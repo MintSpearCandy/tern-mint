@@ -17,7 +17,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::{Error, Host, Pinned, Result, require, run};
+use super::{Error, Host, Pinned, Result, require, terminal};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,7 +34,7 @@ pub(super) struct Batch {
 	command:   Option<String>,
 }
 
-fn safe_name(name: &str) -> bool {
+pub(super) fn safe_name(name: &str) -> bool {
 	let lower = name.to_ascii_lowercase();
 	let base = lower.split('.').next().unwrap_or_default();
 	let reserved = matches!(base, "con" | "nul" | "prn" | "aux" | "identity" | "credentials")
@@ -234,8 +234,20 @@ pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option
 	}
 	let mut preview = json!({"id":host.id,"host":host.host,"port":host.port,"user":host.user,
 		"fingerprint":host.fingerprint,"root":root,"directory":directory,"task":task,"files":manifest});
-	let binding = json!([preview, command, host.identity]);
-	let digest = sha256(binding.to_string().as_bytes());
+	let mut binding = vec![preview.clone(), json!(command), json!(host.identity)];
+	if let Some(jump) = &host.jump {
+		binding.push(json!([
+			"jump",
+			jump.host,
+			jump.port,
+			jump.user,
+			jump.identity,
+			jump.fingerprint
+		]));
+	} else if let Some(proxy) = &host.proxy {
+		binding.push(json!(proxy));
+	}
+	let digest = sha256(&serde_json::to_vec(&binding).expect("JSON values serialize"));
 	let Some(expected) = expected else {
 		preview["approval"] = json!(digest);
 		println!("{preview}");
@@ -320,7 +332,7 @@ impl Batch {
 			return Err(error);
 		}
 		if let Some(command) = self.command {
-			return run(ssh, Some(&command)).await;
+			return terminal::run(ssh, Some(&command), &[]).await;
 		}
 		Ok(0)
 	}

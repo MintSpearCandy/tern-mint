@@ -107,5 +107,8 @@ jobs:
          - run: cargo test --locked --manifest-path tools/mint/device/Cargo.toml
          - run: uv run --no-project --python 3.12 python -B -X utf8 tools/mint/device/check.py tools/mint/device/target/debug/mint-device.exe
          - run: cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
+         - run: cargo test --locked --manifest-path tools/mint/ssh/Cargo.toml
+         - run: uv run --python 3.12 tools/mint/ssh/check_routes.py tools/mint/ssh/target/debug/mint-ssh.exe
+         - run: uv run --python 3.12 tools/mint/ssh/check_files.py tools/mint/ssh/target/debug/mint-ssh.exe
          - run: cargo build --locked --manifest-path tools/mint/luau/Cargo.toml
          - run: cargo test --locked --manifest-path tools/mint/luau/Cargo.toml

@@ -1,6 +1,9 @@
 //! Each invocation owns one transport. A catalog is private local data.
 mod browse;
+mod forward;
 mod interactive;
+mod route;
+mod terminal;
 mod tree;
 
 use std::{
@@ -13,9 +16,8 @@ use std::{
 	time::Duration,
 };
 
-use crossterm::terminal;
 use russh::{
-	ChannelMsg, Disconnect, client,
+	Disconnect, client,
 	keys::{
 		HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_secret_key, ssh_key::Fingerprint,
 	},
@@ -23,10 +25,7 @@ use russh::{
 use russh_sftp::{client::SftpSession, protocol::OpenFlags};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use tokio::{
-	io::{AsyncReadExt, AsyncWriteExt},
-	time::timeout,
-};
+use tokio::{io::AsyncWriteExt, time::timeout};
 use zeroize::Zeroizing;
 
 #[derive(Debug, thiserror::Error)]
@@ -74,6 +73,7 @@ struct Host {
 	host:        String,
 	port:        u16,
 	user:        String,
+	#[serde(default)]
 	fingerprint: String,
 	identity:    PathBuf,
 	#[serde(default)]
@@ -86,9 +86,20 @@ struct Host {
 	prompt:      bool,
 	#[serde(default)]
 	tasks:       BTreeMap<String, String>,
+	jump:        Option<Box<Host>>,
+	proxy:       Option<route::Proxy>,
+	#[serde(default)]
+	forwards:    Vec<forward::Rule>,
+	#[serde(default)]
+	login:       Vec<terminal::LoginStep>,
 }
 
-fn parse(bytes: &[u8]) -> Result<Vec<Host>> {
+fn valid_pin(pin: &str) -> bool {
+	pin.parse::<Fingerprint>()
+		.is_ok_and(|fp| fp.is_sha256() && fp.to_string() == pin)
+}
+
+fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
 	let mut hosts: Vec<Host> =
 		serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes))
 			.map_err(|e| Error::Inventory(e.line(), e.column()))?;
@@ -115,8 +126,12 @@ fn parse(bytes: &[u8]) -> Result<Vec<Host>> {
 				"使用密码或交互式验证时请清空私钥路径并关闭私钥口令提示",
 			)?,
 		}
+		route::validate(h)?;
+		forward::validate(&h.forwards)?;
+		terminal::validate(&h.login)?;
+		let probing = probe == Some(h.id.as_str()) && (h.jump.is_some() || h.proxy.is_some());
 		require(
-			h.fingerprint.starts_with("SHA256:") && h.fingerprint.len() == 50,
+			valid_pin(&h.fingerprint) || (probing && h.fingerprint.is_empty()),
 			"请提供已核对的 OpenSSH SHA256 主机指纹",
 		)?;
 	}
@@ -157,7 +172,20 @@ async fn fingerprint(host: &str, port: u16, seconds: u16) -> Result<String> {
 		.ok_or(Error::Message("无法获取 SSH 主机指纹，请检查地址、端口和网络"))
 }
 
-struct Pinned(String);
+async fn routed_probe(h: &Host) -> Result<String> {
+	let pin = Arc::new(OnceLock::new());
+	timeout(network_limit(h.timeout, 8), async {
+		let socket = route::dial(h).await?;
+		let _ = client::connect_stream(Arc::default(), socket, Probe(pin.clone())).await;
+		pin.get()
+			.cloned()
+			.ok_or(Error::Message("无法通过指定路由获取 SSH 主机指纹"))
+	})
+	.await
+	.map_err(|_| Error::Message("获取 SSH 主机指纹超时"))?
+}
+
+struct Pinned(String, forward::Gate);
 
 impl client::Handler for Pinned {
 	type Error = russh::Error;
@@ -166,13 +194,32 @@ impl client::Handler for Pinned {
 		Ok(matches!(key, PublicKeyOrCertificate::PublicKey {key,..}
             if key.fingerprint(HashAlg::Sha256).to_string() == self.0))
 	}
+
+	async fn server_channel_open_forwarded_tcpip(
+		&mut self,
+		channel: russh::Channel<client::Msg>,
+		address: &str,
+		port: u32,
+		origin: &str,
+		_origin_port: u32,
+		reply: client::ChannelOpenHandle,
+		_session: &mut client::Session,
+	) -> Result<(), Self::Error> {
+		forward::offer(&self.1, address, port, origin, channel, reply);
+		Ok(())
+	}
 }
 
-async fn handshake(h: &Host) -> Result<client::Handle<Pinned>> {
+fn config(h: &Host) -> Arc<client::Config> {
 	let mut cfg = client::Config::default();
 	cfg.keepalive_interval = (h.keepalive != 0).then(|| Duration::from_secs(h.keepalive.into()));
 	cfg.keepalive_max = 3;
-	client::connect(Arc::new(cfg), (h.host.as_str(), h.port), Pinned(h.fingerprint.clone()))
+	Arc::new(cfg)
+}
+
+async fn handshake(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
+	let socket = route::dial(h).await?;
+	client::connect_stream(config(h), socket, Pinned(h.fingerprint.clone(), gate))
 		.await
 		.map_err(|_| {
 			Error::Message("SSH 连接失败或主机指纹不匹配，请核对地址、端口和指纹 (host key)")
@@ -189,11 +236,11 @@ fn prompt(message: &str) -> Result<Zeroizing<String>> {
 		.map_err(|_| Error::Message("无法从终端读取 SSH 验证信息"))
 }
 
-async fn password_login(h: &Host) -> Result<client::Handle<Pinned>> {
+async fn password_login(
+	h: &Host,
+	mut session: client::Handle<Pinned>,
+) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
-	let mut session = timeout(limit, handshake(h))
-		.await
-		.map_err(|_| Error::Message("SSH 连接超时"))??;
 	println!("SSH 已核对主机 {:?} 端口 {}", h.host, h.port);
 	for attempt in 1..=3 {
 		let secret = prompt(if attempt == 1 {
@@ -217,11 +264,16 @@ async fn password_login(h: &Host) -> Result<client::Handle<Pinned>> {
 	Err(Error::Message("SSH 登录失败，已尝试三次，请核对用户名和密码"))
 }
 
-async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
-	match h.auth {
-		Auth::Key => {},
-		Auth::Password => return password_login(h).await,
-		Auth::Interactive => return interactive::login(h).await,
+async fn connect(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
+	if h.auth != Auth::Key {
+		let session = timeout(network_limit(h.timeout, 15), handshake(h, gate))
+			.await
+			.map_err(|_| Error::Message("SSH 连接超时"))??;
+		return if h.auth == Auth::Password {
+			password_login(h, session).await
+		} else {
+			interactive::login(h, session).await
+		};
 	}
 	let pass = if h.prompt {
 		Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
@@ -232,7 +284,7 @@ async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
 		.map_err(|_| Error::Message("Cannot load identity"))?;
 	drop(pass);
 	timeout(network_limit(h.timeout, 15), async {
-		let mut session = handshake(h).await?;
+		let mut session = handshake(h, gate).await?;
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
 			.await?;
@@ -251,61 +303,8 @@ struct Console;
 
 impl Drop for Console {
 	fn drop(&mut self) {
-		let _ = terminal::disable_raw_mode();
+		let _ = crossterm::terminal::disable_raw_mode();
 	}
-}
-
-async fn run(session: &client::Handle<Pinned>, command: Option<&str>) -> Result<u8> {
-	let mut channel = session.channel_open_session().await?;
-	let mut stdin = tokio::io::stdin();
-	let mut buf = [0; 4096];
-	let mut size = (80, 24);
-	let mut poll = tokio::time::interval(Duration::from_millis(250));
-	let mut input = command.is_none();
-	let _console = if let Some(cmd) = command {
-		channel.exec(true, cmd).await?;
-		channel.eof().await?;
-		None
-	} else {
-		let console = if std::io::stdin().is_terminal() {
-			size = terminal::size()?;
-			terminal::enable_raw_mode()?;
-			Some(Console)
-		} else {
-			None
-		};
-		channel
-			.request_pty(true, "xterm-256color", size.0.into(), size.1.into(), 0, 0, &[])
-			.await?;
-		channel.request_shell(true).await?;
-		console
-	};
-	let mut out = tokio::io::stdout();
-	let mut err = tokio::io::stderr();
-	let mut status = None;
-	loop {
-		tokio::select! {
-					n=stdin.read(&mut buf), if input => {
-		let n=n?;
-		if n==0 {channel.eof().await?;input=false;} else {channel.data(&buf[..n]).await?;}
-		}
-		_ = poll.tick(), if _console.is_some() => {
-						 if let Ok(next) = terminal::size() && size != next {
-							  size = next;
-							  channel.window_change(size.0.into(),size.1.into(),0,0).await?;
-						 }
-					}
-					msg = channel.wait() => match msg {
-						 Some(ChannelMsg::Data {data}) => { out.write_all(&data).await?; out.flush().await?; }
-						 Some(ChannelMsg::ExtendedData {data,..}) => { err.write_all(&data).await?; err.flush().await?; }
-						 Some(ChannelMsg::ExitStatus {exit_status}) => status = Some(u8::try_from(exit_status).unwrap_or(255)),
-						 Some(ChannelMsg::Failure | ChannelMsg::ExitSignal {..}) => return Err(Error::Message("Remote request failed")),
-						 None | Some(ChannelMsg::Close) => break,
-						 _ => {}
-					}
-			  }
-	}
-	status.ok_or(Error::Message("Disconnected without an exit status"))
 }
 
 async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u8> {
@@ -338,8 +337,8 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 
 const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quick-shell HOST PORT \
                      USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
-                     (shell | run TASK | ls REMOTE | list-json REMOTE | put LOCAL REMOTE | get \
-                     REMOTE LOCAL [--max-bytes N] | put-tree PLAN [--apply SHA256])]";
+                     (shell | files | probe | run TASK | ls REMOTE | list-json REMOTE | put LOCAL \
+                     REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -379,11 +378,7 @@ fn quick_host(args: &[String]) -> Result<Host> {
 			"请检查临时 SSH 连接的主机地址和用户名",
 		)?;
 	}
-	require(
-		pin.parse::<Fingerprint>()
-			.is_ok_and(|fp| fp.is_sha256() && fp.to_string() == *pin),
-		"请提供已核对的 OpenSSH SHA256 主机指纹",
-	)?;
+	require(valid_pin(pin), "请提供已核对的 OpenSSH SHA256 主机指纹")?;
 	Ok(Host {
 		id: "quick".into(),
 		group: "quick".into(),
@@ -397,6 +392,10 @@ fn quick_host(args: &[String]) -> Result<Host> {
 		keepalive: default_keepalive(),
 		timeout: 0,
 		tasks: BTreeMap::new(),
+		jump: None,
+		proxy: None,
+		forwards: Vec::new(),
+		login: Vec::new(),
 	})
 }
 
@@ -431,15 +430,19 @@ async fn start() -> Result<ExitCode> {
 		(first, None)
 	};
 	let bytes = std::fs::read(path)?;
-	if let Some(expected) = expected {
+	if let Some(expected) = &expected {
 		let mut actual = String::with_capacity(64);
 		for byte in Sha256::digest(&bytes) {
 			write!(actual, "{byte:02x}").expect("writing to a string");
 		}
-		require(expected == actual, "Inventory changed. Review the connection again")?;
+		require(*expected == actual, "Inventory changed. Review the connection again")?;
 	}
-	let hosts = parse(&bytes)?;
-	let Some(id) = args.next() else {
+	let id = args.next();
+	let args = args.collect::<Vec<_>>();
+	let probe = matches!(args.as_slice(), [op] if op == "probe");
+	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
+	let hosts = parse(&bytes, id.as_deref().filter(|_| probe))?;
+	let Some(id) = id else {
 		for h in hosts {
 			println!("{}/{}  {:?}", h.group, h.id, h.tasks.keys().collect::<Vec<_>>());
 		}
@@ -449,26 +452,33 @@ async fn start() -> Result<ExitCode> {
 		.iter()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
-	dispatch(h, args.collect()).await
+	if probe {
+		println!("{}", routed_probe(h).await?);
+		return Ok(ExitCode::SUCCESS);
+	}
+	dispatch(h, args).await
 }
 
 async fn dispatch(h: &Host, args: Vec<String>) -> Result<ExitCode> {
-	if h.auth != Auth::Key {
+	let files = matches!(args.as_slice(), [op] if op == "files");
+	if h.auth != Auth::Key || files {
 		require(
-			matches!(args.as_slice(), [op] if op == "shell")
+			(files || matches!(args.as_slice(), [op] if op == "shell"))
 				&& std::io::stdin().is_terminal()
 				&& std::io::stdout().is_terminal(),
-			"密码和交互式验证仅支持 SSH 终端，文件传输和任务请使用私钥",
+			"请在交互式终端打开 SSH 或 SFTP，后台文件传输和任务请使用私钥",
 		)?;
 	}
 	enum Action<'a> {
 		Run(Option<&'a str>),
+		Files,
 		Transfer,
 		Browse(browse::Request<'a>),
 		Tree(tree::Batch),
 	}
 	let action = match args.as_slice() {
 		[op] if op == "shell" => Action::Run(None),
+		[op] if op == "files" => Action::Files,
 		[op, name] if op == "run" => Action::Run(Some(
 			h.tasks
 				.get(name)
@@ -486,10 +496,22 @@ async fn dispatch(h: &Host, args: Vec<String>) -> Result<ExitCode> {
 		},
 		_ => return Err(Error::Message(USAGE)),
 	};
-	let session = connect(h).await?;
+	let gate = forward::Gate::default();
+	let session = connect(h, gate.clone()).await?;
 	let mut pending = None;
 	let code = match action {
-		Action::Run(cmd) => run(&session, cmd).await,
+		Action::Run(None) => {
+			forward::shell(
+				&session,
+				&h.forwards,
+				gate,
+				network_limit(h.timeout, 15),
+				terminal::run(&session, None, &h.login),
+			)
+			.await
+		},
+		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
+		Action::Files => terminal::files(&session).await,
 		Action::Transfer => transfer(&session, &args).await,
 		Action::Browse(request) => request.fetch(&session).await.map(|reply| {
 			pending = Some(reply);
