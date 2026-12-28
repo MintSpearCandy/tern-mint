@@ -19,12 +19,13 @@ versions (`src/changelog.rs`).
 - **Custom tool library** in Mint for Windows lets you preview a local definition, organize it by group or project and grant execution to a single block. Imported tools start read-only.
 - **Terminal snippets** in Mint for Windows group text and drafts by project and preview imported Luau or declarative steps for selected terminals.
 - **Kept terminals** on Windows can migrate a running terminal from the old Mint-Retained session after you verify its process and folder. Its history is preserved.
-- **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
+- **Remote Desktop** on Windows uses a dedicated control block to show, refocus and close a separate system ActiveX window. Review the target there before choosing Connect.
+- **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, RDP, web and read-only SQLite.
 - **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.
 - **Local services** in Mint on Windows let you import definitions, review commands, start or stop a service and follow live output in a split.
 - **Mint SSH routes** support separate password prompts for jump hosts, SOCKS5 username and password authentication, and HTTP CONNECT Basic authentication.
-- **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
-- **Serial and TCP terminals** on Windows keep a live console in a normal terminal block, with selectable Enter, Backspace, local echo and manual reconnect.
+- **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP, RDP or web block, or fills out a new profile for review.
+- **Serial and TCP terminals** on Windows default to an interactive console with configurable keys, echo and reconnect. Importing a legacy catalog now preserves receive-only mode and its time limit, defaulting to three seconds. Existing profiles stay unchanged.
 - **Mint profile editor** opens in a dialog with protocol-specific fields, fixed actions and selectable groups, COM ports and serial presets. You can still type custom values.
 - **Mint serial** profiles let you set data bits, parity, stop bits and flow control.
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.

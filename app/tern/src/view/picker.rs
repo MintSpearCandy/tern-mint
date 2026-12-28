@@ -1022,6 +1022,7 @@ pub(super) fn open_mint(
 		Some(Kind::Ssh) => tr!("core.mint.search_ssh"),
 		Some(Kind::Serial) => tr!("core.mint.search_serial"),
 		Some(Kind::Tcp) => tr!("core.mint.search_tcp"),
+		Some(Kind::Rdp) => tr!("core.mint.search_rdp"),
 		Some(_) => tr!("core.mint.search"),
 		None => tr!("core.mint.quick_search"),
 	};
@@ -1035,6 +1036,7 @@ pub(super) fn open_mint(
 	let example = match target.kind {
 		Some(Kind::Ssh) => "ssh://user@host:22",
 		Some(Kind::Serial) => "serial://COM3 · serial://COM3:9600",
+		Some(Kind::Rdp) => "rdp://host · rdp://host:3389",
 		Some(Kind::Tcp) => "tcp://127.0.0.1:80 · tcp://[::1]:80",
 		Some(_) => {
 			legend(app, &[(&[], &tr!("core.mint.search"))]);
@@ -2172,6 +2174,7 @@ fn mint_saved(i: usize, entry: &crate::mint_store::Connection, query: &str) -> O
 		Kind::Sftp => Icon::FolderGo,
 		Kind::Serial => Icon::Plug,
 		Kind::Tcp => Icon::Server,
+		Kind::Rdp => Icon::Monitor,
 		Kind::Web => Icon::Globe,
 		Kind::Sqlite => Icon::Database,
 	};

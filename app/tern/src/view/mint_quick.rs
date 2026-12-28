@@ -66,6 +66,16 @@ pub(crate) fn parse(query: &str, kind: Option<Kind>) -> Option<Connection> {
 			entry.host = query.to_owned();
 			entry.name = url.host_str()?.to_owned();
 		},
+		"rdp" => {
+			let (host, port) = match endpoint.split_once(':') {
+				Some((host, n)) => (host, number(n)?),
+				None => (endpoint, 3389),
+			};
+			entry.kind = Kind::Rdp;
+			entry.host = host.to_owned();
+			entry.port = port;
+			entry.name = endpoint.to_owned();
+		},
 		"tcp" => {
 			if endpoint.contains('%') {
 				return None;
@@ -112,7 +122,7 @@ pub(crate) fn matches(entry: &Connection, saved: &Connection) -> bool {
 	entry.kind == saved.kind
 		&& match entry.kind {
 			Kind::Ssh => entry.user == saved.user && same_server(entry, saved),
-			Kind::Tcp => entry.port == saved.port && same_host(&entry.host, &saved.host),
+			Kind::Tcp | Kind::Rdp => entry.port == saved.port && same_host(&entry.host, &saved.host),
 			Kind::Serial => entry.host == saved.host && entry.baud == saved.baud,
 			Kind::Web => entry.host == saved.host,
 			_ => false,
@@ -122,6 +132,19 @@ pub(crate) fn matches(entry: &Connection, saved: &Connection) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn rdp_addresses_use_the_desktop_port_without_credentials() {
+		let entry = parse("rdp://lab.invalid", Some(Kind::Rdp)).unwrap();
+		assert_eq!(entry.port, 3389);
+		assert!(matches(&entry, &parse("rdp://LAB.invalid:3389", None).unwrap()));
+		assert!(parse("rdp://lab.invalid", Some(Kind::Tcp)).is_none());
+		for target in
+			["user@lab", "user:pass@lab", "lab/path", "lab:0", "lab:65536", "lab?arg", "[::1]"]
+		{
+			assert!(parse(&format!("rdp://{target}"), None).is_none());
+		}
+	}
 
 	#[test]
 	fn addresses_are_typed_and_scoped() {

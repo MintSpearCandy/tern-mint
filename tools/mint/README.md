@@ -30,7 +30,7 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Star frequent targets. The picker shows favorites first among profiles,
   then recently opened profiles. Clear recent items without deleting profiles.
 - Type `user@host:2222`, `ssh://user@host`, `tcp://127.0.0.1:8000`,
-  `serial://COM9:115200` or an HTTP(S) URL. Open a temporary block or review
+  `serial://COM9:115200`, `rdp://lab.invalid:3389` or an HTTP(S) URL. Open a temporary block or review
   a draft before saving. Temporary SSH uses a password and verifies the
   host for that session only. For a known endpoint, use its saved profile.
   Never enter credentials or secrets into the search box.
@@ -53,11 +53,15 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Use paths like `Lab/Boards` to organize nested groups. Collapse
   a group, create a connection inside it, or rename or move the whole group.
   Moving preserves profile IDs and rejects duplicate names for the same protocol.
-  SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
+  SSH, SFTP, serial, TCP, RDP, Web and SQLite share one searchable list.
   Web uses the built-in browser. SQLite opens an existing local database
-  read-only. Selecting a saved serial or TCP profile now opens a live terminal
-  immediately, including profiles created in earlier builds. Check the target
-  first. Opening a serial port can change hardware control lines.
+  read-only. Selecting a saved serial or TCP profile connects immediately.
+  Check the target and device mode first. Opening a serial port can change
+  hardware control lines even in **Receive only** mode.
+- **Remote Desktop (RDP)** creates a local control block. Press **F** in
+  that block to show or refocus the separate [Windows RDP window](README-MintRdp.md).
+  Verify the target there and select **Connect** to sign in. Press **Q** in
+  the block to end the host. No credentials are stored in the profile.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
   A blank response cancels. Enable **Remember password** to save it in
@@ -120,8 +124,8 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v7.json`. Explicit groups use
-`groups-v7.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v8.json`. Explicit groups use
+`groups-v8.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced
@@ -169,7 +173,14 @@ desktop kit with Surface support, uv on PATH and an installed Python 3.11 or lat
 | Local services | Add or import a [local process](services.md). | Check the command before starting. Closing the view leaves the service running. |
 | Custom tool | Try the line counter or search the [tool library](toolbox.md). | Local definitions open read-only by default. Review the script, grant this block access and click Run to execute. |
 
-Device terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
+New serial and TCP profiles default to **Interactive terminal**. Profiles
+imported from legacy catalogs use **Receive only** for the original
+`receiveMs` duration (10–60000 ms, default 3000 ms). They display a bounded
+hex and ASCII capture without sending input or enabling the inspector.
+Previously imported interactive profiles stay interactive. Reimport the
+catalog to review a separate receive-only copy, or edit the device mode.
+
+Interactive terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
 to disconnect, then Enter to reconnect or Esc to exit the client.
 Switching tabs keeps the session open. Use the connection editor to choose
 CR, LF or CRLF, BS or DEL and local echo. Echo starts off. The defaults are

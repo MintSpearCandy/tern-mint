@@ -81,7 +81,7 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 		for (typed, expected) in
 			[(&b"one\x08\r\x1dignored"[..], &b"one\x7f\n"[..]), (&b"two\x1d"[..], &b"two"[..])]
 		{
-			let session = open(&endpoint).await.unwrap();
+			let session = open(&endpoint, true).await.unwrap();
 			let (mut peer, _) = listener.accept().await.unwrap();
 			keyboard.write_all(typed).await.unwrap();
 			assert!(
@@ -94,7 +94,7 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 			peer.read_to_end(&mut received).await.unwrap();
 			assert_eq!(received, expected);
 		}
-		let session = open(&endpoint).await.unwrap();
+		let session = open(&endpoint, true).await.unwrap();
 		let (mut peer, _) = listener.accept().await.unwrap();
 		peer.shutdown().await.unwrap();
 		assert!(
@@ -106,4 +106,56 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 		assert_eq!(peer.read(&mut [0; 1]).await.unwrap(), 0);
 	};
 	timeout(Duration::from_secs(5), test).await.unwrap();
+}
+
+#[test]
+fn passive_capture_accepts_only_a_duration_and_optional_serial_frame() {
+	let parse =
+		|s: &str| options::passive(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+	assert!(parse("tcp ::1 22 --echo").unwrap().is_none());
+	assert_eq!(parse("tcp ::1 22 --receive-ms 10").unwrap().unwrap().1, 10);
+	assert_eq!(
+		parse("serial COM4 9600 --frame 7E1 --receive-ms 60000")
+			.unwrap()
+			.unwrap()
+			.1,
+		60000
+	);
+	for tail in [
+		"--receive-ms",
+		"--receive-ms 0",
+		"--receive-ms 9",
+		"--receive-ms 60001",
+		"--receive-ms +10",
+		"--receive-ms 30 --receive-ms 50",
+		"--receive-ms 30 --debug-channel test",
+		"--debug-channel test --receive-ms 30",
+		"--enter cr --receive-ms 30",
+		"--backspace del --receive-ms 30",
+		"--echo --receive-ms 30",
+		"--receive-ms 30 --echo",
+		"--flow xonxoff --receive-ms 30",
+		"--flow rtscts --receive-ms 30",
+	] {
+		assert!(parse(&format!("serial COM4 9600 {tail}")).is_err(), "{tail}");
+	}
+}
+
+#[tokio::test]
+async fn passive_capture_never_writes_and_stops_with_an_open_peer() {
+	let (mut reader, mut peer) = tokio::io::duplex(1024);
+	let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+	peer.write_all(b"hello\x1b[6n").await.unwrap();
+	let result = timeout(Duration::from_secs(2), receive(&mut reader, 35, &tx))
+		.await
+		.unwrap()
+		.unwrap();
+	assert_eq!(result.1, 9);
+	drop(reader);
+	assert_eq!(peer.read(&mut [0; 16]).await.unwrap(), 0);
+	let batch = rx.recv().await.unwrap();
+	assert!(batch.view.hex);
+	assert_eq!(&*batch.bytes, b"hello\x1b[6n");
+	let mut endless = tokio::io::repeat(1);
+	assert_eq!(receive(&mut endless, 60000, &tx).await.unwrap().1, 1 << 20);
 }

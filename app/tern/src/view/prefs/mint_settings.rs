@@ -263,6 +263,7 @@ struct Target {
 	// Keep intermediate input intact until the user submits.
 	port:      String,
 	baud:      String,
+	receive:   String,
 	keepalive: String,
 	timeout:   String,
 	network:   Network,
@@ -274,10 +275,13 @@ impl Target {
 			value:     Connection { kind, password: kind == Kind::Ssh, ..Connection::default() },
 			port:      if matches!(kind, Kind::Ssh | Kind::Sftp) {
 				"22".into()
+			} else if kind == Kind::Rdp {
+				"3389".into()
 			} else {
 				String::new()
 			},
 			baud:      "115200".into(),
+			receive:   "3000".into(),
 			keepalive: if kind == Kind::Ssh {
 				"30".into()
 			} else {
@@ -307,6 +311,11 @@ impl Target {
 		Self {
 			port: value.port.to_string(),
 			baud: value.baud.to_string(),
+			receive: if value.receive_ms == 0 {
+				"3000".into()
+			} else {
+				value.receive_ms.to_string()
+			},
 			keepalive: value.keepalive.to_string(),
 			timeout: value.timeout.to_string(),
 			network,
@@ -333,7 +342,23 @@ impl Target {
 
 	fn edited(&self) -> Result<Connection, Issue> {
 		let mut value = self.value.clone();
-		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
+		if value.receive_ms != 0 {
+			let ms = self.receive.trim();
+			value.receive_ms = ms
+				.parse()
+				.ok()
+				.filter(|n| (10..=60_000).contains(n) && ms.bytes().all(|b| b.is_ascii_digit()))
+				.ok_or_else(|| Issue {
+					message: tr!("mint_settings.receive_hint").into_owned(),
+					focus:   "tn-mint-receive-ms".into(),
+					tab:     Tab::Basic,
+				})?;
+			value.enter.clear();
+			value.backspace.clear();
+			value.echo = false;
+			value.flow.clear();
+		}
+		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp) {
 			value.port = port(&self.port).ok_or_else(|| Issue {
 				message: tr!("mint_settings.port_hint").into_owned(),
 				focus:   "tn-mint-port".into(),
@@ -1130,7 +1155,7 @@ impl Tree {
 		let tag = part(doc, kind, "tn-mint-protocol");
 		match item.kind {
 			Kind::Ssh => {},
-			Kind::Sftp | Kind::Tcp => doc.add_class(tag, "network"),
+			Kind::Sftp | Kind::Tcp | Kind::Rdp => doc.add_class(tag, "network"),
 			Kind::Serial => doc.add_class(tag, "serial"),
 			Kind::Web | Kind::Sqlite => doc.add_class(tag, "resource"),
 		}
@@ -1190,6 +1215,7 @@ fn glyph(kind: Kind) -> Icon {
 		Kind::Sftp => Icon::FolderGo,
 		Kind::Serial => Icon::Plug,
 		Kind::Tcp => Icon::Server,
+		Kind::Rdp => Icon::Monitor,
 		Kind::Web => Icon::Globe,
 		Kind::Sqlite => Icon::Database,
 	}
@@ -1841,6 +1867,7 @@ impl Form<'_> {
 			(Kind::Sftp, "SFTP".to_owned(), Icon::FolderGo),
 			(Kind::Serial, tr!("mint_settings.serial").into_owned(), Icon::Plug),
 			(Kind::Tcp, "TCP".to_owned(), Icon::Server),
+			(Kind::Rdp, "RDP".to_owned(), Icon::Monitor),
 			(Kind::Web, "Web".to_owned(), Icon::Globe),
 			(Kind::Sqlite, "SQLite".to_owned(), Icon::Database),
 		];
@@ -1891,6 +1918,9 @@ impl Form<'_> {
 			&tr!("mint_settings.frame_hint"),
 			|d| &mut d.value.frame,
 		);
+		if self.target.value.receive_ms != 0 {
+			return;
+		}
 		let ctl = self.choices(&tr!("mint_settings.flow"));
 		let off = tr!("mint_settings.flow_off");
 		for (class, label, value) in [
@@ -1904,8 +1934,33 @@ impl Form<'_> {
 		}
 	}
 
+	fn device_mode(&mut self) {
+		let passive = self.target.value.receive_ms != 0;
+		let ctl = self.choices(&tr!("mint_settings.terminal_input"));
+		self.choice(
+			ctl,
+			"tn-mint-mode-interactive",
+			&tr!("mint_settings.live_terminal"),
+			!passive,
+			|d| {
+				d.current.value.receive_ms = 0;
+			},
+		);
+		self.choice(ctl, "tn-mint-mode-receive", &tr!("mint_settings.receive_only"), passive, |d| {
+			d.current.value.receive_ms = 3000;
+		});
+	}
+
 	fn terminal_input(&mut self) {
-		caption(self.doc, self.sec, "tn-mint-subhead", &tr!("mint_settings.terminal_input"));
+		if self.target.value.receive_ms != 0 {
+			self.field(
+				"tn-mint-receive-ms",
+				&tr!("mint_settings.receive_ms"),
+				&tr!("mint_settings.receive_hint"),
+				|d| &mut d.receive,
+			);
+			return;
+		}
 		self.pair(|form| form.keys());
 		self.toggle(
 			"tn-mint-echo",
@@ -1913,6 +1968,7 @@ impl Form<'_> {
 			&tr!("mint_settings.echo_hint"),
 			|d| &mut d.echo,
 		);
+		caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.terminal_hint"));
 	}
 
 	fn keys(&mut self) {
@@ -2243,8 +2299,11 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 			Tab::Login => return form.rules(false),
 		}
 	}
+	if matches!(kind, Kind::Serial | Kind::Tcp) {
+		form.device_mode();
+	}
 	match kind {
-		Kind::Ssh | Kind::Sftp | Kind::Tcp => {
+		Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp => {
 			let host = if kind == Kind::Tcp {
 				tr!("mint_settings.ip")
 			} else {
@@ -2254,7 +2313,9 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 				form.field("tn-mint-host", &host, "", |d| &mut d.value.host);
 				form.field("tn-mint-port", &tr!("mint_settings.port"), "", |d| &mut d.port);
 			});
-			if kind != Kind::Tcp {
+			if kind == Kind::Rdp {
+				caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.rdp_hint"));
+			} else if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
 				if kind == Kind::Ssh {
@@ -2283,7 +2344,6 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 	}
 	if matches!(kind, Kind::Serial | Kind::Tcp) {
 		form.terminal_input();
-		caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.terminal_hint"));
 	}
 }
 
@@ -2539,6 +2599,32 @@ mod tests {
 		for frame in ["9N1", "7P1", "8N3", "8N", "8N12"] {
 			target.value.frame = frame.to_owned();
 			assert!(target.edited().is_err());
+		}
+	}
+
+	#[test]
+	fn passive_mode_round_trips_and_rejects_empty_or_zero_duration() {
+		let mut target = Target::blank(Kind::Serial);
+		assert_eq!(target.edited().unwrap().receive_ms, 0);
+		target.value.receive_ms = 3000;
+		target.value.echo = true;
+		target.value.flow = "xonxoff".into();
+		target.value.enter = "lf".into();
+		target.value.backspace = "bs".into();
+		for bad in ["", "0", "9", "60001", "+100"] {
+			target.receive = bad.into();
+			assert!(target.edited().is_err());
+		}
+		for ok in ["10", "3000", "60000"] {
+			target.receive = ok.into();
+			let entry = target.edited().unwrap();
+			assert!(
+				!entry.echo
+					&& entry.flow.is_empty()
+					&& entry.enter.is_empty()
+					&& entry.backspace.is_empty()
+			);
+			assert_eq!(Target::from_entry(entry).receive, ok);
 		}
 	}
 

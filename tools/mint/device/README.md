@@ -10,6 +10,8 @@ $device = './target/debug/mint-device.exe'
 & $device serial
 & $device tcp 127.0.0.1 8023 --enter crlf --backspace del
 & $device serial COM3 115200 --frame 8N1 --flow rtscts --echo
+& $device tcp 127.0.0.1 8023 --receive-ms 3000
+& $device serial COM3 115200 --frame 8N1 --receive-ms 500
 ~~~
 
 With only a protocol, enter the target and confirm with Enter. A blank
@@ -24,6 +26,18 @@ Use `--flow rtscts` for hardware or `--flow xonxoff` for software control.
 Drivers may reject unsupported combinations. The client opens the port
 exclusively once per session and preserves DTR and static RTS levels unless
 RTS handshaking is requested. Drivers can change signal levels on open.
+
+## Receive only
+
+Use a complete endpoint and end the command with `--receive-ms` and a
+duration of 10–60000 ms. The timer starts after connecting. The helper
+disconnects when time runs out, the peer closes or the capture reaches
+1 MiB or 4096 reads. Output uses hex and printable ASCII even when piped.
+This mode ignores stdin and has no debug channel, flow control, echo,
+keyboard mapping or reconnect prompt. Serial accepts an optional frame
+before the duration and requires the driver to allow a read-only handle.
+
+## Interactive terminal
 
 Both protocols accept `--enter cr|lf|crlf` (default CR),
 `--backspace bs|del` (serial BS, TCP DEL) and optional `--echo` for local

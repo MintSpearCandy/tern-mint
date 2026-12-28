@@ -1580,6 +1580,9 @@ impl Client {
 			let state = panes.map.entry(pane).or_default();
 			state.pending = None;
 			state.child_pid = None;
+			// The spawning window already has a mirror. It need not receive
+			// a snapshot before a short-lived program exits successfully.
+			state.kept = spawn.keep_open;
 			state.inbox = Some(inbox.clone());
 			state.cold_inbox = None;
 			state.told = Some((spawn.cols, spawn.rows));

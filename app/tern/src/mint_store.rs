@@ -40,9 +40,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v7.json";
-const GROUPS: &str = "groups-v7.json";
-const GROUP_MOVE: &str = "groups-move-v7.json";
+const ENTRIES: &str = "entries-v8.json";
+const GROUPS: &str = "groups-v8.json";
+const GROUP_MOVE: &str = "groups-move-v8.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -60,6 +60,7 @@ pub(crate) enum Kind {
 	Tcp,
 	Web,
 	Sqlite,
+	Rdp,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +125,10 @@ pub(crate) struct Connection {
 	pub(crate) backspace:   String,
 	#[serde(default)]
 	pub(crate) echo:        bool,
+	/// Zero keeps the interactive terminal. A positive value permits only
+	/// bounded device input and never opens the device inspector.
+	#[serde(default)]
+	pub(crate) receive_ms:  u32,
 	/// Authentication mode only. Never store a password.
 	#[serde(default)]
 	pub(crate) password:    bool,
@@ -404,7 +409,7 @@ impl Connection {
 			Ok(ip) => std::net::SocketAddr::new(ip, self.port).to_string(),
 			Err(_) => format!("{}:{}", self.host, self.port),
 		};
-		match self.kind {
+		let mut text = match self.kind {
 			Kind::Ssh => format!("SSH · {}@{}", self.user, endpoint()),
 			Kind::Sftp => format!("SFTP · {}@{}", self.user, endpoint()),
 			Kind::Serial => format!(
@@ -418,10 +423,16 @@ impl Connection {
 					_ => "",
 				}
 			),
+			Kind::Rdp => format!("RDP · {}", endpoint()),
 			Kind::Tcp => format!("TCP · {}", endpoint()),
 			Kind::Web => format!("Web · {}", self.host),
 			Kind::Sqlite => format!("SQLite · {}", self.host),
+		};
+		if self.receive_ms != 0 {
+			let mode = stencil_i18n::tr!("mint_settings.receive_only");
+			text.push_str(&format!(" · {mode} {} ms", self.receive_ms));
 		}
+		text
 	}
 
 	fn normalize(&mut self) {
@@ -429,6 +440,12 @@ impl Connection {
 			self.group = UNGROUPED.into();
 		}
 		if !matches!(self.kind, Kind::Serial | Kind::Tcp) {
+			self.receive_ms = 0;
+		}
+		if self.receive_ms != 0 {
+			self.flow.clear();
+		}
+		if self.receive_ms != 0 || !matches!(self.kind, Kind::Serial | Kind::Tcp) {
 			self.enter.clear();
 			self.backspace.clear();
 			self.echo = false;
@@ -441,7 +458,7 @@ impl Connection {
 			self.host.make_ascii_uppercase();
 			self.frame.make_ascii_uppercase();
 		}
-		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
+		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp) {
 			self.port = 0;
 		}
 		if self.kind != Kind::Ssh || !self.password || self.interactive {
@@ -534,6 +551,17 @@ impl Connection {
 	fn validate(&self) -> Result<(), String> {
 		self.validate_ssh_options()?;
 		require(
+			self.receive_ms == 0
+				|| (matches!(self.kind, Kind::Tcp | Kind::Serial)
+					&& (10..=60_000).contains(&self.receive_ms)
+					&& self.enter.is_empty()
+					&& self.backspace.is_empty()
+					&& !self.echo
+					&& self.flow.is_empty()
+					&& self.login.is_empty()),
+			&stencil_i18n::tr!("mint_settings.receive_hint"),
+		)?;
+		require(
 			!self.remember || (self.kind == Kind::Ssh && self.password && !self.interactive),
 			CORRUPT,
 		)?;
@@ -579,6 +607,12 @@ impl Connection {
 				return require(
 					self.host.parse::<IpAddr>().is_ok() && self.port != 0,
 					"请输入 IP 地址和端口 / Enter an IP address and port",
+				);
+			},
+			Kind::Rdp => {
+				return require(
+					valid_host(&self.host) && !self.host.contains(':') && self.port != 0,
+					&stencil_i18n::tr!("mint_settings.rdp_invalid"),
 				);
 			},
 			Kind::Web => {
@@ -660,6 +694,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v7.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v6.json"), LIMIT)? {
 		(data, false)
@@ -755,7 +791,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v6.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v7.json"),
+		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
 		None if file == "groups-v6.json" => read(&dir.join(OLD_GROUPS), LIMIT),
 		content => Ok(content),
 	}
@@ -771,7 +808,7 @@ fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 // Only moves involving both explicit paths and connections need two file
-// replacements. Publish the undo record first, then the paths, then the v7
+// replacements. Publish the undo record first, then the paths, then the v8
 // array as the commit point. Never copy credentials or login steps here.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -795,6 +832,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	// either list.
 	recover_move_at(dir, "groups-move.json", OLD_ENTRIES, OLD_GROUPS)?;
 	recover_move_at(dir, "groups-move-v6.json", "entries-v6.json", "groups-v6.json")?;
+	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -1339,6 +1377,60 @@ pub(crate) fn bundled(exe: &Path, component: &str, name: &str) -> Result<PathBuf
 	Err(format!("未找到配套的 {name} / Missing bundled {name}"))
 }
 
+/// The independent ActiveX window belongs to the block's PowerShell process.
+/// Never resolve the program, script or credentials from a project directory.
+pub(crate) fn rdp(entry: &Connection) -> Result<Vec<String>, String> {
+	use std::{ffi::OsString, os::windows::ffi::OsStringExt as _};
+
+	use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+	let missing = stencil_i18n::tr!("mint_settings.rdp_missing");
+	let mut buf = [0u16; 512];
+	// SAFETY: buf has capacity for the advertised number of UTF-16 units.
+	let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+	require(len > 0 && len < buf.len(), &missing)?;
+	let shell = PathBuf::from(OsString::from_wide(&buf[..len]))
+		.join("WindowsPowerShell")
+		.join("v1.0")
+		.join("powershell.exe");
+	let exe = env::current_exe().map_err(|_| IO)?;
+	rdp_args(&exe, &shell, entry)
+}
+
+fn rdp_args(exe: &Path, shell: &Path, entry: &Connection) -> Result<Vec<String>, String> {
+	require(entry.kind == Kind::Rdp, STALE)?;
+	entry.validate()?;
+	let missing = stencil_i18n::tr!("mint_settings.rdp_missing");
+	let script = dunce::simplified(exe)
+		.parent()
+		.and_then(Path::parent)
+		.filter(|p| p.ends_with("target"))
+		.and_then(Path::parent)
+		.ok_or(missing.as_ref())?
+		.join("tools/mint/Start-MintRdp.ps1");
+	for path in [shell, &script] {
+		local(path)?;
+		require(path.is_file(), &missing)?;
+	}
+	Ok([
+		shell.to_str().ok_or(LOCAL)?,
+		"-NoProfile",
+		"-NonInteractive",
+		"-STA",
+		"-File",
+		script.to_str().ok_or(LOCAL)?,
+		"-Server",
+		&entry.host,
+		"-Port",
+		&entry.port.to_string(),
+		"-Panel",
+		"-Locale",
+		&stencil_i18n::tr!("mint_settings.rdp_locale"),
+	]
+	.map(str::to_owned)
+	.to_vec())
+}
+
 /// The device runs in the pane's PTY, with no shell, Surface, project script
 /// or path lookup. Only the host and transport settings cross that boundary.
 pub(crate) fn device(kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String> {
@@ -1364,6 +1456,10 @@ fn device_args(exe: &Path, kind: Kind, preset: Option<&Connection>) -> Result<Ve
 			}
 		} else {
 			args.push(entry.port.to_string());
+		}
+		if entry.receive_ms != 0 {
+			args.extend(["--receive-ms".into(), entry.receive_ms.to_string()]);
+			return Ok(args);
 		}
 		if !entry.enter.is_empty() {
 			args.extend(["--enter".into(), entry.enter.clone()]);
@@ -1486,7 +1582,7 @@ pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 							.chars()
 							.any(|c| c.is_whitespace() || matches!(c, ':' | '@'))
 				},
-				Kind::Serial | Kind::Web | Kind::Tcp => true,
+				Kind::Serial | Kind::Web | Kind::Tcp | Kind::Rdp => true,
 				Kind::Sftp | Kind::Sqlite => false,
 			},
 		"请检查临时连接 / Check the temporary connection",
@@ -1879,6 +1975,93 @@ mod tests {
 	}
 
 	#[test]
+	fn rdp_v8_preserves_v7_and_never_falls_back_on_a_broken_newer_catalog() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profiles");
+		fs::create_dir_all(&dir).unwrap();
+		let open = || Store::open(dir.clone()).unwrap();
+		let old = Connection { id: "f".repeat(32), ..fixture(root.path()) };
+		let bytes = serde_json::to_vec(&[&old]).unwrap();
+		write(&dir.join("entries-v7.json"), &bytes).unwrap();
+		write(&dir.join("groups-v7.json"), br#"["Lab"]"#).unwrap();
+		assert_eq!(open().rows, [old.clone()]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab"]);
+		assert!(!dir.join(ENTRIES).exists() && !dir.join(GROUPS).exists());
+		let rdp = open()
+			.save(None, Connection {
+				kind: Kind::Rdp,
+				group: "Lab".into(),
+				name: "Host".into(),
+				host: "lab.invalid".into(),
+				port: 3390,
+				..fixture(root.path())
+			})
+			.unwrap();
+		assert!(rdp.user.is_empty() && rdp.identity.is_empty() && rdp.fingerprint.is_empty());
+		assert_eq!(rdp.summary(), "RDP · lab.invalid:3390");
+		open().create_group("Other").unwrap();
+		assert_eq!(fs::read(dir.join("entries-v7.json")).unwrap(), bytes);
+		assert_eq!(fs::read(dir.join("groups-v7.json")).unwrap(), br#"["Lab"]"#);
+		assert_eq!(open().rows, [old, rdp]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab", "Other"]);
+		write(&dir.join(ENTRIES), b"bad").unwrap();
+		write(&dir.join(GROUPS), b"bad").unwrap();
+		assert!(Store::open(dir.clone()).is_err() && explicit_groups(&dir).is_err());
+		assert_eq!(fs::read(dir.join(ENTRIES)).unwrap(), b"bad");
+		assert_eq!(fs::read(dir.join(GROUPS)).unwrap(), b"bad");
+	}
+
+	#[test]
+	fn rdp_uses_the_bundled_script_and_an_explicit_target_only() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("kit with spaces");
+		let exe = dir.join("target/debug/tern.exe");
+		let script = dir.join("tools/mint/Start-MintRdp.ps1");
+		let shell = dir.join("powershell.exe");
+		let mut row = Connection {
+			kind: Kind::Rdp,
+			name: "demo".into(),
+			host: "lab.invalid".into(),
+			port: 3389,
+			..Connection::default()
+		};
+		row.normalize();
+		assert!(rdp_args(&exe, &shell, &row).is_err());
+		fs::create_dir_all(script.parent().unwrap()).unwrap();
+		fs::write(&script, []).unwrap();
+		fs::write(&shell, []).unwrap();
+		let args = rdp_args(&exe, &shell, &row).unwrap();
+		assert_eq!(&args[..12], [
+			shell.to_str().unwrap(),
+			"-NoProfile",
+			"-NonInteractive",
+			"-STA",
+			"-File",
+			script.to_str().unwrap(),
+			"-Server",
+			"lab.invalid",
+			"-Port",
+			"3389",
+			"-Panel",
+			"-Locale"
+		]);
+		for host in [
+			"127.1",
+			"0177.0.0.1",
+			"0x7f000001",
+			"::1",
+			"-Command",
+			"x;y",
+			"user@server",
+			"a:80",
+			"lab.invalid/",
+		] {
+			row.host = host.to_string();
+			assert!(rdp_args(&exe, &shell, &row).is_err(), "{host}");
+		}
+	}
+
+	#[test]
 	fn v5_password_profiles_survive_upgrade_and_group_recovery() {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().join("profile");
@@ -2050,6 +2233,24 @@ mod tests {
 		assert_eq!(Path::new(&argv[0]), device);
 		assert_eq!(&argv[1..], ["serial", "COM17", "115200", "--frame", "7E2", "--flow", "rtscts"]);
 		assert_eq!(&device_args(&exe, Kind::Serial, None).unwrap()[1..], ["serial"]);
+		let mut passive = Connection { receive_ms: 250, ..old.clone() };
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err(), "flow control");
+		passive.normalize();
+		let args = device_args(&exe, Kind::Serial, Some(&passive)).unwrap();
+		assert_eq!(&args[1..], [
+			"serial",
+			"COM17",
+			"115200",
+			"--frame",
+			"7E2",
+			"--receive-ms",
+			"250"
+		]);
+		passive.echo = true;
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err());
+		passive.echo = false;
+		passive.receive_ms = 9;
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err());
 		assert!(device_args(&exe, Kind::Tcp, Some(&old)).is_err());
 		let saved = open()
 			.save(Some(&old), Connection {
@@ -2204,7 +2405,7 @@ mod tests {
 		open().create_group("设备").unwrap();
 		open().save(None, fixture(root.path())).unwrap();
 		let rows = records(&dir).unwrap();
-		// Permit reads but temporarily prevent replacing the v7 array.
+		// Permit reads but temporarily prevent replacing the v8 array.
 		let lock = File::options()
 			.read(true)
 			.share_mode(1)

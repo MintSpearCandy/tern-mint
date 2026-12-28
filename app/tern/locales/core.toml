@@ -1685,6 +1685,16 @@ en = "serial|COM|UART|terminal|console"
 zh-Hans = "串口|串行|COM|UART|serial|终端|控制台"
 zh-Hant = "序列埠|COM|UART|serial|終端機|主控台"
 
+[core.commands.new_mint_rdp_block]
+en = "Remote Desktop (RDP) · Separate window"
+zh-Hans = "远程桌面 (RDP) · 独立窗口"
+zh-Hant = "遠端桌面 (RDP) · 獨立視窗"
+
+[core.command_keywords.new_mint_rdp_block]
+en = "RDP|remote desktop|windows|mstsc"
+zh-Hans = "RDP|远程桌面|Windows|mstsc"
+zh-Hant = "RDP|遠端桌面|Windows|mstsc"
+
 [core.commands.new_mint_tcp_block]
 en = "TCP terminal"
 zh-Hans = "TCP 终端"
@@ -1994,6 +2004,11 @@ zh-Hant = "搜尋或輸入 user@host[:連接埠]…"
 en = "Search or enter serial://COM3:115200…"
 zh-Hans = "搜索或输入 serial://COM3:115200…"
 zh-Hant = "搜尋或輸入 serial://COM3:115200…"
+
+[core.mint.search_rdp]
+en = "Search or enter rdp://host:3389…"
+zh-Hans = "搜索或输入 rdp://host:3389…"
+zh-Hant = "搜尋或輸入 rdp://host:3389…"
 
 [core.mint.search_tcp]
 en = "Search or enter tcp://127.0.0.1:8080…"
@@ -46983,9 +46998,29 @@ zh-Hans = "关闭"
 zh-Hant = "關閉"
 
 [mint_settings.terminal_input]
-en = "Terminal input"
-zh-Hans = "终端输入"
-zh-Hant = "終端機輸入"
+en = "Device mode"
+zh-Hans = "设备模式"
+zh-Hant = "裝置模式"
+
+[mint_settings.live_terminal]
+en = "Interactive terminal"
+zh-Hans = "交互终端"
+zh-Hant = "互動終端機"
+
+[mint_settings.receive_only]
+en = "Receive only"
+zh-Hans = "限时只收"
+zh-Hant = "限時只收"
+
+[mint_settings.receive_ms]
+en = "Receive window (ms)"
+zh-Hans = "接收时长（毫秒）"
+zh-Hant = "接收時間（毫秒）"
+
+[mint_settings.receive_hint]
+en = "10–60000 ms after connection. No sending, flow control or debugging. Disconnects at the time or capture limit (1 MiB or 4096 reads)."
+zh-Hans = "连接后接收 10–60000 毫秒，不发送数据，关闭流控与调试。到时或达到 1 MiB 或 4096 次读取上限即断开。"
+zh-Hant = "連線後接收 10–60000 毫秒，不傳送資料，關閉流量控制與偵錯。時間到或達到 1 MiB 或 4096 次讀取上限即中斷連線。"
 
 [mint_settings.enter]
 en = "Enter sends"
@@ -47487,6 +47522,31 @@ en = "Serial terminal"
 zh-Hans = "串口终端"
 zh-Hant = "序列埠終端機"
 
+[mint_templates.rdp]
+en = "Remote Desktop (RDP) · Separate window"
+zh-Hans = "远程桌面 (RDP) · 独立窗口"
+zh-Hant = "遠端桌面 (RDP) · 獨立視窗"
+
+[mint_settings.rdp_invalid]
+en = "Enter a DNS name or IPv4 address and a port from 1 to 65535."
+zh-Hans = "请输入 DNS 主机名或 IPv4 地址，端口为 1–65535。"
+zh-Hant = "請輸入 DNS 主機名稱或 IPv4 位址，連接埠為 1–65535。"
+
+[mint_settings.rdp_hint]
+en = "DNS name or IPv4. The block controls a separate Windows window. Select Connect there to sign in."
+zh-Hans = "使用 DNS 主机名或 IPv4。此块控制独立窗口，须在窗口内点击“连接”才会联网。"
+zh-Hant = "使用 DNS 主機名稱或 IPv4。此區塊控制獨立視窗，須在視窗內按下「連線」才會連網。"
+
+[mint_settings.rdp_missing]
+en = "The RDP host requires Windows PowerShell 5.1 and the bundled Start-MintRdp.ps1."
+zh-Hans = "远程桌面需要系统 Windows PowerShell 5.1 和随包的 Start-MintRdp.ps1。"
+zh-Hant = "遠端桌面需要系統 Windows PowerShell 5.1 及隨附的 Start-MintRdp.ps1。"
+
+[mint_settings.rdp_locale]
+en = "en"
+zh-Hans = "zh-Hans"
+zh-Hant = "zh-Hant"
+
 [mint_templates.tcp]
 en = "TCP terminal"
 zh-Hans = "TCP 终端"
@@ -47938,9 +47998,9 @@ zh-Hans = "只读 · 打开时检查数据库"
 zh-Hant = "唯讀 · 開啟時檢查資料庫"
 
 [mint_import.device]
-en = "Live terminal · Keystrokes are sent when connected. Receive timeout omitted."
-zh-Hans = "持续终端 · 连接后按键直发，不迁入旧接收时限"
-zh-Hant = "持續終端機 · 連線後直接傳送按鍵，不匯入舊接收時限"
+en = "No sending or debugging. The old catalog defaults to 3000 ms."
+zh-Hans = "不发送数据，不开启调试。旧清单未指定时长时默认接收 3000 毫秒。"
+zh-Hant = "不傳送資料，不開啟偵錯。舊清單未指定時間時預設接收 3000 毫秒。"
 
 [mint_import.resource]
 en = "Key or database file missing or unsupported."
@@ -47963,9 +48023,9 @@ zh-Hans = "不支持该连接类型。"
 zh-Hant = "不支援此連線類型。"
 
 [mint_import.rdp]
-en = "RDP is only available through the standalone tool."
-zh-Hans = "RDP 仅支持独立工具。"
-zh-Hant = "RDP 僅支援獨立工具。"
+en = "RDP opens a separate window. Select Connect there to sign in."
+zh-Hans = "RDP 使用独立窗口，须手动点击“连接”。"
+zh-Hant = "RDP 使用獨立視窗，須手動按下「連線」。"
 
 [mint_import.limit]
 en = "A list can contain up to 128 records."

@@ -59,16 +59,16 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 		Action::Optional,
 		Action::Add,
 		Action::Add,
-		Action::Skip,
+		Action::Add,
 		Action::Add,
 		Action::Add
 	]);
 	assert!(!dir.exists());
 	drop(plan);
 	assert!(!dir.exists());
-	open().apply([0, 1, 2, 3, 5, 6].into()).unwrap();
+	open().apply([0, 1, 2, 3, 4, 5, 6].into()).unwrap();
 	let saved = records(&dir).unwrap();
-	assert_eq!(saved.len(), 6);
+	assert_eq!(saved.len(), 7);
 	assert_eq!((saved[0].kind, saved[1].kind), (Kind::Ssh, Kind::Sftp));
 	for host in &saved[..2] {
 		assert_eq!(host.fingerprint, pin);
@@ -77,9 +77,12 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 	}
 	assert_eq!(saved[2].host, "COM7");
 	assert_eq!(saved[2].baud, 9600);
+	assert_eq!(saved[2].receive_ms, 3000);
 	assert_eq!(saved[3].host, "::1");
-	assert_eq!(saved[4].host, "https://docs.test/");
-	assert_eq!(Path::new(&saved[5].host), db);
+	assert_eq!(saved[3].receive_ms, 25);
+	assert_eq!((saved[4].kind, saved[4].port, saved[4].receive_ms), (Kind::Rdp, 3389, 0));
+	assert_eq!(saved[5].host, "https://docs.test/");
+	assert_eq!(Path::new(&saved[6].host), db);
 	assert_eq!(fs::read(&root).unwrap(), before);
 	assert!(
 		!fs::read_to_string(dir.join(ENTRIES))
@@ -87,6 +90,33 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 			.contains("synthetic-command")
 	);
 	assert!(actions(&open()).iter().all(|a| *a == Action::Skip));
+}
+
+#[test]
+fn rdp_endpoints_are_selective_and_reject_embedded_credentials() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let manifest = tmp.path().join("manifest.json");
+	let source = tmp.path().join("endpoints.json");
+	fixture(&manifest, json!({"endpoints": "endpoints.json"}));
+	fixture(
+		&source,
+		json!([
+			{"id":"one","group":"Lab","type":"rdp","host":"lab.invalid","port":3390},
+			{"id":"two","group":"Lab","type":"RDP","host":"127.0.0.1"},
+			{"id":"auth","group":"Lab","type":"rdp","host":"lab.invalid","password":"invalid"},
+			{"id":"bad","group":"Lab","type":"rdp","host":"user@lab.invalid"},
+			{"id":"timer","group":"Lab","type":"rdp","host":"lab.invalid","receiveMs":250}
+		]),
+	);
+	let before = fs::read(&source).unwrap();
+	let plan = Plan::preview(dir.clone(), manifest).unwrap();
+	assert_eq!(actions(&plan), [Action::Add, Action::Add, Action::Skip, Action::Skip, Action::Skip]);
+	plan.apply([0].into()).unwrap();
+	let saved = records(&dir).unwrap();
+	assert_eq!(saved.len(), 1);
+	assert_eq!(saved[0].summary(), "RDP · lab.invalid:3390");
+	assert_eq!(fs::read(&source).unwrap(), before);
 }
 
 #[test]
@@ -384,4 +414,53 @@ fn a_missing_key_on_confirmation_does_not_publish_other_selected_rows() {
 	fs::remove_file(key).unwrap();
 	assert!(plan.apply([0, 1].into()).is_err());
 	assert!(!dir.join(ENTRIES).exists());
+}
+
+#[test]
+fn passive_reimport_never_replaces_an_interactive_terminal_or_loses_a_changed_window() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let source = tmp.path().join("items.json");
+	let open = || Plan::preview(dir.clone(), source.clone()).unwrap();
+	let write = |ms| {
+		fixture(
+			&source,
+			json!([
+				{"id":"listen","group":"Lab","type":"tcp","host":"127.0.0.1","port":7000,"receiveMs":ms},
+				{"id":"uart","group":"Lab","type":"serial","port":"COM7"}
+			]),
+		)
+	};
+	write(25);
+	// Simulate an existing native row saved by a previous importer,
+	// including a local rename. The old row remains interactive.
+	let mut rows: Vec<_> = open().items.into_iter().map(|i| i.entry.unwrap()).collect();
+	for row in &mut rows {
+		row.receive_ms = 0;
+		row.echo = true;
+		row.name.push_str(" renamed");
+	}
+	fs::create_dir_all(&dir).unwrap();
+	fixture(&dir.join(ENTRIES), serde_json::to_value(&rows).unwrap());
+	assert_eq!(actions(&open()), [Action::Copy, Action::Copy]);
+	assert!(open().items[0].detail.contains("25 ms"));
+	open().apply([0].into()).unwrap();
+	assert_eq!(actions(&open()), [Action::Skip, Action::Copy]);
+	write(50);
+	assert_eq!(actions(&open()), [Action::Copy, Action::Copy]);
+	open().apply([0, 1].into()).unwrap();
+	let saved = records(&dir).unwrap();
+	assert_eq!(saved[..2], rows);
+	assert_eq!(saved.iter().map(|c| c.receive_ms).collect::<Vec<_>>(), [0, 0, 25, 50, 3000]);
+	assert_eq!(actions(&open()), [Action::Skip, Action::Skip]);
+}
+
+#[test]
+fn passive_import_rejects_malformed_duration_instead_of_switching_to_interactive() {
+	for value in ["null", "0", "-1", "9", "60001", "false", "\"30\"", "1.5"] {
+		let raw = format!(
+			r#"{{"id":"test","group":"Lab","type":"serial","port":"COM2","receiveMs":{value}}}"#
+		);
+		assert!(device(&raw, Path::new("unused"), Section::Any).is_err(), "{value}");
+	}
 }

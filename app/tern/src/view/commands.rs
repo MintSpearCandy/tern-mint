@@ -183,6 +183,9 @@ pub enum Command {
 	/// TCP client in a dedicated Mint pane.
 	#[key(label = "core.commands.new_mint_tcp_block", keywords = "core.command_keywords.new_mint_tcp_block", icon = Icon::Server)]
 	NewMintTcpBlock,
+	/// Remote desktop controller for a standalone Windows host.
+	#[key(label = "core.commands.new_mint_rdp_block", keywords = "core.command_keywords.new_mint_rdp_block", icon = Icon::Monitor)]
+	NewMintRdpBlock,
 	/// Custom tool in a dedicated Mint pane.
 	#[key(label = "core.commands.new_mint_tool_block", keywords = "core.command_keywords.new_mint_tool_block", icon = Icon::Wrench)]
 	NewMintToolBlock,
@@ -1704,6 +1707,7 @@ impl Command {
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
 			| Self::NewMintTcpBlock
+			| Self::NewMintRdpBlock
 			| Self::NewMintToolBlock
 			| Self::MintServices => {
 				#[cfg(windows)]
@@ -2186,6 +2190,7 @@ impl Command {
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
 			| Self::NewMintTcpBlock
+			| Self::NewMintRdpBlock
 			| Self::NewMintToolBlock) => {
 				#[cfg(windows)]
 				if cmd.available(app) {
