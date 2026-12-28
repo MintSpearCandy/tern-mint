@@ -15,7 +15,7 @@ use windows_sys::Win32::{
 	System::Threading::{CreateEventW, WaitForSingleObject},
 };
 
-use super::{Result, Target, tr};
+use super::{Result, Target, receipts::Fault, tr};
 use crate::{
 	daemon::script::Script,
 	mint_store::snippets::{
@@ -81,7 +81,8 @@ pub(super) struct Request {
 pub(super) enum Event {
 	Check(usize, usize, flume::Sender<bool>),
 	Waiting(usize, u32),
-	Done(usize, u64, Option<usize>),
+	Done(usize, usize, Option<usize>),
+	Failed(usize, usize, Fault),
 	Final(Result),
 }
 
@@ -189,9 +190,13 @@ impl Request {
 			}
 		};
 		// Reject a changed later target before sending to the first one.
+		if approved.len() != self.targets.len() {
+			return Err(stopped());
+		}
 		for (n, target) in self.targets.iter().enumerate() {
 			check()?;
-			if approved.get(n) != Some(&self.inspect(&client, target)?) {
+			if self.inspect(&client, target).as_ref().ok() != Some(&approved[n]) {
+				report(Event::Failed(0, n, Fault::Blocked));
 				return Err(stopped());
 			}
 		}
@@ -220,16 +225,21 @@ impl Request {
 				if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
 					return Err(tr!("snips.interrupted").into_owned());
 				}
+				let blocked = || {
+					report(Event::Failed(i, n, Fault::Blocked));
+					stopped()
+				};
 				client.reload().map_err(|_| stopped())?;
-				let now = self.inspect(&client, target)?;
+				let now = self.inspect(&client, target).map_err(|_| blocked())?;
 				if matches!(step, Action::Input(..)) && now != approved[n] {
-					return Err(stopped());
+					return Err(blocked());
 				}
 				self.current()?;
 				let (tx, rx) = flume::bounded(1);
 				report(Event::Check(i, n, tx));
 				if rx.recv_timeout(Duration::from_secs(5)) != Ok(true) {
-					return Err(stopped());
+					check()?;
+					return Err(blocked());
 				}
 				check()?;
 				let pane = target.pane;
@@ -240,8 +250,10 @@ impl Request {
 							use std::io::ErrorKind;
 							let reason = if matches!(e.kind(), ErrorKind::Other | ErrorKind::InvalidInput)
 							{
+								report(Event::Failed(i, n, Fault::Rejected));
 								tr!("snips.rejected")
 							} else {
+								report(Event::Failed(i, n, Fault::Unknown));
 								tr!("snips.uncertain")
 							};
 							format!("{} · #{} · {reason}", i + 1, pane)
@@ -256,11 +268,11 @@ impl Request {
 								stencil_term::CaptureFormat::Text,
 								stencil_term::Capture::default(),
 							)
-							.map_err(|_| stopped())?;
+							.map_err(|_| blocked())?;
 						Some(output.chars().take(8192).count())
 					},
 				};
-				report(Event::Done(i, pane, captured));
+				report(Event::Done(i, n, captured));
 			}
 			// A wait is one barrier for the whole selection. No PTY is written.
 			if let Action::Wait(ms) = step {

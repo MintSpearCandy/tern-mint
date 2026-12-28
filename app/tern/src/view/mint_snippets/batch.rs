@@ -217,19 +217,33 @@ fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>
 				if req.targets.is_empty() {
 					return Err(tr!("snips.select").into_owned());
 				}
-				background(
-					doc,
-					dialog,
-					move || {
-						let front = req.inspect_all()?;
-						Ok((req, front))
-					},
-					|doc, p, (req, front)| confirm(doc, p, req, front),
-				)
+				preview(doc, dialog, req, None)
 			});
 		});
 	});
 	Ok(())
+}
+
+// Re-check the library, expanded plan, original terminal identity and
+// foreground before showing another one-shot confirmation.
+fn preview(
+	doc: &mut Document,
+	dialog: DialogHandle,
+	req: Request,
+	expected: Option<Vec<Front>>,
+) -> Result {
+	background(
+		doc,
+		dialog,
+		move || {
+			let front = req.inspect_all()?;
+			if expected.is_some_and(|old| old != front) {
+				return Err(tr!("snips.changed").into_owned());
+			}
+			Ok((req, front))
+		},
+		|doc, p, (req, front)| confirm(doc, p, req, front),
+	)
 }
 
 fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
@@ -322,6 +336,20 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 		let status = part(doc, body, "ms-title");
 		let current = doc.append_text(status, &tr!("snips.progress"));
 		let log = part(doc, body, "ms-results");
+		let total = req
+			.steps
+			.iter()
+			.filter(|a| !matches!(a, Action::Wait(_)))
+			.count();
+		let mut rows = req
+			.targets
+			.iter()
+			.map(|target| receipts::Row::new(doc, log, target, total))
+			.collect::<Vec<_>>();
+		let wait = part(doc, log, "ms-meta");
+		let timer = doc.append_text(wait, "");
+		let mut waiting = false;
+		let reviewed = front.clone();
 		doc.set_state(doc.root(), VisibleApproval { owner: row, dialog });
 		reactive::install::<Approval>(doc, row, (dialog, req.focus));
 		doc.set_state(row, Stop(cancel.clone()));
@@ -332,6 +360,10 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 			}
 			match event {
 				Event::Check(i, n, reply) => {
+					if waiting {
+						doc.set_text(timer, "");
+						waiting = false;
+					}
 					let live = live.clone();
 					defer(doc, move |app| {
 						app.stage.reclaim_terms(&mut app.session);
@@ -341,28 +373,48 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 					});
 				},
 				Event::Waiting(i, ms) => {
-					text(doc, log, "ms-meta", &format!("{} · {} · {ms} ms", i + 1, tr!("snips.wait")));
+					waiting = true;
+					doc.set_text(timer, &format!("{} · {} · {ms} ms", i + 1, tr!("snips.wait")));
 				},
-				Event::Done(i, pane, captured) => {
-					let state = captured.map_or_else(
-						|| tr!("snips.sent").into_owned(),
-						|n| format!("{} · {n}", tr!("snips.capture")),
-					);
-					text(doc, log, "ms-meta", &format!("{} · #{pane} · {state}", i + 1));
-				},
+				Event::Done(i, n, captured) => rows[n].record(doc, i, Ok(captured)),
+				Event::Failed(i, n, fault) => rows[n].record(doc, i, Err(fault)),
 				Event::Final(result) => {
 					doc.remove(row);
+					doc.remove(wait);
+					let can_restart =
+						result.is_err() && live.steps.iter().any(|op| matches!(op, Action::Input(..)));
+					let untouched = rows.iter().map(|r| r.finish(doc)).collect::<Vec<_>>();
 					doc.set_text(
 						current,
 						&result
 							.err()
 							.unwrap_or_else(|| tr!("snips.finished").into_owned()),
 					);
+					let offer = can_restart && untouched.contains(&true);
+					if offer {
+						text(doc, body, "ms-meta", &tr!("snips.retry_help"));
+					}
 					let row = part(doc, body, "ms-row");
 					button(doc, row, body, "ms-back", &tr!("snips.library"), |doc, p| {
 						p.list(doc);
 						Ok(())
 					});
+					if offer {
+						let mut next = live.as_ref().clone();
+						let (targets, expected): (Vec<_>, Vec<_>) = live
+							.targets
+							.iter()
+							.zip(&reviewed)
+							.zip(untouched)
+							.filter(|(_, keep)| *keep)
+							.map(|((target, front), _)| (target.clone(), front.clone()))
+							.unzip();
+						next.targets = targets;
+						let label = format!("{} ({})", tr!("snips.review_again"), next.targets.len());
+						button(doc, row, body, "ms-retry", &label, move |doc, _| {
+							preview(doc, dialog, next.clone(), Some(expected.clone()))
+						});
+					}
 				},
 			}
 		}));
