@@ -218,11 +218,11 @@
 //! answer that they cannot. On macOS and Linux each page keeps its website data
 //! in the store it was made in ([`WebStore`]: the default one, a named
 //! persistent one, or a private one of its own), which
-//! `Host::clear_web_data` erases; other hosts keep every page in their
-//! default store. `Host::inspect_webview` opens a page's Web Inspector
-//! ([`WebInspector`]): Safari's on macOS, Edge's `DevTools` on Windows,
-//! WebKitGTK's in a window of its own, WPE WebKit's as a page served by its
-//! inspector server; iOS and the web point the user elsewhere.
+//! `Host::clear_web_data` erases. Windows apps may opt into per-store profiles
+//! via set_webview_directory. `Host::inspect_webview` opens a page's Web
+//! Inspector ([`WebInspector`]): Safari's on macOS, Edge's `DevTools` on
+//! Windows, WebKitGTK's in a window of its own, WPE WebKit's as a page served
+//! by its inspector server; iOS and the web point the user elsewhere.
 //!
 //! The services beyond the core windowing host are cargo features, none on
 //! by default, each adding its `Host` methods, types and `Event` variants:
@@ -498,6 +498,8 @@ pub use webview::{
 	WebRelease, WebStore, WebViewEvent, WebViewHole, WebViewId, WebViewLook, WebViewPolicy,
 	WebViewSnapshot, set_webview_policy, webview_policy, webview_proxies,
 };
+#[cfg(all(windows, feature = "webview"))]
+pub use win::set_webview_directory;
 #[cfg(windows)]
 pub use win::{Host, Proxy, Window};
 

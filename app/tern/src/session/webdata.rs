@@ -218,6 +218,15 @@ impl Session {
 	///
 	/// [`Settings::browser_data`]: crate::settings::Settings::browser_data
 	pub fn new_page_profile(&self, cwd: &Path, host: HostId) -> WebProfile {
+		// A hand-edited profile name cannot claim the reserved script,
+		// repository or session namespace for a personal browser block.
+		#[cfg(windows)]
+		if crate::view::mint::enabled()
+			&& let BrowserData::Profile(name) = &self.settings.browser_data
+			&& profile_name(name).is_none()
+		{
+			return WebProfile::Private;
+		}
 		self.data_profile(&self.settings.browser_data, cwd, host, &self.current_space().key)
 	}
 

@@ -78,7 +78,11 @@ fn browser(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 		|s| s.browser_close_on_open,
 		|s, v| s.browser_close_on_open = v,
 	);
-	if !crate::view::webdata::STORES {
+	#[cfg(windows)]
+	let scoped = crate::view::mint::enabled();
+	#[cfg(not(windows))]
+	let scoped = false;
+	if !crate::view::webdata::STORES && !scoped {
 		return;
 	}
 	let profiles = model.settings.browser_profiles.clone();
@@ -113,6 +117,11 @@ fn browser(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 			}
 		},
 	);
+	// WebView2 does not expose deletion through this backend. Mint also
+	// keeps scripts separate regardless of the human store preference.
+	if scoped {
+		return;
+	}
 	// 0 is the agents' own store; the others are `new_blocks`' one later.
 	let agent_pages: Vec<(usize, &str)> = std::iter::once(&*agents)
 		.chain(stores.iter().copied())

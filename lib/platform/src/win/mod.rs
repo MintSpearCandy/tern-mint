@@ -129,6 +129,8 @@ mod webcall;
 mod webfile;
 #[cfg(feature = "webview")]
 mod webview;
+#[cfg(feature = "webview")]
+pub use webview::profile::set_webview_directory;
 mod window;
 #[cfg(feature = "webview")]
 pub mod wpe;

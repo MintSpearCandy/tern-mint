@@ -556,12 +556,13 @@ pub struct Settings {
 	/// Whether github.com pull requests, issues and Actions runs open in a
 	/// GitHub block rather than as web pages (Settings › General › Links).
 	pub github_links:            bool = true,
-	/// Which website data store new browser blocks start in (macOS and
-	/// Linux; other builds keep every page in the shared one).
+	/// Which website data store new browser blocks start in (macOS, Linux
+	/// and Mint on Windows).
 	pub browser_data:            BrowserData,
 	/// Which website data store the pages agents and scripts open (`tern
 	/// browser`'s `open` naming no `profile`) keep their data in; `None`:
 	/// the agents' own store, `agent` (Settings › General › Browser).
+	/// Mint on Windows always uses separate script profiles.
 	pub browser_agent_data:      Option<BrowserData>,
 	/// The website data profiles the user made, by name (Settings › General
 	/// › Browser, a browser block's profile menu): trimmed, never blank,
