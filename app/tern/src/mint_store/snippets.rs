@@ -127,6 +127,16 @@ pub(crate) struct Library {
 }
 
 impl Library {
+	/// The empty name is the draft slot. Use the same key as check() even
+	/// when the editor has changed the group's capitalization.
+	pub(crate) fn draft(&self, group: &str) -> Option<usize> {
+		let key = group.to_lowercase();
+		self
+			.rows
+			.iter()
+			.position(|e| e.name.is_empty() && e.group.to_lowercase() == key)
+	}
+
 	fn path(&self, dir: &Path) -> PathBuf {
 		let key = if self.root.is_empty() {
 			"global".to_string()
@@ -384,6 +394,41 @@ mod tests {
 
 	fn row(name: &str, text: &str) -> Entry {
 		Entry { name: name.into(), text: text.into(), ..Entry::default() }
+	}
+
+	#[test]
+	fn drafts_survive_reload_without_replacing_a_named_command_or_another_scope() {
+		let tmp = tempfile::tempdir().unwrap();
+		let dir = tmp.path();
+		let mut global = Library::default();
+		let mut project = Library { root: project(dir).unwrap(), ..Library::default() };
+		for (group, name, body) in [
+			("Lab", "Status", "named"),
+			("LAB", "", "original"),
+			("Lab/Two", "", "nested"),
+			("", "", "general"),
+		] {
+			let mut entry = row(name, body);
+			entry.group = group.into();
+			global.commit(dir, None, Some(entry)).unwrap();
+		}
+		let mut edit = row("", "changed");
+		edit.group = "lab".into();
+		assert_eq!(project.draft("Lab"), None);
+		project.commit(dir, None, Some(edit.clone())).unwrap();
+		assert!(global.commit(dir, None, Some(edit.clone())).is_err());
+		let mut stale = global.clone();
+		edit.text = "replacement".into();
+		global
+			.commit(dir, global.draft("lab"), Some(edit.clone()))
+			.unwrap();
+		assert!(stale.commit(dir, stale.draft("lab"), Some(edit)).is_err());
+		let restored = Library::load(dir, String::new()).unwrap();
+		assert_eq!(restored.rows[0].text, "named");
+		for (group, body) in [("LaB", "replacement"), ("LAB/two", "nested"), ("", "general")] {
+			assert_eq!(restored.rows[restored.draft(group).unwrap()].text, body);
+		}
+		assert_eq!(Library::load(dir, project.root).unwrap().rows[0].text, "changed");
 	}
 
 	#[test]

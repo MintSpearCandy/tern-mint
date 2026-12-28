@@ -311,10 +311,14 @@ pub(crate) struct Library {
 impl Library {
 	pub(crate) fn load(identity: Option<&Identity>) -> Result<Self, String> {
 		let p = identity.map(Identity::resolve).transpose()?.flatten();
+		Self::for_project(p.as_ref())
+	}
+
+	pub(crate) fn for_project(p: Option<&Project>) -> Result<Self, String> {
 		Ok(Self {
 			catalog: Catalog::read_in(&profile()?)?,
-			current: p.as_ref().map(Scope::from),
-			project: p.map(|p| p.name).unwrap_or_default(),
+			current: p.map(Scope::from),
+			project: p.map(|p| p.name.clone()).unwrap_or_default(),
 		})
 	}
 

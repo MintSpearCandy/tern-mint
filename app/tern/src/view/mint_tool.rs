@@ -200,6 +200,21 @@ impl Menu {
 	}
 }
 
+/// Settings supplies a revalidated library, never a command line or an
+/// execution grant.
+pub(super) fn open_library(app: &mut Tern, target: Target, lib: Library, index: Option<usize>) {
+	let menu = Rc::new(Menu::for_target(Context::new(app, target), lib));
+	if let Some(i) = index {
+		if !menu.visible.contains(&i) {
+			return mint_blocks::error(app, &tr!("mint_library.changed"));
+		}
+		let entry = menu.lib.catalog.entries[i].clone();
+		menu.inspect(app, entry.file.clone(), Some(entry));
+	} else {
+		builder::open(app, menu, None);
+	}
+}
+
 pub(super) fn open(app: &mut Tern, target: Target) {
 	let ctx = Context::new(app, target);
 	let identity = ctx.project.clone();

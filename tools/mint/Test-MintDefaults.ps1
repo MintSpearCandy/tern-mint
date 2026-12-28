@@ -100,7 +100,35 @@ try {
         throw 'Personal preferences changed.'
     }
     Test-MintScrollback 'personal' $true
-    Write-Output "PASS: defaults validation, initial settings, personal override after restart (PowerShell $($PSVersionTable.PSVersion))"
+    # The optional team layer must never rewrite or infer personal choices.
+    $team = & $importer -Path $path -Profile $name -Team
+    if ($team.ImportedRevision -ne 2 -or [IO.File]::ReadAllText($settings) -cne $personal) {
+        throw 'Team deployment touched personal preferences.'
+    }
+    Test-MintScrollback 'override' $true
+    $published = [IO.File]::ReadAllText($team.Settings)
+    [IO.File]::WriteAllText($path, '{"revision":3,"font_size":22,"scrollback_lines":3000,"shell":"invalid"}')
+    $rejected = $false
+    try { $null = & $importer -Path $path -Profile $name -Team } catch { $rejected = $true }
+    if (-not $rejected -or [IO.File]::ReadAllText($team.Settings) -cne $published) {
+        throw 'Invalid team values replaced a valid revision.'
+    }
+    [IO.File]::WriteAllText($settings, '{"font_size":13,"command_lenses":false}')
+    Test-MintScrollback 'inherited' $false
+    [IO.File]::WriteAllText($path, '{"revision":3,"font_size":17,"scrollback_lines":3000}')
+    $null = & $importer -Path $path -Profile $name -Team
+    Test-MintScrollback 'updated' $true
+    [IO.File]::WriteAllText($team.Settings, '{"revision":4,"font_size":26,"scrollback_lines":3000,"shell":"invalid"}')
+    Test-MintScrollback 'previous' $false
+    $null = & $importer -Path $path -Profile $name -Team
+    $backup = Join-Path $root 'mint-team-defaults.previous.json'
+    if (([IO.File]::ReadAllText($backup) | ConvertFrom-Json).revision -ne 2) {
+        throw 'Repair replaced the valid fallback with corrupt data.'
+    }
+    $saved = [IO.File]::ReadAllText($settings) | ConvertFrom-Json
+    if ($saved.font_size -ne 13 -or $saved.command_lenses -ne $false -or
+        $null -ne $saved.scrollback_lines) { throw 'Unrelated save materialized inherited values.' }
+    Write-Output "PASS: seed, personal overrides, team upgrade and fallback after restart (PowerShell $($PSVersionTable.PSVersion))"
 } finally {
     if ((Test-Path -LiteralPath $root) -and (Resolve-Path -LiteralPath $root).ProviderPath -eq $root -and
         -not (Get-Item -LiteralPath $root).LinkType) {

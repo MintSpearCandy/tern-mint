@@ -489,6 +489,10 @@ fn key_row_lenient<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<RowKey>, D::Er
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+	/// Local provenance for the two inheritable Windows Mint preferences.
+	#[cfg(windows)]
+	#[serde(skip)]
+	pub mint_defaults: Option<team::Snapshot>,
 	/// The interface language (Settings › General › Language).
 	#[serde(default)]
 	pub language:                LanguagePref = LanguagePref::Auto,
@@ -1454,11 +1458,20 @@ impl Settings {
 		self.ui_font_size.unwrap_or(self.font_size)
 	}
 
+	#[cfg(windows)]
+	pub(crate) const fn pin_font(&mut self) {
+		if let Some(snapshot) = &mut self.mint_defaults {
+			snapshot.font = true;
+		}
+	}
+
 	/// Sets the terminal's font size alone (Settings › Appearance › Font),
 	/// clamped: an interface that followed it keeps the size it had.
 	pub fn set_font_size(&mut self, px: u16) {
 		self.ui_font_size.get_or_insert(self.font_size);
 		self.font_size = px.clamp(FONT_RANGE.0, FONT_RANGE.1);
+		#[cfg(windows)]
+		self.pin_font();
 	}
 
 	/// Zooms the text to terminal size `px` (⌘+ ⌘−, pinches), moving the
@@ -1472,6 +1485,8 @@ impl Settings {
 			.max(min - font.min(ui));
 		let by = i16::try_from(by).unwrap_or(0);
 		self.font_size = self.font_size.saturating_add_signed(by);
+		#[cfg(windows)]
+		self.pin_font();
 		self.ui_font_size = self.ui_font_size.map(|ui| ui.saturating_add_signed(by));
 	}
 
@@ -1479,6 +1494,8 @@ impl Settings {
 	/// terminal's again (⌘0).
 	pub const fn reset_font(&mut self) {
 		self.font_size = DEFAULT_FONT;
+		#[cfg(windows)]
+		self.pin_font();
 		self.ui_font_size = None;
 	}
 
@@ -1636,7 +1653,18 @@ impl Settings {
 			if let Err(error) = ui_state::restore(dir, &mut values) {
 				tracing::warn!(path = %path.display(), %error, "cannot restore or migrate UI state");
 			}
-			Self::from_values(values)
+			#[cfg(windows)]
+			let snapshot = team::Snapshot::load(dir, &values);
+			let settings = Self::from_values(values);
+			#[cfg(windows)]
+			let settings = {
+				let mut settings = settings;
+				if let Some(snapshot) = snapshot {
+					snapshot.apply(&mut settings);
+				}
+				settings
+			};
+			settings
 		};
 		#[cfg(wasm)]
 		let settings = Self::parse(&text);
@@ -1845,6 +1873,8 @@ impl Settings {
 			(&mut value, serde_json::to_value(Self::default())?)
 		{
 			prune(values, &defaults, "");
+			#[cfg(windows)]
+			team::Snapshot::sparse(self, values);
 		}
 		Ok(value)
 	}
@@ -2181,6 +2211,8 @@ pub(crate) mod schema;
 mod shell;
 pub mod side;
 pub mod sqlite;
+#[cfg(windows)]
+pub mod team;
 mod theme;
 #[cfg(native)]
 mod ui_state;

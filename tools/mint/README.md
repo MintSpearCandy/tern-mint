@@ -230,6 +230,7 @@ in the desktop app without installing Python.
 | Goal | Entry point |
 | --- | --- |
 | Seed a new profile before launching | `Import-MintDefaults.ps1 -Profile dev -Path C:/Private/defaults.json` |
+| Update a closed profile's [team defaults](#team-defaults) | `Import-MintDefaults.ps1 -Team -Profile dev -Path C:/Private/defaults.json` |
 | Open a [project](projects.md), run a local or WSL task | `Open-MintProject.ps1` |
 | Retain or transfer a [terminal](terminals.md) | `Manage-MintTerminal.ps1` |
 | Start, inspect or stop a [local service](services.md) | `Manage-MintService.ps1` |
@@ -241,6 +242,31 @@ in the desktop app without installing Python.
 | Read one [device stream](automation/streams.md) from multiple scripts in a process | `mint_streams.py` |
 | Define an interactive [tool](toolbox.md) | `mint_block.py` |
 | Preview [repository metadata](handoff.md) for a local handoff | `New-MintHandoff.ps1` |
+
+## Tools and snippets
+
+In Settings, open **Tools and snippets** to find global entries and entries
+for the current project. Type a name, a group, a scope or a type. Press Enter
+when one match remains. The editor checks the original entry before opening.
+You still choose a terminal and review the command before sending anything.
+A custom tool keeps its own per-block permission check.
+
+The terminal snippets list lets you save one draft per group in each scope.
+Save before switching. Drafts are plain text, so keep credentials out of them.
+Use **Fill** for text you want to edit at the prompt.
+
+## Team defaults
+
+Close all windows and the daemon for the destination profile first. The
+`-Team` option accepts a local UTF-8 file such as
+`{"revision":1,"font_size":16,"scrollback_lines":50000}`.
+It leaves personal settings in place. Without `-Team`, the script only
+initializes a profile that has no settings file.
+
+In **Settings → Terminal → Team defaults**, choose **Follow team** for each
+value you want to inherit on launch. Choosing the built-in value pins its
+current number. You can import a previous team revision to roll back.
+A damaged defaults file falls back to the last valid backup if available.
 
 ## Build and check
 
