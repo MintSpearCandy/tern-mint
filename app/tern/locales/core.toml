@@ -1035,6 +1035,186 @@ vi = "Chuyển cửa sổ máy chủ…"
 zh-Hans = "切换主机窗口…"
 zh-Hant = "切換主機視窗…"
 
+[core.commands.mint_connections]
+en = "Connection manager"
+ar = "مدير الاتصالات"
+bg = "Мениджър на връзки"
+bn = "সংযোগ ব্যবস্থাপক"
+cs = "Správce připojení"
+da = "Forbindelsesstyring"
+de = "Verbindungsverwaltung"
+el = "Διαχείριση συνδέσεων"
+es = "Gestor de conexiones"
+et = "Ühenduste haldur"
+fa = "مدیریت اتصال‌ها"
+fi = "Yhteyksien hallinta"
+fil = "Tagapamahala ng koneksyon"
+fr = "Gestionnaire de connexions"
+he = "מנהל החיבורים"
+hi = "कनेक्शन प्रबंधक"
+hr = "Upravitelj veza"
+hu = "Kapcsolatkezelő"
+id = "Pengelola koneksi"
+it = "Gestione connessioni"
+ja = "接続マネージャー"
+kk = "Қосылымдар менеджері"
+ko = "연결 관리자"
+lt = "Ryšių tvarkytuvė"
+ms = "Pengurus sambungan"
+nb = "Tilkoblingsbehandling"
+nl = "Verbindingsbeheer"
+pl = "Menedżer połączeń"
+pt-BR = "Gerenciador de conexões"
+pt-PT = "Gestor de ligações"
+ro = "Manager de conexiuni"
+ru = "Диспетчер подключений"
+si = "සම්බන්ධතා කළමනාකරු"
+sk = "Správca pripojení"
+sr = "Управљач везама"
+sv = "Anslutningshanterare"
+th = "ตัวจัดการการเชื่อมต่อ"
+tr = "Bağlantı yöneticisi"
+uk = "Диспетчер підключень"
+ur = "کنکشن مینیجر"
+vi = "Trình quản lý kết nối"
+zh-Hans = "连接管理器"
+zh-Hant = "連線管理員"
+
+[core.mint.search]
+en = "Search groups, names, hosts or users…"
+ar = "ابحث عن مجموعة أو اسم أو مضيف أو مستخدم…"
+bg = "Търсене по група, име, хост или потребител…"
+bn = "গোষ্ঠী, নাম, হোস্ট বা ব্যবহারকারী খুঁজুন…"
+cs = "Hledat skupinu, název, hostitele nebo uživatele…"
+da = "Søg efter gruppe, navn, vært eller bruger…"
+de = "Gruppen, Namen, Hosts oder Benutzer suchen…"
+el = "Αναζήτηση ομάδας, ονόματος, κεντρικού υπολογιστή ή χρήστη…"
+es = "Buscar grupo, nombre, host o usuario…"
+et = "Otsi rühma, nime, hosti või kasutajat…"
+fa = "جستجوی گروه، نام، میزبان یا کاربر…"
+fi = "Etsi ryhmää, nimeä, palvelinta tai käyttäjää…"
+fil = "Maghanap ng grupo, pangalan, host o user…"
+fr = "Rechercher un groupe, un nom, un hôte ou un utilisateur…"
+he = "חיפוש לפי קבוצה, שם, מארח או משתמש…"
+hi = "समूह, नाम, होस्ट या उपयोगकर्ता खोजें…"
+hr = "Pretraži grupe, nazive, računala ili korisnike…"
+hu = "Csoport, név, gép vagy felhasználó keresése…"
+id = "Cari grup, nama, host, atau pengguna…"
+it = "Cerca gruppi, nomi, host o utenti…"
+ja = "グループ、名前、ホスト、ユーザーで検索…"
+kk = "Топ, атау, хост немесе пайдаланушыны іздеу…"
+ko = "그룹, 이름, 호스트 또는 사용자 검색…"
+lt = "Ieškoti grupės, pavadinimo, serverio ar naudotojo…"
+ms = "Cari kumpulan, nama, hos atau pengguna…"
+nb = "Søk etter gruppe, navn, vert eller bruker…"
+nl = "Zoek groepen, namen, hosts of gebruikers…"
+pl = "Szukaj grupy, nazwy, hosta lub użytkownika…"
+pt-BR = "Pesquisar grupo, nome, host ou usuário…"
+pt-PT = "Pesquisar grupo, nome, anfitrião ou utilizador…"
+ro = "Caută după grup, nume, gazdă sau utilizator…"
+ru = "Поиск по группе, имени, хосту или пользователю…"
+si = "කණ්ඩායම, නම, ධාරකය හෝ පරිශීලකයා සොයන්න…"
+sk = "Hľadať skupinu, názov, hostiteľa alebo používateľa…"
+sr = "Претражи групе, имена, хостове или кориснике…"
+sv = "Sök efter grupp, namn, värd eller användare…"
+th = "ค้นหากลุ่ม ชื่อ โฮสต์ หรือผู้ใช้…"
+tr = "Grup, ad, ana makine veya kullanıcı ara…"
+uk = "Пошук за групою, назвою, хостом або користувачем…"
+ur = "گروپ، نام، میزبان یا صارف تلاش کریں…"
+vi = "Tìm nhóm, tên, máy chủ hoặc người dùng…"
+zh-Hans = "搜索分组、名称、主机或用户…"
+zh-Hant = "搜尋群組、名稱、主機或使用者…"
+
+[core.mint.new]
+en = "New SSH connection"
+ar = "اتصال SSH جديد"
+bg = "Нова SSH връзка"
+bn = "নতুন SSH সংযোগ"
+cs = "Nové připojení SSH"
+da = "Ny SSH-forbindelse"
+de = "Neue SSH-Verbindung"
+el = "Νέα σύνδεση SSH"
+es = "Nueva conexión SSH"
+et = "Uus SSH-ühendus"
+fa = "اتصال SSH جدید"
+fi = "Uusi SSH-yhteys"
+fil = "Bagong koneksyong SSH"
+fr = "Nouvelle connexion SSH"
+he = "חיבור SSH חדש"
+hi = "नया SSH कनेक्शन"
+hr = "Nova SSH veza"
+hu = "Új SSH-kapcsolat"
+id = "Koneksi SSH baru"
+it = "Nuova connessione SSH"
+ja = "新しい SSH 接続"
+kk = "Жаңа SSH қосылымы"
+ko = "새 SSH 연결"
+lt = "Naujas SSH ryšys"
+ms = "Sambungan SSH baharu"
+nb = "Ny SSH-tilkobling"
+nl = "Nieuwe SSH-verbinding"
+pl = "Nowe połączenie SSH"
+pt-BR = "Nova conexão SSH"
+pt-PT = "Nova ligação SSH"
+ro = "Conexiune SSH nouă"
+ru = "Новое SSH-подключение"
+si = "නව SSH සම්බන්ධතාවක්"
+sk = "Nové pripojenie SSH"
+sr = "Нова SSH веза"
+sv = "Ny SSH-anslutning"
+th = "การเชื่อมต่อ SSH ใหม่"
+tr = "Yeni SSH bağlantısı"
+uk = "Нове SSH-підключення"
+ur = "نیا SSH کنکشن"
+vi = "Kết nối SSH mới"
+zh-Hans = "新建 SSH 连接"
+zh-Hant = "新增 SSH 連線"
+
+[core.mint.manage]
+en = "Manage connections"
+ar = "إدارة الاتصالات"
+bg = "Управление на връзките"
+bn = "সংযোগ পরিচালনা"
+cs = "Spravovat připojení"
+da = "Administrer forbindelser"
+de = "Verbindungen verwalten"
+el = "Διαχείριση συνδέσεων"
+es = "Gestionar conexiones"
+et = "Halda ühendusi"
+fa = "مدیریت اتصال‌ها"
+fi = "Hallitse yhteyksiä"
+fil = "Pamahalaan ang mga koneksyon"
+fr = "Gérer les connexions"
+he = "ניהול חיבורים"
+hi = "कनेक्शन प्रबंधित करें"
+hr = "Upravljaj vezama"
+hu = "Kapcsolatok kezelése"
+id = "Kelola koneksi"
+it = "Gestisci connessioni"
+ja = "接続を管理"
+kk = "Қосылымдарды басқару"
+ko = "연결 관리"
+lt = "Tvarkyti ryšius"
+ms = "Urus sambungan"
+nb = "Administrer tilkoblinger"
+nl = "Verbindingen beheren"
+pl = "Zarządzaj połączeniami"
+pt-BR = "Gerenciar conexões"
+pt-PT = "Gerir ligações"
+ro = "Gestionează conexiunile"
+ru = "Управление подключениями"
+si = "සම්බන්ධතා කළමනාකරණය"
+sk = "Spravovať pripojenia"
+sr = "Управљање везама"
+sv = "Hantera anslutningar"
+th = "จัดการการเชื่อมต่อ"
+tr = "Bağlantıları yönet"
+uk = "Керувати підключеннями"
+ur = "کنکشنز کا نظم کریں"
+vi = "Quản lý kết nối"
+zh-Hans = "管理连接"
+zh-Hant = "管理連線"
+
 [core.commands.add_remote_host]
 en = "Add remote host…"
 ar = "إضافة مضيف بعيد…"
@@ -1484,6 +1664,16 @@ ur = "کلاؤڈ ماحول سیٹ اپ کریں…"
 vi = "Thiết lập môi trường đám mây…"
 zh-Hans = "设置云端环境…"
 zh-Hant = "設定雲環境…"
+
+[core.commands.new_mint_ssh_block]
+en = "New SSH terminal"
+zh-Hans = "新建 SSH 终端"
+zh-Hant = "新增 SSH 終端機"
+
+[core.commands.mint_target_changed]
+en = "The local terminal target changed. Select the connection again."
+zh-Hans = "本地终端目标已变化，请重新选择连接。"
+zh-Hant = "本機終端機目標已變更，請重新選擇連線。"
 
 [core.commands.new_shell_block]
 en = "New shell block"
@@ -46031,3 +46221,158 @@ ur = "ایجنٹ انسپیکٹر چھپائیں"
 vi = "Ẩn Trình kiểm tra tác nhân"
 zh-Hans = "隐藏智能体检查器"
 zh-Hant = "隱藏智慧代理檢閱器"
+
+[mint_settings.title]
+en = "Connections"
+zh-Hans = "连接"
+zh-Hant = "連線"
+
+[mint_settings.headline]
+en = "SSH connections"
+zh-Hans = "SSH 连接"
+zh-Hant = "SSH 連線"
+
+[mint_settings.lead]
+en = "Manage SSH targets for this Mint profile. Use the connection picker to open a terminal."
+zh-Hans = "管理当前 Mint 配置的 SSH 目标。可从连接选择器打开终端。"
+zh-Hant = "管理目前 Mint 設定檔的 SSH 目標。可從連線選擇器開啟終端機。"
+
+[mint_settings.saved]
+en = "Saved connections"
+zh-Hans = "已保存的连接"
+zh-Hant = "已儲存的連線"
+
+[mint_settings.add]
+en = "New connection"
+zh-Hans = "新建连接"
+zh-Hant = "新增連線"
+
+[mint_settings.edit]
+en = "Edit"
+zh-Hans = "编辑"
+zh-Hant = "編輯"
+
+[mint_settings.remove]
+en = "Delete"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[mint_settings.reload]
+en = "Reload"
+zh-Hans = "重新载入"
+zh-Hant = "重新載入"
+
+[mint_settings.save]
+en = "Save"
+zh-Hans = "保存"
+zh-Hant = "儲存"
+
+[mint_settings.cancel]
+en = "Cancel"
+zh-Hans = "取消"
+zh-Hant = "取消"
+
+[mint_settings.confirm]
+en = "Confirm deletion"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
+
+[mint_settings.edit_title]
+en = "Edit connection"
+zh-Hans = "编辑连接"
+zh-Hant = "編輯連線"
+
+[mint_settings.delete_title]
+en = "Delete this connection?"
+zh-Hans = "要删除此连接吗？"
+zh-Hant = "要刪除此連線嗎？"
+
+[mint_settings.delete_hint]
+en = "The private key and any open terminals are kept."
+zh-Hans = "仅删除连接记录，保留私钥和已打开的终端。"
+zh-Hant = "僅刪除連線記錄，保留私鑰和已開啟的終端機。"
+
+[mint_settings.name]
+en = "Name"
+zh-Hans = "名称"
+zh-Hant = "名稱"
+
+[mint_settings.group]
+en = "Group"
+zh-Hans = "分组"
+zh-Hant = "群組"
+
+[mint_settings.group_hint]
+en = "Optional. Use / between levels."
+zh-Hans = "可留空，用 / 分隔多级分组。"
+zh-Hant = "可留空，用 / 分隔多層群組。"
+
+[mint_settings.host]
+en = "Host"
+zh-Hans = "主机"
+zh-Hant = "主機"
+
+[mint_settings.user]
+en = "User"
+zh-Hans = "用户名"
+zh-Hant = "使用者名稱"
+
+[mint_settings.port]
+en = "Port"
+zh-Hans = "端口"
+zh-Hant = "連接埠"
+
+[mint_settings.port_hint]
+en = "Enter a port from 1 to 65535."
+zh-Hans = "请输入 1 至 65535 之间的端口号。"
+zh-Hant = "請輸入 1 至 65535 之間的連接埠號碼。"
+
+[mint_settings.identity]
+en = "Ed25519 private key"
+zh-Hans = "Ed25519 私钥文件"
+zh-Hant = "Ed25519 私鑰檔案"
+
+[mint_settings.browse]
+en = "Choose…"
+zh-Hans = "选择…"
+zh-Hant = "選擇⋯"
+
+[mint_settings.prompt]
+en = "Prompt for key passphrase"
+zh-Hans = "连接时提示输入私钥口令"
+zh-Hant = "連線時提示輸入私鑰密碼"
+
+[mint_settings.prompt_hint]
+en = "Enter the passphrase in the new terminal."
+zh-Hans = "口令在新终端输入，不会保存。"
+zh-Hant = "密碼請在新終端機輸入，不會儲存。"
+
+[mint_settings.fingerprint]
+en = "Host fingerprint (SHA256)"
+zh-Hans = "主机指纹（SHA256）"
+zh-Hant = "主機指紋（SHA256）"
+
+[mint_settings.verify]
+en = "Verify this OpenSSH fingerprint with the administrator over a trusted channel."
+zh-Hans = "请通过可信渠道向管理员核对 OpenSSH 主机指纹。"
+zh-Hant = "請透過可信管道向管理員核對 OpenSSH 主機指紋。"
+
+[mint_settings.security]
+en = "Authentication"
+zh-Hans = "身份验证"
+zh-Hant = "身分驗證"
+
+[mint_settings.search]
+en = "Manage connections"
+zh-Hans = "管理连接"
+zh-Hant = "管理連線"
+
+[mint_settings.empty]
+en = "No saved connections"
+zh-Hans = "还没有保存的连接"
+zh-Hant = "還沒有儲存的連線"
+
+[mint_settings.error]
+en = "Check the connection details"
+zh-Hans = "请检查连接信息"
+zh-Hant = "請檢查連線資訊"

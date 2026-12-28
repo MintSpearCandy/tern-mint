@@ -261,6 +261,9 @@ enum Mode {
 	SendTo(Rc<super::file::send::Snippet>),
 	/// Insert a snippet into file block `0`.
 	Snippets(u64, Rc<[stencil_code::SnippetDef]>),
+	/// The reviewed connections and the tab or split that requested one.
+	#[cfg(windows)]
+	Mint(Rc<[crate::mint_store::Connection]>, super::mint_ssh::Target),
 	/// A plugin's items ([`Question::Items`]).
 	Items(Rc<[Item]>),
 	/// A plugin's line of text ([`Question::Text`]): the field, no list.
@@ -294,6 +297,10 @@ enum Pick {
 	Item(usize),
 	/// A snippet `0` (an index into [`Mode::Snippets`]).
 	Snippet(usize),
+	#[cfg(windows)]
+	MintConnection(usize),
+	#[cfg(windows)]
+	MintSettings { create: bool },
 	/// The process's open window of slot `0`.
 	OpenWindow(u64),
 	/// A new window.
@@ -962,6 +969,27 @@ pub fn open_send(app: &mut Tern, snippet: super::file::send::Snippet) {
 	]);
 }
 
+/// Open a searchable snapshot of the profile's SSH connections.
+#[cfg(windows)]
+pub(super) fn open_mint(
+	app: &mut Tern,
+	entries: Vec<crate::mint_store::Connection>,
+	target: super::mint_ssh::Target,
+) {
+	open(
+		app,
+		Mode::Mint(entries.into(), target),
+		Icon::Search,
+		&tr!("core.commands.mint_connections"),
+		&tr!("core.mint.search"),
+	);
+	legend(app, &[
+		(&["↑", "↓"], &tr!("stage.picker.hint_choose")),
+		(&["↵"], &tr!("stage.picker.hint_open")),
+		(&["esc"], &tr!("stage.picker.hint_cancel")),
+	]);
+}
+
 /// Opens Insert snippet… for file block `block_id`.
 pub fn open_snippets(app: &mut Tern, block_id: u64, defs: Vec<stencil_code::SnippetDef>) {
 	let mode = Mode::Snippets(block_id, defs.into());
@@ -1312,6 +1340,8 @@ pub fn state(app: &Tern) -> Option<serde_json::Value> {
 		Mode::PipOver(_) => ("pip-over", None),
 		Mode::SendTo(_) => ("send", None),
 		Mode::Snippets(..) => ("snippets", None),
+		#[cfg(windows)]
+		Mode::Mint(..) => ("mint-connections", None),
 		Mode::Items(_) => ("pick", None),
 		Mode::Text => ("prompt", None),
 	};
@@ -2034,9 +2064,63 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 		Some(Mode::PipOver(pane)) => owner_rows(app, *pane, query),
 		Some(Mode::SendTo(_)) => agent_rows(app, query),
 		Some(Mode::Snippets(_, defs)) => snippet_rows(defs, query),
+		#[cfg(windows)]
+		Some(Mode::Mint(entries, _)) => mint_rows(entries, query),
 		Some(Mode::Items(items)) => item_rows(items, query),
 		Some(Mode::Text) => Vec::new(),
 	}
+}
+
+/// Keep management reachable at the top of a long list. Matching never
+/// consults key paths, fingerprints or anything outside the displayed fields.
+#[cfg(windows)]
+fn mint_rows(entries: &[crate::mint_store::Connection], query: &str) -> Vec<Row> {
+	let mut rows = Vec::new();
+	for (create, icon, label, alias) in [
+		(true, Icon::Plus, tr!("core.mint.new"), "new"),
+		(false, Icon::Gear, tr!("core.mint.manage"), "settings"),
+	] {
+		if query.is_empty() || query.eq_ignore_ascii_case(alias) || label.contains(query) {
+			rows.push(Row {
+				pick:  Pick::MintSettings { create },
+				group: Cow::Borrowed(""),
+				icon:  icon.any(),
+				dim:   String::new(),
+				label: label.into_owned(),
+				hits:  Vec::new(),
+				sub:   String::new(),
+				check: false,
+				deck:  None,
+			});
+		}
+	}
+	let query = query.to_lowercase();
+	rows.extend(entries.iter().enumerate().filter_map(|(i, entry)| {
+		let host = if entry.host.contains(':') {
+			format!("[{}]", entry.host)
+		} else {
+			entry.host.clone()
+		};
+		let sub = format!("{}@{host}:{}", entry.user, entry.port);
+		let search = format!("{} {} {sub}", entry.group, entry.name).to_lowercase();
+		let hits = if query.split_whitespace().all(|word| search.contains(word)) {
+			fuzzy(&query, &entry.name).map_or_default(|m| m.hits)
+		} else {
+			fuzzy(&query, &entry.name)?.hits
+		};
+		Some(Row {
+			pick: Pick::MintConnection(i),
+			group: Cow::Owned(entry.group.clone()),
+			icon: Icon::Server.any(),
+			dim: String::new(),
+			label: entry.name.clone(),
+			hits,
+			sub,
+			check: false,
+			deck: None,
+		})
+	}));
+	rows
 }
 
 /// The rows of a plugin's items matching `query`, in the plugin's order.
@@ -2448,6 +2532,8 @@ fn pick_key(pick: &Pick) -> Option<u64> {
 		Pick::OpenWindow(slot) => (6, *slot),
 		#[cfg(native)]
 		Pick::HostWindow(key) => return Some(stencil_hash::hash((7u8, key))),
+		#[cfg(windows)]
+		Pick::MintConnection(i) => (8, *i as u64),
 		_ => return None,
 	};
 	Some(stencil_hash::hash(id))
@@ -2626,6 +2712,18 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 			super::stage::focus_grid(app);
 		},
 		(Mode::Items(_), Pick::Item(i)) => answer(app, Answer::Item(i)),
+		#[cfg(windows)]
+		(Mode::Mint(entries, target), Pick::MintConnection(i)) => {
+			if let Some(entry) = entries.get(i).cloned() {
+				dismiss(app);
+				super::mint_ssh::open(app, entry, target);
+			}
+		},
+		#[cfg(windows)]
+		(Mode::Mint(..), Pick::MintSettings { create }) => {
+			dismiss(app);
+			super::prefs::open_mint(app, create);
+		},
 		(Mode::SendTo(snippet), Pick::Block(agent)) => {
 			dismiss(app);
 			super::file::send::deliver(app, agent, &snippet);

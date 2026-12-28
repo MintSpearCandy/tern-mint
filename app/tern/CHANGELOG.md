@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Mint SSH**: Open a terminal from the connection picker, the New tab strip or a split. Manage saved hosts in Settings › Connections on Windows.
 - **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.
 - **Mint workbench** on Windows groups connections, opens project tools, previews input across terminals and moves live terminals between sessions.
 - **Windows projects** let you reopen a local folder in its Mint session and run a named task in a new tab with `Open-MintProject.ps1`.

@@ -124,6 +124,10 @@ pub mod managed;
 #[cfg(desktop)]
 mod manual;
 pub mod menus;
+#[cfg(windows)]
+pub(crate) mod mint;
+#[cfg(windows)]
+mod mint_ssh;
 pub mod monochrome;
 #[cfg(native)]
 pub mod navworld;

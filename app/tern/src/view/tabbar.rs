@@ -957,6 +957,29 @@ pub fn mount(app: &mut Tern) {
 	let add_btn = add.expect("mounted tabbar add");
 	let add_icon = stencil_icons::IconHandle { root: add_icon.expect("mounted tabbar add icon") };
 	let blocks = blocks.expect("mounted tabbar blocks");
+	#[cfg(windows)]
+	if super::mint::enabled() {
+		let label = stencil_i18n::tr!("core.commands.mint_connections");
+		let keys = keymap::shown_caps(&keymap::Action::MintConnections);
+		let title = if keys.is_empty() {
+			label.to_string()
+		} else {
+			format!("{label}  {}", keymap::label(&keys))
+		};
+		// Keep the new-tab button and its expanding block strip together.
+		let before = ui
+			.children(inner)
+			.iter()
+			.copied()
+			.find(|&n| ui.has_class(n, "tb-files"));
+		let button = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row" data-role="mint-connections" title={title} aria-label={label.as_ref()}
+				on:click={|doc, _| super::defer(doc, super::mint::open)}>
+				<i:link/><span class="lbl">{label}</span><Kbds keys={&keys}/>
+			</button>
+		);
+		ui.insert_before(inner, button, before);
+	}
 	tabrow::listen(ui, tabs);
 	ui.on_action::<TabbarAction>(bar, |doc, act| {
 		let act = *act;

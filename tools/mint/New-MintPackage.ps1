@@ -98,6 +98,11 @@ Assert-VerifiedCheckout
 $expected = @{ $main = $record.binarySha256 }
 if ($record.PSObject.Properties['sshSha256']) { $expected[$ssh] = $record.sshSha256 }
 if ($record.PSObject.Properties['luauSha256']) { $expected[$luau] = $record.luauSha256 }
+$desktop = 'TernMint.exe'
+if ($record.PSObject.Properties['launcherSha256']) {
+    if (!$expected.ContainsKey($ssh)) { throw 'Desktop packages require the SSH client.' }
+    $expected[$desktop] = $record.launcherSha256
+}
 foreach ($digest in $expected.Values) {
     if ($digest -isnot [string] -or $digest -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid build digest.' }
 }
@@ -150,7 +155,9 @@ try {
     try {
         if ($IncludeSurface) { $surface = Add-MintConPty }
         foreach ($path in $paths) {
-            $source = if ($path -eq $main) { $Executable } else { Join-Path $root $path }
+            $source = if ($path -eq $main) { $Executable }
+                elseif ($path -eq $desktop) { Join-Path $root "target/debug/$desktop" }
+                else { Join-Path $root $path }
             $item = Get-Item -LiteralPath $source
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link at $path." }
             $stream = [IO.File]::OpenRead($item.FullName)

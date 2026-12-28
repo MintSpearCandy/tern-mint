@@ -346,6 +346,8 @@ enum Action {
 	Manual(usize, Option<u32>),
 	/// Run a command.
 	Run(Command),
+	#[cfg(windows)]
+	MintConnections,
 	/// Run git row `n` of [`Palette::git`].
 	Git(usize),
 	/// Run a SQLite block action in the focused block.
@@ -1901,6 +1903,18 @@ fn command_items(app: &Tern, query: &str) -> Vec<Item> {
 	out.extend(block_items(app));
 	#[cfg(desktop)]
 	out.extend(agent_items(app));
+	#[cfg(windows)]
+	if super::mint::enabled() {
+		out.push(Item {
+			action: Action::MintConnections,
+			group:  "Commands".into(),
+			icon:   Icon::Link.any(),
+			label:  stencil_i18n::tr!("core.commands.mint_connections").into_owned(),
+			sub:    "Mint".into(),
+			keys:   super::keymap::shown_caps(&super::keymap::Action::MintConnections),
+			danger: false,
+		});
+	}
 	for command in Command::ALL.into_iter().filter(|c| c.available(app)) {
 		let sub = match command {
 			Command::Theme => s
@@ -2246,6 +2260,11 @@ fn ranked(app: &Tern, query: &str) -> Vec<(Item, Vec<usize>, f64, usize)> {
 			}
 			if let Some(m) = fuzzy(query, &item.label) {
 				return Some((item, m.hits, m.score, i));
+			}
+			#[cfg(windows)]
+			if item.action == Action::MintConnections {
+				let m = fuzzy(query, "Mint Connections SSH")?;
+				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			// A command found by one of its keywords ("docs"), unmarked, after
 			// the commands whose labels hold the query as well ("theme": Change
@@ -2842,6 +2861,8 @@ fn choose_action(app: &mut Tern, action: Action, how: Option<Where>) {
 			}
 		},
 		Action::Run(command) => command.run(app),
+		#[cfg(windows)]
+		Action::MintConnections => super::mint::open(app),
 		Action::Sqlite(chord) => super::sqlite::run_chord(app, chord),
 		Action::Notebook(chord) => super::notebook::run_chord(app, chord),
 		Action::Board(chord) => super::board::run_chord(app, chord),
