@@ -2210,9 +2210,12 @@ fn mint_address_rows(
 	query: &str,
 ) -> Vec<Row> {
 	use super::mint::quick;
-	let Some(mut entry) = quick::parse(query, kind) else {
+	let Some(entry) = quick::parse(query, kind) else {
 		// Never turn a malformed address or a different protocol into a
 		// fuzzy match on another profile.
+		return Vec::new();
+	};
+	let Some(mut reusable) = quick::draft(&entry) else {
 		return Vec::new();
 	};
 	let mut rows = Vec::new();
@@ -2222,9 +2225,9 @@ fn mint_address_rows(
 		if quick::same_server(&entry, saved) {
 			known_server = true;
 			if !saved.fingerprint.is_empty() {
-				if entry.fingerprint.is_empty() {
-					entry.fingerprint.clone_from(&saved.fingerprint);
-				} else if entry.fingerprint != saved.fingerprint {
+				if reusable.fingerprint.is_empty() {
+					reusable.fingerprint.clone_from(&saved.fingerprint);
+				} else if reusable.fingerprint != saved.fingerprint {
 					conflicting = true;
 				}
 			}
@@ -2241,21 +2244,22 @@ fn mint_address_rows(
 		Pick::MintConnection(i) => entries[i].fingerprint.is_empty(),
 		_ => false,
 	});
-	let entry = Rc::new(entry);
 	if !known_server {
+		let detail = entry.summary();
 		rows.push(mint_action(
-			Pick::MintQuick { draft: false, entry: entry.clone() },
+			Pick::MintQuick { draft: false, entry: Rc::new(entry) },
 			Icon::Link,
 			tr!("core.mint.quick_open"),
-			entry.summary(),
+			detail,
 		));
 	}
 	if !conflicting {
+		let detail = reusable.summary();
 		rows.push(mint_action(
-			Pick::MintQuick { draft: true, entry: entry.clone() },
+			Pick::MintQuick { draft: true, entry: Rc::new(reusable) },
 			Icon::Plus,
 			tr!("core.mint.quick_draft"),
-			entry.summary(),
+			detail,
 		));
 	}
 	rows
@@ -3004,7 +3008,9 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 		#[cfg(windows)]
 		(Mode::Mint(_, _, target), Pick::MintQuick { draft, entry }) => {
 			dismiss(app);
-			if draft {
+			if !target.matches(app) {
+				super::mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+			} else if draft {
 				super::prefs::draft_mint(app, (*entry).clone());
 			} else {
 				super::mint_blocks::quick(app, (*entry).clone(), target);
@@ -3276,6 +3282,14 @@ mod tests {
 		assert!(matches!(rows[0].pick, Pick::MintQuick { draft: false, .. }));
 		assert!(matches!(rows[1].pick, Pick::MintQuick { draft: true, .. }));
 		assert_ne!(pick_key(&rows[0].pick), pick_key(&rows[1].pick));
+		let url = "https://lab.invalid/once?key=secret#state";
+		let rows = mint_rows(&[], &[], None, url);
+		assert!(
+			matches!(&rows[0].pick, Pick::MintQuick { draft: false, entry } if entry.host == url)
+		);
+		assert!(
+			matches!(&rows[1].pick, Pick::MintQuick { draft: true, entry } if entry.host == "https://lab.invalid")
+		);
 		let mut entries = [Connection {
 			name: "alice@host".into(),
 			host: "HOST".into(),

@@ -24,8 +24,10 @@ const INVALID: &str = "无法识别此连接 / Invalid connection";
 const BUSY: &str = "操作队列已满，请稍后重试 / Request queue full";
 
 pub(crate) struct Launch {
-	pub(crate) kind: &'static str,
-	pub(crate) id:   String,
+	/// Sanitized quick address only, scoped to this launch and never restored.
+	pub(crate) quick_address: Option<String>,
+	pub(crate) kind:          &'static str,
+	pub(crate) id:            String,
 }
 
 fn file_name(program: &str, file: &str) -> bool {
@@ -68,7 +70,7 @@ impl Launch {
 		} else {
 			argv.extend(["--debug-channel".to_owned(), endpoint]);
 		}
-		Some(Self { kind, id })
+		Some(Self { kind, id, quick_address: None })
 	}
 }
 

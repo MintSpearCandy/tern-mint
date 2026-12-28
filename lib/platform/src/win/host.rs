@@ -891,8 +891,9 @@ impl Host {
 	/// Windows: a `WebView2` controller in a child window, created
 	/// asynchronously (calls meanwhile apply once it exists); without the
 	/// `WebView2` runtime, [`WebViewEvent::Failed`](crate::WebViewEvent::Failed)
-	/// follows. Every page keeps its data in the app's one `WebView2` user
-	/// data folder (`store` is not honored) and loads directly: `WebView2`
+	/// follows. An app opting into a separate WebView2 directory gets per-store
+	/// profiles and refuses proxied pages. Otherwise every page shares the
+	/// default store and loads directly. WebView2
 	/// sets a proxy for a whole browser process, not a view (`proxy` is not
 	/// honored either). Where WPE WebKit is installed (`~/.o2/lib/abkit`),
 	/// and with `STENCIL_WEBKIT=agent` or `=wpe`, the app's pages are drawn
@@ -920,10 +921,14 @@ impl Host {
 				.wpe
 				.create(id, &self.shared, url, rect.as_drect(), store, proxy);
 		} else {
-			self
-				.shared
-				.webviews
-				.create(id, &self.shared, url, rect.as_drect());
+			self.shared.webviews.create(
+				id,
+				&self.shared,
+				url,
+				rect.as_drect(),
+				store,
+				proxy.is_some(),
+			);
 		}
 		id
 	}
@@ -942,7 +947,7 @@ impl Host {
 		};
 		if let wpe::Recovery::Moved(moved) = recovery {
 			let webviews = &shared.webviews;
-			webviews.create(id, shared, &moved.url, moved.rect);
+			webviews.create(id, shared, &moved.url, moved.rect, crate::WebStore::Default, false);
 			webviews.update(shared, id, moved.rect, Some(moved.look));
 			webviews.restack(id, moved.above);
 			webviews.set_visible(shared, id, moved.visible);
@@ -964,8 +969,7 @@ impl Host {
 	}
 
 	/// Erases `store`'s website data where WPE WebKit keeps it ([`wpe`]).
-	/// `WebView2` keeps every page in the app's one user data folder
-	/// ([`Self::create_webview`]), and apps offer no erasing of it there.
+	/// `WebView2` website data removal is not implemented here.
 	#[cfg(feature = "webview")]
 	pub fn clear_web_data(&mut self, store: crate::WebStore<'_>) {
 		self.shared.wpe.clear(store);

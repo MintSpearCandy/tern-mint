@@ -169,7 +169,7 @@ impl<'a> Launch<'a> {
 		if service == "sync" {
 			options
 				.pipe_mode(tokio::net::windows::named_pipe::PipeMode::Message)
-				.in_buffer_size(4096)
+				.in_buffer_size(8192)
 				.out_buffer_size(4096);
 		}
 		let path = format!(r"\\.\pipe\tern-mint-{service}-{name}");

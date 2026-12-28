@@ -84,6 +84,10 @@
 		font-weight: 600;
 		text-align: left;
 	}
+	.tn-mint-quick-review {
+		font-size: 13px;
+		color: var(--t2);
+	}
 	.tn-mint-general {
 		flex: none;
 		padding: 9px 2px;

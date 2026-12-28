@@ -1,7 +1,7 @@
 //! Replicate only explicit manual input. The source follows the ordinary
 //! input path. No selection survives its owning connection or an interruption.
 #[cfg(windows)]
-mod pipe;
+pub(super) mod pipe;
 
 use stencil_hash::HashMap;
 use stencil_term::{Key, Mods};

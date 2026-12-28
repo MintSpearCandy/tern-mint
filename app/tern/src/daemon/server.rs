@@ -1536,6 +1536,14 @@ impl Daemon {
 			} else {
 				timeout
 			};
+			// A helper completion isn't a PTY event. Wake briefly only
+			// while a reviewed script waits for its one outstanding receipt.
+			#[cfg(windows)]
+			let timeout = if self.leases.awaiting_receipts() {
+				timeout.min(16)
+			} else {
+				timeout
+			};
 			if !self.wait(&wakeup, timeout) {
 				return End::Failed;
 			}
@@ -1586,6 +1594,8 @@ impl Daemon {
 				self.scan_idle();
 				scanned = Instant::now();
 			}
+			#[cfg(windows)]
+			self.poll_script_links(followed.elapsed() >= FOLLOW_EVERY);
 			if followed.elapsed() >= FOLLOW_EVERY {
 				self.follow_dirs();
 				#[cfg(windows)]

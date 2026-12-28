@@ -2080,6 +2080,41 @@ en = "Edit and save as a connection…"
 zh-Hans = "编辑并保存为连接…"
 zh-Hant = "編輯並儲存為連線…"
 
+[mint_quick.save]
+en = "Save as a connection…"
+zh-Hans = "另存为连接…"
+zh-Hant = "另存為連線…"
+
+[mint_quick.review]
+en = "Review the connection details below. Temporary credentials and session state are excluded."
+zh-Hans = "请核对连接参数。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對連線參數。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.pin]
+en = "Check the saved fingerprint for this host. Temporary credentials and session state are excluded."
+zh-Hans = "请核对此主机已有的指纹。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對此主機已有的指紋。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.web]
+en = "Only the site origin is copied. Paths, link parameters and sign-in state are excluded."
+zh-Hans = "仅带入站点地址，已去除路径、链接参数和登录状态。"
+zh-Hant = "僅帶入站台位址，已移除路徑、連結參數和登入狀態。"
+
+[mint_quick.dependents]
+en = "Connections using this jump host"
+zh-Hans = "使用此跳板机的连接"
+zh-Hant = "使用此跳板機的連線"
+
+[mint_quick.references]
+en = "Choose another jump host or a direct route for these connections before deleting."
+zh-Hans = "删除前，请先为以下连接选择其他跳板机或改为直连。"
+zh-Hant = "刪除前，請先為以下連線選擇其他跳板機或改為直連。"
+
+[mint_quick.forget]
+en = "Removes this connection from the library and recents and forgets its saved Windows password. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除，并忘记为此连接保存的 Windows 凭据。文件和当前会话保留。"
+zh-Hant = "從連線庫和最近使用中移除，並忘記為此連線儲存的 Windows 認證。檔案和目前工作階段保留。"
+
 [core.mint.favorites]
 en = "Favorites"
 zh-Hans = "收藏"
@@ -46748,9 +46783,9 @@ zh-Hans = "要删除此连接吗？"
 zh-Hant = "要刪除此連線嗎？"
 
 [mint_settings.delete_hint]
-en = "Only the saved connection will be removed. Files and open sessions are kept."
-zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
-zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
+en = "Removes this connection from the library and recents. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除。保留文件和已打开的会话。"
+zh-Hant = "從連線庫和最近使用中移除。保留檔案和已開啟的工作階段。"
 
 [mint_defaults.team]
 en = "Team defaults · revision {revision}"
@@ -49753,9 +49788,9 @@ zh-Hans = "当前后台版本不支持独占输入。请先保存工作，再使
 zh-Hant = "目前背景版本不支援獨佔輸入。請先儲存工作，再使用新版重新啟動本機背景程序。本次未傳送命令。"
 
 [snips.reserve_failed]
-en = "Could not reserve every terminal. Check the selection and any password prompts. No commands sent."
-zh-Hans = "未能同时取得所有终端的输入权，请检查选中目标和密码提示。本次未发送命令。"
-zh-Hant = "無法同時取得所有終端的輸入權，請檢查選取的目標和密碼提示。本次未傳送命令。"
+en = "Could not reserve every terminal. Check online status and password prompts. No commands sent."
+zh-Hans = "未能同时取得所有终端的输入权，请检查连接是否在线及是否有密码提示。本次未发送命令。"
+zh-Hant = "無法同時取得所有終端的輸入權，請檢查連線是否在線及是否有密碼提示。本次未傳送命令。"
 
 [snips.interrupted]
 en = "Input control was released. Remaining steps stopped."
@@ -49811,6 +49846,51 @@ zh-Hant = "確認傳送一次"
 en = "Stop pending steps"
 zh-Hans = "停止后续步骤"
 zh-Hant = "停止後續步驟"
+
+[snips.check_failed]
+en = "Check failed"
+zh-Hans = "检查失败"
+zh-Hant = "檢查失敗"
+
+[snips.declined]
+en = "Declined"
+zh-Hans = "输入被拒"
+zh-Hant = "輸入被拒"
+
+[snips.unknown]
+en = "Unconfirmed"
+zh-Hans = "结果未知"
+zh-Hant = "結果未知"
+
+[snips.captured]
+en = "Captured"
+zh-Hans = "已采集"
+zh-Hant = "已擷取"
+
+[snips.skipped]
+en = "Not sent"
+zh-Hans = "未发送"
+zh-Hant = "未傳送"
+
+[snips.queued]
+en = "Waiting"
+zh-Hans = "待处理"
+zh-Hant = "待處理"
+
+[snips.no_steps]
+en = "No steps recorded."
+zh-Hans = "暂无步骤记录。"
+zh-Hant = "尚無步驟記錄。"
+
+[snips.review_again]
+en = "Review again"
+zh-Hans = "重新预览"
+zh-Hant = "重新預覽"
+
+[snips.retry_help]
+en = "Only terminals with no input attempted can be reviewed again. Check all others manually."
+zh-Hans = "只重新预览尚未尝试发送的终端。其他终端请手动核对。"
+zh-Hant = "僅重新預覽尚未嘗試傳送的終端。其餘終端請手動核對。"
 
 [snips.progress]
 en = "Sending reviewed steps…"
@@ -50041,3 +50121,33 @@ zh-Hant = "僅連線時同步按鍵、Ctrl+C 和單行短貼上。驗證前點�
 en = "Select up to 15 recipients."
 zh-Hans = "最多勾选 15 个接收端。"
 zh-Hant = "最多勾選 15 個接收端。"
+
+[mint_panel.side]
+en = "Dock right"
+zh-Hans = "停靠右侧"
+zh-Hant = "停靠右側"
+
+[mint_panel.peek]
+en = "Overlay"
+zh-Hans = "临时浮层"
+zh-Hant = "暫時浮層"
+
+[mint_panel.block]
+en = "Separate tab"
+zh-Hans = "独立标签"
+zh-Hant = "獨立分頁"
+
+[mint_panel.back]
+en = "Return to terminal #{pane} (Esc)"
+zh-Hans = "返回终端 #{pane}（Esc）"
+zh-Hant = "返回終端 #{pane}（Esc）"
+
+[mint_panel.destination]
+en = "Esc returns to terminal #{pane}. Tool actions run separately and do not type into this terminal."
+zh-Hans = "按 Esc 返回终端 #{pane}。工具操作独立运行，不会向此终端输入命令。"
+zh-Hant = "按 Esc 返回終端 #{pane}。工具操作獨立執行，不會向此終端輸入命令。"
+
+[mint_panel.unavailable]
+en = "Can’t move this tool. Check that the original terminal is still running in this session and broadcast is off."
+zh-Hans = "无法移动工具。请确认原终端仍在当前会话运行，且广播已关闭。"
+zh-Hant = "無法移動工具。請確認原終端仍在目前工作階段執行，且廣播已關閉。"

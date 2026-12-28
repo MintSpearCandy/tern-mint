@@ -36,7 +36,7 @@ uv run --offline --no-project python -B count_rx.py C:\Mint\target\debug\tern.ex
 Each call starts `tern observe ID --raw --json` with standard output piped
 to the script. Use a pipe, never a terminal or direct file redirection.
 Plain `tern observe ID` still observes PTY lines. Raw mode requires a
-level-102 or newer local daemon and matching helpers. There is no PTY
+level-103 or newer local daemon and matching helpers. There is no PTY
 fallback, filter, history, input forwarding or automatic reconnection.
 
 - Read one JSON object per line. All include `pane`, helper `pid`, a

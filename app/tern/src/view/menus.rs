@@ -817,6 +817,8 @@ fn open_pane_menu(
 	items.extend(layout_items(app));
 	#[cfg(windows)]
 	items.extend(super::mint_keep::menu(app, Some(id)));
+	#[cfg(windows)]
+	items.extend(super::mint_tool::panels::menu(app, Some(id)));
 	items.push(MenuItem::separator());
 	let mut tools = Vec::new();
 	if shell {
@@ -1376,6 +1378,8 @@ pub fn tab_menu(app: &mut Tern, invoker: Option<NodeId>, tab: Option<u64>, x: f3
 	items.extend(tab_moves(app, id, inactive));
 	#[cfg(windows)]
 	items.extend(super::mint_keep::menu(app, app.session.tab_by_id(id).map(|t| t.focus)));
+	#[cfg(windows)]
+	items.extend(super::mint_tool::panels::menu(app, app.session.tab_by_id(id).map(|t| t.focus)));
 	let lock_at = items.len();
 	items.push(MenuItem::separator());
 	if split {

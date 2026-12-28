@@ -361,9 +361,9 @@ zh-Hans = "`tern copy` 将 TEXT（未提供时则读取标准输入）复制到\
 zh-Hant = "`tern copy` 將 TEXT（未提供時則讀取標準輸入）複製到\n顯示此終端機的 Tern 視窗所在電腦的剪貼簿。在遠端主機上的區塊中\n或透過 ssh 執行時，複製到的是你正在使用的電腦，而非遠端\n主機。對於透過遠端連線在 macOS 或 Linux 主機上開啟的區塊，\npbcopy 也有同樣的效果。"
 
 [daemon.cli.raw_old]
-en = "Raw RX requires a level 102 or newer local daemon."
-zh-Hans = "原始接收流需要协议版本 102 或更高的本机守护进程。"
-zh-Hant = "原始接收串流需要協定版本 102 或更新的本機背景服務。"
+en = "Raw RX requires a level 103 or newer local daemon."
+zh-Hans = "原始接收流需要协议版本 103 或更高的本机守护进程。"
+zh-Hant = "原始接收串流需要協定版本 103 或更新的本機背景服務。"
 
 [daemon.cli.raw_usage]
 en = "On Windows, pipe tern observe ID --raw --json to a reader. No filters, replay or commands."

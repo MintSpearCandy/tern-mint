@@ -401,7 +401,7 @@ message Request {
     CAPTURE_FORMAT_HTML = 2;
     CAPTURE_FORMAT_ANSI = 3;
   }
-  // Level 102: request a live RX tap, never a PTY replay or a write path.
+  // Level 103: request a live RX tap, never a PTY replay or a write path.
   message RawObserve { uint64 id = 1; uint64 pane = 2; }
   // Local window only. A fresh id for each explicit selection. The source
   // (first target) keeps its normal input; only peers receive these copies.

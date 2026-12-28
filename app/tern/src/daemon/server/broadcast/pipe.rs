@@ -19,20 +19,20 @@ use windows_sys::Win32::{
 
 use super::{Broadcast, Mods};
 
-pub(super) fn helper(program: &str) -> bool {
+pub(in crate::daemon::server) fn helper(program: &str) -> bool {
 	Path::new(program).file_name().is_some_and(|name| {
 		name.eq_ignore_ascii_case("mint-device.exe") || name.eq_ignore_ascii_case("mint-ssh.exe")
 	})
 }
 
-pub(super) struct Peer {
+pub(in crate::daemon::server) struct Peer {
 	file:        File,
 	outstanding: usize,
 	last:        Instant,
 }
 
 impl Peer {
-	pub(super) fn open(id: &str, expected: u32) -> Option<Self> {
+	pub(in crate::daemon::server) fn open(id: &str, expected: u32) -> Option<Self> {
 		Self::open_service("sync", id, expected)
 	}
 
@@ -71,7 +71,7 @@ impl Peer {
 			.then(|| stencil_encoding::hex::encode(&ticket))
 	}
 
-	pub(super) fn live(&mut self) -> bool {
+	pub(in crate::daemon::server) fn live(&mut self) -> bool {
 		let mut available = 0;
 		// SAFETY: valid handle and counter, no buffer. No waiting for a response.
 		if unsafe {
@@ -123,6 +123,23 @@ impl Peer {
 			},
 			_ => return false,
 		};
+		self.post(data)
+	}
+
+	/// A tagged, reviewed line. Unlike a key event, text and the optional
+	/// carriage return must be accepted together. Never split or replay it.
+	pub(in crate::daemon::server) fn submit(&mut self, line: &str) -> bool {
+		if self.outstanding != 0 {
+			return false;
+		}
+		self.post(&[&[0_u8][..], line.as_bytes()].concat())
+	}
+
+	pub(in crate::daemon::server) fn waiting(&self) -> bool {
+		self.outstanding != 0
+	}
+
+	fn post(&mut self, data: &[u8]) -> bool {
 		let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
 			return false;
 		};
