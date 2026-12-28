@@ -31,7 +31,7 @@ def check(value):
         raise c.WinError(c.get_last_error())
 
 
-async def console(binary, catalog, attempts, success):
+async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=()):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -57,7 +57,8 @@ async def console(binary, catalog, attempts, success):
         startup = StartupInfo(cb=c.sizeof(StartupInfo), attrs=c.addressof(attrs),
                               flags=subprocess.STARTF_USESTDHANDLES, stdin=-1, stdout=-1, stderr=-1)
         info = ProcessInfo()
-        cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, catalog, "one", "shell"]))
+        args = [catalog, "one", "shell"] if quick is None else ["--quick-shell", *quick]
+        cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, *args]))
         check(kernel.CreateProcessW(None, cmd, None, None, False, 0x80000, None, None,
                                     c.byref(startup), c.byref(info)))
         proc = Ptr(info.process)
@@ -88,6 +89,8 @@ async def console(binary, catalog, attempts, success):
         status = Dword()
         check(kernel.GetExitCodeProcess(proc, c.byref(status)))
         assert all(word.encode() not in output for word in attempts if word), "password echoed"
+        assert all(word.encode() in output for word in visible), "missing authentication context"
+        assert not any(word.encode() in output for word in absent), "unsafe prompt displayed"
         assert prompt_count == len(attempts)
         assert status.value == (0 if success else 1)
         assert (b"pty hello" in output) == success
