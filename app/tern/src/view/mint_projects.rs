@@ -14,6 +14,7 @@ use crate::mint_store::projects::{self, Book, Identity, Launch, Project, Task, l
 mod checkouts;
 mod edit;
 mod import;
+mod sync;
 
 #[derive(Clone)]
 struct Picker {
@@ -352,6 +353,7 @@ impl Picker {
 			}
 			if chosen.as_ref() == Some(&self.current) && !self.current.locked {
 				let actions = node(doc, body, Tag::Div, "pj-bar pj-links");
+				self.package_button(doc, actions, p);
 				if self.book.registered(p) {
 					let (me, copy) = (self.clone(), p.clone());
 					button(doc, actions, "pj-tab", &tr!("checkout.tab"), move |doc| {

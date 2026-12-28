@@ -88,6 +88,13 @@
 	.pj-list > * {
 		flex-shrink: 0;
 	}
+	.pj-snapshot {
+		max-height: 320px;
+	}
+	.pj-repo {
+		padding: 8px 0 4px;
+		color: var(--t2);
+	}
 	.pj-control {
 		gap: 6px;
 	}
