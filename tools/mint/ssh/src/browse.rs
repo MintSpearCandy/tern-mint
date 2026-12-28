@@ -29,14 +29,14 @@ pub(super) enum Reply {
 	Download { staged: TempPath, target: PathBuf, bytes: u64 },
 }
 
-fn safe_name(s: &str) -> bool {
+pub(super) fn safe_name(s: &str) -> bool {
 	!matches!(s, "" | "." | "..")
 		&& s.len() <= 255
 		&& !s.contains(['/', '\\', ':'])
 		&& !s.chars().any(char::is_control)
 }
 
-fn remote_path(path: &str, listing: bool) -> Result<()> {
+pub(super) fn remote_path(path: &str, listing: bool) -> Result<()> {
 	let tail = path.strip_prefix('/').unwrap_or(path);
 	require(
 		(listing && matches!(path, "." | "/"))
@@ -47,7 +47,7 @@ fn remote_path(path: &str, listing: bool) -> Result<()> {
 	)
 }
 
-fn local_name(name: &str) -> bool {
+pub(super) fn local_name(name: &str) -> bool {
 	let base = name
 		.split('.')
 		.next()
@@ -64,7 +64,7 @@ fn local_name(name: &str) -> bool {
 		})
 }
 
-fn destination(path: &str) -> Result<PathBuf> {
+pub(super) fn destination(path: &str) -> Result<PathBuf> {
 	let target = Path::new(path);
 	require(
 		!path.ends_with(['/', '\\']) && !path.chars().any(char::is_control),

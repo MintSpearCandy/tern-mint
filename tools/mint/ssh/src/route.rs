@@ -1,0 +1,268 @@
+//! A configured route has no direct fallback. The target name is resolved
+//! by the proxy or jump server, never by the local machine.
+use std::{net::IpAddr, sync::Arc};
+
+use russh::{
+	client,
+	keys::{Algorithm, PrivateKeyWithHashAlg, load_secret_key},
+};
+use serde::{Deserialize, Serialize};
+use tokio::{
+	io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+	net::TcpStream,
+	time::timeout,
+};
+
+use super::{Auth, Error, Host, Pinned, Result, config, network_limit, require};
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+	Http,
+	Socks5,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proxy {
+	kind: Kind,
+	host: String,
+	port: u16,
+}
+
+pub fn valid_host(host: &str) -> bool {
+	// Match the desktop's canonical IP or DNS grammar. In particular, never
+	// interpolate control characters, credentials or delimiters into CONNECT.
+	let numeric = host.split('.').all(|s| {
+		s.bytes().all(|b| b.is_ascii_digit())
+			|| s
+				.strip_prefix("0x")
+				.or_else(|| s.strip_prefix("0X"))
+				.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_hexdigit()))
+	});
+	host.parse::<IpAddr>().is_ok()
+		|| (host.len() <= 253
+			&& !numeric
+			&& host.split('.').all(|s| {
+				!s.is_empty()
+					&& s.len() <= 63
+					&& !s.starts_with('-')
+					&& !s.ends_with('-')
+					&& s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+			}))
+}
+
+pub fn validate(target: &Host) -> Result<()> {
+	require(target.proxy.is_none() || target.jump.is_none(), "跳板和代理不能同时使用")?;
+	if let Some(proxy) = &target.proxy {
+		require(valid_host(&proxy.host) && proxy.port != 0, "请检查代理主机和端口")?;
+	}
+	if let Some(jump) = &target.jump {
+		require(
+			jump.jump.is_none()
+				&& jump.proxy.is_none()
+				&& jump.forwards.is_empty()
+				&& jump.login.is_empty()
+				&& jump.auth == Auth::Key
+				&& !jump.prompt
+				&& jump.identity.is_absolute()
+				&& valid_host(&jump.host)
+				&& jump.port != 0
+				&& !jump.user.is_empty()
+				&& super::valid_pin(&jump.fingerprint)
+				&& jump.timeout <= 120
+				&& jump.keepalive <= 3600,
+			"跳板须使用已核对的指纹和无口令私钥，不可嵌套、使用代理或转发",
+		)?;
+	}
+	if target.proxy.is_some() || target.jump.is_some() {
+		require(valid_host(&target.host), "请检查 SSH 目标主机")?;
+	}
+	Ok(())
+}
+
+pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
+
+pub async fn dial(target: &Host) -> Result<Box<dyn Stream>> {
+	if let Some(jump) = &target.jump {
+		return timeout(network_limit(jump.timeout, 15), via_jump(jump, target))
+			.await
+			.map_err(|_| Error::Message("SSH 跳板连接超时"))?;
+	}
+	if let Some(proxy) = &target.proxy {
+		let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
+			.await
+			.map_err(|_| Error::Message("无法连接代理服务器"))?;
+		match proxy.kind {
+			Kind::Http => http(&mut socket, &target.host, target.port).await?,
+			Kind::Socks5 => socks5(&mut socket, &target.host, target.port).await?,
+		}
+		return Ok(Box::new(socket));
+	}
+	Ok(Box::new(TcpStream::connect((target.host.as_str(), target.port)).await?))
+}
+
+async fn via_jump(jump: &Host, target: &Host) -> Result<Box<dyn Stream>> {
+	let key = load_secret_key(&jump.identity, None)
+		.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
+	require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
+	let mut tunnel = client::connect(
+		config(jump),
+		(jump.host.as_str(), jump.port),
+		Pinned(jump.fingerprint.clone(), Default::default()),
+	)
+	.await
+	.map_err(|_| Error::Message("跳板连接失败或主机指纹不匹配 (host key)"))?;
+	let auth = tunnel
+		.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
+		.await?;
+	require(auth.success(), "跳板私钥认证失败")?;
+	let channel = tunnel
+		.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0)
+		.await
+		.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
+	// The channel owns a session sender until the nested transport closes.
+	Ok(Box::new(channel.into_stream()))
+}
+
+async fn http(socket: &mut impl Stream, host: &str, port: u16) -> Result<()> {
+	let addr = if host.contains(':') {
+		format!("[{host}]:{port}")
+	} else {
+		format!("{host}:{port}")
+	};
+	socket
+		.write_all(format!("CONNECT {addr} HTTP/1.1\r\nHost: {addr}\r\n\r\n").as_bytes())
+		.await?;
+	// Never consume the SSH identification string following the last CRLF.
+	let mut response = Vec::new();
+	while !response.ends_with(b"\r\n\r\n") {
+		require(response.len() < 8192, "HTTP 代理响应过长")?;
+		response.push(socket.read_u8().await?);
+	}
+	let status = response
+		.split(|&b| b == b'\n')
+		.next()
+		.unwrap_or_default()
+		.strip_suffix(b"\r")
+		.ok_or(Error::Message("HTTP 代理响应无效"))?;
+	require(
+		matches!(status.get(..12), Some(b"HTTP/1.0 200" | b"HTTP/1.1 200"))
+			&& matches!(status.get(12), None | Some(b' '))
+			&& !status.iter().any(u8::is_ascii_control),
+		"HTTP 代理未接受 CONNECT 请求",
+	)
+}
+
+async fn socks5(socket: &mut impl Stream, host: &str, port: u16) -> Result<()> {
+	socket.write_all(&[5, 1, 0]).await?;
+	require(socket.read_u16().await? == 0x0500, "SOCKS5 代理不支持免认证连接")?;
+	let mut request = vec![5, 1, 0];
+	match host.parse() {
+		Ok(IpAddr::V4(ip)) => {
+			request.push(1);
+			request.extend(ip.octets());
+		},
+		Ok(IpAddr::V6(ip)) => {
+			request.push(4);
+			request.extend(ip.octets());
+		},
+		Err(_) => {
+			request.extend([3, host.len() as u8]);
+			request.extend(host.as_bytes());
+		},
+	}
+	request.extend(port.to_be_bytes());
+	socket.write_all(&request).await?;
+	let mut header = [0; 4];
+	socket.read_exact(&mut header).await?;
+	require(header[..3] == [5, 0, 0], "SOCKS5 代理未接受 CONNECT 请求")?;
+	let len = match header[3] {
+		1 => 4,
+		4 => 16,
+		3 => usize::from(socket.read_u8().await?),
+		_ => 0,
+	};
+	require(len > 0, "SOCKS5 代理响应无效")?;
+	socket.read_exact(&mut [0; 257][..len + 2]).await?;
+	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::json;
+	use tokio::io::duplex;
+
+	use super::*;
+
+	#[tokio::test]
+	async fn connect_keeps_immediate_ssh_banner_and_brackets_ipv6() {
+		let (mut socket, mut peer) = duplex(512);
+		peer
+			.write_all(b"HTTP/1.1 200 OK\r\nX-Test: OK\r\n\r\nSSH-2.0")
+			.await
+			.unwrap();
+		http(&mut socket, "::1", 2222).await.unwrap();
+		let expected = b"CONNECT [::1]:2222 HTTP/1.1\r\nHost: [::1]:2222\r\n\r\n";
+		let mut request = vec![0; expected.len()];
+		peer.read_exact(&mut request).await.unwrap();
+		assert_eq!(request, expected);
+		let mut banner = [0; 7];
+		socket.read_exact(&mut banner).await.unwrap();
+		assert_eq!(&banner, b"SSH-2.0");
+	}
+
+	#[tokio::test]
+	async fn socks_delegates_dns_and_consumes_exactly_the_reply() {
+		let (mut socket, mut peer) = duplex(512);
+		peer
+			.write_all(b"\x05\x00\x05\x00\x00\x03\x03abc\x00\x16SSH")
+			.await
+			.unwrap();
+		socks5(&mut socket, "board.invalid", 22).await.unwrap();
+		let expected = b"\x05\x01\x00\x05\x01\x00\x03\x0dboard.invalid\x00\x16";
+		let mut request = vec![0; expected.len()];
+		peer.read_exact(&mut request).await.unwrap();
+		assert_eq!(request, expected);
+		let mut banner = [0; 3];
+		socket.read_exact(&mut banner).await.unwrap();
+		assert_eq!(&banner, b"SSH");
+	}
+
+	#[tokio::test]
+	async fn proxies_reject_wrong_status_auth_and_truncated_replies() {
+		for response in ["HTTP/1.1 407 Auth", "HTTP/1.0 2000", "HTTP/1.1 200\rInvalid"] {
+			let (mut socket, mut peer) = duplex(512);
+			peer
+				.write_all(format!("{response}\r\n\r\n").as_bytes())
+				.await
+				.unwrap();
+			assert!(http(&mut socket, "board.invalid", 22).await.is_err());
+		}
+		for response in [&b"\x05\x02"[..], b"\x05\x00\x05\x01\x00\x01", b"\x05\x00\x05\x00\x00\x04"] {
+			let (mut socket, mut peer) = duplex(512);
+			peer.write_all(response).await.unwrap();
+			peer.shutdown().await.unwrap();
+			assert!(socks5(&mut socket, "::1", 22).await.is_err());
+		}
+	}
+
+	#[test]
+	fn missing_pin_only_allowed_for_selected_routed_probe() {
+		let mut target = json!({"id":"a","group":"test","host":"board.invalid","port":22,"user":"u",
+			"auth":"password","identity":""});
+		let parse = |host: &serde_json::Value, id: Option<&str>| {
+			super::super::parse(&serde_json::to_vec(&[host]).unwrap(), id)
+		};
+		assert!(parse(&target, Some("a")).is_err());
+		target["proxy"] = json!({"kind":"http","host":"localhost","port":8080});
+		assert!(parse(&target, Some("a")).is_ok());
+		assert!(parse(&target, None).is_err());
+		assert!(parse(&target, Some("b")).is_err());
+		for bad in ["host\r\nHost: other", "user@host", "127.1", "host/path", "host:22"] {
+			target["host"] = json!(bad);
+			assert!(parse(&target, Some("a")).is_err());
+		}
+	}
+}
