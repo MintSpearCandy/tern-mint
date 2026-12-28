@@ -295,6 +295,20 @@ value you want to inherit on launch. Choosing the built-in value pins its
 current number. You can import a previous team revision to roll back.
 A damaged defaults file falls back to the last valid backup if available.
 
+### Transfer personal settings
+
+In **Settings → Terminal → Personal settings**, choose **Export…**, select
+the terminal font size or scrollback limit, and save a new local JSON file
+outside your Mint profiles. Only the selected choices travel. **Follow team**
+uses the receiving profile's defaults. The file contains no terminal output,
+connection details, paths or credentials.
+
+Choose **Import…** to preview the current and proposed sources and values.
+Check each change you want, then choose **Import selected**. **Undo import…**
+can restore individual choices from the most recent import in this window.
+It skips choices you have since changed. Reducing scrollback can discard
+older output permanently, even if you later restore the limit.
+
 ## Build and check
 
 Use the pinned Rust toolchain, x64 MSVC, Windows SDK, CMake and Ninja.
