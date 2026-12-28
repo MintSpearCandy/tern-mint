@@ -13,6 +13,9 @@ use crate::session::{
 	webdata,
 };
 
+mod checkouts;
+mod rollback;
+pub(crate) use checkouts::MapNotes;
 mod launch;
 pub(crate) use launch::{Launch, TASK_PROGRAM};
 pub(crate) mod legacy;
@@ -193,16 +196,27 @@ impl Identity {
 	/// the live session before applying the result.
 	#[allow(dead_code)]
 	pub(crate) fn resolve(&self) -> Result<Option<Project>, String> {
-		Ok(Book::load()?.bound(self).cloned())
+		let book = Book::load()?;
+		let Some(p) = book.bound(self) else {
+			return Ok(None);
+		};
+		// Additional checkouts have their own tool scope, even if removed
+		// and later registered again at the same path.
+		if book.registered(p) {
+			book.verify_root(p)?;
+		}
+		Ok(Some(p.clone()))
 	}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
-	session: u64,
-	key:     String,
-	project: String,
+	session:  u64,
+	key:      String,
+	project:  String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	checkout: Option<String>,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,11 +224,15 @@ struct Binding {
 pub(crate) struct Book {
 	pub(crate) projects: Vec<Project>,
 	bindings:            Vec<Binding>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	checkouts:           Vec<checkouts::Checkout>,
 }
+
+const CATALOG: &str = "mint-projects-v1.json";
 
 fn path() -> Result<PathBuf, String> {
 	let root = profile()?;
-	Ok(root.parent().ok_or_else(err)?.join("mint-projects-v1.json"))
+	Ok(root.parent().ok_or_else(err)?.join(CATALOG))
 }
 
 impl Book {
@@ -223,10 +241,14 @@ impl Book {
 	}
 
 	fn read_at(file: &Path) -> Result<Self, String> {
-		let Some(bytes) = read(file, LIMIT)? else {
+		Self::parse(rollback::bytes(file)?.as_deref())
+	}
+
+	fn parse(raw: Option<&[u8]>) -> Result<Self, String> {
+		let Some(bytes) = raw else {
 			return Ok(Self::default());
 		};
-		let data: Self = serde_json::from_slice(&bytes).map_err(|_| err())?;
+		let data: Self = serde_json::from_slice(bytes).map_err(|_| err())?;
 		data.validate()?;
 		Ok(data)
 	}
@@ -242,10 +264,11 @@ impl Book {
 			)?;
 			require(names.insert(p.name.to_lowercase()), &tr!("projects.duplicate"))?;
 		}
+		self.validate_copies()?;
 		let mut seen = BTreeSet::new();
 		for b in &self.bindings {
 			require(
-				ids.contains(&b.project) && !b.key.is_empty() && seen.insert((b.session, &b.key)),
+				self.selection(b).is_some() && !b.key.is_empty() && seen.insert((b.session, &b.key)),
 				&err(),
 			)?;
 		}
@@ -257,7 +280,7 @@ impl Book {
 			.bindings
 			.iter()
 			.find(|b| b.session == session.id && b.key == session.key)?;
-		self.projects.iter().find(|p| p.id == binding.project)
+		self.selection(binding)
 	}
 
 	pub(crate) fn verify(&self) -> Result<(), String> {
@@ -277,12 +300,18 @@ impl Book {
 			.open(lock)
 			.map_err(|_| err())?;
 		guard.try_lock().map_err(|_| stale())?;
-		require(Self::read_at(file)? == *old, &stale())?;
+		let previous = rollback::bytes(file)?;
+		require(Self::parse(previous.as_deref())? == *old, &stale())?;
 		let data = serde_json::to_vec(self).map_err(|_| err())?;
 		require(data.len() <= LIMIT, &tr!("projects.limit"))?;
-		if let Some(prev) = read(file, LIMIT)? {
-			write(&file.with_extension("bak"), &prev).map_err(|_| err())?;
+		if let Some(prev) = &previous {
+			if old.checkouts.is_empty() && !self.checkouts.is_empty() {
+				rollback::preserve(file, prev)?;
+			}
+			write(&file.with_extension("bak"), prev).map_err(|_| err())?;
 		}
+		// A manual edit during backup must not be silently overwritten.
+		require(rollback::bytes(file)? == previous, &stale())?;
 		write(file, &data).map_err(|_| err())
 	}
 
@@ -292,7 +321,12 @@ impl Book {
 
 	pub(crate) fn change(&self, p: Project, remove: bool) -> Result<Self, String> {
 		let mut next = self.clone();
+		if !remove && next.edit_copy(&p)? {
+			next.save(self)?;
+			return Ok(next);
+		}
 		let previous = self.projects.iter().find(|old| old.id == p.id);
+		next.primary_change(&p, remove)?;
 		if remove {
 			require(previous == Some(&p), &stale())?;
 			next.projects.retain(|item| item.id != p.id);
@@ -314,13 +348,9 @@ impl Book {
 	}
 
 	pub(crate) fn bind(&self, p: &Project, to: &Identity) -> Result<(), String> {
-		require(self.projects.contains(p) && self.bound(to).is_none(), &stale())?;
+		require(self.bound(to).is_none(), &stale())?;
 		let mut next = self.clone();
-		next.bindings.push(Binding {
-			session: to.id,
-			key:     to.key.clone(),
-			project: p.id.clone(),
-		});
+		next.bindings.push(self.binding(p, to)?);
 		next.save(self)
 	}
 }
