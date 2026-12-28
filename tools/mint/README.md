@@ -93,6 +93,13 @@ are read until the first change. The updated list is then saved separately
 in the profile's `mint-connections/entries-v7.json`. Explicit groups use
 `groups-v7.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
+To bring older connections into the desktop picker, use **Settings → Connections → Import**.
+Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced
+catalogs under the same folder. Check the selected rows before saving. Duplicates
+and incompatible entries are skipped with reasons. A name conflict can be imported
+as a separate copy. The original catalogs, existing entries and stored credentials
+are left alone. The import never executes scripts, starts services or connects to hosts.
+
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run

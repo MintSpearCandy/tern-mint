@@ -16,6 +16,8 @@ versions (`src/changelog.rs`).
 ### Added
 
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
+- **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.
+- **Mint SSH routes** support separate password prompts for jump hosts, SOCKS5 username and password authentication, and HTTP CONNECT Basic authentication.
 - **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
 - **Serial and TCP terminals** on Windows keep a live console in a normal terminal block, with selectable Enter, Backspace, local echo and manual reconnect.
 - **Mint profile editor** opens in a dialog with protocol-specific fields, fixed actions and selectable groups, COM ports and serial presets. You can still type custom values.

@@ -161,6 +161,9 @@
 		}
 	}
 	@container resource-list (max-width: 480px) {
+		.tn-mint-toolbar .tn-mint-search {
+			flex-basis: 100%;
+		}
 		.pf-rows.tn-resource-list .pf-row.tn-resource-row {
 			min-height: 46px;
 			gap: 4px;

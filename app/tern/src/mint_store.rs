@@ -25,6 +25,8 @@ use windows_sys::Win32::{
 	System::WindowsProgramming::{DRIVE_FIXED, DRIVE_REMOVABLE},
 };
 
+pub(crate) mod import;
+
 const PROFILE: &str = "请从 Mint 窗口打开连接 / Open connections from a Mint window";
 const LOCAL: &str = "请选择无链接的本机绝对路径 / Use a local absolute path without links";
 const IO: &str = "无法访问连接文件 / Cannot access the connection files";

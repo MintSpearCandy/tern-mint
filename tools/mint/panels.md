@@ -25,7 +25,9 @@ Use the same private JSON with `-Config` and select one view with `-View`.
 No files are converted. A missing
 definition in another section does not block the selected view. Use the
 native connection settings for new profiles. The Connections view below
-only reads the separate legacy catalog.
+only reads the separate legacy catalog. To move the supported profiles into
+the native picker, open **Settings → Connections → Import**, select the catalog
+and confirm the profiles to add. Later changes to either list stay local to it.
 
 Supported views are Projects, Services, Connections, Endpoints, Tools,
 Snippets and Terminals. Start a separate tab for each one you need.
