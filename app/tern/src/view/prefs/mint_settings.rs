@@ -3,7 +3,7 @@
 
 use stencil_i18n::tr;
 use stencil_kit::prefs::{self as kit, Prefs, actions, row, section};
-use stencil_ui::{Document, EventKind, NodeId, ScrollBehavior, Tag};
+use stencil_ui::{Document, EventKind, Key, NodeId, ScrollBehavior, Tag};
 use stencil_window::system::{DialogResult, OpenDialog};
 
 use super::{Page, with_model};
@@ -106,9 +106,23 @@ fn cancel(doc: &mut Document, ctl: NodeId, prefs: Prefs) {
 	});
 }
 
+// The sheet normally sends Escape from a focused input to its containing
+// row. A connection form has its own cancel action before that navigation.
+fn form_section(doc: &mut Document, prefs: Prefs, title: &str) -> NodeId {
+	let rows = section(doc, prefs, title);
+	doc.on_event(rows, EventKind::KeyDown, move |doc, ev| {
+		if ev.key == Some(Key::Escape) && ev.mods == Default::default() {
+			ev.stop();
+			ev.prevent();
+			back(doc, prefs);
+		}
+	});
+	rows
+}
+
 fn error(doc: &mut Document, prefs: Prefs, issue: &str) {
 	if !issue.is_empty() {
-		let sec = section(doc, prefs, &tr!("mint_settings.error"));
+		let sec = form_section(doc, prefs, &tr!("mint_settings.error"));
 		let slot = row(doc, prefs, sec, issue, "");
 		if let Some(parent) = doc.parent(slot) {
 			doc.add_class(parent, "tn-mint-error");
@@ -136,7 +150,7 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 		State::Edit(draft) => editor(doc, prefs, draft),
 		State::Delete(previous, issue) => {
 			error(doc, prefs, issue);
-			let sec = section(doc, prefs, &tr!("mint_settings.delete_title"));
+			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
 			row(doc, prefs, sec, &previous.name, &address(previous));
 			let ctl = actions(doc, prefs, sec, &previous.group, &tr!("mint_settings.delete_hint"));
 			if !prefs.wide(doc) {
@@ -261,7 +275,7 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 	} else {
 		tr!("mint_settings.add")
 	};
-	let sec = section(doc, prefs, &title);
+	let sec = form_section(doc, prefs, &title);
 	let mut form = Form { doc, prefs, draft, sec };
 	form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
 	form.field(
@@ -273,7 +287,7 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 	form.field("tn-mint-host", &tr!("mint_settings.host"), "", |d| &mut d.value.host);
 	form.field("tn-mint-port", &tr!("mint_settings.port"), "", |d| &mut d.port);
 	form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
-	let sec = section(form.doc, prefs, &tr!("mint_settings.security"));
+	let sec = form_section(form.doc, prefs, &tr!("mint_settings.security"));
 	form.sec = sec;
 	let key =
 		form.field("tn-mint-identity", &tr!("mint_settings.identity"), "", |d| &mut d.value.identity);

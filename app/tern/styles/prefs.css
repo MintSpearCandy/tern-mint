@@ -21,11 +21,11 @@
 	.tn-mint-entry .pf-lbl .h {
 		overflow-wrap: anywhere;
 	}
-	.tn-mint-field > .tn-mint-identity {
-		flex: 1 1 150px;
+	.pf-row.stack > .pf-ctl.tn-mint-field {
+		display: flex;
 	}
-	.tn-mint-field > .tn-mint-fingerprint {
-		width: 100%;
+	.pf-row.stack > .tn-mint-field > .pf-in {
+		flex: 1 1 150px;
 	}
 	.tn-mint-error .pf-lbl .t,
 	.pf-ctl .tn-mint-confirm {
