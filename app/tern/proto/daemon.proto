@@ -401,6 +401,19 @@ message Request {
     CAPTURE_FORMAT_HTML = 2;
     CAPTURE_FORMAT_ANSI = 3;
   }
+  // Local window only. A fresh id for each explicit selection. The source
+  // (first target) keeps its normal input; only peers receive these copies.
+  message Broadcast {
+    message Start { repeated InputLease.Target targets = 1; }
+    uint64 token = 1;
+    oneof action {
+      Start start = 2;
+      bool stop = 3;
+      string text = 4;
+      Key key = 5;
+      string paste = 6;
+    }
+  }
   // Level 100. Local CLI claim/write/release, local window inspect/takeover.
   // The daemon binds the grant to the connection and current pane instances.
   // Only release is fire-and-forget (id = 0). Never retry uncertain writes.
@@ -1056,6 +1069,7 @@ message Request {
     Process process = 16;
     Capture capture = 17;
     InputLease input_lease = 5002;
+    Broadcast broadcast = 5003;
     Observe observe = 5001;
     Key key = 18;
     Mouse mouse = 19;
@@ -1628,6 +1642,7 @@ message Reply {
     // at its prompt.
     Proc foreground = 5;
   }
+  message Broadcast { uint64 token = 1; bool active = 2; }
   // id = 0 notifies the script that its grant was explicitly revoked.
   message InputLease { uint64 id = 1; uint64 grant = 2; }
   message Observed {
@@ -2112,6 +2127,7 @@ message Reply {
     Process process = 12;
     Capture capture = 13;
     InputLease input_lease = 5002;
+    Broadcast broadcast = 5003;
     Observed observed = 5001;
     Waited waited = 14;
     Error error = 15;

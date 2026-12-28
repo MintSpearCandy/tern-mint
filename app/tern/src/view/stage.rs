@@ -708,7 +708,7 @@ struct PaneView {
 	inner:     NodeId,
 	/// A terminal's broadcast input mark (`.tn-bcast`), shown while typing
 	/// in the focused terminal reaches it ([`super::broadcast`]).
-	bcast:     Option<NodeId>,
+	bcast:     Option<(NodeId, NodeId)>,
 	/// What shows its body.
 	body:      BodyView,
 	/// Views of its program's surfaces.
@@ -1615,13 +1615,16 @@ fn mount_pane(app: &mut Tern, id: u64) {
 		// [`super::broadcast`]): in the body, so it shows whether or not the
 		// pane wears its header. A click ends the broadcast; not focusable,
 		// so the keys stay with the grid.
-		bcast = Some(ui!(retain ui, inner =>
+		let mark = ui!(retain ui, inner =>
 			<span class="tn-bcast" role="button" aria-label={Command::BroadcastInput.label()}
 				on:pointerdown={|_, ev| ev.stop()}
-				on:click={|doc, _| super::defer(doc, |app| Command::BroadcastInput.run(app))}>
+				on:click={|doc, _| super::defer(doc, |app| {
+						  if app.session.broadcasting(){app.session.toggle_broadcast();}
+					 })}>
 				<i:broadcast/>
 			</span>
-		));
+		);
+		bcast = Some((mark, ui.append_text(mark, "")));
 		// Three dots in the middle of a wake that takes a moment
 		// ([`super::asleep`]).
 		ui!(retain ui, inner =>
@@ -2681,6 +2684,8 @@ fn sync(app: &mut Tern, change: Change) {
 		})
 		.collect();
 	// The panes typing in the focused terminal reaches, which wear the mark.
+	#[cfg(windows)]
+	super::broadcast::check(app);
 	let broadcasting = super::broadcast::members(app);
 	let Tern { ui, session, stage, pip, recorder, .. } = app;
 	// The rows' room off the stage's foot, for what clears the home
@@ -2827,8 +2832,24 @@ fn sync(app: &mut Tern, change: Change) {
 		if ui.has_class(view.root, "broadcast") != reached {
 			ui.toggle_class(view.root, "broadcast", reached);
 			// Named with the chord that ends it, as it is now.
-			if reached && let Some(mark) = view.bcast {
+			if reached && let Some((mark, _text)) = view.bcast {
 				ui.set_attr(mark, "title", Command::BroadcastInput.title());
+				#[cfg(windows)]
+				if let Some(group) = &session.nav.sync_input {
+					let label = if group.targets[0].0 == view.id {
+						format!("{} → {}", stencil_i18n::tr!("sync_input.source"), broadcasting.len() - 1)
+					} else {
+						format!("{} #{}", stencil_i18n::tr!("sync_input.peer"), view.id)
+					};
+					ui.add_class(mark, "sync-mark");
+					ui.set_text(_text, &label);
+					ui.set_attr(
+						mark,
+						"aria-label",
+						format!("{label} · {}", Command::BroadcastInput.label()),
+					);
+					ui.set_attr(mark, "title", format!("{label} · {}", Command::BroadcastInput.title()));
+				}
 			}
 		}
 		ui.toggle_class(view.root, "glimpse", glimpsed);

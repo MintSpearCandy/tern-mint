@@ -96,6 +96,29 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
+			Request::Broadcast { token, action } => {
+				use request::{
+					broadcast::{Action, Start},
+					input_lease::Target,
+				};
+				let action = match action {
+					Broadcast::Start(pairs) => Action::Start(Start {
+						targets: pairs
+							.iter()
+							.map(|&(pane, pid)| Target { pane, pid })
+							.collect(),
+					}),
+					Broadcast::Stop => Action::Stop(true),
+					Broadcast::Text(s) => Action::Text(s.clone()),
+					Broadcast::Paste(s) => Action::Paste(s.clone()),
+					Broadcast::Key(key, mods) => Action::Key(request::Key {
+						pane: 0,
+						key:  key.clone(),
+						mods: u32::from(mods.bits()),
+					}),
+				};
+				Kind::Broadcast(request::Broadcast { token: *token, action: Some(action) })
+			},
 			Request::InputLease { id, action } => {
 				use request::input_lease::{Action, Claim, Takeover, Target, Write};
 				let action = match action {
@@ -453,6 +476,19 @@ impl TryFrom<pb::Request> for Request {
 				bytes:  m.bytes,
 				done:   m.done,
 				mode:   m.mode,
+			},
+			Kind::Broadcast(m) => {
+				use request::broadcast::Action;
+				let action = match m.action.ok_or(DecodeError::Unknown)? {
+					Action::Start(s) => {
+						Broadcast::Start(s.targets.into_iter().map(|t| (t.pane, t.pid)).collect())
+					},
+					Action::Stop(_) => Broadcast::Stop,
+					Action::Text(s) => Broadcast::Text(s),
+					Action::Paste(s) => Broadcast::Paste(s),
+					Action::Key(k) => Broadcast::Key(k.key, mods_of(k.mods)?),
+				};
+				Self::Broadcast { token: m.token, action }
 			},
 			Kind::InputLease(m) => {
 				use request::input_lease::Action;
@@ -837,6 +873,9 @@ impl From<&Reply> for pb::Reply {
 			},
 			Reply::Process { id, process } => Kind::Process(reply::Process::from((*id, process))),
 			&Reply::Put { id } => Kind::Put(reply::Put { id }),
+			Reply::Broadcast { token, active } => {
+				Kind::Broadcast(reply::Broadcast { token: *token, active: *active })
+			},
 			Reply::InputLease { id, grant } => {
 				Kind::InputLease(reply::InputLease { id: *id, grant: *grant })
 			},
@@ -1175,6 +1214,7 @@ impl TryFrom<pb::Reply> for Reply {
 				Self::Process { id, process }
 			},
 			Kind::Put(m) => Self::Put { id: m.id },
+			Kind::Broadcast(m) => Self::Broadcast { token: m.token, active: m.active },
 			Kind::InputLease(m) => Self::InputLease { id: m.id, grant: m.grant },
 			Kind::Observed(m) => Self::Observed {
 				id:   m.id,

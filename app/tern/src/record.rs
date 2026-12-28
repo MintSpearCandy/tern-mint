@@ -375,8 +375,10 @@ pub fn reply(client: u64, reply: &Reply) {
 /// recording's own pane saves).
 pub fn request(client: u64, request: &Request) {
 	if ON.load(Ordering::Acquire)
-		&& !matches!(request, Request::PaneSave { .. } | Request::InputLease { .. })
-	{
+		&& !matches!(
+			request,
+			Request::PaneSave { .. } | Request::InputLease { .. } | Request::Broadcast { .. }
+		) {
 		frame(client, true, request.encode());
 	}
 }
