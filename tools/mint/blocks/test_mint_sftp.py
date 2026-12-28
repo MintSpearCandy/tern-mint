@@ -162,7 +162,9 @@ class BrowserTests(unittest.TestCase):
                               stdout=subprocess.DEVNULL) as proc:
             self.assertEqual(proc.wait(10), 0)
         try:
-            self.assertEqual(self.dest.resolve(), alternate)
+            # TEMP can use the short DOS alias for the runner's profile.
+            # Prove the junction points at this directory by file identity.
+            self.assertTrue(self.dest.samefile(alternate))
             with self.assertRaises(ValueError):
                 self.act("sftp-download")
         finally:
