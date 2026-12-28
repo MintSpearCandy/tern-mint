@@ -472,7 +472,7 @@ impl Plan {
 				Kind::Tcp | Kind::Serial => tr!("mint_import.device"),
 				Kind::Rdp => tr!("mint_import.rdp"),
 				Kind::Sqlite => tr!("mint_import.sqlite"),
-				Kind::Web => "".into(),
+				Kind::Web | Kind::Shell | Kind::Cli | Kind::Wsl => "".into(),
 			};
 			if entry.kind == Kind::Ssh {
 				if entry.password {

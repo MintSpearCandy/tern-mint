@@ -73,6 +73,14 @@ impl Picker {
 			(Kind::Rdp, "tn-mint-template-rdp", tr!("mint_templates.rdp"), "rdp remote desktop"),
 			(Kind::Web, "tn-mint-template-web", tr!("mint_templates.web"), "web http https"),
 			(Kind::Sqlite, "tn-mint-template-sqlite", tr!("mint_templates.sqlite"), "sqlite database"),
+			(
+				Kind::Shell,
+				"tn-mint-template-shell",
+				tr!("mint_local.shell"),
+				"local powershell pwsh cmd",
+			),
+			(Kind::Wsl, "tn-mint-template-wsl", tr!("mint_local.wsl"), "linux distribution"),
+			(Kind::Cli, "tn-mint-template-cli", tr!("mint_local.cli"), "local program exe argv"),
 		] {
 			if !matches(&query, &label, keywords) {
 				continue;
