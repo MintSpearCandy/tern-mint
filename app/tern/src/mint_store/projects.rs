@@ -14,6 +14,7 @@ use crate::session::{
 };
 
 mod checkouts;
+mod rollback;
 pub(crate) use checkouts::MapNotes;
 mod launch;
 pub(crate) use launch::{Launch, TASK_PROGRAM};
@@ -220,9 +221,11 @@ pub(crate) struct Book {
 	checkouts:           Vec<checkouts::Checkout>,
 }
 
+const CATALOG: &str = "mint-projects-v1.json";
+
 fn path() -> Result<PathBuf, String> {
 	let root = profile()?;
-	Ok(root.parent().ok_or_else(err)?.join("mint-projects-v1.json"))
+	Ok(root.parent().ok_or_else(err)?.join(CATALOG))
 }
 
 impl Book {
@@ -231,10 +234,14 @@ impl Book {
 	}
 
 	fn read_at(file: &Path) -> Result<Self, String> {
-		let Some(bytes) = read(file, LIMIT)? else {
+		Self::parse(rollback::bytes(file)?.as_deref())
+	}
+
+	fn parse(raw: Option<&[u8]>) -> Result<Self, String> {
+		let Some(bytes) = raw else {
 			return Ok(Self::default());
 		};
-		let data: Self = serde_json::from_slice(&bytes).map_err(|_| err())?;
+		let data: Self = serde_json::from_slice(bytes).map_err(|_| err())?;
 		data.validate()?;
 		Ok(data)
 	}
@@ -286,12 +293,18 @@ impl Book {
 			.open(lock)
 			.map_err(|_| err())?;
 		guard.try_lock().map_err(|_| stale())?;
-		require(Self::read_at(file)? == *old, &stale())?;
+		let previous = rollback::bytes(file)?;
+		require(Self::parse(previous.as_deref())? == *old, &stale())?;
 		let data = serde_json::to_vec(self).map_err(|_| err())?;
 		require(data.len() <= LIMIT, &tr!("projects.limit"))?;
-		if let Some(prev) = read(file, LIMIT)? {
-			write(&file.with_extension("bak"), &prev).map_err(|_| err())?;
+		if let Some(prev) = &previous {
+			if old.checkouts.is_empty() && !self.checkouts.is_empty() {
+				rollback::preserve(file, prev)?;
+			}
+			write(&file.with_extension("bak"), prev).map_err(|_| err())?;
 		}
+		// A manual edit during backup must not be silently overwritten.
+		require(rollback::bytes(file)? == previous, &stale())?;
 		write(file, &data).map_err(|_| err())
 	}
 

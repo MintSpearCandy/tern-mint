@@ -297,3 +297,98 @@ fn mint_projects_checkout_rejects_replacements_and_foreign_scopes() {
 	);
 	assert_eq!(book.bound(&session), Some(&base));
 }
+
+fn rollback_pair(dir: &Path) -> (Book, Book) {
+	let project = Project::create(dir.to_owned());
+	let mut plain = Book { projects: vec![project.clone()], ..Default::default() };
+	plain
+		.bindings
+		.push(plain.binding(&project, &identity(78, "session")).unwrap());
+	let extended = plain
+		.add_or_edit(&project, project.clone(), MapNotes {
+			wsl:    "Demo:/path".into(),
+			remote: String::new(),
+		})
+		.unwrap();
+	(plain, extended)
+}
+
+#[test]
+fn mint_projects_rollback_preserves_original_bytes_across_edits_and_conflicts() {
+	let tmp = tempfile::tempdir().unwrap();
+	let file = tmp.path().join(CATALOG);
+	let snapshot = file.with_extension("pre-checkouts.json");
+	let (before, after) = rollback_pair(tmp.path());
+	let original = format!("  {}\r\n", serde_json::to_string_pretty(&before).unwrap()).into_bytes();
+	fs::write(&file, &original).unwrap();
+	after.save_at(&before, &file).unwrap();
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+	let mut changed = after.clone();
+	changed.projects[0].name = "renamed".into();
+	changed.save_at(&after, &file).unwrap();
+	assert_eq!(Book::read_at(&file.with_extension("bak")).unwrap(), after);
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+	let other = serde_json::to_vec(&before).unwrap();
+	fs::write(&file, &other).unwrap();
+	let digest = stencil_encoding::hex::encode(&Sha256::digest(&other));
+	let alternate = file.with_extension(format!("pre-checkouts-{digest}.json"));
+	after.save_at(&before, &file).unwrap();
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+	assert_eq!(fs::read(&alternate).unwrap(), other);
+	fs::write(&file, &other).unwrap();
+	fs::write(&alternate, b"occupied").unwrap();
+	assert!(after.save_at(&before, &file).is_err());
+	assert_eq!(fs::read(&file).unwrap(), other);
+	assert_eq!(fs::read(&alternate).unwrap(), b"occupied");
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+}
+
+#[test]
+fn mint_projects_rollback_rejects_stale_and_corrupt_data_and_skips_extended_keys() {
+	let tmp = tempfile::tempdir().unwrap();
+	let file = tmp.path().join(CATALOG);
+	let snapshot = file.with_extension("pre-checkouts.json");
+	let (before, after) = rollback_pair(tmp.path());
+	for data in [b"{broken".to_vec(), serde_json::to_vec(&Book::default()).unwrap()] {
+		fs::write(&file, &data).unwrap();
+		assert!(after.save_at(&before, &file).is_err());
+		assert_eq!(fs::read(&file).unwrap(), data);
+		assert!(!snapshot.exists());
+	}
+	for binding in [true, false] {
+		let mut raw = json!(before);
+		if binding {
+			raw["bindings"][0]["checkout"] = json!(null);
+		} else {
+			raw["checkouts"] = json!([]);
+		}
+		fs::write(&file, serde_json::to_vec(&raw).unwrap()).unwrap();
+		after.save_at(&before, &file).unwrap();
+		assert!(!snapshot.exists());
+	}
+}
+
+#[test]
+fn mint_projects_rollback_refuses_aliases_and_retries_after_an_interrupted_save() {
+	let tmp = tempfile::tempdir().unwrap();
+	let file = tmp.path().join(CATALOG);
+	let snapshot = file.with_extension("pre-checkouts.json");
+	let (before, after) = rollback_pair(tmp.path());
+	let original = serde_json::to_vec(&before).unwrap();
+	fs::write(&file, &original).unwrap();
+	let other = tmp.path().join("unrelated");
+	fs::write(&other, b"untouched").unwrap();
+	fs::hard_link(&other, &snapshot).unwrap();
+	assert!(after.save_at(&before, &file).is_err());
+	assert_eq!(fs::read(&other).unwrap(), b"untouched");
+	fs::remove_file(&snapshot).unwrap();
+	let rolling = file.with_extension("bak");
+	fs::create_dir(&rolling).unwrap();
+	assert!(after.save_at(&before, &file).is_err());
+	assert_eq!(fs::read(&file).unwrap(), original);
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+	fs::remove_dir(&rolling).unwrap();
+	after.save_at(&before, &file).unwrap();
+	assert_eq!(Book::read_at(&file).unwrap(), after);
+	assert_eq!(fs::read(&snapshot).unwrap(), original);
+}
