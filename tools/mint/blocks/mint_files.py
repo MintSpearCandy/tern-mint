@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,7 @@ from threading import Lock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mint_block import console_utf8, tern_sdk, ui, unique
-from mint_sftp import Browser, PAGE, reason, safe_name
+from mint_sftp import Browser, PAGE, pinned_directory, reason, safe_name
 
 
 def arguments(argv):
@@ -129,6 +130,13 @@ class Files(Browser):
         event = self.actions[action]
         self.actions.clear()
         self.message = ""
+        if event == "sftp-folder" and self.destination:
+            try:
+                with pinned_directory(self.destination):
+                    os.startfile(self.destination, "explore")
+            except (OSError, ValueError):
+                self.message = "无法打开本机下载目录，请检查路径和权限。"
+            return
         self.dispatch(event)
 
     def view(self):
@@ -190,6 +198,8 @@ class Files(Browser):
                     dock.append(line("仅浏览。下载目录必须是本机绝对路径。", "notice"))
         if self.message:
             dock.append(ui.text(self.message, key="status", role="files.status", wrap="char"))
+        if self.enabled and self.destination and not self.pending:
+            controls.append(button("打开下载目录", "sftp-folder", variant="quiet"))
         controls.append(ui.button("关闭", key="close", role="files.close", variant="quiet",
                                   actions={"click": "close"}))
         dock.append(ui.row(*controls, key="controls", gap="sm", wrap=True))

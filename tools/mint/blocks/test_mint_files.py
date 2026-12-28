@@ -89,6 +89,15 @@ class FileTests(unittest.TestCase):
             self.panel.click(controls(self.panel)[role])
             settle(self.panel)
 
+    def test_open_only_the_local_download_folder_on_request(self):
+        self.start()
+        with patch("mint_files.os.startfile") as show:
+            self.act("row-0")
+            show.assert_not_called()
+            self.act("folder")
+            show.assert_called_once_with(self.args.downloads, "explore")
+            self.assertFalse(self.target.exists())
+
     def test_navigation_confirm_and_stale_actions(self):
         self.entries = [item("logs", "dir", None)] + [item(str(i)) for i in range(PAGE)]
         self.start()

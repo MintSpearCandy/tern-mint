@@ -28,6 +28,25 @@ isolated profile. For the optional Surface tools, explicitly run
 `./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
 in a kit with Surface support.
 
+### Create a block
+
+Right-click **+**, search the command palette, or choose a type when
+opening a split with **Ask every time** enabled. The new types appear next
+to Terminal, Files and Git. The four optional tools below need the desktop
+kit with Surface support, uv on PATH and an installed Python 3.11 or later.
+They start only on demand and never read a project's workbench configuration.
+
+| Block | First action | Scope |
+| --- | --- | --- |
+| SFTP files | Pick a saved SSH destination. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
+| Serial monitor | Enter a COM port and baud rate. | A short 8N1 exchange using the Windows device helper. Even receive-only access may change control lines. |
+| TCP client | Enter an IP address and port. | One short client exchange. Check the payload preview before sending UTF-8 or hex. |
+| Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
+
+The device helpers use Windows PowerShell. Opening their forms does not
+access hardware or connect to the network. Each operation closes the port
+when it finishes. These are not long-running serial or network consoles.
+
 ### Build from a Windows checkout
 
 From the repository root, after installing the Tern build prerequisites:
