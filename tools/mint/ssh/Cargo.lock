@@ -749,6 +749,7 @@ name = "mint-ssh"
 version = "0.1.0"
 dependencies = [
  "crossterm",
+ "futures-util",
  "rpassword",
  "russh",
  "russh-sftp",
