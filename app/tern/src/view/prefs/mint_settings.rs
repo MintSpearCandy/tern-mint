@@ -23,6 +23,8 @@ use crate::{
 	view::{Tern, defer, mint_blocks},
 };
 
+mod templates;
+
 pub(super) fn enabled() -> bool {
 	crate::view::mint::enabled()
 }
@@ -65,6 +67,7 @@ enum Tab {
 	Basic,
 	Route,
 	Forward,
+	Advanced,
 	Login,
 }
 
@@ -250,7 +253,6 @@ struct Target {
 	baud:      String,
 	keepalive: String,
 	timeout:   String,
-	advanced:  bool,
 	network:   Network,
 }
 
@@ -270,7 +272,6 @@ impl Target {
 				"0".into()
 			},
 			timeout:   "0".into(),
-			advanced:  false,
 			network:   Network::default(),
 		}
 	}
@@ -295,7 +296,6 @@ impl Target {
 			baud: value.baud.to_string(),
 			keepalive: value.keepalive.to_string(),
 			timeout: value.timeout.to_string(),
-			advanced: false,
 			network,
 			value,
 		}
@@ -344,10 +344,16 @@ impl Target {
 			}
 		}
 		if value.kind == Kind::Ssh {
-			value.keepalive = seconds(&self.keepalive, 3600)
-				.ok_or_else(|| tr!("mint_settings.keepalive_hint").into_owned())?;
-			value.timeout = seconds(&self.timeout, 120)
-				.ok_or_else(|| tr!("mint_settings.timeout_hint").into_owned())?;
+			value.keepalive = seconds(&self.keepalive, 3600).ok_or_else(|| Issue {
+				message: tr!("mint_settings.keepalive_hint").into_owned(),
+				focus:   "tn-mint-keepalive".into(),
+				tab:     Tab::Advanced,
+			})?;
+			value.timeout = seconds(&self.timeout, 120).ok_or_else(|| Issue {
+				message: tr!("mint_settings.timeout_hint").into_owned(),
+				focus:   "tn-mint-timeout".into(),
+				tab:     Tab::Advanced,
+			})?;
 		} else {
 			value.keepalive = 0;
 			value.timeout = 0;
@@ -469,11 +475,7 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 		&& let Some(&node) = nodes.first()
 	{
 		doc.focus(node);
-		if focus.starts_with("tn-mint-tab-") {
-			doc.scroll_to(handle.body, 0.0, 0.0, ScrollBehavior::Instant);
-		} else if focus.starts_with("tn-mint-forward-") || focus.starts_with("tn-mint-login-") {
-			doc.scroll_into_view_within(node, handle.body, ScrollBlock::Nearest);
-		}
+		doc.scroll_into_view_within(node, handle.body, ScrollBlock::Nearest);
 	}
 }
 
@@ -483,22 +485,12 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			return None;
 		};
 		let handle = model.mint.dialog?;
-		let mut result = draft
+		let result = draft
 			.current
 			.edited()
 			.and_then(|v| mint_store::save(draft.previous.as_ref(), v).map_err(Issue::from));
-		if let Err(issue) = &mut result {
-			let target = &mut draft.current;
-			target.network.tab = issue.tab;
-			if target.value.kind == Kind::Ssh && issue.tab == Tab::Basic {
-				if seconds(&target.keepalive, 3600).is_none() {
-					target.advanced = true;
-					issue.focus = "tn-mint-keepalive".into();
-				} else if seconds(&target.timeout, 120).is_none() {
-					target.advanced = true;
-					issue.focus = "tn-mint-timeout".into();
-				}
-			}
+		if let Err(issue) = &result {
+			draft.current.network.tab = issue.tab;
 		}
 		Some((handle, result))
 	}) else {
@@ -516,7 +508,6 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 		Err(issue) => {
 			rebuild(doc, prefs, &issue.focus);
 			handle.set_error(doc, Some(&issue.message));
-			handle.shake(doc);
 		},
 	}
 }
@@ -544,7 +535,7 @@ fn show(doc: &mut Document, prefs: Prefs, state: Screen) {
 }
 
 pub(super) fn create(doc: &mut Document, prefs: Prefs) {
-	create_kind(doc, prefs, Kind::Ssh);
+	templates::open(doc, prefs, String::new());
 }
 
 pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
@@ -1007,8 +998,10 @@ impl Suggestions {
 		let values = match self {
 			Self::Group => {
 				let mut groups = BTreeSet::new();
-				for entry in mint_store::load()? {
-					let mut path = entry.group.as_str();
+				let mut paths = mint_store::groups()?;
+				paths.extend(mint_store::load()?.into_iter().map(|entry| entry.group));
+				for group in paths {
+					let mut path = group.as_str();
 					while !path.is_empty() && groups.insert(path.to_owned()) {
 						let Some((parent, _)) = path.rsplit_once('/') else {
 							break;
@@ -1262,6 +1255,7 @@ impl Form<'_> {
 		for (section, class, label, count) in [
 			(Tab::Basic, "tn-mint-tab-basic", tr!("mint_settings.basic"), 0),
 			(Tab::Route, "tn-mint-tab-route", tr!("mint_settings.route"), 0),
+			(Tab::Advanced, "tn-mint-tab-advanced", tr!("mint_settings.timing"), 0),
 			(
 				Tab::Forward,
 				"tn-mint-tab-forward",
@@ -1275,7 +1269,7 @@ impl Form<'_> {
 				self.target.value.login.len(),
 			),
 		] {
-			if self.target.value.kind == Kind::Sftp && matches!(section, Tab::Forward | Tab::Login) {
+			if self.target.value.kind == Kind::Sftp && !matches!(section, Tab::Basic | Tab::Route) {
 				continue;
 			}
 			let text = if count > 0 {
@@ -1532,23 +1526,59 @@ impl Form<'_> {
 	}
 
 	fn protocol(&mut self) {
-		let ctl = part(self.doc, self.sec, "tn-mint-protocols");
-		self.doc.add_class(ctl, "tn-mint-choices");
-		self.doc.set_attr(ctl, "role", "group");
-		self
-			.doc
-			.set_attr(ctl, "aria-label", tr!("mint_settings.protocol").into_owned());
-		let serial = tr!("mint_settings.serial");
-		for (kind, class, label) in [
-			(Kind::Ssh, "tn-mint-type-ssh", "SSH"),
-			(Kind::Sftp, "tn-mint-type-sftp", "SFTP"),
-			(Kind::Serial, "tn-mint-type-serial", serial.as_ref()),
-			(Kind::Tcp, "tn-mint-type-tcp", "TCP"),
-			(Kind::Web, "tn-mint-type-web", "Web"),
-			(Kind::Sqlite, "tn-mint-type-sqlite", "SQLite"),
-		] {
-			self.choice(ctl, class, label, self.target.value.kind == kind, move |d| d.switch(kind));
+		let prefs = self.prefs;
+		let selected = self.target.value.kind;
+		let doc = &mut *self.doc;
+		let anchor = doc.create(Tag::Button);
+		doc.add_class(anchor, "btn");
+		doc.add_class(anchor, "tn-mint-protocol-select");
+		doc.set_attr(anchor, "aria-haspopup", "menu");
+		let items = [
+			(Kind::Ssh, "SSH".to_owned(), Icon::Terminal),
+			(Kind::Sftp, "SFTP".to_owned(), Icon::FolderOpen),
+			(Kind::Serial, tr!("mint_settings.serial").into_owned(), Icon::Plug),
+			(Kind::Tcp, "TCP".to_owned(), Icon::Server),
+			(Kind::Web, "Web".to_owned(), Icon::Globe),
+			(Kind::Sqlite, "SQLite".to_owned(), Icon::Database),
+		];
+		for (kind, label, icon) in &items {
+			if *kind == selected {
+				stencil_kit::decorative_icon(doc, *icon, anchor);
+				caption(doc, anchor, "tn-mint-protocol-select-title", label);
+				doc.set_attr(
+					anchor,
+					"aria-label",
+					format!("{} · {label}", tr!("mint_settings.protocol")),
+				);
+			}
 		}
+		stencil_kit::decorative_icon(doc, Icon::Chev, anchor);
+		doc.append(self.sec, anchor);
+		doc.on_event(anchor, EventKind::Click, move |doc, _| {
+			let mut menu = Menu::default()
+				.label(tr!("mint_settings.protocol").into_owned())
+				.class("tn-mint-type-menu");
+			for (kind, label, icon) in &items {
+				let kind = *kind;
+				menu = menu.item(
+					MenuItem::new(label.clone())
+						.lead(*icon)
+						.checked(kind == selected)
+						.on_click(move |doc| {
+							if kind == selected || !doc.contains(anchor) {
+								return;
+							}
+							with_model(doc, prefs, |m| {
+								if let Screen::Edit(draft) = &mut m.mint.screen {
+									draft.switch(kind);
+								}
+							});
+							rebuild(doc, prefs, "tn-mint-protocol-select");
+						}),
+				);
+			}
+			menu.open_below(doc, anchor);
+		});
 	}
 
 	fn serial_options(&mut self) {
@@ -1608,6 +1638,7 @@ impl Form<'_> {
 		let ssh = self.target.value.kind == Kind::Ssh;
 		if ssh {
 			let ctl = self.choices(&tr!("mint_settings.method"));
+			self.doc.add_class(ctl, "tn-mint-auth");
 			let password = self.target.value.password;
 			let interactive = self.target.value.interactive;
 			for (class, label, use_password, ask) in [
@@ -1615,7 +1646,7 @@ impl Form<'_> {
 				("tn-mint-interactive", tr!("mint_settings.interactive"), true, true),
 				("tn-mint-key", tr!("mint_settings.key"), false, false),
 			] {
-				self.choice(
+				let option = self.choice(
 					ctl,
 					class,
 					&label,
@@ -1625,6 +1656,16 @@ impl Form<'_> {
 						d.current.value.interactive = ask;
 					},
 				);
+				let icon = if ask {
+					Icon::Keyboard
+				} else if use_password {
+					Icon::Lock
+				} else {
+					Icon::Key
+				};
+				let first = self.doc.children(option).first().copied();
+				let glyph = stencil_kit::decorative_icon(self.doc, icon, option);
+				self.doc.insert_before(option, glyph, first);
 			}
 		}
 		if !ssh || !self.target.value.password {
@@ -1654,40 +1695,18 @@ impl Form<'_> {
 	}
 
 	fn advanced(&mut self) {
-		let prefs = self.prefs;
-		let expanded = self.target.advanced;
-		let ctl = part(self.doc, self.sec, "tn-mint-advanced-row");
-		caption(self.doc, ctl, "tn-mint-label", &tr!("mint_settings.advanced"));
-		let label = if expanded {
-			tr!("mint_settings.hide")
-		} else {
-			tr!("mint_settings.show")
-		};
-		let toggle = button(self.doc, ctl, "tn-mint-advanced", &label, move |doc| {
-			with_model(doc, prefs, |m| {
-				if let Screen::Edit(draft) = &mut m.mint.screen {
-					draft.current.advanced = !expanded;
-				}
-			});
-			rebuild(doc, prefs, "tn-mint-advanced");
-		});
-		self
-			.doc
-			.set_attr(toggle, "aria-expanded", expanded.to_string());
-		if expanded {
-			self.field(
-				"tn-mint-keepalive",
-				&tr!("mint_settings.keepalive"),
-				&tr!("mint_settings.keepalive_hint"),
-				|d| &mut d.keepalive,
-			);
-			self.field(
-				"tn-mint-timeout",
-				&tr!("mint_settings.timeout"),
-				&tr!("mint_settings.timeout_hint"),
-				|d| &mut d.timeout,
-			);
-		}
+		self.field(
+			"tn-mint-keepalive",
+			&tr!("mint_settings.keepalive"),
+			&tr!("mint_settings.keepalive_hint"),
+			|d| &mut d.keepalive,
+		);
+		self.field(
+			"tn-mint-timeout",
+			&tr!("mint_settings.timeout"),
+			&tr!("mint_settings.timeout_hint"),
+			|d| &mut d.timeout,
+		);
 	}
 
 	fn toggle(
@@ -1722,22 +1741,31 @@ impl Form<'_> {
 
 fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 	let sec = part(doc, body, "tn-mint-form");
-	let mut form = Form { doc, prefs, target, sec };
+	let meta = part(doc, sec, "tn-mint-meta");
+	let mut form = Form { doc, prefs, target, sec: meta };
 	form.protocol();
-	if matches!(form.target.value.kind, Kind::Ssh | Kind::Sftp) {
+	form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
+	form.field("tn-mint-group", &tr!("mint_settings.group"), "", |d| &mut d.value.group);
+	form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
+	form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
+	let kind = form.target.value.kind;
+	let detail = part(form.doc, sec, "tn-mint-detail");
+	form.sec = detail;
+	if matches!(kind, Kind::Ssh | Kind::Sftp) {
 		form.navigation();
+	} else {
+		caption(form.doc, detail, "tn-mint-general", &tr!("mint_settings.basic"));
+	}
+	form.sec = part(form.doc, detail, "tn-mint-parameters");
+	if matches!(kind, Kind::Ssh | Kind::Sftp) {
 		match form.target.network.tab {
 			Tab::Basic => {},
 			Tab::Route => return form.routing(),
+			Tab::Advanced => return form.advanced(),
 			Tab::Forward => return form.rules(true),
 			Tab::Login => return form.rules(false),
 		}
 	}
-	form.pair(|form| {
-		form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
-		form.field("tn-mint-group", &tr!("mint_settings.group"), "", |d| &mut d.value.group);
-	});
-	let kind = form.target.value.kind;
 	match kind {
 		Kind::Ssh | Kind::Sftp | Kind::Tcp => {
 			let host = if kind == Kind::Tcp {
@@ -1753,7 +1781,6 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
 				if kind == Kind::Ssh {
-					form.advanced();
 					caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.session_sftp"));
 				}
 			}
@@ -1781,10 +1808,6 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 		form.terminal_input();
 		caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.terminal_hint"));
 	}
-	form.pair(|form| {
-		form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
-		form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
-	});
 }
 
 fn choose_file(
