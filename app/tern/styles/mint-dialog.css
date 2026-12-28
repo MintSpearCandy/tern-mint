@@ -30,6 +30,9 @@
 	.tn-mint-pair > .tn-mint-number {
 		flex: 0 1 132px;
 	}
+	.tn-mint-pair > .tn-mint-tunnel-port {
+		flex: 1 1 112px;
+	}
 	.tn-mint-pair > .tn-mint-toggle {
 		align-self: flex-end;
 		min-height: var(--ctl-h);
@@ -83,6 +86,37 @@
 	}
 	.tn-mint-protocols > .btn {
 		min-width: 80px;
+	}
+	.tn-mint-tabs {
+		display: flex;
+		border-bottom: 1px solid var(--l1);
+		padding-bottom: 12px;
+	}
+	.tn-mint-rule-head, .tn-mint-rule-actions {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.tn-mint-rule-head {
+		border-top: 1px solid var(--l1);
+		padding-top: 12px;
+		.tn-mint-label {
+			color: var(--t1);
+			font-weight: 600;
+		}
+	}
+	.tn-mint-jump {
+		flex: 1;
+		min-width: 0;
+		justify-content: space-between;
+	}
+	.tn-mint-jump-label {
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		-stencil-ellipsis-at: middle;
 	}
 	.tn-mint-choices > .btn[aria-pressed="true"] {
 		background: var(--row-cur);

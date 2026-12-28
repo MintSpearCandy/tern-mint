@@ -11,13 +11,15 @@ use stencil_kit::{
 	Dialog, DialogHandle, Menu, MenuItem,
 	prefs::{self as kit, Prefs, actions, row, section},
 };
-use stencil_ui::{Document, EventKind, Key, NodeId, ScrollBehavior, Tag, css::Property as P};
+use stencil_ui::{
+	Document, EventKind, Key, NodeId, ScrollBehavior, ScrollBlock, Tag, css::Property as P,
+};
 use stencil_window::system::{DialogResult, OpenDialog};
 use tern_icons::Icon;
 
 use super::{Page, with_model};
 use crate::{
-	mint_store::{self, Connection, Kind},
+	mint_store::{self, Connection, Forward, Kind, LoginStep},
 	view::{Tern, defer, mint_blocks},
 };
 
@@ -55,6 +57,191 @@ struct Draft {
 	others:   Vec<Target>,
 }
 
+const MAX_ROWS: usize = 8;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Tab {
+	#[default]
+	Basic,
+	Route,
+	Forward,
+	Login,
+}
+
+#[derive(Clone)]
+struct Proxy {
+	host: String,
+	port: String,
+}
+
+#[derive(Clone)]
+struct Tunnel {
+	direction: String,
+	listen:    String,
+	host:      String,
+	port:      String,
+}
+
+impl Tunnel {
+	fn blank() -> Self {
+		Self {
+			direction: "local".into(),
+			listen:    String::new(),
+			host:      String::new(),
+			port:      String::new(),
+		}
+	}
+}
+
+#[derive(Clone)]
+struct Network {
+	tab:        Tab,
+	jump_label: String,
+	socks:      Proxy,
+	http:       Proxy,
+	forwards:   Vec<Tunnel>,
+}
+
+impl Default for Network {
+	fn default() -> Self {
+		Self {
+			tab:        Tab::Basic,
+			jump_label: String::new(),
+			socks:      Proxy { host: String::new(), port: "1080".into() },
+			http:       Proxy { host: String::new(), port: "8080".into() },
+			forwards:   Vec::new(),
+		}
+	}
+}
+
+fn can_jump(entry: &Connection, editing: &str) -> bool {
+	entry.kind == Kind::Ssh
+		&& !entry.id.is_empty()
+		&& entry.id != editing
+		&& entry.route.is_empty()
+		&& !entry.password
+		&& !entry.prompt
+		&& !entry.identity.is_empty()
+		&& !entry.fingerprint.is_empty()
+}
+
+fn jump_name(entry: &Connection) -> String {
+	format!("{} / {}", entry.group, entry.name)
+}
+
+fn port(input: &str) -> Option<u16> {
+	input.trim().parse().ok().filter(|p| *p != 0)
+}
+
+#[derive(Debug)]
+struct Issue {
+	message: String,
+	focus:   String,
+	tab:     Tab,
+}
+
+impl From<String> for Issue {
+	fn from(message: String) -> Self {
+		Self { message, focus: "tn-mint-name".into(), tab: Tab::Basic }
+	}
+}
+
+impl Network {
+	fn proxy_mut(&mut self, route: &str) -> Option<&mut Proxy> {
+		match route {
+			"socks5" => Some(&mut self.socks),
+			"http" => Some(&mut self.http),
+			_ => None,
+		}
+	}
+
+	fn apply(&self, value: &mut Connection) -> Result<(), Issue> {
+		// Keep partially edited alternatives in memory, never in the profile.
+		value.proxy_host.clear();
+		value.proxy_port = 0;
+		value.forwards.clear();
+		if !matches!(value.kind, Kind::Ssh | Kind::Sftp) {
+			value.route.clear();
+		}
+		if value.route != "jump" {
+			value.jump.clear();
+		}
+		match value.route.as_str() {
+			"jump" if value.jump.is_empty() => {
+				return Err(Issue {
+					message: tr!("mint_settings.choose_jump").into_owned(),
+					tab:     Tab::Route,
+					focus:   "tn-mint-jump".into(),
+				});
+			},
+			"socks5" | "http" => {
+				let proxy = if value.route == "http" {
+					&self.http
+				} else {
+					&self.socks
+				};
+				if !mint_store::valid_host(&proxy.host) {
+					return Err(Issue {
+						message: tr!("mint_settings.proxy_required").into_owned(),
+						tab:     Tab::Route,
+						focus:   "tn-mint-proxy-host".into(),
+					});
+				}
+				value.proxy_host.clone_from(&proxy.host);
+				value.proxy_port = port(&proxy.port).ok_or_else(|| Issue {
+					message: tr!("mint_settings.port_hint").into_owned(),
+					tab:     Tab::Route,
+					focus:   "tn-mint-proxy-port".into(),
+				})?;
+			},
+			_ => {},
+		}
+		if value.kind != Kind::Ssh {
+			value.login.clear();
+			return Ok(());
+		}
+		let mut bindings = BTreeSet::new();
+		for (i, row) in self.forwards.iter().enumerate() {
+			let invalid = |field: &str| Issue {
+				message: tr!("mint_settings.forward_invalid").into_owned(),
+				tab:     Tab::Forward,
+				focus:   format!("tn-mint-forward-{field}-{i}"),
+			};
+			let listen = port(&row.listen).ok_or_else(|| invalid("listen"))?;
+			if !bindings.insert((&row.direction, listen)) {
+				return Err(invalid("listen"));
+			}
+			if !mint_store::valid_host(&row.host) {
+				return Err(invalid("host"));
+			}
+			value.forwards.push(Forward {
+				direction: row.direction.clone(),
+				listen,
+				host: row.host.clone(),
+				port: port(&row.port).ok_or_else(|| invalid("port"))?,
+			});
+		}
+		for (i, step) in value.login.iter().enumerate() {
+			let field = if step.expect.len() > 256 || step.expect.chars().any(char::is_control) {
+				"expect"
+			} else if step.send.trim().is_empty()
+				|| step.send.len() > 1024
+				|| step.send.chars().any(char::is_control)
+			{
+				"send"
+			} else {
+				continue;
+			};
+			return Err(Issue {
+				message: tr!("mint_settings.send_required").into_owned(),
+				tab:     Tab::Login,
+				focus:   format!("tn-mint-login-{field}-{i}"),
+			});
+		}
+		Ok(())
+	}
+}
+
 #[derive(Clone)]
 struct Target {
 	value:     Connection,
@@ -64,6 +251,7 @@ struct Target {
 	keepalive: String,
 	timeout:   String,
 	advanced:  bool,
+	network:   Network,
 }
 
 impl Target {
@@ -83,16 +271,32 @@ impl Target {
 			},
 			timeout:   "0".into(),
 			advanced:  false,
+			network:   Network::default(),
 		}
 	}
 
-	fn from_entry(value: Connection) -> Self {
+	fn from_entry(mut value: Connection) -> Self {
+		let mut network = Network::default();
+		if let Some(proxy) = network.proxy_mut(&value.route) {
+			proxy.host = std::mem::take(&mut value.proxy_host);
+			proxy.port = value.proxy_port.to_string();
+		}
+		network.forwards = std::mem::take(&mut value.forwards)
+			.into_iter()
+			.map(|f| Tunnel {
+				direction: f.direction,
+				listen:    f.listen.to_string(),
+				host:      f.host,
+				port:      f.port.to_string(),
+			})
+			.collect();
 		Self {
 			port: value.port.to_string(),
 			baud: value.baud.to_string(),
 			keepalive: value.keepalive.to_string(),
 			timeout: value.timeout.to_string(),
 			advanced: false,
+			network,
 			value,
 		}
 	}
@@ -114,16 +318,14 @@ impl Target {
 		}
 	}
 
-	fn edited(&self) -> Result<Connection, String> {
+	fn edited(&self) -> Result<Connection, Issue> {
 		let mut value = self.value.clone();
 		if matches!(value.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
-			value.port = self
-				.port
-				.trim()
-				.parse()
-				.ok()
-				.filter(|p| *p != 0)
-				.ok_or_else(|| tr!("mint_settings.port_hint").into_owned())?;
+			value.port = port(&self.port).ok_or_else(|| Issue {
+				message: tr!("mint_settings.port_hint").into_owned(),
+				focus:   "tn-mint-port".into(),
+				tab:     Tab::Basic,
+			})?;
 		}
 		if value.kind == Kind::Serial {
 			value.baud = self
@@ -138,7 +340,7 @@ impl Target {
 				value.frame.as_bytes(),
 				[] | [b'5'..=b'8', b'N' | b'O' | b'E' | b'M' | b'S', b'1' | b'2']
 			) {
-				return Err(tr!("mint_settings.frame_hint").into_owned());
+				return Err(tr!("mint_settings.frame_hint").into_owned().into());
 			}
 		}
 		if value.kind == Kind::Ssh {
@@ -154,6 +356,7 @@ impl Target {
 			value.identity.clear();
 			value.prompt = false;
 		}
+		self.network.apply(&mut value)?;
 		Ok(value)
 	}
 }
@@ -167,17 +370,25 @@ impl Draft {
 		Screen::Edit(Box::new(Self { previous, current, others: Vec::new() }))
 	}
 
-	fn existing(mut value: Connection, copy: bool) -> Screen {
+	fn existing(mut value: Connection, copy: bool, entries: &[Connection]) -> Screen {
 		let previous = if copy {
 			value.id.clear();
 			value.name.clear();
 			// A duplicate may point to an entirely different server.
 			value.fingerprint.clear();
+			value.forwards.clear();
+			value.login.clear();
 			None
 		} else {
 			Some(value.clone())
 		};
-		let current = Target::from_entry(value);
+		let mut current = Target::from_entry(value);
+		if let Some(entry) = entries
+			.iter()
+			.find(|e| e.id == current.value.jump && can_jump(e, &current.value.id))
+		{
+			current.network.jump_label = jump_name(entry);
+		}
 		Self::open(current, previous)
 	}
 
@@ -193,6 +404,7 @@ impl Draft {
 		next.value.group = std::mem::take(&mut self.current.value.group);
 		next.value.note = std::mem::take(&mut self.current.value.note);
 		next.value.favorite = self.current.value.favorite;
+		next.value.id.clone_from(&self.current.value.id);
 		self.others.push(std::mem::replace(&mut self.current, next));
 	}
 }
@@ -257,27 +469,38 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 		&& let Some(&node) = nodes.first()
 	{
 		doc.focus(node);
+		if focus.starts_with("tn-mint-tab-") {
+			doc.scroll_to(handle.body, 0.0, 0.0, ScrollBehavior::Instant);
+		} else if focus.starts_with("tn-mint-forward-") || focus.starts_with("tn-mint-login-") {
+			doc.scroll_into_view_within(node, handle.body, ScrollBlock::Nearest);
+		}
 	}
 }
 
 fn submit(doc: &mut Document, prefs: Prefs) {
-	let Some((handle, result, reveal)) = with_model(doc, prefs, |model| {
+	let Some((handle, result)) = with_model(doc, prefs, |model| {
 		let Screen::Edit(draft) = &mut model.mint.screen else {
 			return None;
 		};
 		let handle = model.mint.dialog?;
-		let result = draft
+		let mut result = draft
 			.current
 			.edited()
-			.and_then(|v| mint_store::save(draft.previous.as_ref(), v));
-		let reveal = draft.current.value.kind == Kind::Ssh
-			&& !draft.current.advanced
-			&& (seconds(&draft.current.keepalive, 3600).is_none()
-				|| seconds(&draft.current.timeout, 120).is_none());
-		if reveal {
-			draft.current.advanced = true;
+			.and_then(|v| mint_store::save(draft.previous.as_ref(), v).map_err(Issue::from));
+		if let Err(issue) = &mut result {
+			let target = &mut draft.current;
+			target.network.tab = issue.tab;
+			if target.value.kind == Kind::Ssh && issue.tab == Tab::Basic {
+				if seconds(&target.keepalive, 3600).is_none() {
+					target.advanced = true;
+					issue.focus = "tn-mint-keepalive".into();
+				} else if seconds(&target.timeout, 120).is_none() {
+					target.advanced = true;
+					issue.focus = "tn-mint-timeout".into();
+				}
+			}
 		}
-		Some((handle, result, reveal))
+		Some((handle, result))
 	}) else {
 		return;
 	};
@@ -290,11 +513,9 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			handle.close(doc);
 			show(doc, prefs, Screen::List);
 		},
-		Err(message) => {
-			if reveal {
-				rebuild(doc, prefs, "tn-mint-advanced");
-			}
-			handle.set_error(doc, Some(&message));
+		Err(issue) => {
+			rebuild(doc, prefs, &issue.focus);
+			handle.set_error(doc, Some(&issue.message));
 			handle.shake(doc);
 		},
 	}
@@ -723,11 +944,11 @@ impl Tree {
 		});
 		let entries = self.entries.clone();
 		icon(doc, ctl, "tn-mint-edit", Icon::Pen, &tr!("mint_settings.edit"), move |doc| {
-			show(doc, prefs, Draft::existing(entries[index].clone(), false));
+			show(doc, prefs, Draft::existing(entries[index].clone(), false, &entries));
 		});
 		let entries = self.entries.clone();
 		icon(doc, ctl, "tn-mint-copy", Icon::Copy, &tr!("mint_settings.copy"), move |doc| {
-			show(doc, prefs, Draft::existing(entries[index].clone(), true));
+			show(doc, prefs, Draft::existing(entries[index].clone(), true, &entries));
 		});
 		let entries = self.entries.clone();
 		icon(doc, ctl, "tn-mint-delete", Icon::Trash, &tr!("mint_settings.remove"), move |doc| {
@@ -945,7 +1166,7 @@ impl Form<'_> {
 		value: fn(&mut Target) -> &mut String,
 	) -> NodeId {
 		let ctl = self.slot(label, hint);
-		if matches!(class, "tn-mint-port" | "tn-mint-baud") {
+		if matches!(class, "tn-mint-port" | "tn-mint-baud" | "tn-mint-proxy-port") {
 			let item = self.doc.parent(ctl).unwrap();
 			self.doc.add_class(item, "tn-mint-number");
 		}
@@ -1005,12 +1226,13 @@ impl Form<'_> {
 	fn choice(
 		&mut self,
 		ctl: NodeId,
-		class: &'static str,
+		class: &str,
 		label: &str,
 		selected: bool,
 		change: impl Fn(&mut Draft) + 'static,
-	) {
+	) -> NodeId {
 		let prefs = self.prefs;
+		let focus = class.to_owned();
 		let node = button(self.doc, ctl, class, label, move |doc| {
 			if selected {
 				return;
@@ -1020,12 +1242,293 @@ impl Form<'_> {
 					change(draft);
 				}
 			});
-			rebuild(doc, prefs, class);
+			rebuild(doc, prefs, &focus);
 		});
 		self
 			.doc
 			.set_attr(node, "aria-pressed", selected.to_string());
 		self.doc.toggle_class(node, "quiet", !selected);
+		node
+	}
+
+	fn navigation(&mut self) {
+		let ctl = part(self.doc, self.sec, "tn-mint-tabs");
+		self.doc.add_class(ctl, "tn-mint-choices");
+		self.doc.set_attr(ctl, "role", "group");
+		self
+			.doc
+			.set_attr(ctl, "aria-label", tr!("mint_settings.tabs").into_owned());
+		let tab = self.target.network.tab;
+		for (section, class, label, count) in [
+			(Tab::Basic, "tn-mint-tab-basic", tr!("mint_settings.basic"), 0),
+			(Tab::Route, "tn-mint-tab-route", tr!("mint_settings.route"), 0),
+			(
+				Tab::Forward,
+				"tn-mint-tab-forward",
+				tr!("mint_settings.forwards"),
+				self.target.network.forwards.len(),
+			),
+			(
+				Tab::Login,
+				"tn-mint-tab-login",
+				tr!("mint_settings.login"),
+				self.target.value.login.len(),
+			),
+		] {
+			if self.target.value.kind == Kind::Sftp && matches!(section, Tab::Forward | Tab::Login) {
+				continue;
+			}
+			let text = if count > 0 {
+				format!("{label} · {count}")
+			} else {
+				label.into_owned()
+			};
+			self.choice(ctl, class, &text, tab == section, move |d| d.current.network.tab = section);
+		}
+	}
+
+	fn routing(&mut self) {
+		let ctl = self.choices(&tr!("mint_settings.via"));
+		let direct = tr!("mint_settings.direct");
+		let jump = tr!("mint_settings.jump");
+		for (class, label, route) in [
+			("tn-mint-route-direct", direct.as_ref(), ""),
+			("tn-mint-route-jump", jump.as_ref(), "jump"),
+			("tn-mint-route-socks5", "SOCKS5", "socks5"),
+			("tn-mint-route-http", "HTTP", "http"),
+		] {
+			self.choice(ctl, class, label, self.target.value.route == route, move |d| {
+				route.clone_into(&mut d.current.value.route);
+			});
+		}
+		match self.target.value.route.as_str() {
+			"jump" => self.jump_menu(),
+			"socks5" | "http" => {
+				self.pair(|form| {
+					form.field("tn-mint-proxy-host", &tr!("mint_settings.proxy_host"), "", |d| {
+						&mut d.network.proxy_mut(&d.value.route).unwrap().host
+					});
+					form.field("tn-mint-proxy-port", &tr!("mint_settings.port"), "", |d| {
+						&mut d.network.proxy_mut(&d.value.route).unwrap().port
+					});
+				});
+				caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.proxy_hint"));
+			},
+			_ => {},
+		}
+	}
+
+	fn jump_menu(&mut self) {
+		let prefs = self.prefs;
+		let ctl = self.slot(&tr!("mint_settings.jump"), &tr!("mint_settings.jump_hint"));
+		let label = if self.target.value.jump.is_empty() {
+			tr!("mint_settings.choose_jump").into_owned()
+		} else if self.target.network.jump_label.is_empty() {
+			tr!("mint_settings.jump_missing").into_owned()
+		} else {
+			self.target.network.jump_label.clone()
+		};
+		let selected = self.target.value.jump.clone();
+		let editing = self.target.value.id.clone();
+		let doc = &mut *self.doc;
+		let anchor = doc.create(Tag::Button);
+		doc.add_class(anchor, "btn");
+		doc.add_class(anchor, "tn-mint-jump");
+		doc.set_attr(anchor, "aria-haspopup", "menu");
+		caption(doc, anchor, "tn-mint-jump-label", &label);
+		stencil_kit::decorative_icon(doc, Icon::Chev, anchor);
+		doc.append(ctl, anchor);
+		doc.on_event(anchor, EventKind::Click, move |doc, _| {
+			let mut menu = Menu::default()
+				.label(tr!("mint_settings.jump").into_owned())
+				.class("tn-mint-options");
+			match mint_store::load() {
+				Ok(mut entries) => {
+					entries.retain(|entry| can_jump(entry, &editing));
+					entries.sort_by_cached_key(jump_name);
+					if entries.is_empty() {
+						menu = menu
+							.item(MenuItem::new(tr!("mint_settings.no_jump").into_owned()).disabled(true));
+					}
+					for entry in entries {
+						let name = jump_name(&entry);
+						let item = MenuItem::new(name.clone())
+							.detail(entry.summary())
+							.checked(entry.id == selected);
+						let id = entry.id;
+						menu = menu.item(item.on_click(move |doc| {
+							if !doc.contains(anchor) {
+								return;
+							}
+							with_model(doc, prefs, |m| {
+								if let Screen::Edit(draft) = &mut m.mint.screen {
+									draft.current.value.jump.clone_from(&id);
+									draft.current.network.jump_label.clone_from(&name);
+								}
+							});
+							rebuild(doc, prefs, "tn-mint-jump");
+						}));
+					}
+				},
+				Err(error) => menu = menu.item(MenuItem::new(error).disabled(true)),
+			}
+			menu.open_below(doc, anchor);
+		});
+	}
+
+	fn indexed_field(
+		&mut self,
+		index: usize,
+		class: &str,
+		label: &str,
+		value: fn(&mut Target, usize) -> &mut String,
+	) {
+		let ctl = self.slot(label, "");
+		let prefs = self.prefs;
+		let doc = &mut *self.doc;
+		let input = text_input(doc, ctl, class, label, value(self.target, index));
+		doc.add_class(input, &format!("{class}-{index}"));
+		if matches!(class, "tn-mint-forward-listen" | "tn-mint-forward-port") {
+			doc.add_class(doc.parent(ctl).unwrap(), "tn-mint-tunnel-port");
+		}
+		doc.on_event(input, EventKind::Input, move |doc, _| {
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					doc.input_value(input)
+						.clone_into(value(&mut draft.current, index));
+				}
+			});
+		});
+	}
+
+	fn rules(&mut self, forwarding: bool) {
+		let (prefix, first, title, add, hint, count) = if forwarding {
+			(
+				"tn-mint-forward",
+				"listen",
+				tr!("mint_settings.forward"),
+				tr!("mint_settings.add_forward"),
+				tr!("mint_settings.forward_hint"),
+				self.target.network.forwards.len(),
+			)
+		} else {
+			(
+				"tn-mint-login",
+				"expect",
+				tr!("mint_settings.step"),
+				tr!("mint_settings.add_step"),
+				tr!("mint_settings.login_hint"),
+				self.target.value.login.len(),
+			)
+		};
+		let prefs = self.prefs;
+		caption(self.doc, self.sec, "tn-mint-help", &hint);
+		for index in 0..count {
+			let head = part(self.doc, self.sec, "tn-mint-rule-head");
+			caption(self.doc, head, "tn-mint-label", &format!("{title} {}", index + 1));
+			let remove = icon(
+				self.doc,
+				head,
+				&format!("{prefix}-remove"),
+				Icon::Trash,
+				&tr!("mint_settings.remove"),
+				move |doc| {
+					with_model(doc, prefs, |m| {
+						if let Screen::Edit(draft) = &mut m.mint.screen {
+							if forwarding {
+								draft.current.network.forwards.remove(index);
+							} else {
+								draft.current.value.login.remove(index);
+							}
+						}
+					});
+					let focus = if count == 1 {
+						format!("{prefix}-add")
+					} else {
+						format!("{prefix}-{first}-{}", index.min(count - 2))
+					};
+					rebuild(doc, prefs, &focus);
+				},
+			);
+			self
+				.doc
+				.add_class(remove, &format!("{prefix}-remove-{index}"));
+			if forwarding {
+				self.forward(index);
+			} else {
+				self.pair(|form| {
+					form.indexed_field(
+						index,
+						"tn-mint-login-expect",
+						&tr!("mint_settings.expect"),
+						|d, i| &mut d.value.login[i].expect,
+					);
+					form.indexed_field(
+						index,
+						"tn-mint-login-send",
+						&tr!("mint_settings.send"),
+						|d, i| &mut d.value.login[i].send,
+					);
+				});
+			}
+		}
+		let tail = part(self.doc, self.sec, "tn-mint-rule-actions");
+		let node = button(self.doc, tail, &format!("{prefix}-add"), &add, move |doc| {
+			if count >= MAX_ROWS {
+				return;
+			}
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					if forwarding {
+						draft.current.network.forwards.push(Tunnel::blank());
+					} else {
+						draft.current.value.login.push(LoginStep::default());
+					}
+				}
+			});
+			rebuild(doc, prefs, &format!("{prefix}-{first}-{count}"));
+		});
+		if count >= MAX_ROWS {
+			self.doc.set_attr(node, "disabled", true);
+		}
+		caption(self.doc, tail, "tn-mint-help", &format!("{count} / {MAX_ROWS}"));
+	}
+
+	fn forward(&mut self, index: usize) {
+		let ctl = self.choices(&tr!("mint_settings.listen_on"));
+		for (class, name, direction) in [
+			("tn-mint-forward-local", tr!("mint_settings.local"), "local"),
+			("tn-mint-forward-remote", tr!("mint_settings.remote"), "remote"),
+		] {
+			let selected = self.target.network.forwards[index].direction == direction;
+			let node = self.choice(ctl, &format!("{class}-{index}"), &name, selected, move |d| {
+				direction.clone_into(&mut d.current.network.forwards[index].direction);
+			});
+			self.doc.add_class(node, class);
+		}
+		if self.target.network.forwards[index].direction == "remote" {
+			caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.remote_hint"));
+		}
+		self.pair(|form| {
+			form.indexed_field(
+				index,
+				"tn-mint-forward-listen",
+				&tr!("mint_settings.listen"),
+				|d, i| &mut d.network.forwards[i].listen,
+			);
+			form.indexed_field(
+				index,
+				"tn-mint-forward-host",
+				&tr!("mint_settings.destination_host"),
+				|d, i| &mut d.network.forwards[i].host,
+			);
+			form.indexed_field(
+				index,
+				"tn-mint-forward-port",
+				&tr!("mint_settings.destination_port"),
+				|d, i| &mut d.network.forwards[i].port,
+			);
+		});
 	}
 
 	fn protocol(&mut self) {
@@ -1221,6 +1724,15 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 	let sec = part(doc, body, "tn-mint-form");
 	let mut form = Form { doc, prefs, target, sec };
 	form.protocol();
+	if matches!(form.target.value.kind, Kind::Ssh | Kind::Sftp) {
+		form.navigation();
+		match form.target.network.tab {
+			Tab::Basic => {},
+			Tab::Route => return form.routing(),
+			Tab::Forward => return form.rules(true),
+			Tab::Login => return form.rules(false),
+		}
+	}
 	form.pair(|form| {
 		form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
 		form.field("tn-mint-group", &tr!("mint_settings.group"), "", |d| &mut d.value.group);
@@ -1242,6 +1754,7 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 				form.authentication();
 				if kind == Kind::Ssh {
 					form.advanced();
+					caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.session_sftp"));
 				}
 			}
 		},
@@ -1309,6 +1822,86 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn ssh_proxy_changes_keep_the_draft_and_drop_inactive_fields() {
+		let mut target = Target::blank(Kind::Sftp);
+		target.value.route = "http".into();
+		target.network.http.host = "proxy.example".into();
+		let saved = target.edited().unwrap();
+		assert_eq!(saved.proxy_port, 8080);
+		let mut target = Target::from_entry(saved);
+		target.value.route = "socks5".into();
+		target.network.socks.host = "socks.example".into();
+		let socks = target.edited().unwrap();
+		assert_eq!(socks.proxy_host, "socks.example");
+		assert_eq!(socks.proxy_port, 1080);
+		target.network.socks.port = "65536".into();
+		assert_eq!(target.edited().unwrap_err().tab, Tab::Route);
+		target.value.route = "jump".into();
+		target.value.jump = "gateway".into();
+		let jump = target.edited().unwrap();
+		assert!(jump.proxy_host.is_empty());
+		assert_eq!(jump.proxy_port, 0);
+		target.value.route.clear();
+		assert!(target.edited().unwrap().jump.is_empty());
+		target.value.route = "http".into();
+		assert_eq!(target.edited().unwrap().proxy_host, "proxy.example");
+	}
+
+	#[test]
+	fn ssh_jump_candidates_exclude_self_and_indirect_or_unverified_hosts() {
+		let mut host = Connection {
+			id: "gateway".into(),
+			identity: "test-key".into(),
+			fingerprint: "SHA256:fixture".into(),
+			..Connection::default()
+		};
+		assert!(can_jump(&host, "target"));
+		assert!(!can_jump(&host, "gateway"));
+		host.prompt = true;
+		assert!(!can_jump(&host, "target"));
+		host.prompt = false;
+		host.route = "jump".into();
+		assert!(!can_jump(&host, "target"));
+		host.route.clear();
+		host.fingerprint.clear();
+		assert!(!can_jump(&host, "target"));
+	}
+
+	#[test]
+	fn ssh_rules_round_trip_without_running_on_copies_or_sftp() {
+		let mut target = Target::blank(Kind::Ssh);
+		target.network.forwards.push(Tunnel {
+			listen: "8080".into(),
+			host: "service.example".into(),
+			port: "80".into(),
+			..Tunnel::blank()
+		});
+		target
+			.network
+			.forwards
+			.push(target.network.forwards[0].clone());
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-forward-listen-1");
+		target.network.forwards[1].direction = "remote".into();
+		target.value.login.push(LoginStep::default());
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-login-send-0");
+		target.value.login[0].send = "pwd".into();
+		let saved = target.edited().unwrap();
+		let Screen::Edit(mut draft) = Draft::existing(saved.clone(), false, &[]) else {
+			unreachable!()
+		};
+		draft.switch(Kind::Sftp);
+		let sftp = draft.current.edited().unwrap();
+		assert!(sftp.forwards.is_empty() && sftp.login.is_empty());
+		draft.switch(Kind::Ssh);
+		assert_eq!(draft.current.edited().unwrap(), saved);
+		let Screen::Edit(copy) = Draft::existing(saved, true, &[]) else {
+			unreachable!()
+		};
+		let duplicate = copy.current.edited().unwrap();
+		assert!(duplicate.forwards.is_empty() && duplicate.login.is_empty());
+	}
+
+	#[test]
 	fn serial_presets_and_custom_rates_round_trip_through_the_editor() {
 		let mut target = Target::blank(Kind::Serial);
 		target.value.host = "COM17".into();
@@ -1363,7 +1956,7 @@ mod tests {
 			port: 22,
 			..Connection::default()
 		};
-		let Screen::Edit(mut draft) = Draft::existing(original, true) else {
+		let Screen::Edit(mut draft) = Draft::existing(original, true, &[]) else {
 			unreachable!()
 		};
 		assert!(draft.previous.is_none());
