@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Count lines",
+  "fields": [
+    {"id": "file", "label": "File", "choices": ["demo.json", "count_lines.py"]}
+  ],
+  "actions": [
+    {"label": "Count lines", "python": "count_lines.py", "args": ["$form.file"]}
+  ]
+}

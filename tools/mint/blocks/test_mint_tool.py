@@ -1,0 +1,85 @@
+"""Native tool entry tests with isolated child interpreters and no Tern session."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from mint_tool import HERE, open_tool
+
+
+class NativeToolTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="mint & 工具 ")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.path = self.root / "report.JSON"
+        self.result = self.root / "result.txt"
+        (self.root / "report.py").write_text(
+            "from pathlib import Path\nPath('result.txt').write_text('ok')\n"
+        )
+        self.path.write_text(json.dumps({
+            "version": 1, "title": "Report", "fields": [],
+            "actions": [{"label": "Write", "python": "report.py", "args": []}],
+        }))
+
+    def child(self, *args):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", HERE / "mint_tool.py", *args],
+            cwd=self.root, env={**os.environ, "TERN_TSP": "0", "PATH": ""},
+            capture_output=True, timeout=10, encoding="utf8",
+        )
+
+    def test_example_needs_no_git_and_ignores_working_directory(self):
+        (self.root / "demo.json").write_text("invalid")
+        result = self.child("--example")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(HERE / "count_lines.py"), result.stdout)
+        panel = open_tool(None)
+        self.addCleanup(panel.finish, "Cancelled")
+        panel.dispatch("pick-0-1")
+        self.assertIsNone(panel.process)
+        panel.dispatch("run")
+        panel.finish()
+        lines = len((HERE / "count_lines.py").read_text(encoding="utf8").splitlines())
+        self.assertEqual(panel.output, f"Read {lines} lines from count_lines.py")
+
+    def test_local_requires_run_and_rechecks_definition(self):
+        result = self.child("--local", self.path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.root / "report.py"), result.stdout)
+        panel = open_tool(self.path)
+        self.addCleanup(panel.finish, "Cancelled")
+        panel.view()
+        panel.dispatch("action-0")
+        self.assertFalse(self.result.exists())
+        self.path.write_text(self.path.read_text() + "\n")
+        panel.dispatch("run")
+        self.assertIsNone(panel.process)
+        self.assertFalse(self.result.exists())
+        panel = open_tool(self.path)
+        self.addCleanup(panel.finish, "Cancelled")
+        panel.dispatch("run")
+        panel.finish()
+        self.assertEqual(self.result.read_text(), "ok")
+
+    def test_no_implicit_source_or_relative_file(self):
+        for args in [(), ("--local", self.path.name), ("--example", "--local", self.path)]:
+            with self.subTest(args=args):
+                self.assertNotEqual(self.child(*args).returncode, 0)
+        other = self.path.rename(self.path.with_suffix(".txt"))
+        with self.assertRaises(ValueError):
+            open_tool(other)
+
+    @unittest.skipUnless(os.name == "nt", "Windows path syntax")
+    def test_reject_network_and_stream_paths_before_reading(self):
+        for name in [r"\\server\share\tool.json", r"\\.\pipe\tool.json", r"C:\file:tool.json"]:
+            with self.assertRaises(ValueError):
+                open_tool(Path(name))
+
+
+if __name__ == "__main__":
+    unittest.main()
