@@ -61,10 +61,32 @@ fn source(path: &Path, limit: usize) -> Result<Vec<u8>> {
 	read(path, limit)?.ok_or_else(|| format!("{} · {}", tr!("snips.missing"), path.display()))
 }
 
-fn parse(entry: &Entry) -> Result<Definition> {
+const MAX_DEFINITION: usize = 128 * 1024;
+
+// Keep v1 libraries readable by earlier clients. This is neither JSON nor
+// editable text. Old clients treat the reference as an unsupported plan.
+impl Entry {
+	pub(crate) fn linked(&self) -> bool {
+		self.reference
+			&& self
+				.text
+				.strip_prefix("SHA256 ")
+				.is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+	}
+
+	pub(super) fn link_large_plan(&mut self) -> bool {
+		if self.reference && self.text.len() > 4096 && parse(self, &self.text).is_ok() {
+			self.text = format!("SHA256 {}", digest(self.text.as_bytes()));
+			return true;
+		}
+		false
+	}
+}
+
+fn parse(entry: &Entry, text: &str) -> Result<Definition> {
 	let reject = tr!("snips.unsupported");
-	require(entry.reference, &reject)?;
-	let def: Definition = serde_json::from_str(&entry.text).map_err(|_| reject.as_ref())?;
+	require(entry.reference && text.len() <= MAX_DEFINITION && safe(text), &reject)?;
+	let def: Definition = serde_json::from_str(text).map_err(|_| reject.as_ref())?;
 	require(
 		def.name == entry.name
 			&& def.steps.is_some() != def.luau.is_some()
@@ -76,40 +98,65 @@ fn parse(entry: &Entry) -> Result<Definition> {
 	Ok(def)
 }
 
+/// Only called by the explicit preview worker, never while listing entries.
+fn linked_definition(entry: &Entry, pins: &mut Vec<(PathBuf, String)>) -> Result<Definition> {
+	let changed = tr!("snips.changed");
+	let (_, list) = entry.origin.split_once(" · ").ok_or(changed.as_ref())?;
+	let list = Path::new(list);
+	require(
+		list
+			.extension()
+			.is_some_and(|s| s.eq_ignore_ascii_case("json")),
+		&changed,
+	)?;
+	let bytes = source(list, LIMIT)?;
+	let rows: Vec<serde_json::Value> =
+		serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(&bytes))
+			.map_err(|_| changed.as_ref())?;
+	require(rows.len() <= 32, &changed)?;
+	let mut matches = rows.iter().map(|row| row.to_string()).filter(|text| {
+		if let Some(hash) = entry.text.strip_prefix("SHA256 ") {
+			digest(text.as_bytes()) == hash
+		} else {
+			*text == entry.text
+		}
+	});
+	let text = matches.next().ok_or(changed.as_ref())?;
+	require(matches.next().is_none(), &changed)?;
+	pins.push((list.to_owned(), digest(&bytes)));
+	parse(entry, &text)
+}
+
 impl Plan {
 	pub fn supported(entry: &Entry) -> bool {
-		parse(entry).is_ok()
+		entry.linked() || parse(entry, &entry.text).is_ok()
 	}
 
-	pub fn text(entry: &Entry, enter: bool) -> Self {
-		Self {
+	pub fn text(entry: &Entry, enter: bool) -> Result<Self> {
+		require(!entry.reference, &tr!("snips.readonly"))?;
+		Ok(Self {
 			steps:   vec![Action::Input(entry.text.clone(), enter)],
 			session: None,
 			pins:    vec![],
-		}
+		})
 	}
 
 	pub fn prepare(entry: &Entry) -> Result<Self> {
-		let def = parse(entry)?;
 		let mut pins = vec![];
+		let def = if entry.linked() {
+			linked_definition(entry, &mut pins)?
+		} else {
+			let def = parse(entry, &entry.text)?;
+			if def.luau.is_some() {
+				linked_definition(entry, &mut pins)?
+			} else {
+				def
+			}
+		};
 		let ops = match (def.steps, def.luau) {
 			(Some(steps), None) => steps,
 			(None, Some(raw)) => {
-				let changed = tr!("snips.changed");
-				let (_, list) = entry.origin.split_once(" · ").ok_or(changed.as_ref())?;
-				let list = Path::new(list);
-				require(
-					list
-						.extension()
-						.is_some_and(|s| s.eq_ignore_ascii_case("json")),
-					&changed,
-				)?;
-				let bytes = source(list, LIMIT)?;
-				let rows: Vec<serde_json::Value> =
-					serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(&bytes))
-						.map_err(|_| changed.as_ref())?;
-				require(rows.iter().filter(|v| v.to_string() == entry.text).count() == 1, &changed)?;
-				pins.push((list.to_owned(), digest(&bytes)));
+				let (list, _) = pins.first().ok_or(LOCAL)?;
 				let path = relative(list, &raw)?;
 				require(
 					path
@@ -231,6 +278,33 @@ mod tests {
 			Action::Capture
 		]);
 		assert!(p.expand(&[("name".into(), "a\rb".into())]).is_err());
+	}
+
+	#[test]
+	fn large_plans_stay_inert_and_pin_the_unique_source() {
+		let tmp = tempfile::tempdir().unwrap();
+		let list = tmp.path().join("list.json");
+		let send = serde_json::json!({"op":"send","text":"a".repeat(900)});
+		let row = serde_json::json!({"name":"large","steps":vec![send; 6]});
+		let original = format!("[{row}]");
+		fs::write(&list, &original).unwrap();
+		let candidate = legacy(&list, "").unwrap().pop().unwrap();
+		let entry = candidate.entry;
+		assert!(candidate.allowed && entry.linked() && entry.text.len() < 4096);
+		assert!(entry.expand(&[]).is_err());
+		assert!(Plan::text(&entry, true).is_err());
+		assert!(serde_json::from_str::<Definition>(&entry.text).is_err());
+		let plan = Plan::prepare(&entry).unwrap();
+		assert_eq!(plan.steps.len(), 6);
+		plan.current().unwrap();
+		fs::write(&list, format!("[{row},{row}]")).unwrap();
+		assert!(plan.current().is_err());
+		assert!(Plan::prepare(&entry).is_err());
+		fs::write(&list, original.replace("aaaa", "bbbb")).unwrap();
+		assert!(Plan::prepare(&entry).is_err());
+		fs::remove_file(&list).unwrap();
+		assert!(Plan::supported(&entry));
+		assert!(Plan::prepare(&entry).is_err());
 	}
 
 	#[test]
