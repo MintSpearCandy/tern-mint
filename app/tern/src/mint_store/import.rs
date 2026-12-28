@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 use stencil_i18n::tr;
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::*;
 
@@ -112,6 +113,7 @@ pub(crate) struct Plan {
 	dir:              PathBuf,
 	root:             PathBuf,
 	previous:         Vec<Connection>,
+	destination:      Option<String>,
 	// Pin the bytes actually reviewed, including ignored fields and whitespace.
 	files:            Vec<(PathBuf, String)>,
 	// Older manifests can list the same endpoint file both directly and
@@ -285,6 +287,8 @@ fn same_target(a: &Connection, b: &Connection) -> bool {
 					&& a.password == b.password
 					&& a.interactive == b.interactive
 					&& a.prompt == b.prompt
+					&& a.timeout == b.timeout
+					&& a.keepalive == b.keepalive
 					&& a.route == b.route
 					&& path_key(Path::new(&a.identity)) == path_key(Path::new(&b.identity))
 			},
@@ -300,10 +304,55 @@ fn same_target(a: &Connection, b: &Connection) -> bool {
 		}
 }
 
+// Keep the v1 origin ID for the first import. Additional revisions must not
+// share an ID just because they display the same user@host:port. Include only
+// supported normalized source fields, before assigning the local copy name.
+fn revision(entry: &Connection) -> String {
+	let data = serde_json::to_vec(&(
+		"mint-import-copy-v2",
+		&entry.id,
+		&entry.group,
+		&entry.host,
+		entry.port,
+		&entry.user,
+		&entry.identity,
+		&entry.fingerprint,
+		entry.prompt,
+		entry.password,
+		entry.interactive,
+		entry.timeout,
+		entry.keepalive,
+		entry.baud,
+	))
+	.expect("only strings, integers and booleans");
+	digest(&data)[..32].to_owned()
+}
+
 fn conflict(a: &Connection, b: &Connection) -> bool {
 	a.kind == b.kind
 		&& a.group.eq_ignore_ascii_case(&b.group)
 		&& a.name.eq_ignore_ascii_case(&b.name)
+}
+
+// The profile lock coordinates Mint writers. Deny external writers and
+// renames while verifying each file and keep the reviewed inputs open.
+fn hold(path: &Path, hash: &str, limit: usize) -> Result<File, String> {
+	local(path)?;
+	let mut file = File::options()
+		.read(true)
+		.share_mode(FILE_SHARE_READ)
+		.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+		.open(path)
+		.map_err(|_| tr!("mint_import.stale"))?;
+	let meta = file.metadata().map_err(|_| IO)?;
+	require(meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0, LOCAL)?;
+	let mut bytes = Vec::new();
+	(&mut file)
+		.take(limit as u64 + 1)
+		.read_to_end(&mut bytes)
+		.map_err(|_| IO)?;
+	require(bytes.len() <= limit && digest(&bytes) == hash, &tr!("mint_import.stale"))?;
+	Ok(file)
 }
 
 impl Plan {
@@ -358,7 +407,7 @@ impl Plan {
 			let mapped = self.reserved().any(|e| e.id == entry.id);
 			let named = self.reserved().any(|e| conflict(e, &entry));
 			if mapped {
-				entry.id = digest(format!("{origin}\0{}", entry.summary()).as_bytes())[..32].to_owned();
+				entry.id = revision(&entry);
 			}
 			if self.reserved().any(|e| e.id == entry.id) {
 				item.message = tr!("mint_import.changed").into_owned();
@@ -389,6 +438,25 @@ impl Plan {
 				Kind::Sqlite => tr!("mint_import.sqlite"),
 				Kind::Web => "".into(),
 			};
+			if entry.kind == Kind::Ssh {
+				if entry.password {
+					let auth = if entry.interactive {
+						tr!("mint_settings.interactive")
+					} else {
+						tr!("mint_settings.password")
+					};
+					item.detail.push_str(&format!(" · {auth}"));
+				}
+				if mapped || named {
+					item.detail.push_str(&format!(
+						" · {} {} · {} {}",
+						tr!("mint_settings.keepalive"),
+						entry.keepalive,
+						tr!("mint_settings.timeout"),
+						entry.timeout
+					));
+				}
+			}
 			if !entry.fingerprint.is_empty() {
 				item.detail.push_str(&format!(" · {}", entry.fingerprint));
 			}
@@ -509,7 +577,9 @@ impl Plan {
 	}
 
 	fn preview(dir: PathBuf, root: PathBuf) -> Result<Self, String> {
-		let mut plan = Self { previous: records(&dir)?, dir, root: root.clone(), ..Self::default() };
+		let destination = read(&dir.join(ENTRIES), LIMIT)?.as_deref().map(digest);
+		let mut plan =
+			Self { previous: records(&dir)?, destination, dir, root: root.clone(), ..Self::default() };
 		let raw = plan.json(&root)?;
 		if raw.trim_start().starts_with('[') {
 			plan.rows(&root, &raw, Section::Any)?;
@@ -523,12 +593,11 @@ impl Plan {
 	fn apply(self, chosen: BTreeSet<usize>) -> Result<(), String> {
 		require(!chosen.is_empty(), &tr!("mint_import.empty"))?;
 		// Do not follow new references if the manifest changed after review.
-		for (path, hash) in &self.files {
-			require(
-				read(path, 128 * 1024)?.is_some_and(|bytes| digest(&bytes) == *hash),
-				&tr!("mint_import.stale"),
-			)?;
-		}
+		let _sources = self
+			.files
+			.iter()
+			.map(|(path, hash)| hold(path, hash, 128 * 1024))
+			.collect::<Result<Vec<_>, _>>()?;
 		let mut store = Store::open(self.dir)?;
 		require(store.rows == self.previous, STALE)?;
 		for i in chosen {
@@ -551,7 +620,22 @@ impl Plan {
 		// Append only. No old row, derived SSH catalog, credential or
 		// history needs invalidation. Publish one atomic file replacement.
 		check_routes(&store.rows)?;
-		write(&store.dir.join(ENTRIES), &serde_json::to_vec(&store.rows).map_err(|_| IO)?)
+		let path = store.dir.join(ENTRIES);
+		local(&path)?;
+		let data = serde_json::to_vec(&store.rows).map_err(|_| IO)?;
+		require(data.len() <= LIMIT, &tr!("mint_import.limit"))?;
+		let mut temp = NamedTempFile::new_in(&store.dir).map_err(|_| IO)?;
+		temp.write_all(&data).map_err(|_| IO)?;
+		temp.as_file().sync_all().map_err(|_| IO)?;
+		if let Some(hash) = self.destination {
+			// The Windows replace operation needs the destination closed.
+			// Verify it last and retain the Mint store lock through the rename.
+			drop(hold(&path, &hash, LIMIT)?);
+			temp.persist(&path).map_err(|_| IO)?;
+		} else {
+			temp.persist_noclobber(&path).map_err(|_| IO)?;
+		}
+		Ok(())
 	}
 
 	pub(crate) fn confirm(self, chosen: BTreeSet<usize>) -> Result<(), String> {

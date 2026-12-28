@@ -15,8 +15,12 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Projects and tasks** in Mint on Windows can bind several local sessions to a project. Review the directory and arguments before running a task. Open project tools, terminal snippets and services from the bound session.
+- **Custom tool library** in Mint for Windows lets you preview a local definition, organize it by group or project and grant execution to a single block. Imported tools start read-only.
+- **Terminal snippets** in Mint for Windows group text and drafts by project and preview imported Luau or declarative steps for selected terminals.
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
 - **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.
+- **Local services** in Mint on Windows let you import definitions, review commands, start or stop a service and follow live output in a split.
 - **Mint SSH routes** support separate password prompts for jump hosts, SOCKS5 username and password authentication, and HTTP CONNECT Basic authentication.
 - **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
 - **Serial and TCP terminals** on Windows keep a live console in a normal terminal block, with selectable Enter, Backspace, local echo and manual reconnect.
@@ -29,7 +33,7 @@ versions (`src/changelog.rs`).
 - **Device inspector** on Windows shows raw serial and TCP bytes with timestamps. Preview and send text or HEX and manage named shortcuts from the terminal.
 - **First SSH connection** reuses the authenticated jump host or proxy after you approve the destination key. Cancelling the prompt leaves the destination untrusted.
 - **Mint panels** on Windows open projects, services, connections, endpoints, tools, snippets and terminals in separate tabs from your existing catalog. Restoring a retired dashboard tab starts a terminal and keeps its scrollback.
-- **Windows projects** let you reopen a local folder in its Mint session and run a named task in a new tab with `Open-MintProject.ps1`.
+- **Projects and tasks** in Mint on Windows lets you import local projects, switch sessions and preview Windows or WSL tasks before running them in a new tab.
 - **Local services** on Windows can be started, stopped and restarted with `Manage-MintService.ps1`, which also shows logs and listening ports.
 - **Live terminals** in Mint on Windows can stay running after you close their session. Shift+right-click a terminal or right-click its tab to keep it, move it, bring it back or end it while the local daemon runs.
 - **Git repositories**: open a local folder in Files, then use More › Git repositories to see branches and changes and open a nested checkout in a Git block

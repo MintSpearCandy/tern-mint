@@ -26,6 +26,11 @@ use windows_sys::Win32::{
 };
 
 pub(crate) mod import;
+pub(crate) mod projects;
+pub(crate) mod snippets;
+pub(crate) mod tools;
+
+pub(crate) mod services;
 
 const PROFILE: &str = "请从 Mint 窗口打开连接 / Open connections from a Mint window";
 const LOCAL: &str = "请选择无链接的本机绝对路径 / Use a local absolute path without links";

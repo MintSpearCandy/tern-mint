@@ -785,6 +785,20 @@ fn open_pane_menu(
 	}
 	if shell {
 		items.push(item(Command::Paste));
+		#[cfg(windows)]
+		if running && !chat && super::mint::enabled() {
+			items.push(
+				MenuItem::new(stencil_i18n::tr!("snips.title"))
+					.lead(Icon::Terminal)
+					.on_click(move |doc: &mut Document| {
+						super::defer(doc, move |app| {
+							if app.session.focus_id() == Some(id) {
+								super::mint_snippets::open(app);
+							}
+						});
+					}),
+			);
+		}
 		if !chat {
 			items.push(item(Command::SelectAll));
 		}
@@ -1493,6 +1507,14 @@ pub fn session_menu(app: &mut Tern, space: u64, head: NodeId, x: f32, y: f32) {
 		let mut items = items;
 		if Command::KeptTerminals.available(app) {
 			items.insert(2, item(Command::KeptTerminals));
+		}
+		if Command::MintProjects.available(app) && host_of(space) == crate::session::hosts::LOCAL {
+			items.insert(
+				2,
+				row(Command::MintProjects).on_click(move |doc: &mut Document| {
+					super::defer(doc, move |app| super::mint_projects::for_session(app, space));
+				}),
+			);
 		}
 		items
 	};

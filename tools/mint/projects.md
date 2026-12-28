@@ -1,5 +1,18 @@
 # Local projects on Windows
 
+Search for **Projects and tasks** in the command palette. Create a project
+from a local directory, or import a project file or an older manifest. Review
+names, roots and any skipped rows before saving. A project can have several
+sessions. Each session can be bound to one project at a time. Bind an existing
+local session or open a fresh one. The current project's detail view links to
+its tools, snippets and the profile's local services.
+
+Choose a task to check the executable, arguments, folder and destination.
+Only an explicit start launches the task. Inspect output in its terminal.
+Restoring a previous terminal does not authorize running a task again.
+
+## Command-line use and file format
+
 Use Windows PowerShell 5.1 or PowerShell 7. Keep a UTF-8 JSON file in a trusted
 location of your choice. The launcher reads only the file passed to `-Project`.
 A relative root is resolved from that file. For example, save `demo.json`

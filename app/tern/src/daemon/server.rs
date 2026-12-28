@@ -4229,6 +4229,27 @@ impl Daemon {
 		} else {
 			expand_home(&spawn.cwd)
 		};
+		// A confirmed project task must never fall back to the user's home.
+		#[cfg(windows)]
+		let project_task = program == crate::mint_store::projects::TASK_PROGRAM;
+		#[cfg(not(windows))]
+		let project_task = false;
+		#[cfg(windows)]
+		if project_task {
+			if !crate::view::mint::enabled()
+				|| identity != &self.local
+				|| !window.is_empty()
+				|| !spawn.keep_open
+				|| spawn.reopens.is_some()
+				|| resume_file.is_some()
+				|| crate::daemon::socket_path().as_deref() != Some(self.socket.as_path())
+			{
+				return Err(crate::mint_store::projects::stale());
+			}
+			let plan = crate::mint_store::projects::Launch::unpack(&asked, &args)?;
+			program = plan.exe.to_string_lossy().into_owned();
+			args = plan.args;
+		}
 		let mut cwd = Some(asked)
 			.filter(|dir| dir.is_dir())
 			.unwrap_or_else(crate::session::home_dir);
@@ -4266,10 +4287,18 @@ impl Daemon {
 		}
 		env.extend_from_slice(extra_env);
 		self.filter_spawn(&mut program, &mut args, &mut cwd, &mut env);
+		#[cfg(windows)]
+		if project_task {
+			let plan = crate::mint_store::projects::Launch::unpack(&cwd, &spawn.args)?;
+			if Path::new(&program) != plan.exe || args != plan.args {
+				return Err(crate::mint_store::projects::stale());
+			}
+		}
 		// The pane keeps `args` as written: a restore reads them back.
 		let run = state::own_acp(&program, &args);
 		#[cfg(desktop)]
 		let run = run.or_else(|| state::omp_note(&program, &args));
+		let run = run.filter(|_| !project_task);
 		let argv: Vec<&str> = run
 			.as_ref()
 			.unwrap_or(&args)
@@ -4301,12 +4330,16 @@ impl Daemon {
 				self.defaults.looks.scrollback,
 				self.lenses_for(spawn.pane),
 			),
-			shell_integration: spawn
-				.prompt
-				.map_or(ShellIntegration::Enabled, ShellIntegration::NativePrompt),
+			shell_integration: if project_task {
+				ShellIntegration::Disabled
+			} else {
+				spawn
+					.prompt
+					.map_or(ShellIntegration::Enabled, ShellIntegration::NativePrompt)
+			},
 			base_env:          base_env.as_deref(),
 			env:               &env,
-			resume:            !stencil_os::user::is_elevated(),
+			resume:            !project_task && !stencil_os::user::is_elevated(),
 		};
 		let (notes, pane) = (self.notes.clone(), spawn.pane);
 		let spawned = Terminal::spawn_with(
@@ -4324,6 +4357,11 @@ impl Daemon {
 		};
 		self.dress(term.screen_mut());
 		term.screen_mut().set_tmux_control(true);
+		if project_task {
+			// Preserve the screen, never the executable or its arguments.
+			program.clone_from(&spawn.program);
+			args.clear();
+		}
 		#[cfg(windows)]
 		let args = crate::mint_channel::forget(&program, args);
 		Ok(Spawned { term, program, args, cwd })

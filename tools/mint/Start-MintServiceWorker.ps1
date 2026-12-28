@@ -33,6 +33,15 @@ public static class MintServiceJob {
     static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")]
     static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetExitCodeProcess(IntPtr process, out int code);
+
+    public static int ExitCode(IntPtr process) {
+        int code;
+        if (!GetExitCodeProcess(process, out code))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return code;
+    }
 
     public static void Join() {
         var job = CreateJobObject(IntPtr.Zero, null);
@@ -62,6 +71,9 @@ public static class MintServiceJob {
     }
     if ($quoted) { $launch.ArgumentList = $quoted -join ' ' }
     $child = Start-Process @launch
+    # Windows PowerShell can return a null ExitCode after WaitForExit.
+    # Keep the original handle so the OS can supply the real exit status.
+    $processHandle = $child.Handle
     $state = @{
         Worker = $PID
         WorkerTime = [Diagnostics.Process]::GetCurrentProcess().StartTime.ToUniversalTime().Ticks
@@ -82,7 +94,9 @@ public static class MintServiceJob {
             if (!$accepted -and [DateTime]::UtcNow -gt $deadline) { throw 'Controller disconnected.' }
         }
     }
-    [IO.File]::WriteAllText((Join-Path $RunDirectory 'exit'), [string]$child.ExitCode)
+    $pending = Join-Path $RunDirectory 'exit.tmp'
+    [IO.File]::WriteAllText($pending, [string][MintServiceJob]::ExitCode($processHandle))
+    [IO.File]::Move($pending, (Join-Path $RunDirectory 'exit'))
 } catch {
     [IO.File]::WriteAllText((Join-Path $RunDirectory 'failure'), $_.Exception.Message)
     exit 1

@@ -241,7 +241,7 @@ class Panel:
         if self.output:
             main.append(ui.code(self.output, wrap=True, key="output"))
         if not self.allow_run:
-            main.append(ui.text("Preview only. Review the local files before starting with --allow-run.", key="notice"))
+            main.append(ui.text("Read-only preview. To run actions, review the files and enable Run when opening a new tool block.", key="notice"))
         primary = button("Cancel", "cancel") if busy else button(
             "Run", "run", variant="primary", disabled=not self.allow_run
         )

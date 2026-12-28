@@ -1701,19 +1701,259 @@ zh-Hans = "自定义工具"
 zh-Hant = "自訂工具"
 
 [core.command_keywords.new_mint_tool_block]
-en = "tool|custom|script"
-zh-Hans = "工具|脚本|自定义"
-zh-Hant = "工具|指令碼|自訂"
+en = "tool|tool library|custom|script|import tools|python"
+zh-Hans = "工具|工具库|脚本|自定义|导入工具|python"
+zh-Hant = "工具|工具庫|指令碼|自訂|匯入工具|python"
 
-[mint_tool.source]
-en = "Try the line counter or open a trusted local JSON file."
-zh-Hans = "试用行数统计示例，或打开可信的本地 JSON 文件。"
-zh-Hant = "試用行數統計範例，或開啟可信任的本機 JSON 檔案。"
+[core.commands.mint_services]
+en = "Local services"
+zh-Hans = "本机服务"
+zh-Hant = "本機服務"
+
+[core.command_keywords.mint_services]
+en = "service server process logs start stop restart stream"
+zh-Hans = "服务 进程 日志 启动 停止 重启 输出"
+zh-Hant = "服務 程序 記錄 啟動 停止 重新啟動 輸出"
+
+[mint_services.search]
+en = "Find a service, program or port"
+zh-Hans = "搜索服务、程序或端口"
+zh-Hant = "搜尋服務、程式或連接埠"
+
+[mint_services.new]
+en = "New service"
+zh-Hans = "新建服务"
+zh-Hant = "新增服務"
+
+[mint_services.refresh]
+en = "Refresh services"
+zh-Hans = "刷新服务"
+zh-Hant = "重新整理服務"
+
+[mint_services.import]
+en = "Import services"
+zh-Hans = "导入服务"
+zh-Hant = "匯入服務"
+
+[mint_services.edit]
+en = "Edit service"
+zh-Hans = "编辑服务"
+zh-Hant = "編輯服務"
+
+[mint_services.delete]
+en = "Remove definition"
+zh-Hans = "删除定义"
+zh-Hant = "移除定義"
+
+[mint_services.name]
+en = "Name (start with a letter, use A–Z, 0–9, _ or -)"
+zh-Hans = "名称（以英文字母开头，可用字母、数字、_ 和 -）"
+zh-Hant = "名稱（以英文字母開頭，可用字母、數字、_ 和 -）"
+
+[mint_services.program]
+en = "Local program (.exe)"
+zh-Hans = "本机程序（.exe）"
+zh-Hant = "本機程式（.exe）"
+
+[mint_services.cwd]
+en = "Working directory"
+zh-Hans = "工作目录"
+zh-Hant = "工作目錄"
+
+[mint_services.args]
+en = "Arguments, one per line"
+zh-Hans = "程序参数，每行一个"
+zh-Hant = "程式引數，每行一個"
+
+[mint_services.no_secret]
+en = "Arguments are stored as plain text. Keep credentials out of this field."
+zh-Hans = "参数会明文保存，请勿填写口令或令牌。"
+zh-Hant = "引數會以明文儲存，請勿填寫密碼或權杖。"
+
+[mint_services.port]
+en = "TCP port to observe (optional)"
+zh-Hans = "观察 TCP 端口（选填）"
+zh-Hant = "觀察 TCP 連接埠（選填）"
+
+[mint_services.back]
+en = "Back to service"
+zh-Hans = "返回服务"
+zh-Hant = "返回服務"
+
+[mint_services.save]
+en = "Save definition"
+zh-Hans = "保存定义"
+zh-Hant = "儲存定義"
+
+[mint_services.browse]
+en = "Choose a local path"
+zh-Hans = "选择本机路径"
+zh-Hant = "選取本機路徑"
+
+[mint_services.source]
+en = "Source JSON file"
+zh-Hans = "来源 JSON 文件"
+zh-Hant = "來源 JSON 檔案"
+
+[mint_services.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[mint_services.copy]
+en = "Import this service"
+zh-Hans = "导入此服务"
+zh-Hant = "匯入此服務"
+
+[mint_services.import_hint]
+en = "Choose a local service or manifest JSON. Import saves a copy in this profile and leaves the original and running services untouched."
+zh-Hans = "选择本机服务或清单 JSON。导入只保存副本，不会改动原文件或启动服务。"
+zh-Hant = "選取本機服務或清單 JSON。匯入僅儲存副本，不會變更原檔或啟動服務。"
+
+[mint_services.empty]
+en = "Create a local service or import a JSON definition to get started."
+zh-Hans = "新建本机服务或导入 JSON 定义后，可在这里查看运行状态与输出。"
+zh-Hant = "新增本機服務或匯入 JSON 定義後，可在此查看執行狀態與輸出。"
+
+[mint_services.none]
+en = "No matches"
+zh-Hans = "没有匹配的服务"
+zh-Hant = "沒有符合的服務"
+
+[mint_services.busy]
+en = "Working…"
+zh-Hans = "处理中…"
+zh-Hant = "處理中…"
+
+[mint_services.running]
+en = "Running"
+zh-Hans = "运行中"
+zh-Hant = "執行中"
+
+[mint_services.stopped]
+en = "Stopped"
+zh-Hans = "已停止"
+zh-Hant = "已停止"
+
+[mint_services.exited]
+en = "Exit code"
+zh-Hans = "退出码"
+zh-Hant = "結束代碼"
+
+[mint_services.start]
+en = "Start"
+zh-Hans = "启动"
+zh-Hant = "啟動"
+
+[mint_services.stop]
+en = "Stop"
+zh-Hans = "停止"
+zh-Hant = "停止"
+
+[mint_services.restart]
+en = "Restart"
+zh-Hans = "重启"
+zh-Hant = "重新啟動"
+
+[mint_services.tail]
+en = "Output / errors · last 16 / 8 KiB"
+zh-Hans = "输出 / 错误 · 末尾 16 / 8 KiB"
+zh-Hant = "輸出 / 錯誤 · 末端 16 / 8 KiB"
+
+[mint_services.lifetime]
+en = "Runs in the background after you close the pane or window. Stop it here when finished."
+zh-Hans = "关闭分栏或窗口后仍在后台运行。使用完毕请在这里停止服务。"
+zh-Hant = "關閉分欄或視窗後仍會在背景執行。使用完畢請在此停止服務。"
+
+[mint_services.review]
+en = "Check the local service, program, arguments and working directory before continuing."
+zh-Hans = "请核对本机服务、程序、参数与工作目录。"
+zh-Hant = "請核對本機服務、程式、引數與工作目錄。"
+
+[mint_services.next]
+en = "After restart"
+zh-Hans = "重启后使用"
+zh-Hant = "重新啟動後使用"
+
+[mint_services.force]
+en = "Stops this process and its children immediately."
+zh-Hans = "将立即终止该进程及其子进程。"
+zh-Hant = "將立即終止此程序及其子程序。"
+
+[mint_services.occupied]
+en = "Port in use"
+zh-Hans = "端口已占用"
+zh-Hant = "連接埠已佔用"
+
+[mint_services.listening]
+en = "Listening"
+zh-Hans = "正在监听"
+zh-Hant = "正在監聽"
+
+[mint_services.not_seen]
+en = "No listener detected"
+zh-Hans = "未检测到监听"
+zh-Hant = "未偵測到監聽"
+
+[mint_services.invalid]
+en = "Check the service name, executable, working directory and JSON fields."
+zh-Hans = "请检查服务名、本机程序、工作目录与 JSON 字段。"
+zh-Hant = "請檢查服務名稱、本機程式、工作目錄與 JSON 欄位。"
+
+[mint_services.invalid_port]
+en = "Use a TCP port from 1 to 65535."
+zh-Hans = "TCP 端口范围为 1 至 65535。"
+zh-Hant = "TCP 連接埠範圍為 1 到 65535。"
+
+[mint_services.stale]
+en = "The definition or process changed. Refresh before continuing."
+zh-Hans = "定义或进程已变化，请刷新后重新核对。"
+zh-Hant = "定義或程序已變更，請重新整理後再次核對。"
+
+[mint_services.unsafe_args]
+en = "Remove credentials and control characters from the arguments."
+zh-Hans = "请移除参数中的凭据与控制字符。"
+zh-Hant = "請移除引數中的憑證與控制字元。"
+
+[mint_services.conflict]
+en = "Duplicate, already imported or reserved service name. No changes made."
+zh-Hans = "服务重名、已导入或名称已被占用，未覆盖。"
+zh-Hant = "服務同名、已匯入或名稱已被佔用，未覆寫。"
+
+[mint_services.io]
+en = "Cannot read or save the local service data."
+zh-Hans = "无法读取或保存本机服务数据。"
+zh-Hant = "無法讀取或儲存本機服務資料。"
+
+[mint_services.missing]
+en = "Cannot find the definition, executable or working directory."
+zh-Hans = "找不到定义文件、本机程序或工作目录。"
+zh-Hant = "找不到定義檔、本機程式或工作目錄。"
+
+[mint_services.stop_first]
+en = "Stop the service before removing its definition."
+zh-Hans = "请先停止服务，再删除定义。"
+zh-Hant = "請先停止服務，再移除定義。"
+
+[mint_services.changed]
+en = "Changes take effect on restart"
+zh-Hans = "修改将在重启后生效"
+zh-Hant = "變更將於重新啟動後生效"
+
+[mint_services.controller]
+en = "The bundled service controller is unavailable."
+zh-Hans = "找不到随附的服务控制脚本。"
+zh-Hant = "找不到隨附的服務控制指令碼。"
+
+[mint_services.failed]
+en = "Service action failed. Refresh and check the instance, executable and port."
+zh-Hans = "服务操作失败。请刷新并检查进程实例、程序和端口。"
+zh-Hant = "服務操作失敗。請重新整理並檢查程序執行個體、程式與連接埠。"
 
 [mint_tool.review]
-en = "Check the script and command preview before clicking Run. Tools run with your permissions."
-zh-Hans = "工具会使用你的权限运行。请先检查脚本和命令预览，再点击 Run。"
-zh-Hant = "工具會使用你的權限執行。請先檢查指令碼和命令預覽，再按一下 Run。"
+en = "Preview a local tool or save it to your library"
+zh-Hans = "预览本机工具或加入工具库"
+zh-Hant = "預覽本機工具或加入工具庫"
 
 [mint_tool.example]
 en = "Try example"
@@ -47726,3 +47966,818 @@ zh-Hant = "{count} 個項目"
 en = "Destination file name"
 zh-Hans = "目标文件名"
 zh-Hant = "目標檔名"
+
+[snips.title]
+en = "Terminal snippets"
+zh-Hans = "终端片段"
+zh-Hant = "終端片段"
+
+[snips.global]
+en = "Global"
+zh-Hans = "全局"
+zh-Hant = "全域"
+
+[snips.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[snips.library]
+en = "Library"
+zh-Hans = "片段库"
+zh-Hant = "片段庫"
+
+[snips.import]
+en = "Import"
+zh-Hans = "导入"
+zh-Hant = "匯入"
+
+[snips.add]
+en = "Import this item"
+zh-Hans = "导入此项"
+zh-Hant = "匯入此項"
+
+[snips.legacy]
+en = "Local path to a Mint manifest or snippets JSON"
+zh-Hans = "旧 Mint 清单或片段 JSON 本机路径"
+zh-Hant = "舊 Mint 清單或片段 JSON 本機路徑"
+
+[snips.bind]
+en = "Choose a local project directory. Does not change the terminal directory."
+zh-Hans = "输入本机项目目录。不会改变终端目录。"
+zh-Hant = "輸入本機專案目錄。不會改變終端目錄。"
+
+[snips.open]
+en = "Open"
+zh-Hans = "打开"
+zh-Hant = "開啟"
+
+[snips.scope]
+en = "Different scope or unresolved project. Open its project directory and use the original manifest."
+zh-Hans = "作用域不符或项目未匹配。请选择对应目录并使用原清单。"
+zh-Hant = "範圍不同或專案未匹配。請選擇對應目錄並使用原清單。"
+
+[snips.catalog]
+en = "Check the local JSON file and its references."
+zh-Hans = "请检查本机 JSON 文件和引用。"
+zh-Hant = "請檢查本機 JSON 檔案和參照。"
+
+[snips.pick]
+en = "Choose an item to copy. Import never sends or runs anything."
+zh-Hans = "选择要复制的片段。导入不会发送或执行。"
+zh-Hant = "選擇要複製的片段。匯入不會傳送或執行。"
+
+[snips.readonly]
+en = "Reference only. Review scripts and multi-step actions in the original trusted runner."
+zh-Hans = "仅作引用。请在原受信工具中复核脚本或多步操作。"
+zh-Hant = "僅作參照。請在原受信工具中複核指令碼或多步操作。"
+
+[snips.new]
+en = "New"
+zh-Hans = "新建"
+zh-Hant = "新增"
+
+[snips.general]
+en = "Ungrouped"
+zh-Hans = "未分组"
+zh-Hant = "未分組"
+
+[snips.search]
+en = "Search names, groups or text"
+zh-Hans = "搜索名称、分组或内容"
+zh-Hant = "搜尋名稱、群組或內容"
+
+[snips.empty]
+en = "No matches. Create a snippet or import a Mint list."
+zh-Hans = "暂无匹配项。可新建片段或导入 Mint 清单。"
+zh-Hant = "暫無符合項目。可新增片段或匯入 Mint 清單。"
+
+[snips.draft]
+en = "Draft"
+zh-Hans = "草稿"
+zh-Hant = "草稿"
+
+[snips.group]
+en = "Group or subgroup (optional, use /)"
+zh-Hans = "分组（可选，用 / 分层）"
+zh-Hant = "群組（選填，以 / 分層）"
+
+[snips.name]
+en = "Snippet name"
+zh-Hans = "片段名称"
+zh-Hant = "片段名稱"
+
+[snips.text]
+en = "Single line of text"
+zh-Hans = "单行文本"
+zh-Hant = "單行文字"
+
+[snips.help]
+en = "Parameters and file paths are inserted literally. One draft per group. Saved as plain text. Avoid secrets."
+zh-Hans = "参数和文件路径均原样插入。每组可留一份草稿，明文保存，请勿填写秘密。"
+zh-Hant = "參數和檔案路徑均原樣插入。每組可留一份草稿，明文儲存，請勿填寫機密。"
+
+[snips.literal]
+en = "Values are inserted without quoting. File parameters use a local path only. Values are not saved."
+zh-Hans = "原样插入，不自动加引号。文件参数仅用本机路径。参数值不保存。"
+zh-Hant = "原樣插入，不自動加引號。檔案參數僅用本機路徑。參數值不儲存。"
+
+[snips.save]
+en = "Save"
+zh-Hans = "保存片段"
+zh-Hant = "儲存片段"
+
+[snips.save_draft]
+en = "Save draft"
+zh-Hans = "存草稿"
+zh-Hant = "存草稿"
+
+[snips.delete]
+en = "Delete"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[snips.remove]
+en = "Confirm deletion"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
+
+[snips.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[snips.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[snips.check]
+en = "Check the prompt and existing input. Even without Enter, devices may act on text immediately."
+zh-Hans = "请核对提示符和已有输入。不加回车时，设备也可能立即响应。"
+zh-Hant = "請核對提示字元和已有輸入。不加換行時，裝置也可能立即回應。"
+
+[snips.send]
+en = "Send + Enter"
+zh-Hans = "发送并回车"
+zh-Hant = "傳送並換行"
+
+[snips.fill]
+en = "Insert only"
+zh-Hans = "仅填入"
+zh-Hant = "僅填入"
+
+[snips.offline]
+en = "Library only"
+zh-Hans = "仅浏览与编辑"
+zh-Hant = "僅瀏覽與編輯"
+
+[snips.blocked]
+en = "Target changed or unavailable. Check focus, password prompts and broadcast, then preview again."
+zh-Hans = "目标已变化或不可用。请检查焦点、密码提示和广播后重新预览。"
+zh-Hant = "目標已變更或無法使用。請檢查焦點、密碼提示和廣播後重新預覽。"
+
+[snips.duplicate]
+en = "Name or draft already exists. Edit the saved item instead."
+zh-Hans = "同组已有该名称或草稿，请编辑已有项。"
+zh-Hant = "同組已有該名稱或草稿，請編輯已有項目。"
+
+[snips.invalid]
+en = "Use nonempty single-line text up to 4096 bytes, without control characters."
+zh-Hans = "请使用非空单行文本，最多 4096 字节，不含控制符。"
+zh-Hant = "請使用非空單行文字，最多 4096 位元組，不含控制字元。"
+
+[snips.syntax]
+en = "Use up to eight named parameters. Script blocks are not supported."
+zh-Hans = "最多八个命名参数，不支持脚本块。"
+zh-Hant = "最多八個具名參數，不支援指令碼區塊。"
+
+[snips.limit]
+en = "Too many items or library too large."
+zh-Hans = "条目过多或片段库过大。"
+zh-Hant = "項目過多或片段庫過大。"
+
+[snips.changed]
+en = "Library changed or busy. Reopen and review again."
+zh-Hans = "片段库已变更或正忙，请重新打开核对。"
+zh-Hant = "片段庫已變更或忙碌中，請重新開啟核對。"
+
+[snips.missing]
+en = "Reference only. Script missing or inaccessible"
+zh-Hans = "仅作引用。脚本缺失或无法访问"
+zh-Hant = "僅作參照。指令碼遺失或無法存取"
+
+[mint_library.title]
+en = "Tool library"
+zh-Hans = "工具库"
+zh-Hant = "工具庫"
+
+[mint_library.global]
+en = "Global"
+zh-Hans = "全局"
+zh-Hant = "全域"
+
+[mint_library.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[mint_library.local]
+en = "Local file"
+zh-Hans = "本地文件"
+zh-Hant = "本機檔案"
+
+[mint_library.sources]
+en = "More sources"
+zh-Hans = "其他来源"
+zh-Hant = "其他來源"
+
+[mint_library.search]
+en = "Find a tool, group or file"
+zh-Hans = "搜索工具、分组或文件"
+zh-Hant = "搜尋工具、群組或檔案"
+
+[mint_library.source]
+en = "Tool definition"
+zh-Hans = "工具定义"
+zh-Hant = "工具定義"
+
+[mint_library.invalid]
+en = "Check the v1 definition, fields, actions and local file names."
+zh-Hans = "请检查 v1 工具定义、参数、动作和本地文件名。"
+zh-Hant = "請檢查 v1 工具定義、參數、動作和本機檔名。"
+
+[mint_library.missing]
+en = "Definition or script unavailable. Check its location."
+zh-Hans = "找不到定义或脚本，请检查文件位置。"
+zh-Hant = "找不到定義或指令碼，請檢查檔案位置。"
+
+[mint_library.changed]
+en = "The source, library or project changed. Open it again to review."
+zh-Hans = "来源、工具库或项目已变更，请重新打开核对。"
+zh-Hant = "來源、工具庫或專案已變更，請重新開啟核對。"
+
+[mint_library.modified]
+en = "The definition or script has changed since it was saved. Review the actions again."
+zh-Hans = "工具定义或脚本在保存后发生了变化，请重新核对动作。"
+zh-Hant = "工具定義或指令碼在儲存後發生了變化，請重新核對動作。"
+
+[mint_library.conflict]
+en = "This file or group name is already in use. Check the catalog."
+zh-Hans = "此范围内已收录该文件或同组存在重名，请检查工具库。"
+zh-Hant = "此範圍內已收錄此檔案或同組存在重名，請檢查工具庫。"
+
+[mint_library.full]
+en = "This library can contain up to 128 entries."
+zh-Hans = "工具库最多可收录 128 项。"
+zh-Hant = "工具庫最多可收錄 128 項。"
+
+[mint_library.name]
+en = "Tool name"
+zh-Hans = "工具名称"
+zh-Hant = "工具名稱"
+
+[mint_library.group]
+en = "Group"
+zh-Hans = "分组"
+zh-Hant = "群組"
+
+[mint_library.actions]
+en = "Actions in this definition"
+zh-Hans = "包含的动作"
+zh-Hant = "包含的動作"
+
+[mint_library.allow]
+en = "Enable Run for this instance"
+zh-Hans = "允许在此工具块中运行"
+zh-Hant = "允許在此工具區塊中執行"
+
+[mint_library.permission]
+en = "Read-only by default. Each action runs locally only after you review it and click Run in the block."
+zh-Hans = "默认只读。启用后仍需在块内核对命令并点击运行，程序将在本机执行。"
+zh-Hant = "預設唯讀。啟用後仍需在區塊內核對命令並點選執行，程式將在本機執行。"
+
+[mint_library.only]
+en = "Only in {name}"
+zh-Hans = "仅在项目「{name}」中使用"
+zh-Hant = "只在專案「{name}」中使用"
+
+[mint_library.add]
+en = "Add to library"
+zh-Hans = "加入工具库"
+zh-Hant = "加入工具庫"
+
+[mint_library.save]
+en = "Save changes"
+zh-Hans = "保存修改"
+zh-Hant = "儲存變更"
+
+[mint_library.open]
+en = "Open block"
+zh-Hans = "打开工具块"
+zh-Hant = "開啟工具區塊"
+
+[mint_library.remove_title]
+en = "Remove {name} from the library?"
+zh-Hans = "从工具库移除「{name}」？"
+zh-Hant = "從工具庫移除「{name}」？"
+
+[mint_library.remove_note]
+en = "Your files and running blocks will remain untouched."
+zh-Hans = "源文件和已打开的工具块将保持不变。"
+zh-Hant = "來源檔案和已開啟的工具區塊將保持不變。"
+
+[mint_library.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_library.import]
+en = "Import tools…"
+zh-Hans = "导入工具…"
+zh-Hant = "匯入工具…"
+
+[mint_library.import_note]
+en = "Choose the references to add. No commands will run. Project tools appear in sessions bound to that project."
+zh-Hans = "勾选要收录的引用。导入时不会运行命令。项目工具只出现在已绑定该项目的会话中。"
+zh-Hant = "勾選要收錄的參照。匯入時不會執行命令。專案工具只會出現在已綁定該專案的工作階段中。"
+
+[mint_library.imported]
+en = "Added {count} tools to the library"
+zh-Hans = "已收录 {count} 个工具"
+zh-Hant = "已收錄 {count} 個工具"
+
+[mint_library.needs_project]
+en = "First import the matching project from this manifest."
+zh-Hans = "请先从这份清单导入对应项目。"
+zh-Hant = "請先從此清單匯入對應專案。"
+
+[mint_library.registered]
+en = "Already in the library"
+zh-Hans = "已在工具库中"
+zh-Hant = "已在工具庫中"
+
+[mint_library.copy]
+en = "Duplicate name, saved as a copy"
+zh-Hans = "存在同名工具，将另存为副本"
+zh-Hant = "存在同名工具，將另存為副本"
+
+[projects.title]
+en = "Projects and tasks"
+zh-Hans = "项目与任务"
+zh-Hant = "專案與工作"
+
+[projects.words]
+en = "open project|project tasks|run task|WSL|import projects"
+zh-Hans = "项目|任务|运行|项目导入|WSL"
+zh-Hant = "專案|工作|執行|匯入專案|WSL"
+
+[projects.loading]
+en = "Reading projects…"
+zh-Hans = "正在读取项目…"
+zh-Hant = "正在讀取專案…"
+
+[projects.search]
+en = "Find a project, folder or task"
+zh-Hans = "搜索项目、目录或任务"
+zh-Hant = "搜尋專案、目錄或工作"
+
+[projects.add]
+en = "New project"
+zh-Hans = "新建项目"
+zh-Hant = "新增專案"
+
+[projects.edit_project]
+en = "Edit project"
+zh-Hans = "编辑项目"
+zh-Hant = "編輯專案"
+
+[projects.name]
+en = "Project name"
+zh-Hans = "项目名称"
+zh-Hant = "專案名稱"
+
+[projects.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[projects.current]
+en = "Current session"
+zh-Hans = "当前会话"
+zh-Hant = "目前工作階段"
+
+[projects.count]
+en = "{n, plural, one {# task} other {# tasks}}"
+zh-Hans = "{n} 个任务"
+zh-Hant = "{n} 項工作"
+
+[projects.empty]
+en = "Choose New project to link a local folder, or import a project JSON file."
+zh-Hans = "新建项目以选择本机目录，或导入项目 JSON 文件。"
+zh-Hant = "新增專案以選擇本機目錄，或匯入專案 JSON 檔案。"
+
+[projects.no_match]
+en = "No matching projects"
+zh-Hans = "没有匹配的项目"
+zh-Hant = "沒有符合的專案"
+
+[projects.cwd]
+en = "Working folder"
+zh-Hans = "工作目录"
+zh-Hant = "工作目錄"
+
+[projects.browse]
+en = "Browse…"
+zh-Hans = "浏览…"
+zh-Hant = "瀏覽…"
+
+[projects.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[projects.save]
+en = "Save"
+zh-Hans = "保存"
+zh-Hant = "儲存"
+
+[projects.edit]
+en = "Edit"
+zh-Hans = "编辑"
+zh-Hant = "編輯"
+
+[projects.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[projects.delete]
+en = "Remove “{name}”?"
+zh-Hans = "移除“{name}”？"
+zh-Hant = "移除「{name}」？"
+
+[projects.detach]
+en = "Changing this folder will unlink {n} sessions. Their terminals will keep running."
+zh-Hans = "更换目录将解除与 {n} 个会话的绑定。原有终端会继续运行。"
+zh-Hant = "變更目錄會解除與 {n} 個工作階段的關聯。原有終端機會繼續執行。"
+
+[projects.project_remove]
+en = "Removes {tasks} task definitions and unlinks {sessions} sessions. Files and running terminals are unaffected."
+zh-Hans = "将移除 {tasks} 个任务定义，并解除 {sessions} 个会话的绑定。文件和运行中的终端不受影响。"
+zh-Hant = "將移除 {tasks} 項工作定義，並解除 {sessions} 個工作階段的關聯。檔案及執行中的終端機不受影響。"
+
+[projects.task_remove]
+en = "Only the saved task is removed. Running terminals and files are unaffected."
+zh-Hans = "仅移除任务定义。运行中的终端和文件不受影响。"
+zh-Hant = "僅移除工作定義。執行中的終端機和檔案不受影響。"
+
+[projects.open]
+en = "Open project"
+zh-Hans = "打开项目"
+zh-Hant = "開啟專案"
+
+[projects.new_session]
+en = "New session"
+zh-Hans = "新建会话"
+zh-Hant = "新增工作階段"
+
+[projects.switch]
+en = "Switch to session"
+zh-Hans = "切换到所选会话"
+zh-Hant = "切換到選取的工作階段"
+
+[projects.locked]
+en = "Unlock the selected session before running a task."
+zh-Hans = "请先解锁所选会话，再运行任务。"
+zh-Hant = "請先解除所選工作階段的鎖定，再執行工作。"
+
+[projects.session]
+en = "Session"
+zh-Hans = "会话"
+zh-Hant = "工作階段"
+
+[projects.new_target]
+en = "New session · {name}"
+zh-Hans = "新建会话 · {name}"
+zh-Hant = "新增工作階段 · {name}"
+
+[projects.add_task]
+en = "New task"
+zh-Hans = "新建任务"
+zh-Hant = "新增工作"
+
+[projects.edit_task]
+en = "Edit task"
+zh-Hans = "编辑任务"
+zh-Hant = "編輯工作"
+
+[projects.no_tasks]
+en = "Add a task to run a program in this folder. Opening the project only opens a terminal."
+zh-Hans = "新建任务可在项目目录中运行程序。打开项目只会打开终端。"
+zh-Hant = "新增工作可在專案目錄執行程式。開啟專案只會開啟終端機。"
+
+[projects.task_name]
+en = "Task name"
+zh-Hans = "任务名称"
+zh-Hant = "工作名稱"
+
+[projects.distro]
+en = "WSL distribution (optional)"
+zh-Hans = "WSL 发行版（可选）"
+zh-Hant = "WSL 發行版（選填）"
+
+[projects.distro_hint]
+en = "Leave empty for Windows, or enter Ubuntu"
+zh-Hans = "留空使用 Windows，或填写 Ubuntu 等发行版"
+zh-Hant = "留空使用 Windows，或填入 Ubuntu 等發行版"
+
+[projects.program]
+en = "Program"
+zh-Hans = "程序"
+zh-Hant = "程式"
+
+[projects.args]
+en = "Arguments (JSON array)"
+zh-Hans = "参数（JSON 数组）"
+zh-Hant = "引數（JSON 陣列）"
+
+[projects.args_hint]
+en = "Use one string per argument, such as [\"status\", \"--short\"]. Arguments are saved in plain text. Omit secrets."
+zh-Hans = "每项参数用一个字符串，例如 [\"status\", \"--short\"]。参数以明文保存，请勿填写凭据。"
+zh-Hant = "每個引數使用一個字串，例如 [\"status\", \"--short\"]。引數以明文儲存，請勿填入認證資訊。"
+
+[projects.exe_hint]
+en = "git.exe or /usr/bin/git in WSL"
+zh-Hans = "例如 git.exe，或 WSL 中的 /usr/bin/git"
+zh-Hant = "例如 git.exe，或 WSL 中的 /usr/bin/git"
+
+[projects.location]
+en = "Run on"
+zh-Hans = "运行位置"
+zh-Hant = "執行位置"
+
+[projects.local]
+en = "Windows"
+zh-Hans = "Windows"
+zh-Hant = "Windows"
+
+[projects.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[projects.confirm]
+en = "Run “{name}”?"
+zh-Hans = "运行“{name}”？"
+zh-Hant = "執行「{name}」？"
+
+[projects.run]
+en = "Run task"
+zh-Hans = "运行任务"
+zh-Hant = "執行工作"
+
+[projects.warning]
+en = "Only run trusted programs. Shells can execute commands in the arguments. Output and exit status stay in a new tab."
+zh-Hans = "仅运行可信程序。Shell 会执行参数中的命令。输出和退出状态保留在新标签页。"
+zh-Hant = "僅執行可信的程式。Shell 會執行引數中的命令。輸出及結束狀態保留在新分頁。"
+
+[projects.native]
+en = "Saved in this Mint profile"
+zh-Hans = "当前 Mint 配置中的项目"
+zh-Hant = "目前 Mint 設定檔的專案"
+
+[projects.source]
+en = "Source"
+zh-Hans = "来源"
+zh-Hant = "來源"
+
+[projects.from]
+en = "Imported from {path}"
+zh-Hans = "导入自 {path}"
+zh-Hant = "匯入自 {path}"
+
+[projects.import]
+en = "Import projects"
+zh-Hans = "导入项目"
+zh-Hant = "匯入專案"
+
+[projects.import_hint]
+en = "Choose a local project JSON file or a manifest with a projects list."
+zh-Hans = "选择本机的项目 JSON 文件，或包含 projects 列表的旧清单。"
+zh-Hant = "選擇本機的專案 JSON 檔案，或包含 projects 清單的舊設定檔。"
+
+[projects.import_notice]
+en = "Select trusted definitions to copy. Arguments are stored in plain text. Files stay unchanged and nothing runs. Service definitions are separate."
+zh-Hans = "勾选要复制的可信项目。参数以明文保存。不会修改源文件、打开会话或执行任务。服务需单独导入。"
+zh-Hant = "勾選要複製的可信專案。引數以明文儲存。不會修改來源檔案、開啟工作階段或執行工作。服務需另外匯入。"
+
+[projects.import_selected]
+en = "Import selected"
+zh-Hans = "导入所选项目"
+zh-Hant = "匯入選取的專案"
+
+[projects.skip]
+en = "Skip"
+zh-Hans = "跳过"
+zh-Hant = "略過"
+
+[projects.pick]
+en = "Select at least one project."
+zh-Hans = "请至少选择一个项目。"
+zh-Hant = "請至少選擇一個專案。"
+
+[projects.repeated]
+en = "Already imported or listed twice."
+zh-Hans = "已导入或在清单中重复。"
+zh-Hant = "已匯入或在清單中重複。"
+
+[projects.conflict]
+en = "Source differs from “{name}”. Keeping the local copy."
+zh-Hans = "与已有项目“{name}”不同。将保留本地版本。"
+zh-Hant = "與現有專案「{name}」不同。將保留本機版本。"
+
+[projects.copy]
+en = "Name already used. Select to save under the new name shown."
+zh-Hans = "名称重复。选中后按显示的新名称另存。"
+zh-Hant = "名稱重複。選取後以顯示的新名稱另存。"
+
+[projects.secret]
+en = "Arguments may contain credentials. Remove them before importing."
+zh-Hans = "参数可能包含凭据。请先移除凭据再导入。"
+zh-Hant = "引數可能包含認證資訊。請先移除再匯入。"
+
+[projects.invalid]
+en = "Check the project JSON, its fields and access permissions."
+zh-Hans = "请检查项目 JSON、字段和访问权限。"
+zh-Hant = "請檢查專案 JSON、欄位及存取權限。"
+
+[projects.json]
+en = "Choose a local JSON file."
+zh-Hans = "请选择本机 JSON 文件。"
+zh-Hant = "請選擇本機 JSON 檔案。"
+
+[projects.missing_file]
+en = "The referenced file was not found."
+zh-Hans = "找不到引用的文件。"
+zh-Hant = "找不到參照的檔案。"
+
+[projects.manifest]
+en = "The manifest must list 1–32 project files."
+zh-Hans = "清单需列出 1 至 32 个项目文件。"
+zh-Hant = "清單需列出 1 至 32 個專案檔案。"
+
+[projects.name_required]
+en = "Choose a nonempty, nonreserved name up to 160 bytes."
+zh-Hans = "请填写不超过 160 字节的非保留名称。"
+zh-Hant = "請填入不超過 160 位元組的非保留名稱。"
+
+[projects.missing_root]
+en = "The working folder is missing or unavailable."
+zh-Hans = "工作目录不存在或不可访问。"
+zh-Hant = "工作目錄不存在或無法存取。"
+
+[projects.duplicate]
+en = "Choose another project name."
+zh-Hans = "已有同名项目，请更换名称。"
+zh-Hant = "已有同名專案，請變更名稱。"
+
+[projects.duplicate_task]
+en = "Choose another task name in this project."
+zh-Hans = "本项目中已有同名任务，请更换名称。"
+zh-Hant = "此專案已有同名工作，請變更名稱。"
+
+[projects.limit]
+en = "Up to 32 tasks per project and 1 MiB per catalog."
+zh-Hans = "每个项目最多 32 个任务，项目清单最大 1 MiB。"
+zh-Hant = "每個專案最多 32 項工作，專案清單最大 1 MiB。"
+
+[projects.exe]
+en = "Enter a local .exe path or a .exe filename on PATH."
+zh-Hans = "请输入本机 .exe 绝对路径或 PATH 中的 .exe 文件名。"
+zh-Hant = "請輸入本機 .exe 絕對路徑或 PATH 中的 .exe 檔名。"
+
+[projects.bad_args]
+en = "Use a JSON array of up to 256 strings without control characters."
+zh-Hans = "请使用不含控制字符的 JSON 字符串数组，最多 256 项。"
+zh-Hant = "請使用不含控制字元的 JSON 字串陣列，最多 256 項。"
+
+[projects.wsl_format]
+en = "WSL needs a distribution and a program, for example -d Ubuntu --exec /usr/bin/git."
+zh-Hans = "WSL 需指定发行版和程序，例如 -d Ubuntu --exec /usr/bin/git。"
+zh-Hant = "WSL 需指定發行版及程式，例如 -d Ubuntu --exec /usr/bin/git。"
+
+[projects.not_found]
+en = "Cannot find the local executable {program}."
+zh-Hans = "找不到本机程序 {program}。"
+zh-Hant = "找不到本機程式 {program}。"
+
+[projects.unavailable]
+en = "Reconnect the main Mint window to the local daemon and reopen Projects and tasks."
+zh-Hans = "请将 Mint 主窗口重新连接到本机后台服务，再打开“项目与任务”。"
+zh-Hant = "請將 Mint 主視窗重新連線至本機背景服務，再開啟「專案與工作」。"
+
+[projects.changed]
+en = "The project, session or program changed. Reopen the project and review it again."
+zh-Hans = "项目、会话或程序已变化，请重新打开项目并核对。"
+zh-Hant = "專案、工作階段或程式已變更，請重新開啟專案並核對。"
+
+[snips.unsupported]
+en = "Use a known plan and printable values up to 1024 bytes."
+zh-Hans = "仅支持已知步骤和不超过 1024 字节的可打印内容。"
+zh-Hant = "僅支援已知步驟和不超過 1024 位元組的可列印內容。"
+
+[snips.compile]
+en = "Cannot compile with the bundled Luau helper."
+zh-Hans = "配套 Luau 工具无法编译此文件。"
+zh-Hant = "配套 Luau 工具無法編譯此檔案。"
+
+[snips.compile_hint]
+en = "Only review trusted definitions. Luau runs in the bundled compiler to produce steps. Nothing is sent."
+zh-Hans = "仅预览可信定义。Luau 会在配套编译器中生成步骤，不会发送。"
+zh-Hant = "僅預覽可信定義。Luau 會在配套編譯器中產生步驟，不會傳送。"
+
+[snips.stopped]
+en = "Stopped. Check each terminal before continuing."
+zh-Hans = "已停止，请检查各终端后再继续。"
+zh-Hant = "已停止，請檢查各終端後再繼續。"
+
+[snips.busy]
+en = "Another automation client is writing."
+zh-Hans = "已有其他自动化工具正在写入。"
+zh-Hant = "已有其他自動化工具正在寫入。"
+
+[snips.uncertain]
+en = "No receipt. Input may have arrived. Check before retrying."
+zh-Hans = "未收到回执，输入可能已送达，请核对后再试。"
+zh-Hant = "未收到回執，輸入可能已送達，請核對後再試。"
+
+[snips.capture]
+en = "Capture screen (up to 8192 characters)"
+zh-Hans = "采集屏幕（最多 8192 字符）"
+zh-Hant = "擷取畫面（最多 8192 字元）"
+
+[snips.plan]
+en = "Review steps"
+zh-Hans = "查看步骤"
+zh-Hant = "檢視步驟"
+
+[snips.targets]
+en = "Choose terminals"
+zh-Hans = "选择终端"
+zh-Hant = "選擇終端"
+
+[snips.select]
+en = "Select 1–16 live terminals in this session, in delivery order."
+zh-Hans = "按派发顺序选择本会话的 1 到 16 个活动终端。"
+zh-Hant = "按傳送順序選擇本工作階段的 1 到 16 個使用中終端。"
+
+[snips.intent]
+en = "Choose the action to preview for the selected terminals. No input yet."
+zh-Hans = "选择要预览的批量动作，此处不会发送。"
+zh-Hant = "選擇要預覽的批次動作，此處不會傳送。"
+
+[snips.foreground]
+en = "Foreground"
+zh-Hans = "前台"
+zh-Hant = "前景"
+
+[snips.batch_warning]
+en = "Check each prompt. Steps run on every listed terminal in order. You can stop pending work only."
+zh-Hans = "请核对各终端。每一步依次作用于以上全部目标，只能停止未执行的操作。"
+zh-Hant = "請核對各終端。每一步依序作用於以上所有目標，只能停止尚未執行的操作。"
+
+[snips.confirm]
+en = "Confirm once"
+zh-Hans = "确认派发一次"
+zh-Hant = "確認傳送一次"
+
+[snips.stop]
+en = "Stop pending steps"
+zh-Hans = "停止后续步骤"
+zh-Hant = "停止後續步驟"
+
+[snips.progress]
+en = "Sending reviewed steps…"
+zh-Hans = "正在派发已核对步骤…"
+zh-Hant = "正在傳送已核對步驟…"
+
+[snips.sent]
+en = "Input acknowledged"
+zh-Hans = "输入已确认"
+zh-Hant = "輸入已確認"
+
+[snips.finished]
+en = "Dispatch complete. Check results in each terminal."
+zh-Hans = "派发完成，请在各终端核对结果。"
+zh-Hant = "傳送完成，請在各終端核對結果。"
+
+[mint_library.path_note]
+en = "Select a trusted v1 tool file. Previewing it only reads local files."
+zh-Hans = "选择可信的 v1 工具定义。预览只读取本地文件。"
+zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案。"
+
+[mint_library.relative]
+en = "Use a relative path within the source folder."
+zh-Hans = "文件应位于来源目录下，请使用相对路径。"
+zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"

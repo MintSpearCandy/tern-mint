@@ -1,0 +1,370 @@
+//! Session-local selection, exact preview and one-shot execution.
+use std::{
+	cell::RefCell,
+	rc::Rc,
+	sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	},
+};
+
+use super::{
+	dispatch::{Event, Front, Request, stopped},
+	*,
+};
+use crate::mint_store::snippets::plan::{Action, Plan};
+
+fn background<T: Send + 'static>(
+	doc: &mut Document,
+	dialog: DialogHandle,
+	job: impl FnOnce() -> Result<T> + Send + 'static,
+	mut finish: impl FnMut(&mut Document, &mut Panel, T) + 'static,
+) -> Result {
+	let owner = doc.children(dialog.body)[0];
+	let (tx, rx) = flume::bounded(1);
+	let wake = doc.receive(owner, rx, move |doc, result: Result<T>| {
+		if !dialog.is_open(doc) {
+			return;
+		}
+		doc.remove_attr(dialog.body, "inert");
+		match result {
+			Ok(v) => {
+				doc.with_node_state::<Panel, _>(dialog.body, |doc, p| finish(doc, p, v));
+			},
+			Err(e) => dialog.set_error(doc, Some(&e)),
+		}
+	});
+	stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		if tx.send(job()).is_ok() {
+			wake.wake();
+		}
+	})
+	.map_err(|_| stopped())?;
+	doc.set_attr(dialog.body, "inert", true);
+	Ok(())
+}
+
+fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
+	for (i, action) in steps.iter().enumerate() {
+		let label = match action {
+			Action::Capture => tr!("snips.capture"),
+			Action::Input(_, true) => tr!("snips.send"),
+			Action::Input(_, false) => tr!("snips.fill"),
+		};
+		text(doc, body, "ms-meta", &format!("{} · {label}", i + 1));
+		if let Action::Input(value, _) = action {
+			text(doc, body, "ms-code", value);
+		}
+	}
+}
+
+pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
+	if !Plan::supported(entry) {
+		text(doc, body, "ms-meta", &tr!("snips.readonly"));
+		return;
+	}
+	text(doc, body, "ms-meta", &tr!("snips.compile_hint"));
+	let row = part(doc, body, "ms-row");
+	button(doc, row, body, "ms-plan", &tr!("snips.plan"), |doc, p| {
+		p.library.current()?;
+		let entry = p.entry.clone();
+		background(
+			doc,
+			p.dialog,
+			move || {
+				let plan = Plan::prepare(&entry)?;
+				let keys = plan.keys()?;
+				Ok((plan, keys))
+			},
+			|doc, p, (plan, keys)| {
+				let dialog = p.dialog;
+				dialog.set_body(doc, |doc, body| {
+					let row = part(doc, body, "ms-row");
+					p.back(doc, row);
+					text(doc, body, "ms-title", &p.entry.name);
+					if let Some(path) = plan.script() {
+						text(doc, body, "ms-meta", &path.display().to_string());
+					}
+					describe(doc, body, &plan.steps);
+					let mut fields = Vec::new();
+					if !keys.is_empty() {
+						text(doc, body, "ms-meta", &tr!("snips.literal"));
+					}
+					for key in keys {
+						let row = part(doc, body, "ms-row");
+						let id = field(doc, row, "ms-param", &key, "");
+						if key.starts_with("file:") {
+							browse(doc, row, body, id, false);
+						}
+						fields.push((key, id));
+					}
+					let row = part(doc, body, "ms-row");
+					button(doc, row, body, "ms-many", &tr!("snips.targets"), move |doc, p| {
+						let args = fields
+							.iter()
+							.map(|(k, id)| (k.clone(), doc.input_value(*id).to_string()))
+							.collect();
+						choose(doc, p, plan.clone(), args)
+					});
+				});
+			},
+		)
+	});
+}
+
+pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(String, String)>) {
+	button(doc, bar, body, "ms-many", &tr!("snips.targets"), move |doc, _| {
+		// Do not infer Enter from a text snippet.
+		let row = part(doc, body, "ms-row");
+		doc.remove(bar);
+		for enter in [false, true] {
+			let args = args.clone();
+			let (class, label) = if enter {
+				("ms-all-send", tr!("snips.send"))
+			} else {
+				("ms-all-fill", tr!("snips.fill"))
+			};
+			button(doc, row, body, class, &label, move |doc, p| {
+				choose(doc, p, Plan::text(&p.entry, enter), args.clone())
+			});
+		}
+		text(doc, body, "ms-meta", &tr!("snips.intent"));
+		Ok(())
+	});
+}
+
+fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>) -> Result {
+	let steps = plan.expand(&args)?;
+	let dialog = p.dialog;
+	let original = p.pane;
+	let library = p.library.clone();
+	let anchor = doc.children(dialog.body)[0];
+	defer(doc, move |app| {
+		if !app.ui.contains(anchor) || !dialog.is_open(&app.ui) {
+			return;
+		}
+		app.stage.reclaim_terms(&mut app.session);
+		let session = &app.session;
+		let name = session.current_space().name.clone();
+		let Some(focus) = session.focus_id().filter(|id| {
+			Some(*id) == original
+				&& session.current_host() == crate::session::hosts::LOCAL
+				&& !super::holding(&name)
+				&& snippets::safe(&name)
+				&& plan.session.as_ref().is_none_or(|s| *s == name)
+		}) else {
+			dialog.set_error(&mut app.ui, Some(&tr!("snips.scope")));
+			return;
+		};
+		let targets = session
+			.panes
+			.iter()
+			.filter_map(|p| Target::at(app, p.id))
+			.collect::<Vec<_>>();
+		let req = Request {
+			focus,
+			window: session.window_key().to_owned(),
+			space: session.space,
+			name,
+			plan,
+			args,
+			steps,
+			library,
+			targets: vec![],
+		};
+		dialog.set_body(&mut app.ui, |doc, body| {
+			let row = part(doc, body, "ms-row");
+			button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+				p.edit(doc);
+				Ok(())
+			});
+			text(doc, body, "ms-title", &req.name);
+			text(doc, body, "ms-meta", &tr!("snips.select"));
+			let chosen = Rc::new(RefCell::new(Vec::new()));
+			for target in targets {
+				let row = part(doc, body, "ms-row");
+				let selected = chosen.clone();
+				let label = target.summary();
+				let pane = target.pane;
+				let id = button(doc, row, body, "ms-target", &label, move |doc, _| {
+					let mut list = selected.borrow_mut();
+					if let Some(at) = list.iter().position(|v: &Target| v.pane == target.pane) {
+						list.remove(at);
+					} else if list.len() < 16 {
+						list.push(target.clone());
+					} else {
+						return Err(tr!("snips.select").into_owned());
+					}
+					doc.set_attr(
+						doc.children(row)[0],
+						"aria-pressed",
+						list.iter().any(|t| t.pane == target.pane).to_string(),
+					);
+					Ok(())
+				});
+				doc.set_attr(id, "data-pane", pane.to_string());
+				doc.set_attr(id, "aria-pressed", "false");
+			}
+			let row = part(doc, body, "ms-row");
+			button(doc, row, body, "ms-check", &tr!("snips.preview"), move |doc, _| {
+				let mut req = req.clone();
+				req.targets = chosen.borrow().clone();
+				if req.targets.is_empty() {
+					return Err(tr!("snips.select").into_owned());
+				}
+				background(
+					doc,
+					dialog,
+					move || {
+						let front = req.inspect_all()?;
+						Ok((req, front))
+					},
+					|doc, p, (req, front)| confirm(doc, p, req, front),
+				)
+			});
+		});
+	});
+	Ok(())
+}
+
+fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
+	let dialog = p.dialog;
+	dialog.set_body(doc, |doc, body| {
+		let row = part(doc, body, "ms-row");
+		button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+			p.edit(doc);
+			Ok(())
+		});
+		text(doc, body, "ms-title", &format!("{} · {}", req.name, p.scope()));
+		if let Some(path) = req.plan.script() {
+			text(doc, body, "ms-meta", &path.display().to_string());
+		}
+		for (key, value) in &req.args {
+			text(doc, body, "ms-meta", &format!("{key} = {value}"));
+		}
+		for (t, f) in req.targets.iter().zip(&front) {
+			text(doc, body, "ms-title", &t.label());
+			text(
+				doc,
+				body,
+				"ms-meta",
+				&format!("{} · PID {} · {}", tr!("snips.foreground"), f.pid, f.name),
+			);
+		}
+		describe(doc, body, &req.steps);
+		text(doc, body, "ms-meta", &tr!("snips.batch_warning"));
+		let bar = part(doc, body, "ms-row");
+		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
+		reactive::install::<Approval>(doc, bar, (dialog, req.focus));
+		button(doc, bar, body, "ms-confirm", &tr!("snips.confirm"), move |doc, _| {
+			run(doc, dialog, req.clone(), front.clone())
+		});
+	});
+}
+
+struct Stop(Arc<AtomicBool>);
+
+// Keep the result receiver alive for an in-flight command on focus loss.
+// Removing the confirmation itself is sufficient before dispatch begins.
+pub(super) fn revoke(doc: &mut Document, owner: NodeId) {
+	if let Some(stop) = doc.state::<Stop>(owner) {
+		stop.0.store(true, Ordering::Release);
+		doc.set_attr(doc.children(owner)[0], "disabled", true);
+	} else {
+		doc.remove(owner);
+	}
+}
+impl Drop for Stop {
+	fn drop(&mut self) {
+		self.0.store(true, Ordering::Release);
+	}
+}
+
+fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> bool {
+	if app.session.focus_id() != Some(req.focus)
+		|| app.session.space != req.space
+		|| app.session.current_space().name != req.name
+		|| app.session.window_key() != req.window
+	{
+		return false;
+	}
+	let allowed = |t: &Target, first: bool| {
+		Target::at(app, t.pane).is_some_and(|now| now.pid == t.pid && (!first || &now == t))
+	};
+	if i == 0 && n == 0 {
+		return req.targets.iter().all(|t| allowed(t, true));
+	}
+	allowed(&req.targets[n], i == 0)
+}
+
+fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
+	let cancel = Arc::new(AtomicBool::new(false));
+	// At most 32 steps × 16 terminals × (check + receipt), then a final report.
+	let (tx, rx) = flume::bounded(2 * 32 * 16 + 1);
+	let req = Arc::new(req);
+	let mut signal = None;
+	dialog.set_body(doc, |doc, body| {
+		let row = part(doc, body, "ms-row");
+		let stop = cancel.clone();
+		button(doc, row, body, "ms-stop", &tr!("snips.stop"), move |doc, _| {
+			stop.store(true, Ordering::Release);
+			doc.set_attr(doc.children(row)[0], "disabled", true);
+			Ok(())
+		});
+		let status = part(doc, body, "ms-title");
+		let current = doc.append_text(status, &tr!("snips.progress"));
+		let log = part(doc, body, "ms-results");
+		doc.set_state(doc.root(), VisibleApproval { owner: row, dialog });
+		reactive::install::<Approval>(doc, row, (dialog, req.focus));
+		doc.set_state(row, Stop(cancel.clone()));
+		let live = req.clone();
+		signal = Some(doc.receive(row, rx, move |doc, event| {
+			if !dialog.is_open(doc) {
+				return;
+			}
+			match event {
+				Event::Check(i, n, reply) => {
+					let live = live.clone();
+					defer(doc, move |app| {
+						app.stage.reclaim_terms(&mut app.session);
+						let ok =
+							dialog.is_open(&app.ui) && app.ui.contains(row) && gate(app, &live, i, n);
+						let _ = reply.try_send(ok);
+					});
+				},
+				Event::Done(i, pane, captured) => {
+					let state = captured.map_or_else(
+						|| tr!("snips.sent").into_owned(),
+						|n| format!("{} · {n}", tr!("snips.capture")),
+					);
+					text(doc, log, "ms-meta", &format!("{} · #{pane} · {state}", i + 1));
+				},
+				Event::Final(result) => {
+					doc.remove(row);
+					doc.set_text(
+						current,
+						&result
+							.err()
+							.unwrap_or_else(|| tr!("snips.finished").into_owned()),
+					);
+					let row = part(doc, body, "ms-row");
+					button(doc, row, body, "ms-back", &tr!("snips.library"), |doc, p| {
+						p.list(doc);
+						Ok(())
+					});
+				},
+			}
+		}));
+	});
+	let wake = signal.ok_or_else(stopped)?;
+	stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		let report = |event| {
+			if tx.try_send(event).is_ok() {
+				wake.wake();
+			}
+		};
+		let result = req.execute(&front, cancel, &report);
+		report(Event::Final(result));
+	})
+	.map_err(|_| stopped())
+}

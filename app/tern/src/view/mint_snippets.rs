@@ -1,0 +1,739 @@
+//! Windows Mint text snippets. Nothing stored here is evaluated on load.
+//! Each confirmation is bound to one foreground local PTY and its prompt.
+mod batch;
+mod dispatch;
+
+use std::path::{Path, PathBuf};
+
+use stencil_i18n::tr;
+use stencil_kit::{Dialog, DialogHandle};
+use stencil_ui::{Document, EventKind, NodeId, Tag};
+use stencil_window::system::{DialogResult, OpenDialog, Pick};
+
+use super::{Tern, defer, mint_blocks, reactive};
+use crate::mint_store::snippets::{self, Entry, Library};
+
+type Result<T = ()> = std::result::Result<T, String>;
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Target {
+	space:      u64,
+	session:    String,
+	pane:       u64,
+	pid:        u32,
+	generation: u64,
+	title:      String,
+	cwd:        String,
+	cursor:     (i64, u16),
+	stamp:      u64,
+}
+
+use crate::session::mint_keep::reserved as holding;
+
+fn sensitive(line: &str) -> bool {
+	let s = line.to_lowercase();
+	[
+		"password",
+		"passphrase",
+		"passcode",
+		"verification code",
+		"one-time code",
+		"otp:",
+		"pin:",
+		"密码",
+		"口令",
+		"验证码",
+		"密碼",
+		"驗證碼",
+	]
+	.iter()
+	.any(|w| s.contains(w))
+}
+
+impl Target {
+	fn capture(app: &Tern) -> Option<Self> {
+		Self::at(app, app.session.focus_id()?)
+	}
+
+	fn at(app: &Tern, id: u64) -> Option<Self> {
+		if app.session.pane_space(id) != Some(app.session.space)
+			|| holding(&app.session.current_space().name)
+			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
+		{
+			return None;
+		}
+		let p = app.session.pane(id)?;
+		let t = p.term.as_ref()?;
+		let screen = t.screen();
+		if !app.session.window_focused
+			|| app.session.broadcasting()
+			|| p.shows_chat()
+			|| p.waking
+			|| p.error.is_some()
+			|| p.tmux.is_some()
+			|| t.password_input()
+			|| t.input_held()
+			|| t.deferring_input()
+			|| screen.alt_screen()
+			|| screen.surfaces().live().is_some()
+		{
+			return None;
+		}
+		let cursor = screen.cursor_cell_range();
+		let line = screen
+			.runs_at_range(cursor.0)
+			.into_iter()
+			.map(|run| run.text)
+			.collect::<String>();
+		if sensitive(&line) || !snippets::safe(&p.dir.path.to_string_lossy()) {
+			return None;
+		}
+		Some(Self {
+			space: app.session.space,
+			session: app.session.current_space().name.clone(),
+			pane: p.id,
+			pid: app.session.local_child_pid(p)?,
+			generation: p.commands.generation,
+			title: p
+				.title()
+				.filter(|s| snippets::safe(s))
+				.unwrap_or_default()
+				.chars()
+				.take(128)
+				.collect(),
+			cwd: p.dir.path.display().to_string(),
+			cursor,
+			stamp: screen.row_stamp_at_range(cursor.0),
+		})
+	}
+
+	fn summary(&self) -> String {
+		let mut label = format!("#{} · PID {}", self.pane, self.pid);
+		if !self.title.is_empty() {
+			label.push_str(" · ");
+			label.push_str(&self.title);
+		}
+		label
+	}
+
+	fn label(&self) -> String {
+		format!("{}\n{}", self.summary(), self.cwd)
+	}
+}
+
+/// Throw away the confirmation itself when leaving the terminal or window.
+/// The final write also checks the prompt, process and document synchronously.
+struct Approval;
+
+struct VisibleApproval {
+	owner:  NodeId,
+	dialog: DialogHandle,
+}
+
+// Losing focus does not cause a render. Revoke even if the original window
+// becomes active again before any new frame is presented.
+pub(super) fn window_blurred(app: &mut Tern) {
+	let doc = &mut app.ui;
+	if let Some(VisibleApproval { owner, dialog }) = doc.take_state::<VisibleApproval>(doc.root())
+		&& doc.contains(owner)
+		&& dialog.is_open(doc)
+	{
+		batch::revoke(doc, owner);
+		dialog.set_error(doc, Some(&tr!("snips.blocked")));
+	}
+}
+impl reactive::Reaction for Approval {
+	type Props = (DialogHandle, u64);
+
+	const PHASE: reactive::Phase = reactive::Phase::Dialogs;
+
+	fn react(app: &mut Tern, owner: NodeId, (dialog, pane): &Self::Props, _: reactive::Change) {
+		if app.ui.contains(owner)
+			&& dialog.is_open(&app.ui)
+			&& (!app.session.window_focused
+				|| app.session.focus_id() != Some(*pane)
+				|| app.session.broadcasting()
+				|| app
+					.session
+					.pane(*pane)
+					.is_none_or(|p| p.exited.is_some() || p.hibernated))
+		{
+			batch::revoke(&mut app.ui, owner);
+			dialog.set_error(&mut app.ui, Some(&tr!("snips.blocked")));
+		}
+	}
+}
+
+struct Panel {
+	dialog:    DialogHandle,
+	library:   Library,
+	directory: String,
+	pane:      Option<u64>,
+	selected:  Option<usize>,
+	entry:     Entry,
+	query:     String,
+}
+
+fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
+	let id = doc.create(Tag::Div);
+	doc.add_class(id, class);
+	doc.append(parent, id);
+	id
+}
+
+fn text(doc: &mut Document, parent: NodeId, class: &str, value: &str) {
+	let id = part(doc, parent, class);
+	doc.append_text(id, value);
+}
+
+fn field(doc: &mut Document, parent: NodeId, class: &str, hint: &str, value: &str) -> NodeId {
+	let id = doc.create(Tag::Input);
+	doc.add_class(id, class);
+	doc.add_class(id, "pf-in");
+	doc.set_attr(id, "aria-label", hint.to_owned());
+	doc.set_attr(id, "placeholder", hint.to_owned());
+	doc.set_attr(id, "autocomplete", "off");
+	doc.set_attr(id, "spellcheck", "false");
+	doc.append(parent, id);
+	doc.set_input_value(id, value);
+	id
+}
+
+fn button(
+	doc: &mut Document,
+	parent: NodeId,
+	body: NodeId,
+	class: &str,
+	label: &str,
+	action: impl Fn(&mut Document, &mut Panel) -> Result + 'static,
+) -> NodeId {
+	let id = doc.create(Tag::Button);
+	for c in [
+		"btn",
+		"sm",
+		class,
+		if matches!(class, "ms-send" | "ms-preview" | "ms-add") {
+			"accent"
+		} else {
+			"ghost"
+		},
+	] {
+		doc.add_class(id, c);
+	}
+	doc.append_text(id, label);
+	doc.append(parent, id);
+	doc.on_event(id, EventKind::Click, move |doc, ev| {
+		ev.stop();
+		doc.with_node_state::<Panel, _>(body, |doc, state| {
+			if state.dialog.is_open(doc) {
+				state.dialog.set_error(doc, None);
+				if let Err(e) = action(doc, state) {
+					state.dialog.set_error(doc, Some(&e));
+				}
+			}
+		});
+	});
+	id
+}
+
+fn browse(doc: &mut Document, row: NodeId, body: NodeId, input: NodeId, directory: bool) {
+	button(doc, row, body, "ms-browse", &tr!("mint_settings.browse"), move |doc, p| {
+		let dialog = p.dialog;
+		defer(doc, move |app| {
+			let request = OpenDialog {
+				pick: if directory {
+					Pick::Directories
+				} else {
+					Pick::Files
+				},
+				..Default::default()
+			};
+			app.system
+				.open_dialog_then(request, move |app: &mut Tern, result| {
+					if let DialogResult::Open { files, .. } = result
+						&& let Some(path) = files.first().and_then(|p| p.to_str())
+						&& dialog.is_open(&app.ui)
+						&& app.ui.contains(input)
+					{
+						app.ui.set_input_value(input, path);
+						app.render();
+					}
+				});
+		});
+		Ok(())
+	});
+}
+
+impl Panel {
+	fn scope(&self) -> String {
+		if self.library.root.is_empty() {
+			tr!("snips.global").into_owned()
+		} else {
+			self.library.root.clone()
+		}
+	}
+
+	fn list(&mut self, doc: &mut Document) {
+		self.dialog.set_body(doc, |doc, body| {
+			let row = part(doc, body, "ms-row");
+			let global = button(doc, row, body, "ms-global", &tr!("snips.global"), |doc, p| {
+				p.library = Library::open(String::new())?;
+				p.query.clear();
+				p.list(doc);
+				Ok(())
+			});
+			let project = button(doc, row, body, "ms-project", &tr!("snips.project"), |doc, p| {
+				p.directory(doc, false);
+				Ok(())
+			});
+			doc.set_attr(
+				if self.library.root.is_empty() {
+					global
+				} else {
+					project
+				},
+				"aria-pressed",
+				"true",
+			);
+			button(doc, row, body, "ms-import", &tr!("snips.import"), |doc, p| {
+				p.directory(doc, true);
+				Ok(())
+			});
+			if !self.library.root.is_empty() {
+				text(doc, body, "ms-meta", &self.scope());
+			}
+			let bar = part(doc, body, "ms-row");
+			let search = field(doc, bar, "ms-search", &tr!("snips.search"), &self.query);
+			button(doc, bar, body, "ms-new", &tr!("snips.new"), |doc, p| {
+				p.selected = None;
+				p.entry = Entry::default();
+				p.edit(doc);
+				Ok(())
+			});
+			let results = part(doc, body, "ms-results");
+			doc.on_event(search, EventKind::Input, move |doc, _| {
+				doc.with_node_state::<Panel, _>(body, |doc, p| {
+					p.query = doc.input_value(search).to_owned();
+					p.results(doc, results);
+				});
+			});
+			self.results(doc, results);
+		});
+	}
+
+	fn results(&self, doc: &mut Document, results: NodeId) {
+		for child in doc.children(results).to_vec() {
+			doc.remove(child);
+		}
+		let query = self.query.trim().to_lowercase();
+		let mut hits = self
+			.library
+			.rows
+			.iter()
+			.enumerate()
+			.filter(|(_, e)| {
+				[&e.name, &e.group, &e.text, &e.origin]
+					.iter()
+					.any(|s| s.to_lowercase().contains(&query))
+			})
+			.collect::<Vec<_>>();
+		hits.sort_by_key(|(_, e)| (&e.group, &e.name));
+		if hits.is_empty() {
+			text(doc, results, "ms-meta", &tr!("snips.empty"));
+		}
+		let general = tr!("snips.general");
+		let mut group = None;
+		let mut row = results;
+		for (i, e) in hits {
+			if group != Some(&e.group) {
+				group = Some(&e.group);
+				text(
+					doc,
+					results,
+					"ms-title",
+					if e.group.is_empty() {
+						&general
+					} else {
+						&e.group
+					},
+				);
+				row = part(doc, results, "ms-row");
+			}
+			let name = if e.name.is_empty() {
+				tr!("snips.draft").into_owned()
+			} else {
+				e.name.clone()
+			};
+			button(doc, row, self.dialog.body, "ms-item", &name, move |doc, p| {
+				p.entry = p.library.rows[i].clone();
+				p.selected = Some(i);
+				p.edit(doc);
+				Ok(())
+			});
+		}
+	}
+
+	fn back(&self, doc: &mut Document, row: NodeId) {
+		button(doc, row, self.dialog.body, "ms-back", &tr!("snips.library"), |doc, p| {
+			p.list(doc);
+			Ok(())
+		});
+	}
+
+	fn directory(&self, doc: &mut Document, import: bool) {
+		self.dialog.set_body(doc, |doc, body| {
+			let row = part(doc, body, "ms-row");
+			self.back(doc, row);
+			text(doc, body, "ms-title", &self.scope());
+			let hint = if import {
+				tr!("snips.legacy")
+			} else {
+				tr!("snips.bind")
+			};
+			text(doc, body, "ms-meta", &hint);
+			let path = field(doc, body, "ms-path", &hint, if import { "" } else { &self.directory });
+			let row = part(doc, body, "ms-row");
+			browse(doc, row, body, path, !import);
+			button(doc, row, body, "ms-open", &tr!("snips.open"), move |doc, p| {
+				let raw = PathBuf::from(doc.input_value(path));
+				if !import {
+					let root = snippets::project(&raw)?;
+					p.library = Library::open(root.clone())?;
+					p.directory = root;
+					p.query.clear();
+					p.list(doc);
+					return Ok(());
+				}
+				p.read_catalog(doc, path, raw)?;
+				Ok(())
+			});
+		});
+	}
+
+	// Resolving legacy session names may touch multiple JSON files. Keep
+	// discovery off the UI thread and bind late replies to this chooser.
+	fn read_catalog(&self, doc: &mut Document, field: NodeId, path: PathBuf) -> Result {
+		let dialog = self.dialog;
+		let root = self.library.root.clone();
+		let (tx, rx) = flume::bounded(1);
+		let wake = doc.receive(field, rx, move |doc, result: Result<Vec<snippets::Candidate>>| {
+			doc.remove_attr(dialog.body, "inert");
+			if !dialog.is_open(doc) {
+				return;
+			}
+			match result {
+				Err(e) => dialog.set_error(doc, Some(&e)),
+				Ok(rows) => {
+					doc.with_node_state::<Panel, _>(dialog.body, |doc, p| p.import_rows(doc, rows));
+				},
+			}
+		});
+		stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+			if tx.send(snippets::legacy(&path, &root)).is_ok() {
+				wake.wake();
+			}
+		})
+		.map_err(|e| e.to_string())?;
+		doc.set_attr(dialog.body, "inert", true);
+		Ok(())
+	}
+
+	fn import_rows(&self, doc: &mut Document, rows: Vec<snippets::Candidate>) {
+		self.dialog.set_body(doc, |doc, body| {
+			let row = part(doc, body, "ms-row");
+			self.back(doc, row);
+			text(doc, body, "ms-title", &self.scope());
+			text(doc, body, "ms-meta", &tr!("snips.pick"));
+			for candidate in rows {
+				let e = candidate.entry;
+				text(doc, body, "ms-title", &e.name);
+				text(doc, body, "ms-meta", &e.origin);
+				text(doc, body, "ms-code", &e.text);
+				let row = part(doc, body, "ms-row");
+				text(doc, row, "ms-meta", &candidate.detail);
+				if candidate.allowed {
+					button(doc, row, body, "ms-add", &tr!("snips.add"), move |doc, p| {
+						p.library.update(None, Some(e.clone()))?;
+						p.query.clear();
+						p.list(doc);
+						Ok(())
+					});
+				}
+			}
+		});
+	}
+
+	fn edit(&self, doc: &mut Document) {
+		self.dialog.set_body(doc, |doc, body| {
+			let row = part(doc, body, "ms-row");
+			self.back(doc, row);
+			if let Some(i) = self.selected {
+				button(doc, row, body, "ms-delete", &tr!("snips.delete"), move |doc, p| {
+					p.dialog.set_body(doc, |doc, body| {
+						text(doc, body, "ms-title", &p.scope());
+						text(doc, body, "ms-meta", &p.entry.name);
+						text(doc, body, "ms-code", &p.entry.text);
+						let row = part(doc, body, "ms-row");
+						button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+							p.edit(doc);
+							Ok(())
+						});
+						button(doc, row, body, "ms-remove", &tr!("snips.remove"), move |doc, p| {
+							p.library.update(Some(i), None)?;
+							p.list(doc);
+							Ok(())
+						});
+					});
+					Ok(())
+				});
+			}
+			text(doc, body, "ms-title", &self.scope());
+			if !self.entry.origin.is_empty() {
+				text(doc, body, "ms-meta", &self.entry.origin);
+			}
+			if self.entry.reference {
+				text(doc, body, "ms-code", &self.entry.text);
+				batch::reference(doc, body, &self.entry);
+				return;
+			}
+			let group = field(doc, body, "ms-group", &tr!("snips.group"), &self.entry.group);
+			let name = field(doc, body, "ms-name", &tr!("snips.name"), &self.entry.name);
+			let payload = field(doc, body, "ms-input", &tr!("snips.text"), &self.entry.text);
+			text(doc, body, "ms-meta", &tr!("snips.help"));
+			text(doc, body, "ms-code", "echo {{name}} · {{file:path}}");
+			let row = part(doc, body, "ms-row");
+			let read = move |doc: &Document, p: &mut Panel| {
+				p.entry.group = doc.input_value(group).trim().to_string();
+				p.entry.name = doc.input_value(name).trim().to_string();
+				p.entry.text = doc.input_value(payload).to_string();
+			};
+			button(doc, row, body, "ms-save", &tr!("snips.save"), move |doc, p| {
+				read(doc, p);
+				if p.entry.name.is_empty() {
+					return Err(tr!("snips.name").into_owned());
+				}
+				p.entry.params()?;
+				let index = p.selected.filter(|i| !p.library.rows[*i].name.is_empty());
+				p.library.update(index, Some(p.entry.clone()))?;
+				p.query.clear();
+				p.list(doc);
+				Ok(())
+			});
+			button(doc, row, body, "ms-draft", &tr!("snips.save_draft"), move |doc, p| {
+				read(doc, p);
+				let mut draft = p.entry.clone();
+				draft.name.clear();
+				let index = p.selected.filter(|i| p.library.rows[*i].name.is_empty());
+				p.library.update(index, Some(draft))?;
+				p.query.clear();
+				p.list(doc);
+				Ok(())
+			});
+			button(doc, row, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
+				read(doc, p);
+				let keys = p.entry.params()?;
+				if keys.is_empty() {
+					p.review(doc, vec![])?;
+				} else {
+					p.arguments(doc, keys);
+				}
+				Ok(())
+			});
+		});
+	}
+
+	fn arguments(&self, doc: &mut Document, keys: Vec<String>) {
+		self.dialog.set_body(doc, |doc, body| {
+			text(doc, body, "ms-code", &self.entry.text);
+			text(doc, body, "ms-meta", &tr!("snips.literal"));
+			let mut fields = Vec::new();
+			for key in keys {
+				text(doc, body, "ms-title", &key);
+				let id = if key.starts_with("file:") {
+					let row = part(doc, body, "ms-row");
+					let id = field(doc, row, "ms-param", &key, "");
+					browse(doc, row, body, id, false);
+					id
+				} else {
+					field(doc, body, "ms-param", &key, "")
+				};
+				fields.push((key, id));
+			}
+			let row = part(doc, body, "ms-row");
+			button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+				p.edit(doc);
+				Ok(())
+			});
+			button(doc, row, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
+				let args = fields
+					.iter()
+					.map(|(k, id)| (k.clone(), doc.input_value(*id).to_owned()))
+					.collect();
+				p.review(doc, args)
+			});
+		});
+	}
+
+	fn review(&self, doc: &mut Document, args: Vec<(String, String)>) -> Result {
+		let output = self.entry.expand(&args)?;
+		let dialog = self.dialog;
+		let entry = self.entry.clone();
+		let anchor = doc.children(dialog.body)[0];
+		defer(doc, move |app| {
+			if !app.ui.contains(anchor) || !dialog.is_open(&app.ui) {
+				return;
+			}
+			app.stage.reclaim_terms(&mut app.session);
+			let current = Target::capture(app);
+			app.ui.with_node_state::<Panel, _>(dialog.body, |doc, p| {
+				let target = current.filter(|t| Some(t.pane) == p.pane);
+				dialog.set_body(doc, |doc, body| {
+					let row = part(doc, body, "ms-row");
+					button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+						p.edit(doc);
+						Ok(())
+					});
+					text(doc, body, "ms-title", &p.scope());
+					for (name, value) in &args {
+						text(doc, body, "ms-meta", &format!("{name} = {value}"));
+					}
+					text(doc, body, "ms-code", &output);
+					let Some(target) = target else {
+						text(doc, body, "ms-meta", &tr!("snips.blocked"));
+						return;
+					};
+					text(doc, body, "ms-title", &target.label());
+					text(doc, body, "ms-meta", &tr!("snips.check"));
+					let bar = part(doc, body, "ms-row");
+					doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
+					reactive::install::<Approval>(doc, bar, (dialog, target.pane));
+					batch::many(doc, bar, body, args.clone());
+					for send in [false, true] {
+						let target = target.clone();
+						let entry = entry.clone();
+						let output = output.clone();
+						let args = args.clone();
+						let (class, label) = if send {
+							("ms-send", tr!("snips.send"))
+						} else {
+							("ms-fill", tr!("snips.fill"))
+						};
+						button(doc, bar, body, class, &label, move |doc, p| {
+							p.library.current()?;
+							if entry != p.entry || entry.expand(&args)? != output {
+								return Err(tr!("snips.changed").into_owned());
+							}
+							let target = target.clone();
+							let mut bytes = output.clone().into_bytes();
+							if send {
+								bytes.push(b'\r');
+							}
+							defer(doc, move |app| {
+								if !app.ui.contains(bar) || !dialog.is_open(&app.ui) {
+									return;
+								}
+								app.stage.reclaim_terms(&mut app.session);
+								if Target::capture(app).as_ref() != Some(&target) {
+									app.ui.with_node_state::<Panel, _>(body, |doc, p| {
+										p.edit(doc);
+										dialog.set_error(doc, Some(&tr!("snips.blocked")));
+									});
+									return;
+								}
+								// A single, specifically addressed PTY write. Do not
+								// broadcast, send composer contents or queue a wake.
+								if let Some(term) = app
+									.session
+									.pane_mut(target.pane)
+									.and_then(|p| p.term.as_mut())
+								{
+									term.write(&bytes);
+									dialog.close(&mut app.ui);
+								}
+							});
+							Ok(())
+						});
+					}
+				});
+			});
+		});
+		Ok(())
+	}
+}
+
+pub(super) fn open(app: &mut Tern) {
+	open_project(app, Path::new(""));
+}
+
+/// An empty root selects the global library. A terminal's directory is only a
+/// suggestion in the project chooser, never an implicit scope.
+pub(super) fn open_project(app: &mut Tern, root: &Path) {
+	if !super::mint::enabled() {
+		return;
+	}
+	let db = if root.as_os_str().is_empty() {
+		Ok(String::new())
+	} else {
+		snippets::project(root)
+	}
+	.and_then(Library::open);
+	let library = match db {
+		Ok(db) => db,
+		Err(e) => return mint_blocks::error(app, &e),
+	};
+	app.stage.reclaim_terms(&mut app.session);
+	let pane = app.session.focus_id();
+	let directory = if library.root.is_empty() {
+		app.session
+			.focused()
+			.filter(|p| p.dir.host.is_none())
+			.map(|p| p.dir.path.display().to_string())
+			.unwrap_or_default()
+	} else {
+		library.root.clone()
+	};
+	let subtitle = Target::capture(app)
+		.map(|t| t.summary())
+		.unwrap_or_else(|| tr!("snips.offline").into_owned());
+	let dialog = Dialog::new(tr!("snips.title"))
+		.subtitle(subtitle)
+		.no_cancel()
+		.dismiss_on_backdrop()
+		.open(&mut app.ui, app.regions.panel);
+	const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
+	let doc = &mut app.ui;
+	doc.add_class(dialog.layer, "tn-mint-snippets");
+	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
+	let mut state = Panel {
+		dialog,
+		library,
+		directory,
+		pane,
+		selected: None,
+		entry: Entry::default(),
+		query: String::new(),
+	};
+	state.list(doc);
+	doc.set_state(dialog.body, state);
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn holding_sessions_are_never_snippet_targets() {
+		for name in ["Mint-Kept", "Mint-Retained", "MINT-KEPT", "mint-retained"] {
+			assert!(super::holding(name));
+		}
+		assert!(!super::holding("Mint-Kept-demo"));
+	}
+
+	#[test]
+	fn common_password_prompts_block_dispatch() {
+		for prompt in
+			["Password: ", "Enter passphrase for key:", "输入密码（隐藏）：", "請輸入驗證碼"]
+		{
+			assert!(super::sensitive(prompt));
+		}
+		assert!(!super::sensitive("PS C:\\demo> "));
+	}
+}

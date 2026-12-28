@@ -1,0 +1,246 @@
+//! Cooperate with the existing Python writer, but use the daemon's exact
+//! numeric APIs so there is no subprocess argument or name fallback.
+use std::{
+	os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
+	path::PathBuf,
+	sync::{
+		Arc,
+		atomic::{AtomicBool, Ordering},
+	},
+	time::{Duration, Instant},
+};
+
+use windows_sys::Win32::{
+	Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_TIMEOUT},
+	System::Threading::{CreateEventW, WaitForSingleObject},
+};
+
+use super::{Result, Target, tr};
+use crate::{
+	daemon::script::Script,
+	mint_store::snippets::{
+		Library,
+		plan::{Action, Plan},
+	},
+};
+
+pub(super) fn stopped() -> String {
+	tr!("snips.stopped").into_owned()
+}
+
+struct Lease(OwnedHandle);
+impl Lease {
+	fn acquire(socket: &str) -> Result<Self> {
+		use sha2::{Digest as _, Sha256};
+		let hash = stencil_encoding::hex::encode(&Sha256::digest(socket.as_bytes()));
+		let name: Vec<_> = format!(r"Global\MintAutomation-{hash}")
+			.encode_utf16()
+			.chain([0])
+			.collect();
+		// SAFETY: valid NUL-terminated event name and default non-inheritable
+		// attributes.
+		let h = unsafe { CreateEventW(std::ptr::null(), 1, 0, name.as_ptr()) };
+		// SAFETY: read the immediate result of CreateEventW on this thread.
+		let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+		if h.is_null() {
+			return Err(stopped());
+		}
+		// SAFETY: CreateEventW returned a new handle owned exclusively here.
+		let handle = unsafe { OwnedHandle::from_raw_handle(h) };
+		if exists {
+			return Err(tr!("snips.busy").into_owned());
+		}
+		Ok(Self(handle))
+	}
+
+	fn revoked(&self) -> bool {
+		// SAFETY: self holds an open event handle for the duration of this poll.
+		unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) != WAIT_TIMEOUT }
+	}
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Front {
+	pub pid:  u32,
+	pub name: String,
+}
+
+#[derive(Clone)]
+pub(super) struct Request {
+	pub window:  String,
+	pub space:   u64,
+	pub name:    String,
+	pub focus:   u64,
+	pub targets: Vec<Target>,
+	pub library: Library,
+	pub plan:    Plan,
+	pub args:    Vec<(String, String)>,
+	pub steps:   Vec<Action>,
+}
+
+pub(super) enum Event {
+	Check(usize, usize, flume::Sender<bool>),
+	Done(usize, u64, Option<usize>),
+	Final(Result),
+}
+
+impl Request {
+	fn current(&self) -> Result {
+		self.library.current()?;
+		self.plan.current()?;
+		if self.plan.expand(&self.args)? != self.steps
+			|| self.targets.is_empty()
+			|| self.targets.len() > 16
+			|| super::holding(&self.name)
+			|| self
+				.targets
+				.iter()
+				.any(|t| t.space != self.space || t.session != self.name)
+			|| self.plan.session.as_ref().is_some_and(|s| *s != self.name)
+		{
+			return Err(tr!("snips.changed").into_owned());
+		}
+		Ok(())
+	}
+
+	fn connect(&self) -> Result<(Script, String)> {
+		self.current()?;
+		let socket = std::env::var(crate::daemon::SOCKET_ENV).map_err(|_| stopped())?;
+		let client =
+			Script::connect_in(&PathBuf::from(&socket), &self.window).map_err(|_| stopped())?;
+		client.check_window(&self.window).map_err(|_| stopped())?;
+		Ok((client, socket))
+	}
+
+	fn inspect(&self, client: &Script, target: &Target) -> Result<Front> {
+		let tree = client.tree();
+		let session = tree
+			.sessions
+			.iter()
+			.find(|s| s.id == self.space && s.name == self.name && s.shown)
+			.ok_or_else(stopped)?;
+		if session
+			.tabs
+			.iter()
+			.flat_map(|t| &t.blocks)
+			.filter(|b| b.id == target.pane && b.live && !b.hibernated && b.exited.is_none())
+			.count()
+			!= 1
+		{
+			return Err(stopped());
+		}
+		let info = client.process(target.pane).map_err(|_| stopped())?;
+		if info.pane != target.pane || info.child.is_none_or(|c| c.pid != target.pid) {
+			return Err(stopped());
+		}
+		let front = info
+			.foreground
+			.filter(|p| p.pid != 0 && super::snippets::safe(&p.name))
+			.ok_or_else(stopped)?;
+		Ok(Front { pid: front.pid, name: front.name })
+	}
+
+	pub fn inspect_all(&self) -> Result<Vec<Front>> {
+		let (client, _) = self.connect()?;
+		self
+			.targets
+			.iter()
+			.map(|target| self.inspect(&client, target))
+			.collect()
+	}
+
+	/// One worker per run. Every operation waits for the UI's current
+	/// terminal and cancellation checks. Dropping the owner closes the gate.
+	pub fn execute(
+		&self,
+		approved: &[Front],
+		cancel: Arc<AtomicBool>,
+		report: impl Fn(Event),
+	) -> Result {
+		let start = Instant::now();
+		let (mut client, socket) = self.connect()?;
+		let lease = self
+			.steps
+			.iter()
+			.any(|op| matches!(op, Action::Input(..)))
+			.then(|| Lease::acquire(&socket))
+			.transpose()?;
+		let check = || {
+			if cancel.load(Ordering::Acquire)
+				|| start.elapsed() >= Duration::from_secs(120)
+				|| lease.as_ref().is_some_and(Lease::revoked)
+			{
+				Err(stopped())
+			} else {
+				Ok(())
+			}
+		};
+		// Reject a changed later target before sending to the first one.
+		for (n, target) in self.targets.iter().enumerate() {
+			check()?;
+			if approved.get(n) != Some(&self.inspect(&client, target)?) {
+				return Err(stopped());
+			}
+		}
+		for (i, step) in self.steps.iter().enumerate() {
+			for (n, target) in self.targets.iter().enumerate() {
+				check()?;
+				client.reload().map_err(|_| stopped())?;
+				let now = self.inspect(&client, target)?;
+				if matches!(step, Action::Input(..)) && now != approved[n] {
+					return Err(stopped());
+				}
+				self.current()?;
+				let (tx, rx) = flume::bounded(1);
+				report(Event::Check(i, n, tx));
+				if rx.recv_timeout(Duration::from_secs(5)) != Ok(true) {
+					return Err(stopped());
+				}
+				check()?;
+				let pane = target.pane;
+				let captured = match step {
+					Action::Input(text, enter) => {
+						let result = if *enter {
+							client.run(pane, text)
+						} else {
+							client.type_text(pane, text)
+						};
+						result
+							.map_err(|_| format!("{} · #{} · {}", i + 1, pane, tr!("snips.uncertain")))?;
+						None
+					},
+					Action::Capture => {
+						let output = client
+							.capture(
+								pane,
+								stencil_term::CaptureFormat::Text,
+								stencil_term::Capture::default(),
+							)
+							.map_err(|_| stopped())?;
+						Some(output.chars().take(8192).count())
+					},
+				};
+				report(Event::Done(i, pane, captured));
+			}
+		}
+		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use windows_sys::Win32::System::Threading::SetEvent;
+
+	use super::*;
+	#[test]
+	fn writer_is_exclusive_until_it_releases_the_event() {
+		let key = format!("test-{}", std::process::id());
+		let one = Lease::acquire(&key).unwrap();
+		assert!(!one.revoked() && Lease::acquire(&key).is_err());
+		// SAFETY: one retains ownership of this test event.
+		assert_ne!(unsafe { SetEvent(one.0.as_raw_handle()) }, 0);
+		assert!(one.revoked());
+		drop(one);
+		assert!(!Lease::acquire(&key).unwrap().revoked());
+	}
+}
