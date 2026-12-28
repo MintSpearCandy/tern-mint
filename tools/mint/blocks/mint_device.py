@@ -355,7 +355,19 @@ def run(panel, session, surface):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("serial", "tcp"), required=True)
-    panel = Panel(parser.parse_args().mode)
+    parser.add_argument("--target")
+    parser.add_argument("--number")
+    args = parser.parse_args()
+    panel = Panel(args.mode)
+    if args.target is not None or args.number is not None:
+        if not args.target or not args.number:
+            parser.error("Expected both target and number")
+        try:
+            endpoint = request(args.mode, args.target, args.number)
+        except ValueError as error:
+            parser.error(str(error))
+        panel.values.update(target=endpoint.target, number=str(endpoint.number))
+        panel.select("data")
     with console_utf8():
         session = tern_sdk.connect(app="mint-device", features=["edit"])
         if session is None:

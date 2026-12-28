@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Mint connections** on Windows can save SSH, SFTP, serial, TCP, web and read-only SQLite profiles. Choose password or key authentication for SSH. Verify an unfamiliar server before signing in and open profiles from the connection picker.
 - **Mint blocks** on Windows can open an SFTP browser, a serial monitor, a TCP client or a custom tool directly from the New tab strip, block chooser and command palette. These optional tools use the local Python runtime.
 - **Mint SSH**: Open a terminal from the connection picker, the New tab strip or a split. Manage saved hosts in Settings › Connections on Windows.
 - **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.

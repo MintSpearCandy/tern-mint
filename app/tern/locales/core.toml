@@ -1740,6 +1740,31 @@ en = "The local terminal target changed. Select the connection again."
 zh-Hans = "本地终端目标已变化，请重新选择连接。"
 zh-Hant = "本機終端機目標已變更，請重新選擇連線。"
 
+[core.mint.temporary]
+en = "Open without a saved profile"
+zh-Hans = "打开临时连接"
+zh-Hant = "開啟臨時連線"
+
+[core.mint.checking]
+en = "Checking SSH host key…"
+zh-Hans = "正在获取 SSH 主机指纹…"
+zh-Hant = "正在取得 SSH 主機指紋…"
+
+[core.mint.verify_title]
+en = "Verify the server before connecting"
+zh-Hans = "首次连接，核对服务器指纹"
+zh-Hant = "首次連線，核對伺服器指紋"
+
+[core.mint.verify_detail]
+en = "Compare this SHA256 fingerprint with one from a trusted source. Save only if they match. A different key will block future connections."
+zh-Hans = "请通过可信渠道核对下方 SHA256 指纹。确认一致后再保存。以后该主机的密钥变化时，连接会被阻止。"
+zh-Hant = "請透過可信管道核對下方 SHA256 指紋。確認相符後再儲存。日後主機金鑰變更時會阻止連線。"
+
+[core.mint.trust]
+en = "Save and connect"
+zh-Hans = "保存指纹并连接"
+zh-Hant = "儲存指紋並連線"
+
 [core.commands.new_shell_block]
 en = "New shell block"
 ar = "كتلة جديدة لمفسّر الأوامر"

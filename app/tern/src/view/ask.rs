@@ -929,7 +929,7 @@ impl Drawn {
 /// would: its default button is the primary action (⏎), its cancel button
 /// answers Esc (the default does without one), the other buttons line up
 /// before them, and a title heads the message where it has one.
-fn drawn(
+pub(super) fn drawn(
 	app: &mut Tern,
 	message: MessageBox,
 	then: impl FnOnce(&mut Tern, DialogResult) + 'static,

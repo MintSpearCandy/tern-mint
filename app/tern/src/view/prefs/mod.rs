@@ -1414,6 +1414,15 @@ pub(super) fn open_mint(app: &mut Tern, create: bool) {
 	}
 }
 
+/// Open a protocol-specific draft from the shared picker.
+#[cfg(windows)]
+pub(super) fn new_mint(app: &mut Tern, kind: crate::mint_store::Kind) {
+	if mint_settings::enabled() {
+		open(app, Some(Page::Mint));
+		mint_settings::create_kind(&mut app.ui, app.prefs.kit, kind);
+	}
+}
+
 /// Opens host `id`'s page.
 ///
 /// On the phone Settings › Computers and hosts ›

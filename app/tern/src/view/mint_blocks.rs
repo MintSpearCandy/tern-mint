@@ -11,29 +11,40 @@ use stencil_i18n::tr;
 
 use super::{Tern, commands::Command};
 use crate::{
-	mint_store::{self, Connection},
+	mint_store::{self, Connection, Kind},
 	session::{Landing, hosts},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Target {
-	space:   u64,
-	pane:    Option<u64>,
-	landing: Landing,
-	files:   bool,
+	space:           u64,
+	pane:            Option<u64>,
+	landing:         Landing,
+	pub(super) kind: Option<Kind>,
 }
 
 impl Target {
 	pub(super) fn capture(app: &Tern) -> Self {
 		let s = &app.session;
-		Self { space: s.space, pane: s.focus_id(), landing: s.nav.landing, files: false }
+		Self { space: s.space, pane: s.focus_id(), landing: s.nav.landing, kind: None }
 	}
 
 	pub(super) fn picker_label(self) -> String {
-		if self.files {
-			tr!("core.commands.new_mint_sftp_block").into_owned()
-		} else {
-			tr!("core.commands.mint_connections").into_owned()
+		match self.kind {
+			Some(Kind::Sftp) => tr!("core.commands.new_mint_sftp_block"),
+			Some(Kind::Ssh) => tr!("core.commands.new_mint_ssh_block"),
+			Some(Kind::Tcp) => tr!("core.commands.new_mint_tcp_block"),
+			Some(Kind::Serial) => tr!("core.commands.new_mint_serial_block"),
+			_ => tr!("core.commands.mint_connections"),
+		}
+		.into_owned()
+	}
+
+	pub(super) fn temporary(self, app: &mut Tern, kind: Kind) {
+		let title = self.picker_label();
+		match device(kind, None) {
+			Ok(argv) => self.launch(app, argv, title),
+			Err(message) => error(app, &message),
 		}
 	}
 
@@ -64,25 +75,33 @@ pub(super) fn error(app: &mut Tern, message: &str) {
 
 pub(super) fn create(app: &mut Tern, command: Command) {
 	let mut target = Target::capture(app);
-	match command {
-		Command::NewMintToolBlock => super::picker::open_mint_tool(app, target),
-		Command::NewMintSshBlock | Command::NewMintSftpBlock => {
-			target.files = command == Command::NewMintSftpBlock;
-			super::mint::pick(app, target);
-		},
-		Command::NewMintSerialBlock | Command::NewMintTcpBlock => {
-			let mode = if command == Command::NewMintSerialBlock {
-				"serial"
-			} else {
-				"tcp"
-			};
-			match surface("mint_device.py", vec!["--mode".into(), mode.into()]) {
-				Ok(argv) => target.launch(app, argv, command.label().into_owned()),
-				Err(message) => error(app, &message),
-			}
-		},
-		_ => {},
+	target.kind = Some(match command {
+		Command::NewMintToolBlock => return super::picker::open_mint_tool(app, target),
+		Command::NewMintSshBlock => Kind::Ssh,
+		Command::NewMintSftpBlock => Kind::Sftp,
+		Command::NewMintSerialBlock => Kind::Serial,
+		Command::NewMintTcpBlock => Kind::Tcp,
+		_ => return,
+	});
+	super::mint::pick(app, target);
+}
+
+fn device(kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String> {
+	let mode = if kind == Kind::Serial {
+		"serial"
+	} else {
+		"tcp"
+	};
+	let mut args = vec!["--mode".into(), mode.into()];
+	if let Some(entry) = preset {
+		let number = if kind == Kind::Serial {
+			entry.baud.to_string()
+		} else {
+			entry.port.to_string()
+		};
+		args.extend(["--target".into(), entry.host.clone(), "--number".into(), number]);
 	}
+	surface("mint_device.py", args)
 }
 
 // Do not search the terminal's working directory for a local executable.
@@ -136,8 +155,8 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 }
 
 fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
-	if files && entry.prompt {
-		return Err("SFTP 暂不支持密钥口令提示 / SFTP requires a non-interactive identity".into());
+	if files && (entry.prompt || entry.password) {
+		return Err("SFTP 需要无口令私钥 / SFTP requires a non-interactive identity".into());
 	}
 	let mut argv = mint_store::prepare(entry)?;
 	if !files {
@@ -158,26 +177,151 @@ fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
 	surface("mint_files.py", args)
 }
 
-pub(super) fn open(app: &mut Tern, entry: Connection, target: Target) {
+enum Prepared {
+	Verify(Connection, String),
+	Launch(Vec<String>, String),
+	Web(String),
+	Database(String),
+}
+
+// Probe only the explicitly selected server, outside the window event loop.
+// No authentication is attempted until the pinned connection is opened.
+fn fingerprint(entry: &Connection) -> Result<String, String> {
+	use std::{os::windows::process::CommandExt as _, process::Command};
+
+	use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+	let args = mint_store::probe_args(entry)?;
+	let (program, args) = args.split_first().ok_or("Missing SSH client")?;
+	let result = Command::new(program)
+		.args(args)
+		.creation_flags(CREATE_NO_WINDOW)
+		.output()
+		.map_err(|_| "无法启动 SSH 客户端 / Cannot start SSH client")?;
+	let pin = std::str::from_utf8(&result.stdout)
+		.unwrap_or_default()
+		.trim();
+	if !result.status.success()
+		|| !pin.starts_with("SHA256:")
+		|| pin.len() != 50
+		|| !pin[7..]
+			.bytes()
+			.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'+' | b'/'))
+	{
+		return Err("无法获取服务器指纹，请检查地址、端口及网络 / Cannot read SSH host key".into());
+	}
+	Ok(pin.to_owned())
+}
+
+fn prepare(
+	entry: Connection,
+	target: Target,
+	confirmed: Option<String>,
+) -> Result<Prepared, String> {
+	let entry = if let Some(pin) = confirmed {
+		mint_store::trust(&entry, pin)?
+	} else {
+		mint_store::ensure_current(&entry)?;
+		entry
+	};
+	match entry.kind {
+		Kind::Ssh | Kind::Sftp => {
+			if entry.fingerprint.is_empty() {
+				let pin = fingerprint(&entry)?;
+				return Ok(Prepared::Verify(entry, pin));
+			}
+			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
+			let argv = connection(&entry, files)?;
+			let title = if files {
+				format!("SFTP · {}", entry.name)
+			} else {
+				entry.name
+			};
+			Ok(Prepared::Launch(argv, title))
+		},
+		Kind::Web => Ok(Prepared::Web(entry.host)),
+		Kind::Sqlite => Ok(Prepared::Database(entry.host)),
+		kind @ (Kind::Serial | Kind::Tcp) => {
+			Ok(Prepared::Launch(device(kind, Some(&entry))?, entry.name))
+		},
+	}
+}
+
+fn present(app: &mut Tern, target: Target, prepared: Prepared) {
+	use stencil_window::system::{DialogResult, MessageBox, MessageKind};
 	if !target.matches(app) {
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;
 	}
-	let title = if target.files {
-		format!("SFTP · {}", entry.name)
-	} else {
-		entry.name.clone()
-	};
-	let (tx, rx) = flume::bounded::<Result<Vec<String>, String>>(1);
+	match prepared {
+		Prepared::Launch(argv, title) => target.launch(app, argv, title),
+		Prepared::Verify(entry, pin) => {
+			let question = MessageBox {
+				kind: MessageKind::Question,
+				title: Some(tr!("core.mint.verify_title").into_owned()),
+				message: tr!("core.mint.verify_detail").into_owned(),
+				detail: Some(format!("{}\n{pin}", entry.summary())),
+				buttons: vec![
+					tr!("stage.ask.cancel").into_owned(),
+					tr!("core.mint.trust").into_owned(),
+				],
+				default: 0,
+				cancel: Some(0),
+				..MessageBox::default()
+			};
+			super::ask::drawn(app, question, move |app, answer| {
+				if matches!(answer, DialogResult::Message { button: 1, .. }) {
+					start(app, entry, target, Some(pin));
+				}
+			});
+		},
+		action => {
+			let landing = if target.landing == Landing::Beside {
+				Landing::Tab
+			} else {
+				target.landing
+			};
+			let restore = std::mem::replace(&mut app.session.nav.landing, landing);
+			match action {
+				Prepared::Web(url) => super::browser::open(app, &url),
+				Prepared::Database(path) => {
+					super::sqlite::open_path(
+						app,
+						Path::new(&path),
+						true,
+						crate::session::file::Where::Beside,
+					);
+				},
+				_ => unreachable!(),
+			}
+			app.session.nav.landing = restore;
+		},
+	}
+}
+
+pub(super) fn open(app: &mut Tern, entry: Connection, target: Target) {
+	start(app, entry, target, None);
+}
+
+fn start(app: &mut Tern, entry: Connection, target: Target, confirmed: Option<String>) {
+	if !target.matches(app) {
+		error(app, &tr!("core.commands.mint_target_changed"));
+		return;
+	}
+	if confirmed.is_none()
+		&& entry.fingerprint.is_empty()
+		&& matches!(entry.kind, Kind::Ssh | Kind::Sftp)
+	{
+		stencil_kit::toast(&mut app.ui, &entry.name, &tr!("core.mint.checking"));
+	}
+	let (tx, rx) = flume::bounded::<Result<Prepared, String>>(1);
 	let wake = app.ui.receive(app.stage.root(), rx, move |doc, result| {
-		let title = title.clone();
 		super::defer(doc, move |app| match result {
-			Ok(argv) => target.launch(app, argv, title),
+			Ok(prepared) => present(app, target, prepared),
 			Err(message) => error(app, &message),
 		});
 	});
 	if let Err(reason) = stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
-		if tx.send(connection(&entry, target.files)).is_ok() {
+		if tx.send(prepare(entry, target, confirmed)).is_ok() {
 			wake.wake();
 		}
 	}) {
