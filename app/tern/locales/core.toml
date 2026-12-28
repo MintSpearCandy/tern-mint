@@ -47307,6 +47307,11 @@ en = "Open"
 zh-Hans = "打开"
 zh-Hant = "開啟"
 
+[snips.ambiguous]
+en = "More than one project uses this session name. Make it unique before importing."
+zh-Hans = "多个项目使用此会话名。请先改为唯一名称再导入。"
+zh-Hant = "多個專案使用此工作階段名稱。請先改為唯一名稱再匯入。"
+
 [snips.scope]
 en = "Different scope or unresolved project. Open its project directory and use the original manifest."
 zh-Hans = "作用域不符或项目未匹配。请选择对应目录并使用原清单。"

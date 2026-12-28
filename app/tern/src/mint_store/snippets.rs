@@ -249,11 +249,28 @@ pub(crate) struct Candidate {
 	pub allowed: bool,
 }
 
+// A broken project file cannot grant a binding. Once a session name is
+// known, count it even if its root is missing or belongs to another project.
+fn matches_root(file: &Path, value: &serde_json::Value, root: &str) -> bool {
+	let Some(raw) = value["root"].as_str() else {
+		return false;
+	};
+	let dir = if Path::new(raw).is_absolute() {
+		PathBuf::from(raw)
+	} else if let Ok(dir) = relative(file, raw) {
+		dir
+	} else {
+		return false;
+	};
+	project(&dir).as_deref() == Ok(root)
+}
+
 /// Only JSON definitions are inspected. Never load, launch, or evaluate a
 /// script. A session name alone does not establish a project binding.
 pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 	let raw = json(path)?;
 	let mut sessions = BTreeSet::new();
+	let mut ambiguous = BTreeSet::new();
 	let (source, list) = if raw.is_array() {
 		(path.to_owned(), raw)
 	} else {
@@ -263,17 +280,16 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 			require(projects.len() <= 64, &tr!("snips.limit"))?;
 			let mut seen = BTreeSet::new();
 			for p in projects {
-				let file = relative(path, p.as_str().ok_or(LOCAL)?)?;
-				let p = json(&file)?;
-				let session = p["session"].as_str().ok_or(LOCAL)?;
-				require(seen.insert(session.to_lowercase()), &tr!("snips.duplicate"))?;
-				let raw = p["root"].as_str().ok_or(LOCAL)?;
-				let dir = if Path::new(raw).is_absolute() {
-					PathBuf::from(raw)
-				} else {
-					relative(&file, raw)?
+				let Some(file) = p.as_str().and_then(|s| relative(path, s).ok()) else {
+					continue;
 				};
-				if project(&dir).as_deref() == Ok(root) {
+				let Ok(p) = json(&file) else { continue };
+				let Some(session) = p["session"].as_str() else {
+					continue;
+				};
+				if !seen.insert(session.to_lowercase()) {
+					ambiguous.insert(session.to_lowercase());
+				} else if matches_root(&file, &p, root) {
 					sessions.insert(session.to_string());
 				}
 			}
@@ -339,7 +355,10 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 				detail = tr!("snips.missing").into_owned();
 			}
 		}
-		if !allowed {
+		let duplicate = row.get("session").is_some() && ambiguous.contains(&scope.to_lowercase());
+		if duplicate {
+			detail = tr!("snips.ambiguous").into_owned();
+		} else if !allowed {
 			detail = tr!("snips.scope").into_owned();
 		}
 		let allowed = if entry.check().is_err() {
@@ -350,7 +369,7 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 			detail = tr!("snips.invalid").into_owned();
 			false
 		} else {
-			allowed
+			allowed && !duplicate
 		};
 		result.push(Candidate { entry, detail, allowed });
 	}
@@ -437,6 +456,23 @@ mod tests {
 		a.commit(dir, Some(0), None).unwrap();
 		assert_eq!(Library::load(dir, String::new()).unwrap().rows.len(), 2);
 		assert_eq!(Library::load(dir, b.root).unwrap().rows, [row("status", "two")]);
+	}
+
+	#[test]
+	fn project_failures_and_ambiguous_sessions_are_local_to_their_rows() {
+		let tmp = tempfile::tempdir().unwrap();
+		let d = tmp.path();
+		let m = d.join("manifest.json");
+		fs::write(&m, r#"{"projects":["absent.json","a.json","b.json","duplicate.json","bad.json"],"snippets":"s.json"}"#).unwrap();
+		fs::write(d.join("a.json"), r#"{"session":"A","root":"."}"#).unwrap();
+		fs::write(d.join("b.json"), r#"{"session":"B","root":"."}"#).unwrap();
+		fs::write(d.join("duplicate.json"), r#"{"session":"a","root":"missing"}"#).unwrap();
+		fs::write(d.join("bad.json"), "{").unwrap();
+		fs::write(d.join("s.json"),r#"[{"name":"demo","session":"A"},{"name":"demo","session":"B"},{"name":"demo","session":"absent"},{"name":"demo"}]"#).unwrap();
+		let p = legacy(&m, &project(d).unwrap()).unwrap();
+		assert_eq!(p.iter().map(|row| row.allowed).collect::<Vec<_>>(), [false, true, false, false]);
+		assert_ne!(p[0].detail, p[2].detail);
+		assert!(legacy(&m, "").unwrap()[3].allowed);
 	}
 
 	#[test]
