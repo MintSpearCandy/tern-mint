@@ -80,7 +80,7 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 	assert_eq!(saved[2].receive_ms, 3000);
 	assert_eq!(saved[3].host, "::1");
 	assert_eq!(saved[3].receive_ms, 25);
-	assert_eq!((saved[4].kind, saved[4].port), (Kind::Rdp, 3389));
+	assert_eq!((saved[4].kind, saved[4].port, saved[4].receive_ms), (Kind::Rdp, 3389, 0));
 	assert_eq!(saved[5].host, "https://docs.test/");
 	assert_eq!(Path::new(&saved[6].host), db);
 	assert_eq!(fs::read(&root).unwrap(), before);
@@ -105,12 +105,13 @@ fn rdp_endpoints_are_selective_and_reject_embedded_credentials() {
 			{"id":"one","group":"Lab","type":"rdp","host":"lab.invalid","port":3390},
 			{"id":"two","group":"Lab","type":"RDP","host":"127.0.0.1"},
 			{"id":"auth","group":"Lab","type":"rdp","host":"lab.invalid","password":"invalid"},
-			{"id":"bad","group":"Lab","type":"rdp","host":"user@lab.invalid"}
+			{"id":"bad","group":"Lab","type":"rdp","host":"user@lab.invalid"},
+			{"id":"timer","group":"Lab","type":"rdp","host":"lab.invalid","receiveMs":250}
 		]),
 	);
 	let before = fs::read(&source).unwrap();
 	let plan = Plan::preview(dir.clone(), manifest).unwrap();
-	assert_eq!(actions(&plan), [Action::Add, Action::Add, Action::Skip, Action::Skip]);
+	assert_eq!(actions(&plan), [Action::Add, Action::Add, Action::Skip, Action::Skip, Action::Skip]);
 	plan.apply([0].into()).unwrap();
 	let saved = records(&dir).unwrap();
 	assert_eq!(saved.len(), 1);

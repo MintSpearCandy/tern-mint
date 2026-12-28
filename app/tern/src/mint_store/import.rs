@@ -238,8 +238,8 @@ fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String
 		!endpoint || entry.name.starts_with(|c: char| c.is_ascii_alphabetic()),
 		&tr!("mint_import.fields"),
 	)?;
-	if !endpoint {
-		require((10..=60000).contains(&entry.receive_ms), &tr!("mint_settings.receive_hint"))?;
+	if matches!(entry.kind, Kind::Serial | Kind::Tcp) {
+		require((10..=60_000).contains(&entry.receive_ms), &tr!("mint_settings.receive_hint"))?;
 	}
 	Ok(entry)
 }
