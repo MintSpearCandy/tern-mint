@@ -47672,6 +47672,136 @@ en = "Enter complete pairs of hex digits."
 zh-Hans = "请输入成对的十六进制数字。"
 zh-Hant = "請輸入成對的十六進位數字。"
 
+[mint_local.shell]
+en = "Local shell"
+zh-Hans = "本地 Shell"
+zh-Hant = "本機 Shell"
+
+[mint_local.cli]
+en = "Custom CLI"
+zh-Hans = "自定义 CLI"
+zh-Hant = "自訂 CLI"
+
+[mint_local.wsl]
+en = "WSL distribution"
+zh-Hans = "WSL 发行版"
+zh-Hant = "WSL 發行版"
+
+[mint_local.temporary]
+en = "Temporary local terminal"
+zh-Hans = "临时本地终端"
+zh-Hant = "臨時本機終端"
+
+[mint_local.invalid]
+en = "Check the program, paths and arguments. Use at most 64 arguments without control characters."
+zh-Hans = "请检查程序、路径和参数。最多 64 个参数，不可含控制字符。"
+zh-Hant = "請檢查程式、路徑和參數。最多 64 個參數，不可含控制字元。"
+
+[mint_local.cli_hint]
+en = "Choose a local .exe by absolute Windows path. For wsl.exe, use the WSL template."
+zh-Hans = "请选择本机 .exe 的 Windows 绝对路径。运行 wsl.exe 请用 WSL 模板。"
+zh-Hant = "請選擇本機 .exe 的 Windows 絕對路徑。執行 wsl.exe 請使用 WSL 範本。"
+
+[mint_local.linux_hint]
+en = "Use absolute Linux paths for both fields, such as /bin/sh and /home/dev. No Windows paths or ~."
+zh-Hans = "程序和目录均用 Linux 绝对路径，例如 /bin/sh 和 /home/dev。不支持 Windows 路径或 ~。"
+zh-Hant = "程式和目錄均使用 Linux 絕對路徑，例如 /bin/sh 和 /home/dev。不支援 Windows 路徑或 ~。"
+
+[mint_local.run]
+en = "Start once"
+zh-Hans = "启动一次"
+zh-Hant = "啟動一次"
+
+[mint_local.save_as]
+en = "Save as…"
+zh-Hans = "另存为…"
+zh-Hant = "另存為…"
+
+[mint_local.review]
+en = "Start a local terminal?"
+zh-Hans = "启动本地终端？"
+zh-Hant = "啟動本機終端？"
+
+[mint_local.check]
+en = "Check the session, Windows working directory, executable and each argument. A new tab will run this program once."
+zh-Hans = "请核对会话、Windows 工作目录、程序及逐项参数。将在新标签页运行一次。"
+zh-Hant = "請核對工作階段、Windows 工作目錄、程式與各項參數。將在新分頁執行一次。"
+
+[mint_local.process]
+en = "Local process"
+zh-Hans = "本地进程"
+zh-Hant = "本機處理程序"
+
+[mint_local.try]
+en = "Preview temporary launch"
+zh-Hans = "预览临时启动"
+zh-Hant = "預覽臨時啟動"
+
+[mint_local.distro]
+en = "Distribution name"
+zh-Hans = "发行版名称"
+zh-Hant = "發行版名稱"
+
+[mint_local.distro_hint]
+en = "Enter the installed distribution name. No distribution is started to check it."
+zh-Hans = "填写已安装的发行版名称。不会启动发行版进行检查。"
+zh-Hant = "填入已安裝的發行版名稱。不會啟動發行版進行檢查。"
+
+[mint_local.linux_program]
+en = "Linux program"
+zh-Hans = "Linux 程序"
+zh-Hant = "Linux 程式"
+
+[mint_local.linux_dir]
+en = "Linux working directory"
+zh-Hans = "Linux 工作目录"
+zh-Hant = "Linux 工作目錄"
+
+[mint_local.program]
+en = "Windows executable"
+zh-Hans = "Windows 可执行文件"
+zh-Hant = "Windows 可執行檔"
+
+[mint_local.directory]
+en = "Windows working directory"
+zh-Hans = "Windows 工作目录"
+zh-Hant = "Windows 工作目錄"
+
+[mint_local.home]
+en = "Enter an absolute local path or leave blank for your home directory."
+zh-Hans = "填写本机绝对路径，留空使用用户主目录。"
+zh-Hant = "填入本機絕對路徑，留空使用使用者主目錄。"
+
+[mint_local.args]
+en = "Arguments"
+zh-Hans = "启动参数"
+zh-Hant = "啟動參數"
+
+[mint_local.argument]
+en = "Argument"
+zh-Hans = "参数"
+zh-Hant = "參數"
+
+[mint_local.empty]
+en = "Empty string"
+zh-Hans = "空字符串"
+zh-Hant = "空字串"
+
+[mint_local.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_local.add]
+en = "Add argument"
+zh-Hans = "添加参数"
+zh-Hant = "新增參數"
+
+[mint_local.plain]
+en = "One argument per field. Spaces and empty arguments are preserved. Saved profiles store arguments as plain text. Do not enter secrets."
+zh-Hans = "每项一个参数，保留空格和空参数。配置以明文保存参数，请勿填写密码或令牌。"
+zh-Hant = "每項一個參數，保留空格與空參數。設定以明文儲存參數，請勿填入密碼或權杖。"
+
 [mint_templates.title]
 en = "New connection"
 zh-Hans = "新建连接"
@@ -48926,6 +49056,131 @@ zh-Hant = "已在工具庫中"
 en = "Duplicate name, saved as a copy"
 zh-Hans = "存在同名工具，将另存为副本"
 zh-Hant = "存在同名工具，將另存為副本"
+
+[checkout.title]
+en = "Code checkouts"
+zh-Hans = "代码副本"
+zh-Hant = "程式碼副本"
+
+[checkout.add]
+en = "Register folder"
+zh-Hans = "登记本地副本"
+zh-Hant = "登記本機副本"
+
+[checkout.edit]
+en = "Edit checkout"
+zh-Hans = "编辑副本"
+zh-Hant = "編輯副本"
+
+[checkout.primary]
+en = "Original checkout"
+zh-Hans = "主副本"
+zh-Hant = "主副本"
+
+[checkout.count]
+en = "{n} checkouts"
+zh-Hans = "{n} 个副本"
+zh-Hant = "{n} 個副本"
+
+[checkout.current]
+en = "Current · {name}"
+zh-Hans = "当前 · {name}"
+zh-Hant = "目前 · {name}"
+
+[checkout.selected]
+en = "Selected for this session"
+zh-Hans = "此会话使用中"
+zh-Hant = "此工作階段使用中"
+
+[checkout.label]
+en = "Checkout"
+zh-Hans = "代码副本"
+zh-Hant = "程式碼副本"
+
+[checkout.name]
+en = "Checkout name"
+zh-Hans = "副本名称"
+zh-Hant = "副本名稱"
+
+[checkout.tab]
+en = "New terminal here"
+zh-Hans = "在此新建终端"
+zh-Hant = "在此新增終端機"
+
+[checkout.folder]
+en = "Existing local folder"
+zh-Hans = "现有本地目录"
+zh-Hant = "現有本機資料夾"
+
+[checkout.wsl]
+en = "WSL mapping"
+zh-Hans = "WSL 映射"
+zh-Hant = "WSL 對應"
+
+[checkout.remote]
+en = "Remote mapping"
+zh-Hans = "远端映射"
+zh-Hant = "遠端對應"
+
+[checkout.metadata]
+en = "Optional notes only. Use a host alias and path, never credentials. No connection or sync."
+zh-Hans = "映射仅供备注，可留空。只填写主机别名和路径，勿填凭据。不会连接或同步。"
+zh-Hant = "對應僅供備註，可留空。只填主機別名和路徑，請勿填入憑證。不會連線或同步。"
+
+[checkout.choose]
+en = "Switch checkout"
+zh-Hans = "切换副本"
+zh-Hant = "切換副本"
+
+[checkout.warning]
+en = "Only future project actions in this session use the new folder. Existing terminals, editors and tasks stay where they are. No files will move."
+zh-Hans = "仅此会话后续的项目操作使用新目录。已有终端、编辑器和任务保持原样，不移动文件。"
+zh-Hant = "僅此工作階段後續的專案操作使用新資料夾。現有終端機、編輯器與工作維持原狀，不移動檔案。"
+
+[checkout.forget]
+en = "Unregister"
+zh-Hans = "移除登记"
+zh-Hant = "移除登記"
+
+[checkout.forget_hint]
+en = "Remove this checkout, its local task definitions and saved bindings. Files on disk are untouched."
+zh-Hans = "移除此副本的登记、专属任务定义和已保存的会话绑定。保留磁盘上的文件。"
+zh-Hant = "移除此副本的登記、專屬工作定義與已儲存的工作階段綁定。保留磁碟上的檔案。"
+
+[checkout.in_use]
+en = "Switch sessions using this checkout to another checkout first."
+zh-Hans = "请先将使用此副本的会话切换到其他副本。"
+zh-Hant = "請先將使用此副本的工作階段切換到其他副本。"
+
+[checkout.scope]
+en = "Each checkout has its own tasks and project tools. Registering a folder does not switch sessions or change files."
+zh-Hans = "各副本单独维护任务和项目工具。登记目录不会切换会话或修改文件。"
+zh-Hant = "各副本分別維護工作和專案工具。登記資料夾不會切換工作階段或修改檔案。"
+
+[checkout.replaced]
+en = "Folder identity changed. Do not reuse its old registration."
+zh-Hans = "目录身份已改变，请勿复用旧登记。"
+zh-Hant = "資料夾身分已變更，請勿重用舊登記。"
+
+[checkout.root_fixed]
+en = "The original folder is fixed. Register another checkout for a different location."
+zh-Hans = "主副本目录已固定。如需其他位置，请登记新副本。"
+zh-Hant = "主副本資料夾已固定。如需其他位置，請登記新副本。"
+
+[checkout.duplicate]
+en = "This name or folder is already registered in this project."
+zh-Hans = "此项目已登记同名副本或相同目录。"
+zh-Hant = "此專案已登記同名副本或相同資料夾。"
+
+[checkout.bad_notes]
+en = "Use alias:/path, up to 512 UTF-8 bytes."
+zh-Hans = "请使用 别名:/路径 格式，最多 512 个 UTF-8 字节。"
+zh-Hant = "請使用 別名:/路徑 格式，最多 512 個 UTF-8 位元組。"
+
+[checkout.cascade]
+en = "This also unregisters {n} additional checkouts and their task definitions."
+zh-Hans = "同时移除 {n} 个附加副本的登记和专属任务定义。"
+zh-Hant = "同時移除 {n} 個附加副本的登記與專屬工作定義。"
 
 [projects.title]
 en = "Projects and tasks"
