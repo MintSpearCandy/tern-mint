@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Send reviewed bytes to a running Windows service.** Enable manual input for one run, preview UTF-8 or hex, then send or close stdin explicitly. A new observer starts read-only. Partial delivery and unknown results are reported without retry.
 - **Identify nested profiles at narrow widths.** Connections and saved templates reserve more room for the target host and reveal the full destination on hover. The original account and host still match searches.
 - **Filter live SSH, serial and TCP output.** Use the funnel in a compatible terminal to search incoming lines, pause the view or explicitly record a plain-text timeline. Recordings can contain sensitive output. Closing the inspector leaves the terminal running.
 - **Build a reviewed set of changes on Linux.** From a bound Windows checkout, select files across repositories, a trusted SSH target, a remote baseline and a command. Review the exact arguments, upload to a fresh run directory and stream the result. The original checkout stays in place. Commands run with the remote account's permissions.
