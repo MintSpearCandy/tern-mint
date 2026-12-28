@@ -9,6 +9,8 @@ use crate::{WebEvent, WebInspector, WebNav, WebProfile, WebProxy, WebReport};
 pub enum WebIn {
 	/// To the element, as a document event.
 	Event(WebEvent),
+	/// This failure invalidates the controller as well as its page.
+	ControllerLost(String),
 	/// A still, to register with the document first.
 	Still(platform::WebViewSnapshot),
 	/// A frame of a page that shows in the document, for its screen.
@@ -35,6 +37,7 @@ pub fn web_event(event: platform::WebViewEvent) -> WebIn {
 		E::Progress(p) => WebEvent::Progress(p),
 		E::Failed(error) => WebEvent::Failed(error),
 		E::Gone(why) => WebEvent::Gone(why),
+		E::ControllerLost(why) => return WebIn::ControllerLost(why),
 		E::History { back, forward } => WebEvent::History { back, forward },
 		E::Focus(focused) => WebEvent::Focus(focused),
 		E::NewWindow(url) => WebEvent::NewWindow(url),

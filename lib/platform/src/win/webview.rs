@@ -1369,23 +1369,23 @@ fn subscribe(
 				}
 			}
 			tracing::warn!(id = id.0, kind = kind.0, exit_code, "web view process failed");
-			// The page's renderer or the whole browser is gone (or hung):
-			// the view shows nothing more until a reload, as when WebKit's
-			// web process ends. A GPU or utility process WebView2 restarts
-			// itself, and a subframe's renderer, leave the page standing.
-			let message = match kind {
-				COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-				| COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
-					Some(stencil_i18n::tr!("webview.crashed"))
+			// A browser exit closes all its controllers. Reload only works
+			// for a surviving controller. Let the document's retry policy
+			// decide when to request a new one, outside this COM callback.
+			let event = match kind {
+				COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+					WebViewEvent::ControllerLost(stencil_i18n::tr!("webview.crashed").into_owned())
+				},
+				COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+					WebViewEvent::Gone(stencil_i18n::tr!("webview.crashed").into_owned())
 				},
 				COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
-					Some(stencil_i18n::tr!("webview.stalled"))
+					WebViewEvent::Gone(stencil_i18n::tr!("webview.stalled").into_owned())
 				},
-				_ => None,
+				// WebView2 can restart the GPU and utility processes itself.
+				_ => return Ok(()),
 			};
-			if let Some(message) = message {
-				report(&w, id, WebViewEvent::Gone(message.into_owned()));
-			}
+			report(&w, id, event);
 		}
 		Ok(())
 	}));
