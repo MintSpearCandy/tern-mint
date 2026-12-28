@@ -46697,6 +46697,61 @@ en = "Only the saved connection will be removed. Files and open sessions are kep
 zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
 zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
 
+[mint_defaults.team]
+en = "Team defaults · revision {revision}"
+zh-Hans = "团队默认值 · 版本 {revision}"
+zh-Hant = "團隊預設值 · 版本 {revision}"
+
+[mint_defaults.previous]
+en = "Invalid team defaults · using revision {revision}"
+zh-Hans = "团队默认值无效 · 已回退至版本 {revision}"
+zh-Hant = "團隊預設值無效 · 已回復至版本 {revision}"
+
+[mint_defaults.none]
+en = "Team defaults · not configured"
+zh-Hans = "团队默认值 · 未配置"
+zh-Hant = "團隊預設值 · 未設定"
+
+[mint_defaults.invalid]
+en = "Invalid team defaults · using built-ins"
+zh-Hans = "团队默认值无效 · 使用内置值"
+zh-Hant = "團隊預設值無效 · 使用內建值"
+
+[mint_defaults.follow]
+en = "Follow team"
+zh-Hans = "跟随团队"
+zh-Hant = "跟隨團隊"
+
+[mint_defaults.personal]
+en = "Keep as personal"
+zh-Hans = "固定为个人值"
+zh-Hant = "固定為個人值"
+
+[mint_defaults.fixed]
+en = "Use built-in"
+zh-Hans = "固定内置值"
+zh-Hant = "固定內建值"
+
+[mint_defaults.font]
+en = "Terminal font · {value} px"
+zh-Hans = "终端字号 · {value} 像素"
+zh-Hant = "終端字級 · {value} 像素"
+
+[mint_defaults.lines]
+en = "Scrollback · {value} lines"
+zh-Hans = "滚动历史 · {value} 行"
+zh-Hant = "捲動記錄 · {value} 行"
+
+[mint_defaults.preview]
+en = "Team {team} · Built-in {builtin}"
+zh-Hans = "团队 {team} · 内置 {builtin}"
+zh-Hant = "團隊 {team} · 內建 {builtin}"
+
+[mint_defaults.fallback]
+en = "Follow team uses {builtin} until configured."
+zh-Hans = "未配置时，跟随团队使用内置值 {builtin}。"
+zh-Hant = "未設定時，跟隨團隊使用內建值 {builtin}。"
+
 [mint_tree.more]
 en = "More actions"
 zh-Hans = "更多操作"

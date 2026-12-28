@@ -72,6 +72,10 @@ pub fn apply_host(settings: &mut Settings, patch: &Map<String, Value>) -> Result
 	merge(&mut tree, patch, &mut Vec::new())?;
 	let mut next: Settings = serde_json::from_value(tree).map_err(|error| error.to_string())?;
 	next.clamp();
+	#[cfg(windows)]
+	{
+		next.mint_defaults = settings.mint_defaults;
+	}
 	*settings = next;
 	Ok(())
 }
