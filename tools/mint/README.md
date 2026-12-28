@@ -119,7 +119,9 @@ cargo build --locked --manifest-path tools/mint/device/Cargo.toml
 ./target/debug/TernMint.exe
 ~~~
 
-The last build step uses the Windows .NET Framework x64 compiler.
+The last step builds the Rust console launcher as `target/debug/tern.com`
+and uses the Windows .NET Framework x64 compiler for `TernMint.exe`.
+Keep `tern.com` beside `tern.exe` so PowerShell waits for interactive agents.
 The launcher starts the same native Tern window and exits.
 
 ## PowerShell launch
@@ -165,6 +167,7 @@ does not build them. The helper tests use uv to provision their environment.
 
 ~~~powershell
 cargo build --locked -p tern --bin tern
+./tools/mint/launcher/Build.ps1
 cargo test --locked -p stencil-vcs --lib
 cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
 cargo build --locked --manifest-path tools/mint/device/Cargo.toml

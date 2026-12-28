@@ -33,7 +33,7 @@ function Assert-VerifiedCheckout {
     if ($LASTEXITCODE -or $tree -cne $record.tree) { throw 'Build record tree differs from HEAD.' }
 }
 
-function Assert-WindowsX64([IO.Stream] $Stream) {
+function Assert-WindowsX64([IO.Stream] $Stream, [string] $Path) {
     $reader = [IO.BinaryReader]::new($Stream, [Text.Encoding]::ASCII, $true)
     try {
         if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Expected a Windows executable.' }
@@ -41,6 +41,11 @@ function Assert-WindowsX64([IO.Stream] $Stream) {
         $Stream.Position = $reader.ReadUInt32()
         if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
             throw 'Expected a Windows x64 executable.'
+        }
+        if ($Path -eq 'target/debug/tern.com') {
+            # Skip the rest of the COFF header. Subsystem is at optional header + 68.
+            $Stream.Position += 18 + 68
+            if ($reader.ReadUInt16() -ne 3) { throw 'Expected a console-subsystem tern.com.' }
         }
     } finally {
         $reader.Dispose()
@@ -96,7 +101,7 @@ function Add-MintConPty {
 }
 
 Assert-VerifiedCheckout
-$expected = @{ $main = $record.binarySha256 }
+$expected = @{ $main = $record.binarySha256; 'target/debug/tern.com' = $record.consoleSha256 }
 if ($record.PSObject.Properties['sshSha256']) { $expected[$ssh] = $record.sshSha256 }
 if ($record.PSObject.Properties['luauSha256']) { $expected[$luau] = $record.luauSha256 }
 if ($record.PSObject.Properties['deviceSha256']) { $expected[$device] = $record.deviceSha256 }
@@ -165,7 +170,7 @@ try {
             if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link at $path." }
             $stream = [IO.File]::OpenRead($item.FullName)
             try {
-                if ($expected.ContainsKey($path)) { Assert-WindowsX64 $stream }
+                if ($expected.ContainsKey($path)) { Assert-WindowsX64 $stream $path }
                 Add-PackageFile $path $stream
             } finally { $stream.Dispose() }
         }

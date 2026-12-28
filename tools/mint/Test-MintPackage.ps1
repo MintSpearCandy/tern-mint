@@ -31,7 +31,7 @@ $remaining = @{}
 foreach ($file in $data.files.PSObject.Properties) {
     $remaining.Add($file.Name, $file.Value)
 }
-foreach ($name in 'target/debug/tern.exe', 'tools/mint/Start-Mint.ps1', 'tools/mint/Test-MintPackage.ps1',
+foreach ($name in 'target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/Start-Mint.ps1', 'tools/mint/Test-MintPackage.ps1',
                   'tools/mint/PILOT.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
     if (-not $remaining.ContainsKey($name)) { throw "Missing manifest entry for $name." }
 }
