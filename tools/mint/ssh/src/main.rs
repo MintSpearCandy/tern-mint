@@ -2,6 +2,7 @@
 mod browse;
 mod forward;
 mod interactive;
+mod prompt;
 mod route;
 mod terminal;
 mod tree;
@@ -177,10 +178,12 @@ async fn fingerprint(host: &str, port: u16, seconds: u16) -> Result<String> {
 		.ok_or(Error::Message("无法获取 SSH 主机指纹，请检查地址、端口和网络"))
 }
 
-async fn routed_probe(h: &Host) -> Result<String> {
+async fn routed_probe(h: &Host, desktop: bool) -> Result<String> {
+	let mode = prompt::Mode::for_probe(desktop, route::requires_input(h))?;
+	let limit = network_limit(h.timeout, 8);
+	let socket = route::dial(h, mode, limit).await?;
 	let pin = Arc::new(OnceLock::new());
-	timeout(network_limit(h.timeout, 8), async {
-		let socket = route::dial(h).await?;
+	timeout(limit, async {
 		let _ = client::connect_stream(Arc::default(), socket, Probe(pin.clone())).await;
 		pin.get()
 			.cloned()
@@ -223,9 +226,11 @@ fn config(h: &Host) -> Arc<client::Config> {
 }
 
 async fn handshake(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
-	let socket = route::dial(h).await?;
-	client::connect_stream(config(h), socket, Pinned(h.fingerprint.clone(), gate))
+	let limit = network_limit(h.timeout, 15);
+	let socket = route::dial(h, prompt::Mode::Terminal, limit).await?;
+	timeout(limit, client::connect_stream(config(h), socket, Pinned(h.fingerprint.clone(), gate)))
 		.await
+		.map_err(|_| Error::Message("SSH 连接超时"))?
 		.map_err(|_| {
 			Error::Message("SSH 连接失败或主机指纹不匹配，请核对地址、端口和指纹 (host key)")
 		})
@@ -261,8 +266,8 @@ async fn password_login(
 		let manual = saved.is_none();
 		let secret = match saved.take() {
 			Some(secret) => secret,
-			None if attempt == 1 => prompt("请输入 SSH 密码（输入时不显示，留空取消）：")?,
-			None => prompt("登录失败，请重新输入 SSH 密码（留空取消）：")?,
+			None if attempt == 1 => prompt("目标主机：请输入 SSH 密码（输入时不显示，留空取消）：")?,
+			None => prompt("目标主机：登录失败，请重新输入 SSH 密码（留空取消）：")?,
 		};
 		require(!secret.is_empty(), "已取消 SSH 登录")?;
 		// russh takes an owned String. Erase our input buffer after each attempt.
@@ -291,9 +296,7 @@ async fn connect(
 	vault: Option<&vault::Binding>,
 ) -> Result<client::Handle<Pinned>> {
 	if h.auth != Auth::Key {
-		let session = timeout(network_limit(h.timeout, 15), handshake(h, gate))
-			.await
-			.map_err(|_| Error::Message("SSH 连接超时"))??;
+		let session = handshake(h, gate).await?;
 		return if h.auth == Auth::Password {
 			password_login(h, session, vault).await
 		} else {
@@ -308,8 +311,8 @@ async fn connect(
 	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
 		.map_err(|_| Error::Message("Cannot load identity"))?;
 	drop(pass);
+	let mut session = handshake(h, gate).await?;
 	timeout(network_limit(h.timeout, 15), async {
-		let mut session = handshake(h, gate).await?;
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
 			.await?;
@@ -362,8 +365,9 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 
 const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quick-shell HOST PORT \
                      USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
-                     (shell | files | probe | run TASK | ls REMOTE | list-json REMOTE | put LOCAL \
-                     REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN [--apply SHA256])]";
+                     (shell | files | probe | probe-route | run TASK | ls REMOTE | list-json \
+                     REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN \
+                     [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -467,7 +471,8 @@ async fn start() -> Result<ExitCode> {
 	}
 	let id = args.next();
 	let args = args.collect::<Vec<_>>();
-	let probe = matches!(args.as_slice(), [op] if op == "probe");
+	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
+	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
 	let hosts = parse(&bytes, id.as_deref().filter(|_| probe))?;
 	let Some(id) = id else {
@@ -481,7 +486,8 @@ async fn start() -> Result<ExitCode> {
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
 	if probe {
-		println!("{}", routed_probe(h).await?);
+		require(!desktop || h.jump.is_some() || h.proxy.is_some(), "请先配置跳板或代理")?;
+		println!("{}", routed_probe(h, desktop).await?);
 		return Ok(ExitCode::SUCCESS);
 	}
 	let binding = if h.remember {
@@ -518,7 +524,7 @@ async fn dispatch(
 	binding: Option<&vault::Binding>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
-	if h.auth != Auth::Key || files {
+	if h.auth != Auth::Key || files || route::requires_input(h) {
 		require(
 			(files || matches!(args.as_slice(), [op] if op == "shell"))
 				&& std::io::stdin().is_terminal()

@@ -56,23 +56,31 @@ pub fn validate(target: &Host) -> Result<()> {
 	require(target.proxy.is_none() || target.jump.is_none(), "跳板和代理不能同时使用")?;
 	if let Some(proxy) = &target.proxy {
 		require(valid_host(&proxy.host) && proxy.port != 0, "请检查代理主机和端口")?;
+		require(valid_user(&proxy.user), "请检查代理用户名")?;
 	}
 	if let Some(jump) = &target.jump {
+		let authentication = match jump.auth {
+			Auth::Key => jump.identity.is_absolute(),
+			Auth::Password => {
+				jump.identity.as_os_str().is_empty() && super::prompt::safe_user(&jump.user)
+			},
+			Auth::Interactive => false,
+		};
 		require(
 			jump.jump.is_none()
 				&& jump.proxy.is_none()
 				&& jump.forwards.is_empty()
 				&& jump.login.is_empty()
-				&& jump.auth == Auth::Key
+				&& authentication
+				&& !jump.remember
 				&& !jump.prompt
-				&& jump.identity.is_absolute()
 				&& valid_host(&jump.host)
 				&& jump.port != 0
 				&& !jump.user.is_empty()
 				&& super::valid_pin(&jump.fingerprint)
 				&& jump.timeout <= 120
 				&& jump.keepalive <= 3600,
-			"跳板须使用已核对的指纹和无口令私钥，不可嵌套、使用代理或转发",
+			"跳板须已核对指纹并使用无口令私钥或一次输入的密码，不可嵌套、使用代理或转发",
 		)?;
 	}
 	if target.proxy.is_some() || target.jump.is_some() {
@@ -84,44 +92,103 @@ pub fn validate(target: &Host) -> Result<()> {
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
-pub async fn dial(target: &Host) -> Result<Box<dyn Stream>> {
-	if let Some(jump) = &target.jump {
-		return timeout(network_limit(jump.timeout, 15), via_jump(jump, target))
-			.await
-			.map_err(|_| Error::Message("SSH 跳板连接超时"))?;
-	}
-	if let Some(proxy) = &target.proxy {
-		let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
-			.await
-			.map_err(|_| Error::Message("无法连接代理服务器"))?;
-		match proxy.kind {
-			Kind::Http => http(&mut socket, &target.host, target.port).await?,
-			Kind::Socks5 => socks5(&mut socket, &target.host, target.port).await?,
-		}
-		return Ok(Box::new(socket));
-	}
-	Ok(Box::new(TcpStream::connect((target.host.as_str(), target.port)).await?))
+pub fn requires_input(target: &Host) -> bool {
+	target
+		.jump
+		.as_ref()
+		.is_some_and(|jump| jump.auth == Auth::Password)
+		|| target
+			.proxy
+			.as_ref()
+			.is_some_and(|proxy| !proxy.user.is_empty())
 }
 
-async fn via_jump(jump: &Host, target: &Host) -> Result<Box<dyn Stream>> {
-	let key = load_secret_key(&jump.identity, None)
-		.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
-	require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
-	let mut tunnel = client::connect(
-		config(jump),
-		(jump.host.as_str(), jump.port),
-		Pinned(jump.fingerprint.clone(), Default::default()),
+pub async fn dial(
+	target: &Host,
+	mode: super::prompt::Mode,
+	limit: std::time::Duration,
+) -> Result<Box<dyn Stream>> {
+	if let Some(jump) = &target.jump {
+		return via_jump(jump, target, mode).await;
+	}
+	if let Some(proxy) = &target.proxy {
+		let secret = if proxy.user.is_empty() {
+			None
+		} else {
+			let role = match proxy.kind {
+				Kind::Http => "HTTP 代理",
+				Kind::Socks5 => "SOCKS5 代理",
+			};
+			Some(mode.ask(role, &proxy.user, &proxy.host, proxy.port)?)
+		};
+		let auth = secret
+			.as_ref()
+			.map(|password| (proxy.user.as_str(), password.as_str()));
+		let socket = timeout(limit, async {
+			let mut socket = TcpStream::connect((proxy.host.as_str(), proxy.port))
+				.await
+				.map_err(|_| Error::Message("无法连接代理服务器"))?;
+			match proxy.kind {
+				Kind::Http => http(&mut socket, &target.host, target.port, auth).await?,
+				Kind::Socks5 => socks5(&mut socket, &target.host, target.port, auth).await?,
+			}
+			Ok::<_, Error>(socket)
+		})
+		.await
+		.map_err(|_| Error::Message("代理连接超时"))??;
+		return Ok(Box::new(socket));
+	}
+	let socket = timeout(limit, TcpStream::connect((target.host.as_str(), target.port)))
+		.await
+		.map_err(|_| Error::Message("SSH 连接超时"))??;
+	Ok(Box::new(socket))
+}
+
+async fn via_jump(
+	jump: &Host,
+	target: &Host,
+	mode: super::prompt::Mode,
+) -> Result<Box<dyn Stream>> {
+	let limit = network_limit(jump.timeout, 15);
+	let mut tunnel = timeout(
+		limit,
+		client::connect(
+			config(jump),
+			(jump.host.as_str(), jump.port),
+			Pinned(jump.fingerprint.clone(), Default::default()),
+		),
 	)
 	.await
+	.map_err(|_| Error::Message("SSH 跳板连接超时"))?
 	.map_err(|_| Error::Message("跳板连接失败或主机指纹不匹配 (host key)"))?;
-	let auth = tunnel
-		.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
-		.await?;
-	require(auth.success(), "跳板私钥认证失败")?;
-	let channel = tunnel
-		.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0)
+	// Never ask before the independent bastion pin is checked. The input
+	// wait has no network deadline and never shares the target's vault.
+	if jump.auth == Auth::Password {
+		let secret = mode.ask("SSH 跳板", &jump.user, &jump.host, jump.port)?;
+		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
+			.await
+			.map_err(|_| Error::Message("跳板密码验证超时"))?
+			.map_err(|_| Error::Message("跳板密码验证中断"))?;
+		require(auth.success(), "跳板密码认证失败")?;
+	} else {
+		let key = load_secret_key(&jump.identity, None)
+			.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
+		require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
+		let auth = timeout(
+			limit,
+			tunnel.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None)),
+		)
 		.await
-		.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
+		.map_err(|_| Error::Message("跳板私钥验证超时"))??;
+		require(auth.success(), "跳板私钥认证失败")?;
+	}
+	let channel = timeout(
+		limit,
+		tunnel.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0),
+	)
+	.await
+	.map_err(|_| Error::Message("跳板连接目标超时"))?
+	.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
 	// The channel owns a session sender until the nested transport closes.
 	Ok(Box::new(channel.into_stream()))
 }
