@@ -46536,3 +46536,118 @@ zh-Hant = "資料庫檔案"
 en = "Local SQLite files open in read-only mode."
 zh-Hans = "以只读方式打开本机 SQLite 文件。"
 zh-Hant = "以唯讀方式開啟本機 SQLite 檔案。"
+
+[mint_settings.filter]
+en = "Filter by name, address or note"
+zh-Hans = "按名称、地址或备注筛选"
+zh-Hant = "依名稱、位址或備註篩選"
+
+[mint_settings.no_match]
+en = "No matching connections"
+zh-Hans = "没有匹配的连接"
+zh-Hant = "沒有符合的連線"
+
+[mint_settings.group_add]
+en = "New connection in group"
+zh-Hans = "在此分组新建连接"
+zh-Hant = "在此群組新增連線"
+
+[mint_settings.move]
+en = "Rename or move group"
+zh-Hans = "重命名或移动分组"
+zh-Hant = "重新命名或移動群組"
+
+[mint_settings.affected]
+en = "Connections affected, including subgroups"
+zh-Hans = "受影响的连接数（含子分组）"
+zh-Hant = "受影響的連線數（含子群組）"
+
+[mint_settings.destination]
+en = "New group path"
+zh-Hans = "新的分组路径"
+zh-Hant = "新的群組路徑"
+
+[mint_settings.move_hint]
+en = "Enter the full path, including the new group name, with / between levels."
+zh-Hans = "输入包含新组名的完整路径，用 / 分隔多级分组。"
+zh-Hant = "輸入包含新群組名稱的完整路徑，用 / 分隔多層群組。"
+
+[mint_settings.apply]
+en = "Apply"
+zh-Hans = "应用"
+zh-Hant = "套用"
+
+[mint_settings.open]
+en = "Open"
+zh-Hans = "打开"
+zh-Hant = "開啟"
+
+[mint_settings.note]
+en = "Note"
+zh-Hans = "备注"
+zh-Hant = "備註"
+
+[mint_settings.favorite]
+en = "Favorite"
+zh-Hans = "收藏"
+zh-Hant = "加入喜好項目"
+
+[mint_settings.interactive]
+en = "Keyboard-interactive"
+zh-Hans = "键盘交互"
+zh-Hant = "鍵盤互動"
+
+[mint_settings.advanced]
+en = "SSH connection options"
+zh-Hans = "SSH 高级选项"
+zh-Hant = "SSH 進階選項"
+
+[mint_settings.show]
+en = "Show"
+zh-Hans = "展开"
+zh-Hant = "展開"
+
+[mint_settings.hide]
+en = "Hide"
+zh-Hans = "收起"
+zh-Hant = "收合"
+
+[mint_settings.keepalive]
+en = "Keepalive interval (seconds)"
+zh-Hans = "保活间隔（秒）"
+zh-Hant = "保活間隔（秒）"
+
+[mint_settings.keepalive_hint]
+en = "Enter 0 to disable or 1–3600 seconds."
+zh-Hans = "输入 1 至 3600 秒，填 0 关闭保活。"
+zh-Hant = "輸入 1 至 3600 秒，填 0 關閉保活。"
+
+[mint_settings.timeout]
+en = "Connection timeout (seconds)"
+zh-Hans = "连接超时（秒）"
+zh-Hant = "連線逾時（秒）"
+
+[mint_settings.timeout_hint]
+en = "Enter 0 for the default or 1–120 seconds."
+zh-Hans = "输入 1 至 120 秒，填 0 使用默认值。"
+zh-Hant = "輸入 1 至 120 秒，填 0 使用預設值。"
+
+[mint_settings.frame]
+en = "Frame format"
+zh-Hans = "帧格式"
+zh-Hant = "訊框格式"
+
+[mint_settings.frame_hint]
+en = "Data bits (5–8), parity (N/O/E/M/S), stop bits (1/2), e.g. 7E1 or 8N2. Leave blank for 8N1."
+zh-Hans = "数据位 5–8，校验位 N/O/E/M/S，停止位 1/2，例如 7E1 或 8N2。留空默认 8N1。"
+zh-Hant = "資料位元 5–8，同位檢查 N/O/E/M/S，停止位元 1/2，例如 7E1 或 8N2。留空預設 8N1。"
+
+[mint_settings.flow]
+en = "Flow control"
+zh-Hans = "流控"
+zh-Hant = "流量控制"
+
+[mint_settings.flow_off]
+en = "Off"
+zh-Hans = "关闭"
+zh-Hant = "關閉"
