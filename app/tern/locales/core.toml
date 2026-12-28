@@ -47302,6 +47302,86 @@ en = "Use a valid regular expression that does not match empty text."
 zh-Hans = "请使用有效且不能匹配空文本的正则表达式。"
 zh-Hant = "請使用有效且不能符合空文字的正規表示式。"
 
+[mint_login.open]
+en = "From snippet"
+zh-Hans = "从片段添加"
+zh-Hant = "從片段新增"
+
+[mint_login.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[mint_login.source]
+en = "Global snippets"
+zh-Hans = "全局片段"
+zh-Hant = "全域片段"
+
+[mint_login.target]
+en = "Set a valid SSH host, port and user in Basic first."
+zh-Hans = "请先在基本设置中填写 SSH 主机、端口和用户名。"
+zh-Hant = "請先在基本設定中填入 SSH 主機、連接埠及使用者名稱。"
+
+[mint_login.limit]
+en = "Too many steps. A login can contain up to eight."
+zh-Hans = "剩余步骤不足，每次登录最多 8 步。"
+zh-Hant = "剩餘步驟不足，每次登入最多 8 步。"
+
+[mint_login.sensitive]
+en = "Possible credentials or sensitive prompt. Use SSH authentication instead."
+zh-Hans = "可能包含凭据或敏感提示，请使用 SSH 身份验证。"
+zh-Hant = "可能含有憑證或敏感提示，請使用 SSH 身分驗證。"
+
+[mint_login.unsupported]
+en = "Choose plain text or embedded command steps with Enter. Scripts, captures, files and project bindings cannot be copied."
+zh-Hans = "请选择纯文本或明确回车的内置命令步骤。脚本、捕获、文件和项目绑定无法复制。"
+zh-Hant = "請選擇純文字或明確按下 Enter 的內建命令步驟。指令碼、擷取、檔案和專案綁定無法複製。"
+
+[mint_login.search]
+en = "Search by name or group"
+zh-Hans = "搜索片段名称或分组"
+zh-Hant = "搜尋片段名稱或群組"
+
+[mint_login.empty]
+en = "No matches. Name and save a global item in Terminal snippets first."
+zh-Hans = "未找到匹配项。可在终端片段中保存有名称的全局片段。"
+zh-Hant = "找不到符合項目。可在終端機片段中儲存具名全域片段。"
+
+[mint_login.note]
+en = "Commands and values will be saved as plain text. Never enter secrets. Changes to the snippet will not sync."
+zh-Hans = "命令和参数值将以明文保存，请勿填写凭据。源片段的修改不会同步。"
+zh-Hant = "命令與參數值將以明文儲存，請勿填寫憑證。來源片段的修改不會同步。"
+
+[mint_login.prompt]
+en = "Exact prompt before each command"
+zh-Hans = "每步发送前等待的提示文本"
+zh-Hant = "每步傳送前等候的提示文字"
+
+[mint_login.prompt_error]
+en = "Enter a non-sensitive shell prompt of 1–256 bytes."
+zh-Hans = "请填写 1–256 字节的非敏感 Shell 提示文本。"
+zh-Hant = "請填入 1–256 位元組的非敏感 Shell 提示文字。"
+
+[mint_login.argument]
+en = "Use letters, digits, spaces or _-./: in arguments. Never include credentials."
+zh-Hans = "参数仅限字母、数字、空格或 _-./:，请勿填写凭据。"
+zh-Hant = "參數僅限字母、數字、空格或 _-./:，請勿填寫憑證。"
+
+[mint_login.preview]
+en = "Preview steps"
+zh-Hans = "预览步骤"
+zh-Hant = "預覽步驟"
+
+[mint_login.confirm]
+en = "Wait → send with Enter. You can edit each step before saving. Only opening a new shell runs these commands."
+zh-Hans = "等待提示 → 发送命令并回车。追加后可逐步修改，保存不会执行，新开 SSH 终端时才运行。"
+zh-Hant = "等候提示 → 傳送命令並按 Enter。新增後可逐步修改，儲存不會執行，新開 SSH 終端機時才執行。"
+
+[mint_login.append]
+en = "Add to draft"
+zh-Hans = "追加到草稿"
+zh-Hant = "新增至草稿"
+
 [mint_settings.login_hint]
 en = "Each command runs once after its prompt. Typing cancels the sequence. Commands are saved as plain text, so keep passwords out."
 zh-Hans = "匹配提示后逐行发送，手动输入会中止脚本。命令以明文保存，请勿填写密码。"
@@ -48281,6 +48361,206 @@ zh-Hant = "片段庫已變更或忙碌中，請重新開啟核對。"
 en = "Reference only. Script missing or inaccessible"
 zh-Hans = "仅作引用。脚本缺失或无法访问"
 zh-Hant = "僅作參照。指令碼遺失或無法存取"
+
+[mint_builder.new]
+en = "New tool"
+zh-Hans = "新建工具"
+zh-Hant = "新增工具"
+
+[mint_builder.edit]
+en = "Edit definition"
+zh-Hans = "编辑定义"
+zh-Hant = "編輯定義"
+
+[mint_builder.basic]
+en = "General"
+zh-Hans = "基本信息"
+zh-Hant = "基本資訊"
+
+[mint_builder.fields]
+en = "Parameters"
+zh-Hans = "参数"
+zh-Hant = "參數"
+
+[mint_builder.actions]
+en = "Actions"
+zh-Hans = "动作"
+zh-Hant = "動作"
+
+[mint_builder.title]
+en = "Tool name"
+zh-Hans = "工具名称"
+zh-Hant = "工具名稱"
+
+[mint_builder.path]
+en = "Save as a local .json file"
+zh-Hans = "另存为本机 .json 文件"
+zh-Hant = "另存為本機 .json 檔案"
+
+[mint_builder.target]
+en = "Save as"
+zh-Hans = "另存为"
+zh-Hant = "另存為"
+
+[mint_builder.replace]
+en = "Replace original"
+zh-Hans = "覆盖原文件"
+zh-Hant = "覆寫原檔案"
+
+[mint_builder.hint]
+en = "Choose a new filename. Saving never runs a command. You can add the tool to your library after saving."
+zh-Hans = "请选择新文件名。保存不会运行命令，保存后可将工具加入库中。"
+zh-Hant = "請選擇新檔名。儲存不會執行命令，儲存後可將工具加入工具庫。"
+
+[mint_builder.existing]
+en = "This replaces the reviewed definition. Other library entries may reference the same file."
+zh-Hans = "这会覆盖已审阅的定义。其他库条目可能也引用了这个文件。"
+zh-Hant = "這會覆寫已檢閱的定義。其他工具庫項目可能也引用了這個檔案。"
+
+[mint_builder.field_hint]
+en = "Optional. Each parameter offers up to 12 choices. The first is selected by default."
+zh-Hans = "参数可选。每个参数最多 12 个选项，第一项为默认值。"
+zh-Hant = "參數可選。每個參數最多 12 個選項，第一項為預設值。"
+
+[mint_builder.field]
+en = "Parameter"
+zh-Hans = "参数"
+zh-Hant = "參數"
+
+[mint_builder.field_add]
+en = "Add parameter"
+zh-Hans = "添加参数"
+zh-Hant = "新增參數"
+
+[mint_builder.id]
+en = "Identifier"
+zh-Hans = "标识符"
+zh-Hant = "識別碼"
+
+[mint_builder.id_hint]
+en = "e.g. format"
+zh-Hans = "例如 format"
+zh-Hant = "例如 format"
+
+[mint_builder.label]
+en = "Display name"
+zh-Hans = "显示名称"
+zh-Hant = "顯示名稱"
+
+[mint_builder.choice]
+en = "Choice"
+zh-Hans = "选项"
+zh-Hant = "選項"
+
+[mint_builder.choice_add]
+en = "Add choice"
+zh-Hans = "添加选项"
+zh-Hant = "新增選項"
+
+[mint_builder.action]
+en = "Action"
+zh-Hans = "动作"
+zh-Hant = "動作"
+
+[mint_builder.action_add]
+en = "Add action"
+zh-Hans = "添加动作"
+zh-Hant = "新增動作"
+
+[mint_builder.command]
+en = "Program"
+zh-Hans = "程序"
+zh-Hant = "程式"
+
+[mint_builder.program]
+en = "Name on PATH"
+zh-Hans = "PATH 中的程序名"
+zh-Hant = "PATH 中的程式名稱"
+
+[mint_builder.script]
+en = "Relative .py path"
+zh-Hans = "相对 .py 路径"
+zh-Hant = "相對 .py 路徑"
+
+[mint_builder.script_hint]
+en = "Choose a Python file in the destination folder or a subfolder."
+zh-Hans = "请选择目标文件夹或其子文件夹中的 Python 文件。"
+zh-Hant = "請選擇目標資料夾或其子資料夾中的 Python 檔案。"
+
+[mint_builder.arg]
+en = "Argument"
+zh-Hans = "命令参数"
+zh-Hant = "命令參數"
+
+[mint_builder.arg_add]
+en = "Add argument"
+zh-Hans = "添加命令参数"
+zh-Hant = "新增命令參數"
+
+[mint_builder.arg_hint]
+en = "One argument per row. Insert a parameter as a separate argument."
+zh-Hans = "每行一个命令参数。引用工具参数时，整行使用该参数值。"
+zh-Hant = "每行一個命令參數。引用工具參數時，整行使用該參數值。"
+
+[mint_builder.up]
+en = "Move up"
+zh-Hans = "上移"
+zh-Hant = "上移"
+
+[mint_builder.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_builder.review]
+en = "Review tool"
+zh-Hans = "预览工具"
+zh-Hant = "預覽工具"
+
+[mint_builder.sample]
+en = "Arguments with default choices"
+zh-Hans = "默认选项对应的命令参数"
+zh-Hant = "預設選項對應的命令參數"
+
+[mint_builder.preview_note]
+en = "Preview only. Programs are resolved when the tool opens. Saving grants no permission to run."
+zh-Hans = "仅预览。程序路径将在打开工具时解析，保存不会授予运行权限。"
+zh-Hant = "僅預覽。程式路徑將在開啟工具時解析，儲存不會授予執行權限。"
+
+[mint_builder.save]
+en = "Save new file"
+zh-Hans = "保存新文件"
+zh-Hant = "儲存新檔案"
+
+[mint_builder.io]
+en = "Check the destination folder, file permissions and available space."
+zh-Hans = "请检查目标文件夹、文件权限和可用空间。"
+zh-Hant = "請檢查目標資料夾、檔案權限及可用空間。"
+
+[mint_builder.exists]
+en = "File exists. Choose another name or edit the original explicitly."
+zh-Hans = "文件已存在。请换一个名称，或打开原文件编辑。"
+zh-Hant = "檔案已存在。請換一個名稱，或開啟原檔案編輯。"
+
+[mint_builder.size]
+en = "The definition exceeds 64 KiB."
+zh-Hans = "工具定义超过 64 KiB。"
+zh-Hant = "工具定義超過 64 KiB。"
+
+[mint_builder.field_error]
+en = "Enter a name, unique identifier (a–z, 0–9, _, starting with a letter) and distinct nonempty choices for each parameter."
+zh-Hans = "请填写参数名称、唯一标识符（小写字母开头，可含数字和下划线）及不重复的非空选项。"
+zh-Hant = "請填寫參數名稱、唯一識別碼（小寫字母開頭，可含數字和底線）及不重複的非空選項。"
+
+[mint_builder.action_error]
+en = "Check each action name, empty arguments and $form references."
+zh-Hans = "请检查动作名称、空白命令参数和 $form 引用。"
+zh-Hant = "請檢查動作名稱、空白命令參數和 $form 引用。"
+
+[mint_builder.command_error]
+en = "Use a program name without a path, or a local Python script."
+zh-Hans = "请填写不含路径的程序名，或指定本机 Python 脚本。"
+zh-Hant = "請填寫不含路徑的程式名稱，或指定本機 Python 指令碼。"
 
 [mint_library.title]
 en = "Tool library"

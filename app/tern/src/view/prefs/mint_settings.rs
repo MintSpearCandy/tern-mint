@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod import;
+mod login;
 mod templates;
 
 pub(super) fn enabled() -> bool {
@@ -512,6 +513,9 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 		return;
 	};
 	handle.set_error(doc, None);
+	if let Some(save) = handle.primary {
+		doc.remove_attr(save, "disabled");
+	}
 	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body));
 	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
 		&& let Some(&node) = nodes.first()
@@ -535,7 +539,11 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 	}) else {
 		return;
 	};
-	if doc.attr(handle.card, "inert").is_some() {
+	if doc.attr(handle.card, "inert").is_some()
+		|| handle
+			.primary
+			.is_some_and(|n| doc.attr(n, "disabled").is_some())
+	{
 		return;
 	}
 	let value = match result {
@@ -1813,6 +1821,16 @@ impl Form<'_> {
 		});
 		if count >= MAX_ROWS {
 			self.doc.set_attr(node, "disabled", true);
+		}
+		if !forwarding {
+			let sec = self.sec;
+			let add =
+				button(self.doc, tail, "tn-mint-login-library", &tr!("mint_login.open"), move |doc| {
+					login::open(doc, prefs, sec)
+				});
+			if count >= MAX_ROWS {
+				self.doc.set_attr(add, "disabled", true);
+			}
 		}
 		caption(self.doc, tail, "tn-mint-help", &format!("{count} / {MAX_ROWS}"));
 	}

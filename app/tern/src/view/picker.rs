@@ -989,6 +989,7 @@ pub(super) fn tools(app: &mut Tern, menu: Rc<super::mint_tool::Menu>) {
 	let group = tr!("mint_library.sources").into_owned();
 	for (label, detail, icon) in [
 		(tr!("mint_tool.example"), "Python".to_owned(), Icon::Wrench),
+		(tr!("mint_builder.new"), String::new(), Icon::Plus),
 		(tr!("mint_tool.browse"), tr!("mint_tool.review").into_owned(), Icon::Folder),
 		(tr!("mint_library.import"), String::new(), Icon::FolderGo),
 	] {

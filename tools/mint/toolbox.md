@@ -6,6 +6,24 @@ line counter for a bundled example. To inspect your own tool, select
 **Choose JSON** and browse to a trusted v1 definition.
 The Surface kit includes the format guide in `tools/mint/blocks/README.md`.
 
+## Build a tool in the editor
+
+1. Choose **New tool** in the Custom tool picker. Name it and choose a new
+   local JSON file in an existing directory.
+2. Under **Parameters**, add any fields the operator should choose from.
+   The first choice is the default. Keep secrets out of definitions.
+3. Under **Actions**, give each button a label and choose its program and
+   arguments. Review how the default choices expand. A referenced Python
+   script must be available relative to the definition.
+4. Preview the destination and commands before saving. Saving creates the
+   file. Add it to the global or project library when ready. Opening the
+   tool and allowing it to run are separate actions.
+
+For an existing definition choose **Edit definition**. Save a separate copy
+unless you want to change every reference to the original. **Replace original**
+requires another confirmation. If the file or script changes during review,
+reopen it and check the new content. Avoid simultaneous edits in other apps.
+
 ## Save a tool
 
 Check the file, action names, programs and argument templates. Edit the

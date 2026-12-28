@@ -141,6 +141,25 @@ impl Plan {
 		})
 	}
 
+	/// An SSH profile has no project or script authorization. Decode only a
+	/// self-contained definition. Never resolve file references or run Luau.
+	pub(crate) fn login(entry: &Entry) -> Result<Self> {
+		let invalid = tr!("mint_login.unsupported");
+		require(!entry.name.is_empty(), &invalid)?;
+		if !entry.reference {
+			return Self::text(entry, true);
+		}
+		let mut def = parse(entry, &entry.text).map_err(|_| invalid.to_string())?;
+		require(def.session.is_none() && def.luau.is_none(), &invalid)?;
+		let ops = def.steps.take().ok_or(invalid.as_ref())?;
+		require(
+			ops.iter()
+				.all(|op| matches!(op, Op::Send { enter: true, .. } | Op::Snippet { enter: true, .. })),
+			&invalid,
+		)?;
+		Self::from_ops(ops, def.snippets, None, vec![])
+	}
+
 	pub fn prepare(entry: &Entry) -> Result<Self> {
 		let mut pins = vec![];
 		let def = if entry.linked() {
@@ -170,6 +189,15 @@ impl Plan {
 			},
 			_ => return Err(tr!("snips.unsupported").into_owned()),
 		};
+		Self::from_ops(ops, def.snippets, def.session, pins)
+	}
+
+	fn from_ops(
+		ops: Vec<Op>,
+		snippets: BTreeMap<String, String>,
+		session: Option<String>,
+		pins: Vec<(PathBuf, String)>,
+	) -> Result<Self> {
 		let invalid = tr!("snips.unsupported");
 		require((1..=32).contains(&ops.len()), &invalid)?;
 		let mut steps = Vec::new();
@@ -181,13 +209,13 @@ impl Plan {
 				},
 				Op::Send { text, enter } => (text, enter),
 				Op::Snippet { name, enter } => {
-					(def.snippets.get(&name).ok_or(invalid.as_ref())?.clone(), enter)
+					(snippets.get(&name).ok_or(invalid.as_ref())?.clone(), enter)
 				},
 			};
 			require(checked(&text), &invalid)?;
 			steps.push(Action::Input(text, enter));
 		}
-		Ok(Self { steps, session: def.session, pins })
+		Ok(Self { steps, session, pins })
 	}
 
 	pub fn script(&self) -> Option<&Path> {

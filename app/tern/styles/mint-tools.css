@@ -76,4 +76,43 @@
 		.mt-form { flex-wrap: wrap; }
 		.mt-name { flex: 1 0 100%; }
 	}
+
+	:scope.mt-builder .mdl, :scope.mt-confirm .mdl { max-width: 560px; height: 535px; }
+	:scope.mt-builder .mdl-body { gap: 12px; }
+	.mb-row, .mb-values, .mb-head, .mb-insert {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		gap: 8px;
+	}
+	.mb-row, .mb-head, .mb-insert, .mb-add { flex: none; }
+	.mb-head { justify-content: space-between; padding-top: 4px; }
+	.mb-title-row { font-size: 14px; font-weight: 560; overflow-wrap: anywhere; }
+	.mb-key { flex: none; width: 106px; font-size: 13px; color: var(--t2); text-align: right; }
+	.mb-values, .mb-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+	.mb-values .btn { flex: none; }
+	.mb-id, .mb-program, .mb-path, .mb-arg { font-family: var(--mono); }
+	.mb-add { align-self: flex-start; }
+	.mb-insert { flex-wrap: wrap; padding-left: 114px; }
+	.mb-ref { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+	.mb-mode { flex: none; }
+	:scope.mt-builder .mdl { container-type: inline-size; container-name: editor; }
+	@container editor (width < 470px) {
+		.mdl-head { flex-wrap: wrap; }
+		.mdl-head .mdl-titles { flex: 1 0 70%; }
+		.mdl-head .seg.mode-seg.mdl-tabs {
+			order: 3;
+			flex: 1 0 100%;
+			width: 100%;
+			min-width: 0;
+			grid-auto-columns: minmax(0, 1fr);
+		}
+		.mdl-head .mdl-tabs button { min-width: 0; padding: 0 4px; font-size: 12px; }
+	}
+	@container toolbody (width < 440px) {
+		.mb-row { flex-direction: column; align-items: stretch; gap: 6px; }
+		.mb-key { width: auto; text-align: left; }
+		.mb-values { flex: none; }
+		.mb-insert { padding-left: 0; }
+	}
 }

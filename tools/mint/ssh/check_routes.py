@@ -222,6 +222,26 @@ async def check(binary, root, stack):
             return
         try:
             shells.append(proc.get_terminal_type())
+            if scenario in ("open", "resume"):
+                proc.stdout.write(b"build$ ")
+                if scenario == "open":
+                    assert await proc.stdin.readuntil(b"\r") == b"initialize\r"
+                else:
+                    try:
+                        await asyncio.wait_for(proc.stdin.read(1), 0.4)
+                    except TimeoutError:
+                        pass
+                    else:
+                        raise AssertionError("login command replayed after restart")
+                proc.stdout.write(b"READY\r\n")
+                assert await proc.stdin.readuntil(b"\r") == b"hello\r"
+                proc.stdout.write(b"pty hello\r\n")
+                proc.exit(0)
+                return
+            if scenario == "early-exit":
+                assert await proc.stdin.readuntil(b"\r") == b"first\r"
+                proc.exit(1)
+                return
             if scenario == "timeout":
                 # Optional timeout releases the unconditional step. After
                 # a required timeout even a late matching prompt is inert.
@@ -361,7 +381,9 @@ async def check(binary, root, stack):
         client.save(entry)
         try:
             await console(binary, client.file, [], True,
-                          visible=("timed out",) if scenario == "timeout" else ())
+                          visible={"timeout": ("timed out", "skipped (timeout)"),
+                                   "ordered": ("Login 1/5", "Login 3/5", "skipped", "Login 5/5"),
+                                   "manual": ("cancelled by input",)}[scenario])
         finally:
             if shell_errors:
                 raise shell_errors[0]
@@ -390,6 +412,26 @@ async def check(binary, root, stack):
         dict(send="must not run"),
     ]))
     print("PASS: optional timeout continues and required timeout returns control to the user")
+
+    scenario = "early-exit"
+    client.save(dict(host, login=[dict(send="first"), dict(expect="later", send="never-send")]))
+    await console(binary, client.file, [], False, steps=[],
+                  visible=("Login 1/2", "Login 2/2", "waiting", "stopped"),
+                  absent=("never-send", "later"))
+    assert not shell_errors
+    print("PASS: remote exit stops pending steps and reports only progress")
+
+    native = root / "shell-one.json"
+    native.write_text(json.dumps([dict(host, group="manager",
+                                       login=[dict(expect="build$ ", send="initialize")])]),
+                      encoding="utf8")
+    for scenario in ("open", "resume", "open"):
+        launch = secrets.token_hex(16) if scenario == "open" else None
+        await console(binary, native, [], True, checked=True, files_channel=launch,
+                      visible=("Login 1/1", "sent") if launch else ("skipped on resume",),
+                      absent=("initialize",))
+        assert not shell_errors
+    print("PASS: only fresh native opens send login steps, restored catalogs stay interactive")
 
 
 async def main(binary):
