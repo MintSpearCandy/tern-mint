@@ -7,7 +7,10 @@ use std::{
 };
 
 use stencil_i18n::tr;
-use stencil_kit::prefs::{self as kit, Prefs, actions, row, section};
+use stencil_kit::{
+	Dialog, DialogHandle, Menu, MenuItem,
+	prefs::{self as kit, Prefs, actions, row, section},
+};
 use stencil_ui::{Document, EventKind, Key, NodeId, ScrollBehavior, Tag, css::Property as P};
 use stencil_window::system::{DialogResult, OpenDialog};
 use tern_icons::Icon;
@@ -25,6 +28,7 @@ pub(super) fn enabled() -> bool {
 #[derive(Default)]
 pub(super) struct State {
 	screen:  Screen,
+	dialog:  Option<DialogHandle>,
 	browser: Browser,
 }
 
@@ -49,9 +53,9 @@ struct Draft {
 	previous: Option<Connection>,
 	current:  Target,
 	others:   Vec<Target>,
-	error:    String,
 }
 
+#[derive(Clone)]
 struct Target {
 	value:     Connection,
 	// Keep intermediate input intact until the user submits.
@@ -160,7 +164,7 @@ fn seconds(input: &str, max: u16) -> Option<u16> {
 
 impl Draft {
 	fn open(current: Target, previous: Option<Connection>) -> Screen {
-		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), error: String::new() }))
+		Screen::Edit(Box::new(Self { previous, current, others: Vec::new() }))
 	}
 
 	fn existing(mut value: Connection, copy: bool) -> Screen {
@@ -193,7 +197,114 @@ impl Draft {
 	}
 }
 
+impl State {
+	pub(super) fn reset(&mut self, doc: &mut Document) {
+		if let Some(handle) = self.dialog.take() {
+			handle.close(doc);
+		}
+		*self = Self::default();
+	}
+}
+
+// The list remains mounted behind the dialog. The kit owns focus trapping,
+// Escape, keyboard activation and the fixed header and action row.
+fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
+	let title = if draft.previous.is_some() {
+		tr!("mint_settings.edit_title")
+	} else {
+		tr!("mint_settings.add")
+	};
+	let handle = Dialog::new(title)
+		.cancel(tr!("mint_settings.cancel"))
+		.primary(tr!("mint_settings.save"), move |doc| submit(doc, prefs))
+		.on_close(move |doc| {
+			with_model(doc, prefs, |model| {
+				model.mint.dialog = None;
+				model.mint.screen = Screen::List;
+			});
+		})
+		.open(doc, prefs.root());
+	const DIALOG: stencil_ui::Sheet = stencil_ui::sheet!("../../../styles/mint-dialog.css");
+	doc.add_class(handle.layer, "tn-mint-modal");
+	doc.attach_component_sheets(handle.layer, stencil_kit::DIALOG_HOST, &[DIALOG]);
+	if let Some(save) = handle.primary {
+		doc.add_class(save, "tn-mint-save");
+	}
+	if let Ok(nodes) = doc.query_all_in(handle.foot, ".mdl-cancel")
+		&& let Some(&cancel) = nodes.first()
+	{
+		doc.add_class(cancel, "tn-mint-cancel");
+	}
+	with_model(doc, prefs, |model| {
+		model.mint.dialog = Some(handle);
+		model.mint.screen = Screen::Edit(draft);
+	});
+	rebuild(doc, prefs, "tn-mint-name");
+}
+
+fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
+	let Some((handle, mut target)) = with_model(doc, prefs, |m| {
+		let Screen::Edit(draft) = &m.mint.screen else {
+			return None;
+		};
+		Some((m.mint.dialog?, draft.current.clone()))
+	}) else {
+		return;
+	};
+	handle.set_error(doc, None);
+	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body));
+	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
+		&& let Some(&node) = nodes.first()
+	{
+		doc.focus(node);
+	}
+}
+
+fn submit(doc: &mut Document, prefs: Prefs) {
+	let Some((handle, result, reveal)) = with_model(doc, prefs, |model| {
+		let Screen::Edit(draft) = &mut model.mint.screen else {
+			return None;
+		};
+		let handle = model.mint.dialog?;
+		let result = draft
+			.current
+			.edited()
+			.and_then(|v| mint_store::save(draft.previous.as_ref(), v));
+		let reveal = draft.current.value.kind == Kind::Ssh
+			&& !draft.current.advanced
+			&& (seconds(&draft.current.keepalive, 3600).is_none()
+				|| seconds(&draft.current.timeout, 120).is_none());
+		if reveal {
+			draft.current.advanced = true;
+		}
+		Some((handle, result, reveal))
+	}) else {
+		return;
+	};
+	match result {
+		Ok(saved) => {
+			with_model(doc, prefs, |model| {
+				model.mint.dialog = None;
+				model.mint.browser.reveal(&saved.group);
+			});
+			handle.close(doc);
+			show(doc, prefs, Screen::List);
+		},
+		Err(message) => {
+			if reveal {
+				rebuild(doc, prefs, "tn-mint-advanced");
+			}
+			handle.set_error(doc, Some(&message));
+			handle.shake(doc);
+		},
+	}
+}
+
 fn show(doc: &mut Document, prefs: Prefs, state: Screen) {
+	if let Screen::Edit(draft) = state {
+		open_editor(doc, prefs, draft);
+		return;
+	}
 	with_model(doc, prefs, |m| m.mint.screen = state);
 	kit::refresh(doc, prefs);
 	kit::sync(doc, prefs);
@@ -231,7 +342,11 @@ pub(super) fn back(doc: &mut Document, prefs: Prefs) -> bool {
 	{
 		return false;
 	}
-	show(doc, prefs, Screen::List);
+	if let Some(handle) = with_model(doc, prefs, |m| m.mint.dialog) {
+		handle.dismiss(doc);
+	} else {
+		show(doc, prefs, Screen::List);
+	}
 	true
 }
 
@@ -298,9 +413,8 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 		return;
 	}
 	match &mut state.screen {
-		Screen::List => list(doc, prefs, &state.browser),
+		Screen::List | Screen::Edit(_) => list(doc, prefs, &state.browser),
 		Screen::Move(group) => move_editor(doc, prefs, group),
-		Screen::Edit(draft) => editor(doc, prefs, draft),
 		Screen::Delete(previous, issue) => {
 			error(doc, prefs, issue);
 			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
@@ -657,6 +771,135 @@ fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 	});
 }
 
+// Use suggestions for common values, while keeping the text field editable.
+// Enumerating ports is a user action. It does not open or probe a device.
+#[derive(Clone, Copy)]
+enum Suggestions {
+	Group,
+	Serial,
+	Baud,
+	Frame,
+}
+
+impl Suggestions {
+	fn options(self) -> Result<Vec<String>, String> {
+		let values = match self {
+			Self::Group => {
+				let mut groups = BTreeSet::new();
+				for entry in mint_store::load()? {
+					let mut path = entry.group.as_str();
+					while !path.is_empty() && groups.insert(path.to_owned()) {
+						let Some((parent, _)) = path.rsplit_once('/') else {
+							break;
+						};
+						path = parent;
+					}
+				}
+				return Ok(groups.into_iter().collect());
+			},
+			Self::Serial => return serial_ports(),
+			Self::Baud => &[
+				"9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1500000",
+				"3000000",
+			][..],
+			Self::Frame => &["8N1", "8E1", "8O1", "8N2", "7E1", "7O1", "7E2"][..],
+		};
+		Ok(values.iter().map(|s| (*s).to_owned()).collect())
+	}
+
+	fn empty(self) -> String {
+		if matches!(self, Self::Group) {
+			tr!("mint_settings.no_groups").into_owned()
+		} else {
+			tr!("mint_settings.no_ports").into_owned()
+		}
+	}
+}
+
+fn serial_ports() -> Result<Vec<String>, String> {
+	use windows_sys::Win32::{
+		Devices::Communication::GetCommPorts,
+		Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS},
+	};
+	let mut ports = vec![0_u32; 32];
+	loop {
+		let mut count = 0;
+		// SAFETY: ports is a live writable buffer of the indicated number of
+		// u32 entries. count is a separate writable output for this call.
+		let result = unsafe { GetCommPorts(ports.as_mut_ptr(), ports.len() as u32, &mut count) };
+		match result {
+			ERROR_FILE_NOT_FOUND => return Ok(Vec::new()),
+			ERROR_MORE_DATA if count as usize > ports.len() && count <= 10_000 => {
+				ports.resize(count as usize, 0);
+			},
+			ERROR_SUCCESS => {
+				ports.truncate(count as usize);
+				ports.sort_unstable();
+				ports.dedup();
+				return Ok(ports
+					.into_iter()
+					.filter(|n| (1..=9999).contains(n))
+					.map(|n| format!("COM{n}"))
+					.collect());
+			},
+			code => return Err(std::io::Error::from_raw_os_error(code as i32).to_string()),
+		}
+	}
+}
+
+fn suggestions(
+	doc: &mut Document,
+	prefs: Prefs,
+	input: NodeId,
+	which: Suggestions,
+	label: &str,
+	value: fn(&mut Target) -> &mut String,
+) {
+	let slot = doc.parent(input).unwrap();
+	let label = label.to_owned();
+	let title = tr!("mint_settings.choose", field = label.as_str());
+	let button = doc.mount_component::<stencil_kit::IconButton>(
+		slot,
+		stencil_kit::IconButton::default()
+			.icon(Icon::Chev)
+			.title(title.clone())
+			.label(title),
+	);
+	doc.add_class(button, "tn-mint-suggest");
+	doc.set_attr(button, "aria-haspopup", "menu");
+	doc.on_event(button, EventKind::Click, move |doc, _| {
+		let mut menu = Menu::default()
+			.label(label.clone())
+			.class("tn-mint-options");
+		match which.options() {
+			Ok(rows) if !rows.is_empty() => {
+				for row in rows {
+					let selected = doc.input_value(input) == row;
+					menu = menu.item(MenuItem::new(row.clone()).checked(selected).on_click(
+						move |doc| {
+							if !doc.contains(input) {
+								return;
+							}
+							with_model(doc, prefs, |m| {
+								if let Screen::Edit(draft) = &mut m.mint.screen {
+									value(&mut draft.current).clone_from(&row);
+								}
+							});
+							doc.set_input_value(input, &row);
+							doc.focus(input);
+						},
+					));
+				}
+			},
+			result => {
+				let message = result.err().unwrap_or_else(|| which.empty());
+				menu = menu.item(MenuItem::new(message).disabled(true));
+			},
+		}
+		menu.open_below(doc, button);
+	});
+}
+
 struct Form<'a> {
 	doc:    &'a mut Document,
 	prefs:  Prefs,
@@ -664,7 +907,36 @@ struct Form<'a> {
 	sec:    NodeId,
 }
 
+fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
+	let node = doc.create(Tag::Div);
+	doc.add_class(node, class);
+	doc.append(parent, node);
+	node
+}
+
+fn caption(doc: &mut Document, parent: NodeId, class: &str, text: &str) {
+	if !text.is_empty() {
+		let label = part(doc, parent, class);
+		doc.append_text(label, text);
+	}
+}
+
 impl Form<'_> {
+	fn pair(&mut self, draw: impl FnOnce(&mut Self)) {
+		let parent = self.sec;
+		self.sec = part(self.doc, parent, "tn-mint-pair");
+		draw(self);
+		self.sec = parent;
+	}
+
+	fn slot(&mut self, label: &str, hint: &str) -> NodeId {
+		let item = part(self.doc, self.sec, "tn-mint-item");
+		caption(self.doc, item, "tn-mint-label", label);
+		let ctl = part(self.doc, item, "tn-mint-field");
+		caption(self.doc, item, "tn-mint-help", hint);
+		ctl
+	}
+
 	fn field(
 		&mut self,
 		class: &str,
@@ -672,17 +944,37 @@ impl Form<'_> {
 		hint: &str,
 		value: fn(&mut Target) -> &mut String,
 	) -> NodeId {
+		let ctl = self.slot(label, hint);
+		if matches!(class, "tn-mint-port" | "tn-mint-baud") {
+			let item = self.doc.parent(ctl).unwrap();
+			self.doc.add_class(item, "tn-mint-number");
+		}
 		let doc = &mut *self.doc;
 		let prefs = self.prefs;
-		let ctl = row(doc, prefs, self.sec, label, hint);
-		if !prefs.wide(doc)
-			|| matches!(class, "tn-mint-identity" | "tn-mint-fingerprint")
-			|| (class == "tn-mint-host" && matches!(self.target.value.kind, Kind::Web | Kind::Sqlite))
-		{
-			kit::stack(doc, ctl);
-		}
-		doc.add_class(ctl, "tn-mint-field");
 		let input = text_input(doc, ctl, class, label, value(self.target));
+		let suggest = match class {
+			"tn-mint-group" => {
+				doc.set_attr(input, "placeholder", tr!("mint_settings.group_hint").into_owned());
+				Some(Suggestions::Group)
+			},
+			"tn-mint-host" if self.target.value.kind == Kind::Serial => {
+				doc.set_attr(input, "placeholder", "COM3");
+				Some(Suggestions::Serial)
+			},
+			"tn-mint-host" if self.target.value.kind == Kind::Web => {
+				doc.set_attr(input, "placeholder", "https://example.org");
+				None
+			},
+			"tn-mint-baud" => Some(Suggestions::Baud),
+			"tn-mint-frame" => {
+				doc.set_attr(input, "placeholder", "8N1");
+				Some(Suggestions::Frame)
+			},
+			_ => None,
+		};
+		if let Some(which) = suggest {
+			suggestions(doc, prefs, input, which, label, value);
+		}
 		doc.on_event(input, EventKind::Input, move |doc, _| {
 			with_model(doc, prefs, |model| {
 				if let Screen::Edit(draft) = &mut model.mint.screen {
@@ -703,10 +995,7 @@ impl Form<'_> {
 	}
 
 	fn choices(&mut self, label: &str) -> NodeId {
-		let ctl = row(self.doc, self.prefs, self.sec, label, "");
-		if !self.prefs.wide(self.doc) {
-			kit::stack(self.doc, ctl);
-		}
+		let ctl = self.slot(label, "");
 		self.doc.add_class(ctl, "tn-mint-choices");
 		self.doc.set_attr(ctl, "role", "group");
 		self.doc.set_attr(ctl, "aria-label", label.to_owned());
@@ -728,17 +1017,10 @@ impl Form<'_> {
 			}
 			with_model(doc, prefs, |m| {
 				if let Screen::Edit(draft) = &mut m.mint.screen {
-					draft.error.clear();
 					change(draft);
 				}
 			});
-			kit::refresh(doc, prefs);
-			kit::sync(doc, prefs);
-			if let Ok(nodes) = doc.query_all_in(prefs.target(doc), &format!(".{class}"))
-				&& let Some(&node) = nodes.first()
-			{
-				doc.focus(node);
-			}
+			rebuild(doc, prefs, class);
 		});
 		self
 			.doc
@@ -747,7 +1029,12 @@ impl Form<'_> {
 	}
 
 	fn protocol(&mut self) {
-		let ctl = self.choices(&tr!("mint_settings.protocol"));
+		let ctl = part(self.doc, self.sec, "tn-mint-protocols");
+		self.doc.add_class(ctl, "tn-mint-choices");
+		self.doc.set_attr(ctl, "role", "group");
+		self
+			.doc
+			.set_attr(ctl, "aria-label", tr!("mint_settings.protocol").into_owned());
 		let serial = tr!("mint_settings.serial");
 		for (kind, class, label) in [
 			(Kind::Ssh, "tn-mint-type-ssh", "SSH"),
@@ -782,7 +1069,17 @@ impl Form<'_> {
 	}
 
 	fn terminal_input(&mut self) {
-		self.sec = form_section(self.doc, self.prefs, &tr!("mint_settings.terminal_input"));
+		caption(self.doc, self.sec, "tn-mint-subhead", &tr!("mint_settings.terminal_input"));
+		self.pair(|form| form.keys());
+		self.toggle(
+			"tn-mint-echo",
+			&tr!("mint_settings.echo"),
+			&tr!("mint_settings.echo_hint"),
+			|d| &mut d.echo,
+		);
+	}
+
+	fn keys(&mut self) {
 		let ctl = self.choices(&tr!("mint_settings.enter"));
 		for (class, label, value) in [
 			("tn-mint-enter-cr", "CR", "cr"),
@@ -802,16 +1099,9 @@ impl Form<'_> {
 				value.clone_into(&mut d.current.value.backspace);
 			});
 		}
-		self.toggle(
-			"tn-mint-echo",
-			&tr!("mint_settings.echo"),
-			&tr!("mint_settings.echo_hint"),
-			|d| &mut d.echo,
-		);
 	}
 
 	fn authentication(&mut self) {
-		self.sec = form_section(self.doc, self.prefs, &tr!("mint_settings.security"));
 		let ssh = self.target.value.kind == Kind::Ssh;
 		if ssh {
 			let ctl = self.choices(&tr!("mint_settings.method"));
@@ -863,7 +1153,8 @@ impl Form<'_> {
 	fn advanced(&mut self) {
 		let prefs = self.prefs;
 		let expanded = self.target.advanced;
-		let ctl = actions(self.doc, prefs, self.sec, &tr!("mint_settings.advanced"), "");
+		let ctl = part(self.doc, self.sec, "tn-mint-advanced-row");
+		caption(self.doc, ctl, "tn-mint-label", &tr!("mint_settings.advanced"));
 		let label = if expanded {
 			tr!("mint_settings.hide")
 		} else {
@@ -875,13 +1166,7 @@ impl Form<'_> {
 					draft.current.advanced = !expanded;
 				}
 			});
-			kit::refresh(doc, prefs);
-			kit::sync(doc, prefs);
-			if let Ok(nodes) = doc.query_all_in(prefs.target(doc), ".tn-mint-advanced")
-				&& let Some(&node) = nodes.first()
-			{
-				doc.focus(node);
-			}
+			rebuild(doc, prefs, "tn-mint-advanced");
 		});
 		self
 			.doc
@@ -911,7 +1196,10 @@ impl Form<'_> {
 	) {
 		let doc = &mut *self.doc;
 		let prefs = self.prefs;
-		let ctl = row(doc, prefs, self.sec, label, hint);
+		let ctl = part(doc, self.sec, "tn-mint-toggle");
+		let text = part(doc, ctl, "tn-mint-switch-text");
+		caption(doc, text, "tn-mint-label", label);
+		caption(doc, text, "tn-mint-help", hint);
 		let toggle = kit::switch_frame(doc, ctl, *field(&mut self.target.value), label);
 		doc.add_class(toggle, class);
 		doc.on_event(toggle, EventKind::Click, move |doc, _| {
@@ -929,25 +1217,14 @@ impl Form<'_> {
 	}
 }
 
-fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
-	error(doc, prefs, &draft.error);
-	let title = if draft.previous.is_some() {
-		tr!("mint_settings.edit_title")
-	} else {
-		tr!("mint_settings.add")
-	};
-	let sec = form_section(doc, prefs, &title);
-	let mut form = Form { doc, prefs, target: &mut draft.current, sec };
+fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
+	let sec = part(doc, body, "tn-mint-form");
+	let mut form = Form { doc, prefs, target, sec };
 	form.protocol();
-	form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
-	form.field(
-		"tn-mint-group",
-		&tr!("mint_settings.group"),
-		&tr!("mint_settings.group_hint"),
-		|d| &mut d.value.group,
-	);
-	form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
-	form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
+	form.pair(|form| {
+		form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);
+		form.field("tn-mint-group", &tr!("mint_settings.group"), "", |d| &mut d.value.group);
+	});
 	let kind = form.target.value.kind;
 	match kind {
 		Kind::Ssh | Kind::Sftp | Kind::Tcp => {
@@ -956,8 +1233,10 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 			} else {
 				tr!("mint_settings.host")
 			};
-			form.field("tn-mint-host", &host, "", |d| &mut d.value.host);
-			form.field("tn-mint-port", &tr!("mint_settings.port"), "", |d| &mut d.port);
+			form.pair(|form| {
+				form.field("tn-mint-host", &host, "", |d| &mut d.value.host);
+				form.field("tn-mint-port", &tr!("mint_settings.port"), "", |d| &mut d.port);
+			});
 			if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
@@ -967,10 +1246,10 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 			}
 		},
 		Kind::Serial => {
-			form.field("tn-mint-host", &tr!("mint_settings.device"), "COM1, COM2, …", |d| {
-				&mut d.value.host
+			form.pair(|form| {
+				form.field("tn-mint-host", &tr!("mint_settings.device"), "", |d| &mut d.value.host);
+				form.field("tn-mint-baud", &tr!("mint_settings.baud"), "", |d| &mut d.baud);
 			});
-			form.field("tn-mint-baud", &tr!("mint_settings.baud"), "", |d| &mut d.baud);
 			form.serial_options();
 		},
 		Kind::Web => {
@@ -985,52 +1264,14 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 			);
 		},
 	}
-	let ctl = if matches!(kind, Kind::Serial | Kind::Tcp) {
+	if matches!(kind, Kind::Serial | Kind::Tcp) {
 		form.terminal_input();
-		let ctl = actions(
-			form.doc,
-			prefs,
-			form.sec,
-			&tr!("mint_settings.connect_on_open"),
-			&tr!("mint_settings.terminal_hint"),
-		);
-		if !prefs.wide(form.doc) {
-			kit::stack(form.doc, ctl);
-		}
-		ctl
-	} else {
-		actions(form.doc, prefs, form.sec, "", "")
-	};
-	cancel(doc, ctl, prefs);
-	let save = button(doc, ctl, "tn-mint-save", &tr!("mint_settings.save"), move |doc| {
-		let next = with_model(doc, prefs, |model| {
-			let Screen::Edit(mut draft) = std::mem::take(&mut model.mint.screen) else {
-				return Screen::List;
-			};
-			match draft
-				.current
-				.edited()
-				.and_then(|v| mint_store::save(draft.previous.as_ref(), v))
-			{
-				Ok(saved) => {
-					model.mint.browser.reveal(&saved.group);
-					Screen::List
-				},
-				Err(message) => {
-					if draft.current.value.kind == Kind::Ssh
-						&& (seconds(&draft.current.keepalive, 3600).is_none()
-							|| seconds(&draft.current.timeout, 120).is_none())
-					{
-						draft.current.advanced = true;
-					}
-					draft.error = message;
-					Screen::Edit(draft)
-				},
-			}
-		});
-		show(doc, prefs, next);
+		caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.terminal_hint"));
+	}
+	form.pair(|form| {
+		form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
+		form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
 	});
-	doc.add_class(save, "accent");
 }
 
 fn choose_file(
@@ -1057,7 +1298,7 @@ fn choose_file(
 						*value(&mut draft.current) = path.to_string_lossy().into_owned();
 					}
 				});
-				kit::refresh(&mut app.ui, prefs);
+				rebuild(&mut app.ui, prefs, "tn-mint-browse");
 				app.render();
 			});
 	});
@@ -1066,6 +1307,24 @@ fn choose_file(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn serial_presets_and_custom_rates_round_trip_through_the_editor() {
+		let mut target = Target::blank(Kind::Serial);
+		target.value.host = "COM17".into();
+		target.value.name = "Lab".into();
+		let mut rates = Suggestions::Baud.options().unwrap();
+		rates.push("74880".into());
+		for frame in Suggestions::Frame.options().unwrap() {
+			for rate in &rates {
+				target.baud.clone_from(rate);
+				target.value.frame.clone_from(&frame);
+				let loaded = Target::from_entry(target.edited().unwrap());
+				assert_eq!(&loaded.baud, rate);
+				assert_eq!(loaded.value.frame, frame);
+			}
+		}
+	}
 
 	#[test]
 	fn switch_preserves_input_without_mixing_protocols() {

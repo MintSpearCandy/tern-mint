@@ -61,24 +61,13 @@
 	.tn-mint-remove .pf-lbl .h {
 		overflow-wrap: anywhere;
 	}
-	.tn-mint-entry .pf-ctl,
-	.pf-row > .pf-ctl.tn-mint-choices {
+	.tn-mint-entry .pf-ctl {
 		flex-wrap: wrap;
 		justify-content: flex-end;
 	}
-	.pf-row > .pf-ctl.tn-mint-choices {
-		max-width: 80%;
-		gap: 4px;
-	}
-	.pf-row.stack > .pf-ctl.tn-mint-choices,
 	.tn-mint-entry.stack > .pf-ctl {
 		max-width: none;
 		justify-content: flex-start;
-	}
-	.tn-mint-choices > .btn[aria-pressed="true"] {
-		background: var(--row-cur);
-		color: var(--t1);
-		font-weight: 600;
 	}
 	.pf-row.stack > .pf-ctl.tn-mint-field {
 		display: flex;

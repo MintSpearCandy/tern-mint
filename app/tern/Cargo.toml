@@ -213,6 +213,7 @@ libmimalloc-sys.workspace = true
 # `remote doctor --host`'s UDP table.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
+	"Win32_Devices_Communication",
 	"Win32_NetworkManagement_IpHelper",
 	"Win32_Networking_WinSock",
 ] }
