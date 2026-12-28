@@ -41,6 +41,10 @@ catalog can also reference its own SSH inventory and endpoint list.
 
 Imports leave the original files in place. A copied entry does not follow
 later edits to its source. Review changes before importing again. Keep files
-referenced by tools and scripts available. For a skipped remote desktop or a
-timed, receive-only device operation, see the [RDP](README-MintRdp.md)
-and [device](README-MintDevice.md) scripts.
+referenced by tools and scripts available.
+
+Imported serial and TCP profiles preserve the original [receive-only
+duration](README-MintDevice.md), three seconds by default. Check the mode before
+opening a device. Existing interactive profiles still send keystrokes. Open
+an [RDP](README-MintRdp.md) profile to get its control block. Press **F** to
+show the separate Windows window and verify the target before connecting.
