@@ -47047,6 +47047,146 @@ en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
 
+[mint_debug.title]
+en = "Device inspector"
+zh-Hans = "设备调试"
+zh-Hant = "裝置偵錯"
+
+[mint_debug.connecting]
+en = "Connecting to terminal…"
+zh-Hans = "正在连接当前终端…"
+zh-Hant = "正在連線至目前終端機…"
+
+[mint_debug.waiting]
+en = "Waiting for incoming bytes"
+zh-Hans = "等待接收数据"
+zh-Hant = "等待接收資料"
+
+[mint_debug.text]
+en = "Text"
+zh-Hans = "文本"
+zh-Hant = "文字"
+
+[mint_debug.pause]
+en = "Pause"
+zh-Hans = "暂停"
+zh-Hant = "暫停"
+
+[mint_debug.resume]
+en = "Resume"
+zh-Hans = "继续"
+zh-Hant = "繼續"
+
+[mint_debug.clear]
+en = "Clear"
+zh-Hans = "清空"
+zh-Hant = "清除"
+
+[mint_debug.lost]
+en = "Skipped data"
+zh-Hans = "显示有缺口"
+zh-Hant = "顯示有缺口"
+
+[mint_debug.recent]
+en = "Last 512 bytes"
+zh-Hans = "最近 512 字节"
+zh-Hant = "最近 512 位元組"
+
+[mint_debug.draft]
+en = "Quick send"
+zh-Hans = "快捷发送"
+zh-Hant = "快速傳送"
+
+[mint_debug.hex]
+en = "Hex bytes, e.g. 00 1B FF"
+zh-Hans = "HEX 字节，如 00 1B FF"
+zh-Hant = "HEX 位元組，如 00 1B FF"
+
+[mint_debug.input]
+en = "UTF-8 text"
+zh-Hans = "UTF-8 文本"
+zh-Hant = "UTF-8 文字"
+
+[mint_debug.count]
+en = "Copies"
+zh-Hans = "次数"
+zh-Hant = "次數"
+
+[mint_debug.delay]
+en = "Gap (ms)"
+zh-Hans = "间隔 (ms)"
+zh-Hant = "間隔 (ms)"
+
+[mint_debug.name]
+en = "Shortcut name"
+zh-Hans = "快捷项名称"
+zh-Hant = "快速項目名稱"
+
+[mint_debug.save]
+en = "Save in panel"
+zh-Hans = "在面板中保存"
+zh-Hant = "儲存於面板"
+
+[mint_debug.remove]
+en = "Remove"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[mint_debug.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[mint_debug.send]
+en = "Send"
+zh-Hans = "发送"
+zh-Hant = "傳送"
+
+[mint_debug.stop]
+en = "Stop"
+zh-Hans = "停止"
+zh-Hant = "停止"
+
+[mint_debug.sent]
+en = "Sent"
+zh-Hans = "已发送"
+zh-Hant = "已傳送"
+
+[mint_debug.cancelled]
+en = "Stopped. Bytes already submitted cannot be recalled."
+zh-Hans = "已停止。已提交的字节无法撤回。"
+zh-Hant = "已停止。已提交的位元組無法撤回。"
+
+[mint_debug.busy]
+en = "Return to the terminal or wait for the current send to finish."
+zh-Hans = "请退出终端调试命令行，或等待当前发送结束。"
+zh-Hant = "請退出終端機偵錯命令列，或等待目前傳送結束。"
+
+[mint_debug.invalid]
+en = "Check the payload, copies (1–1000) and gap (50–60000 ms)."
+zh-Hans = "请检查内容、次数（1–1000）和间隔（50–60000 ms）。"
+zh-Hant = "請檢查內容、次數（1–1000）與間隔（50–60000 ms）。"
+
+[mint_debug.name_error]
+en = "Use a unique name. Up to 8 shortcuts per panel."
+zh-Hans = "请使用不同名称，每个面板最多 8 项。"
+zh-Hant = "請使用不同名稱，每個面板最多 8 項。"
+
+[mint_debug.closed]
+en = "Disconnected. Reopen from the active terminal."
+zh-Hans = "已断开，请从当前终端重新打开。"
+zh-Hant = "已中斷連線，請從目前終端機重新開啟。"
+
+[mint_debug.changed]
+en = "The active terminal changed. Nothing was sent."
+zh-Hans = "当前终端已切换，未发送。"
+zh-Hant = "目前終端機已切換，未傳送。"
+
+[mint_debug.invalid_hex]
+en = "Enter complete pairs of hex digits."
+zh-Hans = "请输入成对的十六进制数字。"
+zh-Hant = "請輸入成對的十六進位數字。"
+
 [mint_templates.title]
 en = "New connection"
 zh-Hans = "新建连接"

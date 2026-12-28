@@ -72,6 +72,28 @@ the pending preview and the unsent suffix.
 
 ## Data flow and checks
 
+Windows desktop launches can add `--debug-channel <id>:<gui-pid>` at the
+end of the arguments. The ID is 32 random lowercase hex digits, followed
+by the decimal GUI process ID. This enables one local, same-user named pipe
+for the inspector. The server checks the GUI process, account and elevation
+and refuses remote clients. There is no additional TCP listener. The
+desktop subscribes only while its inspector is open.
+
+The inspector shows the last 512 received bytes with the latest batch's
+UTC timestamp and gap. It accepts HEX or UTF-8 payloads and optional
+line endings. Choose Preview before Send. Shortcuts live only in the open
+inspector. Closing it cancels pending sends. While the inspector is sending,
+ordinary terminal input is rejected and Ctrl+] remains available. Exit
+the local command prompt before starting an inspector send.
+
+The newline-delimited JSON channel sends a version 1 `ready` event and
+`rx` events with raw hex bytes, offset, UTC milliseconds and interval.
+The receiver reports gaps after 32 queued batches. The only requests are
+`send` (increasing positive id, format, data, count, delay in milliseconds)
+and `cancel` (matching id). File paths and terminal commands are unsupported.
+Run `uv run --no-project python -B -X utf8 check_debug.py target/debug/mint-device.exe`
+to check this interface on Windows with a private loopback session.
+
 The session captures raw batches in `view::Receiver::capture` before any
 decoding. The display and recorder share each immutable byte slice, with
 independent queues of 32 and 64 batches (up to 16 KiB each). Slow terminal

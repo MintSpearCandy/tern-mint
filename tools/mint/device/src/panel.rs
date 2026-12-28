@@ -8,6 +8,7 @@ use tokio::time::timeout;
 
 use crate::{
 	Display,
+	channel::{Progress, Send},
 	command::{self, Command, Line},
 	files::{self, Recorder},
 	options::{Endpoint, Keys},
@@ -21,6 +22,7 @@ pub struct Panel {
 	pub rx:        Receiver,
 	pub recording: Option<Recorder>,
 	pub active:    Option<Transfer>,
+	pub gui:       Option<tokio::sync::watch::Sender<Progress>>,
 	pub out:       Vec<u8>,
 	pending:       Option<Transfer>,
 	shortcuts:     BTreeMap<String, Vec<u8>>,
@@ -35,7 +37,17 @@ fn note(message: impl std::fmt::Display) -> io::Result<()> {
 }
 
 impl Panel {
-	fn cancel(&mut self) -> io::Result<()> {
+	pub fn submit(&mut self, Send { job, report }: Send) {
+		if self.local || !self.out.is_empty() || self.active.is_some() {
+			let _ = report.send(Progress::Busy);
+		} else if report.send(Progress::Running(0)).is_ok() {
+			self.active = Some(job);
+			self.gui = Some(report);
+		}
+	}
+
+	pub fn cancel(&mut self) -> io::Result<()> {
+		self.gui = None;
 		self.pending = None;
 		if let Some(job) = self.active.take() {
 			self.out.clear();
@@ -164,6 +176,13 @@ impl Panel {
 		keys: &Keys,
 		target: &Endpoint,
 	) -> io::Result<bool> {
+		if self.gui.is_some() {
+			if input.contains(&0x1d) {
+				return Ok(true);
+			}
+			note("\r\n调试面板正在发送，按键未发送 · Ctrl+] 断开")?;
+			return Ok(false);
+		}
 		let mut echo = Vec::new();
 		while !input.is_empty() {
 			if !self.local {
@@ -243,10 +262,18 @@ impl Panel {
 		self.out.drain(..n);
 		if let Some(job) = &mut self.active {
 			if job.advance(n) {
-				note(format_args!("\r\n发送完成 · {}", job.progress()))?;
+				if let Some(report) = self.gui.take() {
+					let _ = report.send(Progress::Complete(job.sent));
+				} else {
+					note(format_args!("\r\n发送完成 · {}", job.progress()))?;
+				}
 				self.active = None;
 			} else if job.report_due() {
-				note(format_args!("\r\n{}", job.progress()))?;
+				if let Some(report) = &self.gui {
+					let _ = report.send(Progress::Running(job.sent));
+				} else {
+					note(format_args!("\r\n{}", job.progress()))?;
+				}
 			}
 		}
 		Ok(())

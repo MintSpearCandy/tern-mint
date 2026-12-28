@@ -131,6 +131,8 @@ mod mint_blocks;
 #[cfg(windows)]
 mod mint_channels;
 #[cfg(windows)]
+mod mint_debug;
+#[cfg(windows)]
 mod mint_tool;
 pub mod monochrome;
 #[cfg(native)]

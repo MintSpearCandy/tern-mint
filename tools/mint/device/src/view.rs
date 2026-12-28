@@ -23,6 +23,7 @@ pub struct View {
 	pub clock: Clock,
 }
 
+#[derive(Clone)]
 pub struct Batch {
 	pub bytes:  Arc<[u8]>,
 	pub offset: u64,

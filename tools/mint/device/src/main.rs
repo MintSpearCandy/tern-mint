@@ -1,3 +1,4 @@
+mod channel;
 mod command;
 mod files;
 mod options;
@@ -126,18 +127,28 @@ async fn bridge(
 	input: &mut (impl AsyncRead + Unpin),
 	keys: &Keys,
 	target: &Endpoint,
+	listener: &mut Option<channel::Pipe>,
 ) -> io::Result<Option<&'static str>> {
 	use panel::Panel;
 	let (view_tx, view_rx) = tokio::sync::mpsc::channel(32);
 	let terminal = io::stdout().is_terminal();
 	let mut view = tokio::spawn(view::display(view_rx));
 	let mut panel = Panel::default();
+	let (data, _) = tokio::sync::broadcast::channel(32);
+	let (submit, mut jobs) = tokio::sync::mpsc::channel(1);
 	let result = async {
+		let label = target.to_string();
+		let mut serving = listener.is_some();
+		let service = channel::serve(listener, &label, &data, submit);
+		tokio::pin!(service);
 		let (mut reader, mut writer) = tokio::io::split(session.stream());
 		let mut rx = [0; 16384];
 		let mut typed = [0; 4096];
 		loop {
 			tokio::select! {
+				_ = &mut service, if serving => serving = false,
+				Some(job) = jobs.recv(), if serving => panel.submit(job),
+				_ = async {panel.gui.as_ref().unwrap().closed().await}, if panel.gui.is_some() => panel.cancel()?,
 				_ = view_tx.closed() => return Ok(Some("显示输出中断")),
 				done = Panel::recorded(&mut panel.recording), if panel.recording.is_some() => done?,
 				read = async {
@@ -151,6 +162,9 @@ async fn bridge(
 					let count = read?;
 					if count == 0 {return Ok(Some("对端已关闭连接"));}
 					let batch = panel.rx.capture(&rx[..count]);
+					if data.receiver_count() > 0 {
+						let _ = data.send(batch.clone());
+					}
 					if let Some(rec) = &mut panel.recording && !rec.push(&batch.bytes) {
 						write!(io::stderr(), "\r\n录制过慢或失败，停止录制 · 已入队 {} 字节\r\n", rec.queued)?;
 					}
@@ -186,7 +200,14 @@ async fn bridge(
 						}
 					}
 				},
-				written = writer.write(&panel.out), if !panel.out.is_empty() => {
+				written = async {
+					// A cancellation may arrive as the service is polled, after
+					// select! has evaluated its guards for this iteration.
+					if panel.gui.as_ref().is_some_and(|tx| tx.is_closed()) {
+						return std::future::pending().await;
+					}
+					writer.write(&panel.out).await
+				}, if !panel.out.is_empty() => {
 					let n = written?;
 					if n == 0 {return Ok(Some("无法向设备写入数据"));}
 					panel.advance(n)?;
@@ -196,6 +217,7 @@ async fn bridge(
 	}
 	.await;
 	drop(session);
+	channel::detach(listener);
 	drop(view_tx);
 	panel.close().await?;
 	match timeout(Duration::from_secs(3), &mut view).await {
@@ -228,6 +250,7 @@ async fn confirm(input: &mut (impl AsyncRead + Unpin), message: &str) -> io::Res
 
 async fn run() -> io::Result<()> {
 	let mut args = std::env::args().skip(1).collect::<Vec<_>>();
+	let mut listener = channel::prepare(&mut args)?;
 	let manual = args.len() == 1;
 	if manual && !options::ask(&mut args)? {
 		return Ok(());
@@ -255,7 +278,7 @@ async fn run() -> io::Result<()> {
 					""
 				};
 				write!(io::stderr(), "已连接 {endpoint} · Ctrl+] 断开{help}\r\n")?;
-				match bridge(stream, &mut input, &keys, &endpoint).await {
+				match bridge(stream, &mut input, &keys, &endpoint, &mut listener).await {
 					Ok(None) => return Ok(()),
 					Ok(Some(reason)) => write!(io::stderr(), "\r\n{reason}\r\n")?,
 					Err(err) => write!(io::stderr(), "\r\n连接中断 · {err}\r\n")?,

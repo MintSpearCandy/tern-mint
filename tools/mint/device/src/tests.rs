@@ -85,7 +85,7 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 			let (mut peer, _) = listener.accept().await.unwrap();
 			keyboard.write_all(typed).await.unwrap();
 			assert!(
-				bridge(session, &mut input, &keys, &endpoint)
+				bridge(session, &mut input, &keys, &endpoint, &mut None)
 					.await
 					.unwrap()
 					.is_some()
@@ -98,7 +98,7 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 		let (mut peer, _) = listener.accept().await.unwrap();
 		peer.shutdown().await.unwrap();
 		assert!(
-			bridge(session, &mut input, &keys, &endpoint)
+			bridge(session, &mut input, &keys, &endpoint, &mut None)
 				.await
 				.unwrap()
 				.is_some()
