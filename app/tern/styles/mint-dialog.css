@@ -6,14 +6,119 @@
 		align-items: center;
 		padding: 16px;
 	}
+	/* The shell has a definite block size. Only viewport constraints can
+	   change it. Empty tabs, authentication fields and errors never recenter it. */
+	.mdl {
+		width: 100%;
+		max-width: 940px;
+		height: 640px;
+		max-height: 100%;
+		container-type: inline-size;
+		container-name: mint-editor;
+		border-radius: 10px;
+		background: var(--bg-2);
+		border: 1px solid var(--l2);
+	}
+	.mdl-head {
+		padding: 14px 16px 14px 22px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.mdl-foot {
+		padding: 14px 20px;
+		gap: 10px;
+	}
+	.mdl-foot .btn {
+		min-height: 32px;
+	}
+	.mdl-body {
+		flex: 1 1 0;
+		min-height: 0;
+		padding: 0;
+		overflow: hidden;
+	}
 	.tn-mint-form {
-		flex: none;
+		flex: 1 1 0;
 		display: flex;
-		flex-direction: column;
-		gap: 14px;
+		flex-direction: row;
+		align-items: stretch;
+		min-height: 0;
 		min-width: 0;
 	}
-	.tn-mint-pair, .tn-mint-protocols, .tn-mint-advanced-row, .tn-mint-toggle,
+	.tn-mint-meta, .tn-mint-detail, .tn-mint-parameters {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	.tn-mint-meta, .tn-mint-parameters {
+		overflow-y: auto;
+		scrollbar-width: thin;
+		gap: 18px;
+	}
+	.tn-mint-meta > *, .tn-mint-parameters > * {
+		flex-shrink: 0;
+	}
+	.tn-mint-meta {
+		flex: 0 0 30%;
+		padding: 20px;
+		background: var(--fill-1);
+		border-right: 1px solid var(--l1);
+	}
+	.tn-mint-detail {
+		flex: 1 1 0;
+		padding: 18px 20px 0;
+	}
+	.tn-mint-parameters {
+		flex: 1 1 0;
+		padding: 20px 2px;
+	}
+	.tn-mint-form .tn-mint-protocol-select {
+		min-height: 36px;
+		gap: 10px;
+		padding: 0 12px;
+		border-radius: 7px;
+	}
+	.tn-mint-protocol-select-title {
+		flex: 1;
+		font-size: 14px;
+		font-weight: 600;
+		text-align: left;
+	}
+	.tn-mint-general {
+		flex: none;
+		padding: 9px 2px;
+		color: var(--t1);
+		font-weight: 600;
+		border-bottom: 1px solid var(--l2);
+	}
+	@container mint-editor (max-width: 700px) {
+		.mdl-body {
+			overflow-y: auto;
+			scrollbar-width: thin;
+		}
+		.tn-mint-form {
+			flex: none;
+			flex-direction: column;
+		}
+		.tn-mint-meta, .tn-mint-detail, .tn-mint-parameters {
+			flex: none;
+			overflow: visible;
+		}
+		.tn-mint-meta {
+			padding: 14px 16px;
+			border-right: none;
+			border-bottom: 1px solid var(--l1);
+			gap: 12px;
+		}
+		.tn-mint-detail {
+			padding: 14px 16px 0;
+		}
+		.tn-mint-parameters {
+			padding: 14px 0 18px;
+			gap: 14px;
+		}
+	}
+	.tn-mint-pair, .tn-mint-toggle,
 	.tn-mint-form .tn-mint-field {
 		display: flex;
 		gap: 12px;
@@ -50,8 +155,10 @@
 	.tn-mint-form .pf-in {
 		flex: 1 1 0;
 		min-width: 0;
+		min-height: 32px;
+		border-radius: 7px;
 	}
-	.tn-mint-advanced-row, .tn-mint-toggle {
+	.tn-mint-toggle {
 		justify-content: space-between;
 	}
 	.tn-mint-label {
@@ -79,18 +186,52 @@
 		flex: 1 0 auto;
 		justify-content: center;
 	}
-	.tn-mint-protocols {
-		padding: 4px;
-		background: var(--fill-2);
-		border-radius: var(--ctl-r);
-	}
-	.tn-mint-protocols > .btn {
-		min-width: 80px;
-	}
-	.tn-mint-tabs {
+	.tn-mint-form .tn-mint-tabs {
 		display: flex;
-		border-bottom: 1px solid var(--l1);
-		padding-bottom: 12px;
+		flex: none;
+		gap: 2px;
+		border-bottom: 1px solid var(--l2);
+	}
+	.tn-mint-form .tn-mint-tabs > .btn {
+		flex: 0 1 auto;
+		font-weight: 600;
+		min-height: 36px;
+		padding: 0 12px;
+		border-radius: 7px 7px 0 0;
+		background: transparent;
+		color: var(--t3);
+		box-shadow: none;
+	}
+	.tn-mint-form .tn-mint-tabs > .btn:hover {
+		background: var(--fill-1);
+		color: var(--t1);
+	}
+	.tn-mint-form .tn-mint-tabs > .btn[aria-pressed="true"] {
+		background: var(--fill-2);
+		color: var(--t1);
+		box-shadow: inset 0 0 0 1px var(--l2);
+	}
+	.tn-mint-form .tn-mint-auth {
+		gap: 2px;
+	}
+	.tn-mint-form .tn-mint-auth > .btn {
+		flex: 1 1 0;
+		min-width: 114px;
+		min-height: 52px;
+		flex-direction: column;
+		gap: 4px;
+		background: var(--fill-1);
+	}
+	@container mint-editor (max-width: 700px) {
+		.tn-mint-form .tn-mint-auth > .btn {
+			flex: 1 1 100%;
+			flex-direction: row;
+			min-height: 34px;
+		}
+	}
+	.tn-mint-form .tn-mint-auth > .btn[aria-pressed="true"] {
+		background: var(--row-cur);
+		box-shadow: inset 0 0 0 1px var(--l2);
 	}
 	.tn-mint-rule-head, .tn-mint-rule-actions {
 		display: flex;

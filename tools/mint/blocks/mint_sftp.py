@@ -130,7 +130,7 @@ class Browser:
 
     def load(self, parts):
         raw = self.request("list-json", "/".join(parts) or ".")
-        # Publish a complete immutable snapshot only on success. Workbench
+        # Publish a complete immutable snapshot only on success. The caller
         # disables all actions until this worker has returned.
         self.current = listing(parts, raw)
         self.page = 0
@@ -234,4 +234,4 @@ class Browser:
                 main.append(line(f"本机  {self.destination / item.name}", "sftp-dest"))
                 controls.append(button("确认下载新文件", "sftp-download", variant="primary"))
             else:
-                main.append(line("仅浏览。请在连接目录中配置 downloadDir 后重新打开工作台。", "sftp-help"))
+                main.append(line("仅浏览。请在连接目录中配置 downloadDir 后重新打开此视图。", "sftp-help"))

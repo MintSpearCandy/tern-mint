@@ -32,6 +32,10 @@ const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
 const ENTRIES: &str = "entries-v5.json";
+const GROUPS: &str = "groups.json";
+const GROUP_MOVE: &str = "groups-move.json";
+const UNGROUPED: &str = "未分组";
+const GROUP_EXISTS: &str = "该分组已存在 / This group already exists";
 const RECENT: &str = "recent.json";
 const RECENT_COUNT: usize = 8;
 
@@ -290,6 +294,28 @@ fn valid_web(address: &str) -> bool {
 		})
 }
 
+fn label(s: &str) -> bool {
+	!s.is_empty() && s.trim() == s && s.chars().count() <= 128 && !s.chars().any(char::is_control)
+}
+
+fn validate_group(path: &str) -> Result<(), String> {
+	require(
+		label(path)
+			&& path.split('/').count() <= 8
+			&& path
+				.split('/')
+				.all(|part| label(part) && !matches!(part, "." | "..") && !part.contains('\\')),
+		"请用 / 分隔分组，最多八层 / Use up to eight groups separated by /",
+	)
+}
+
+fn under(path: &str, parent: &str) -> bool {
+	path == parent
+		|| path
+			.strip_prefix(parent)
+			.is_some_and(|tail| tail.starts_with('/'))
+}
+
 impl Connection {
 	pub(crate) fn serial_frame(&self) -> &str {
 		if self.frame.is_empty() {
@@ -326,7 +352,7 @@ impl Connection {
 
 	fn normalize(&mut self) {
 		if self.group.trim().is_empty() {
-			self.group = "未分组".into();
+			self.group = UNGROUPED.into();
 		}
 		if !matches!(self.kind, Kind::Serial | Kind::Tcp) {
 			self.enter.clear();
@@ -414,12 +440,6 @@ impl Connection {
 
 	fn validate(&self) -> Result<(), String> {
 		self.validate_ssh_options()?;
-		let label = |s: &str| {
-			!s.is_empty()
-				&& s.trim() == s
-				&& s.chars().count() <= 128
-				&& !s.chars().any(char::is_control)
-		};
 		require(
 			self.note.chars().count() <= 256 && !self.note.chars().any(char::is_control),
 			"备注限 256 字符，不支持换行 / Use a single-line note up to 256 characters",
@@ -434,15 +454,7 @@ impl Connection {
 			"请检查设备终端的按键设置 / Check device terminal key mappings",
 		)?;
 		require(label(&self.name), "请检查连接名称 / Check the connection name")?;
-		require(
-			label(&self.group)
-				&& self.group.split('/').count() <= 8
-				&& self
-					.group
-					.split('/')
-					.all(|part| label(part) && !matches!(part, "." | "..") && !part.contains('\\')),
-			"请用 / 分隔分组，最多八层 / Use up to eight groups separated by /",
-		)?;
+		validate_group(&self.group)?;
 		require(
 			!self.host.chars().any(char::is_control) && self.host.len() <= 8192,
 			"请核对连接地址 / Check the address",
@@ -635,6 +647,68 @@ fn transport(e: &Connection) -> serde_json::Value {
 	host
 }
 
+fn check_groups(groups: &[String]) -> Result<(), String> {
+	let mut seen = std::collections::BTreeSet::new();
+	for path in groups {
+		validate_group(path)?;
+		require(path != UNGROUPED && seen.insert(path.to_ascii_lowercase()), GROUP_EXISTS)?;
+	}
+	Ok(())
+}
+
+fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
+	let Some(data) = read(&dir.join(GROUPS), LIMIT)? else {
+		return Ok(Vec::new());
+	};
+	let groups: Vec<String> = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
+	check_groups(&groups).map_err(|_| CORRUPT)?;
+	Ok(groups)
+}
+
+// Only moves involving both explicit paths and connections need two file
+// replacements. Publish the undo record first, then the paths, then the v5
+// array as the commit point. Never copy credentials or login steps here.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupMove {
+	before:      Vec<String>,
+	moved:       String,
+	old_entries: Option<String>,
+	new_entries: String,
+}
+
+fn digest(bytes: &[u8]) -> String {
+	stencil_encoding::hex::encode(&Sha256::digest(bytes))
+}
+
+fn entries_digest(dir: &Path) -> Result<Option<String>, String> {
+	Ok(read(&dir.join(ENTRIES), LIMIT)?.as_deref().map(digest))
+}
+
+fn recover_group_move(dir: &Path) -> Result<(), String> {
+	let path = dir.join(GROUP_MOVE);
+	let Some(data) = read(&path, LIMIT)? else {
+		return Ok(());
+	};
+	let pending: GroupMove = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
+	check_groups(&pending.before).map_err(|_| CORRUPT)?;
+	let entries = entries_digest(dir)?;
+	let paths = read(&dir.join(GROUPS), LIMIT)?.ok_or(STALE)?;
+	if entries == pending.old_entries {
+		if digest(&paths) == pending.moved {
+			write(&dir.join(GROUPS), &serde_json::to_vec(&pending.before).map_err(|_| IO)?)?;
+		} else {
+			require(explicit_groups(dir)? == pending.before, STALE)?;
+		}
+	} else {
+		require(
+			entries.as_ref() == Some(&pending.new_entries) && digest(&paths) == pending.moved,
+			STALE,
+		)?;
+	}
+	fs::remove_file(path).map_err(|_| IO.into())
+}
+
 struct Store {
 	dir:    PathBuf,
 	rows:   Vec<Connection>,
@@ -657,6 +731,7 @@ impl Store {
 		guard
 			.try_lock()
 			.map_err(|_| "连接列表正忙，请重试 / Connections busy, try again")?;
+		recover_group_move(&dir)?;
 		Ok(Self { rows: records(&dir)?, dir, _guard: guard })
 	}
 
@@ -730,29 +805,95 @@ impl Store {
 		self.commit(&previous.id)
 	}
 
-	// Groups are paths derived from profiles. Rebase a complete subtree against
-	// its displayed snapshot, preserving identities and leaving active shells
-	// alone.
-	fn move_group(mut self, previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
-		let suffix = |path: &str, parent: &str| {
-			path == parent
-				|| path
-					.strip_prefix(parent)
-					.is_some_and(|tail| tail.starts_with('/'))
-		};
+	fn create_group(self, path: &str) -> Result<(), String> {
+		validate_group(path)?;
+		let mut groups = explicit_groups(&self.dir)?;
+		let key = path.to_ascii_lowercase();
 		require(
-			!to.is_empty() && !suffix(to, from),
+			path != UNGROUPED
+				&& !groups
+					.iter()
+					.chain(self.rows.iter().map(|row| &row.group))
+					.any(|item| under(&item.to_ascii_lowercase(), &key)),
+			GROUP_EXISTS,
+		)?;
+		groups.push(path.to_owned());
+		groups.sort();
+		write(&self.dir.join(GROUPS), &serde_json::to_vec(&groups).map_err(|_| IO)?)
+	}
+
+	fn delete_group(self, path: &str) -> Result<(), String> {
+		validate_group(path)?;
+		let mut groups = explicit_groups(&self.dir)?;
+		let i = groups.iter().position(|item| item == path).ok_or(STALE)?;
+		groups.remove(i);
+		require(
+			!groups
+				.iter()
+				.chain(self.rows.iter().map(|row| &row.group))
+				.any(|item| under(item, path)),
+			"只能删除没有连接或子组的分组 / Remove connections and subgroups first",
+		)?;
+		write(&self.dir.join(GROUPS), &serde_json::to_vec(&groups).map_err(|_| IO)?)
+	}
+
+	#[cfg(test)]
+	fn move_group(self, previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
+		let groups = explicit_groups(&self.dir)?;
+		self.move_group_checked(previous, from, to, &groups)
+	}
+
+	fn move_group_checked(
+		mut self,
+		previous: &[Connection],
+		from: &str,
+		to: &str,
+		explicit: &[String],
+	) -> Result<(), String> {
+		validate_group(from)?;
+		validate_group(to)?;
+		let destination = to.to_ascii_lowercase();
+		require(
+			from != UNGROUPED
+				&& to != UNGROUPED
+				&& from != to
+				&& !(to.len() > from.len() && under(&destination, &from.to_ascii_lowercase())),
 			"请选择其他分组路径 / Choose a different path outside the group",
 		)?;
+		let before = explicit_groups(&self.dir)?;
+		let subtree = |groups: &[String]| {
+			groups
+				.iter()
+				.filter(|g| under(g, from))
+				.cloned()
+				.collect::<std::collections::BTreeSet<_>>()
+		};
+		let source = subtree(&before);
+		require(source == subtree(explicit), STALE)?;
+		let occupied =
+			|path: &String| !under(path, from) && under(&path.to_ascii_lowercase(), &destination);
+		require(
+			!before.iter().any(occupied)
+				&& (source.is_empty() || !self.rows.iter().any(|row| occupied(&row.group))),
+			GROUP_EXISTS,
+		)?;
+		let mut groups = before.clone();
+		for path in &mut groups {
+			if under(path, from) {
+				path.replace_range(..from.len(), to);
+			}
+		}
+		check_groups(&groups)?;
+		groups.sort();
 		let displayed: std::collections::BTreeMap<_, _> = previous
 			.iter()
-			.filter(|item| suffix(&item.group, from))
+			.filter(|item| under(&item.group, from))
 			.map(|item| (&item.id, item))
 			.collect();
 		let mut count = 0;
 		let mut names = std::collections::BTreeSet::new();
 		for item in &mut self.rows {
-			if suffix(&item.group, from) {
+			if under(&item.group, from) {
 				require(displayed.get(&item.id).is_some_and(|old| *old == item), STALE)?;
 				item.group.replace_range(..from.len(), to);
 				item.validate()?;
@@ -767,9 +908,33 @@ impl Store {
 				"目标分组有同名连接 / A connection already uses this name in the target group",
 			)?;
 		}
-		require(count != 0 && count == displayed.len(), STALE)?;
-		// The derived SSH catalogs contain neither names nor group paths.
-		write(&self.dir.join(ENTRIES), &serde_json::to_vec(&self.rows).map_err(|_| IO)?)
+		require(count == displayed.len() && (count != 0 || !source.is_empty()), STALE)?;
+		// Group changes leave SSH catalogs, connection IDs and history intact.
+		if source.is_empty() {
+			return write(&self.dir.join(ENTRIES), &serde_json::to_vec(&self.rows).map_err(|_| IO)?);
+		}
+		let paths = serde_json::to_vec(&groups).map_err(|_| IO)?;
+		if count == 0 {
+			return write(&self.dir.join(GROUPS), &paths);
+		}
+		let entries = serde_json::to_vec(&self.rows).map_err(|_| IO)?;
+		let pending = GroupMove {
+			before,
+			moved: digest(&paths),
+			old_entries: entries_digest(&self.dir)?,
+			new_entries: digest(&entries),
+		};
+		let journal = self.dir.join(GROUP_MOVE);
+		write(&journal, &serde_json::to_vec(&pending).map_err(|_| IO)?)?;
+		let result = write(&self.dir.join(GROUPS), &paths)
+			.and_then(|()| write(&self.dir.join(ENTRIES), &entries));
+		if result.is_err() {
+			recover_group_move(&self.dir)?;
+		} else {
+			// A failed unlink is harmless. The next locked open finishes cleanup.
+			let _ = fs::remove_file(journal);
+		}
+		result
 	}
 
 	fn record(&self, id: &str) -> Result<(), String> {
@@ -945,8 +1110,27 @@ pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.delete(previous)
 }
 
-pub(crate) fn move_group(previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
-	Store::open(profile()?)?.move_group(previous, from, to)
+pub(crate) fn library() -> Result<(Vec<Connection>, Vec<String>), String> {
+	let store = Store::open(profile()?)?;
+	let groups = explicit_groups(&store.dir)?;
+	Ok((store.rows, groups))
+}
+
+pub(crate) fn create_group(path: &str) -> Result<(), String> {
+	Store::open(profile()?)?.create_group(path)
+}
+
+pub(crate) fn delete_group(path: &str) -> Result<(), String> {
+	Store::open(profile()?)?.delete_group(path)
+}
+
+pub(crate) fn move_group_checked(
+	previous: &[Connection],
+	from: &str,
+	to: &str,
+	explicit: &[String],
+) -> Result<(), String> {
+	Store::open(profile()?)?.move_group_checked(previous, from, to, explicit)
 }
 
 fn history(dir: &Path) -> Vec<String> {
@@ -1440,6 +1624,158 @@ mod tests {
 			})
 			.unwrap();
 		assert!(!web.echo && web.enter.is_empty() && web.backspace.is_empty());
+	}
+
+	#[test]
+	fn explicit_empty_paths_survive_reopen_and_only_leaves_can_be_deleted() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		for invalid in ["", " ", " Lab", "Lab//A", "Lab/..", r"Lab\A", "1/2/3/4/5/6/7/8/9", UNGROUPED]
+		{
+			assert!(open().create_group(invalid).is_err());
+		}
+		assert!(open().create_group(&"长".repeat(129)).is_err());
+		open().create_group("Lab").unwrap();
+		open().create_group("Lab/空").unwrap();
+		assert!(open().create_group("lab").is_err());
+		assert!(open().delete_group("Lab").is_err());
+		assert!(open().delete_group(UNGROUPED).is_err());
+		assert!(open().move_group(&[], "Lab", "Lab/空").is_err());
+		assert!(open().move_group(&[], "Lab", "lab/Empty").is_err());
+		assert!(open().move_group(&[], "Lab", "1/2/3/4/5/6/7/8").is_err());
+		open().move_group(&[], "Lab", "新组/设备").unwrap();
+		assert_eq!(explicit_groups(&dir).unwrap(), ["新组/设备", "新组/设备/空"]);
+		assert!(open().delete_group("新组").is_err());
+		assert!(open().delete_group("Lab/空").is_err());
+		open().delete_group("新组/设备/空").unwrap();
+		open().delete_group("新组/设备").unwrap();
+		assert!(explicit_groups(&dir).unwrap().is_empty());
+		assert!(!dir.join(ENTRIES).exists());
+	}
+
+	#[test]
+	fn malformed_group_files_are_preserved_without_hiding_connections() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let saved = open().save(None, fixture(root.path())).unwrap();
+		for data in [r#"["Lab","lab"]"#, r#"["bad//name"]"#, "[] trailing"] {
+			fs::write(dir.join(GROUPS), data).unwrap();
+			assert!(open().create_group("New").is_err());
+			assert!(open().delete_group("Lab").is_err());
+			assert!(
+				open()
+					.move_group(std::slice::from_ref(&saved), "设备", "New")
+					.is_err()
+			);
+			assert_eq!(fs::read_to_string(dir.join(GROUPS)).unwrap(), data);
+			assert_eq!(records(&dir).unwrap(), [saved.clone()]);
+		}
+	}
+
+	#[test]
+	fn group_moves_check_both_snapshots_and_preserve_unrelated_paths() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		open().create_group("Lab").unwrap();
+		let saved = open()
+			.save(None, Connection { group: "Lab/Sub".into(), ..fixture(root.path()) })
+			.unwrap();
+		let rows = records(&dir).unwrap();
+		let old = explicit_groups(&dir).unwrap();
+		assert!(open().delete_group("Lab").is_err());
+		assert!(open().create_group("Lab/Sub").is_err());
+		open().create_group("Lab/Empty").unwrap();
+		assert_eq!(
+			open()
+				.move_group_checked(&rows, "Lab", "New", &old)
+				.unwrap_err(),
+			STALE
+		);
+		let explicit = explicit_groups(&dir).unwrap();
+		assert_eq!(
+			open()
+				.move_group_checked(&[], "Lab", "New", &explicit)
+				.unwrap_err(),
+			STALE
+		);
+		open().create_group("Lab2").unwrap();
+		assert!(
+			open()
+				.move_group_checked(&rows, "Lab", "lab2", &explicit)
+				.is_err()
+		);
+		assert_eq!(records(&dir).unwrap(), rows);
+		open()
+			.move_group_checked(&rows, "Lab", "New", &explicit)
+			.unwrap();
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab2", "New", "New/Empty"]);
+		let moved = Connection { group: "New/Sub".into(), ..saved.clone() };
+		assert_eq!(records(&dir).unwrap(), [moved.clone()]);
+		assert!(open().delete(&saved).is_err());
+		open().delete(&moved).unwrap();
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab2", "New", "New/Empty"]);
+		assert!(!dir.join(GROUP_MOVE).exists());
+	}
+
+	#[test]
+	fn failed_entry_replacement_restores_explicit_groups_and_keeps_rows() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		open().create_group("设备").unwrap();
+		open().save(None, fixture(root.path())).unwrap();
+		let rows = records(&dir).unwrap();
+		// Permit reads but temporarily prevent replacing the v5 array.
+		let lock = File::options()
+			.read(true)
+			.share_mode(1)
+			.open(dir.join(ENTRIES))
+			.unwrap();
+		assert!(open().move_group(&rows, "设备", "New").is_err());
+		drop(lock);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["设备"]);
+		assert_eq!(records(&dir).unwrap(), rows);
+		assert!(!dir.join(GROUP_MOVE).exists());
+		open().move_group(&rows, "设备", "New").unwrap();
+		assert_eq!(explicit_groups(&dir).unwrap(), ["New"]);
+	}
+
+	#[test]
+	fn interrupted_move_recovery_checks_the_commit_point_and_rejects_external_changes() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		open().create_group("Lab").unwrap();
+		let old = open()
+			.save(None, Connection { group: "Lab".into(), ..fixture(root.path()) })
+			.unwrap();
+		let entries =
+			serde_json::to_vec(&[Connection { group: "New".into(), ..old.clone() }]).unwrap();
+		let paths = br#"["New"]"#;
+		let journal = serde_json::to_vec(&GroupMove {
+			before:      vec!["Lab".into()],
+			moved:       digest(paths),
+			old_entries: entries_digest(&dir).unwrap(),
+			new_entries: digest(&entries),
+		})
+		.unwrap();
+		write(&dir.join(GROUP_MOVE), &journal).unwrap();
+		write(&dir.join(GROUPS), paths).unwrap();
+		assert_eq!(open().rows, [old]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab"]);
+		write(&dir.join(GROUP_MOVE), &journal).unwrap();
+		write(&dir.join(GROUPS), paths).unwrap();
+		write(&dir.join(ENTRIES), &entries).unwrap();
+		assert_eq!(open().rows[0].group, "New");
+		assert_eq!(explicit_groups(&dir).unwrap(), ["New"]);
+		assert!(!dir.join(GROUP_MOVE).exists());
+		write(&dir.join(GROUP_MOVE), &journal).unwrap();
+		write(&dir.join(GROUPS), br#"["Other"]"#).unwrap();
+		assert!(Store::open(dir.clone()).is_err());
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Other"]);
 	}
 
 	#[test]

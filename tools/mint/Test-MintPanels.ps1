@@ -4,7 +4,7 @@
 param([string] $Executable, [string] $Screenshots)
 $ErrorActionPreference = 'Stop'
 $launcher = Join-Path $PSScriptRoot 'Start-Mint.ps1'
-$desk = Join-Path $PSScriptRoot 'Start-MintWorkbench.ps1'
+$desk = Join-Path $PSScriptRoot 'Start-MintPanel.ps1'
 $service = Join-Path $PSScriptRoot 'Manage-MintService.ps1'
 $name = 'qa-' + [guid]::NewGuid().ToString('N')
 if (!$Executable) { $Executable = Join-Path $PSScriptRoot '../../target/debug/tern.exe' }
@@ -28,7 +28,7 @@ function Invoke-TestControl([string] $Command) {
     try { Invoke-TestCli @('ctl','--control',$port,$Command) }
     catch { throw "Control failed for $Command. $($_.Exception.Message)" }
 }
-function Wait-Workbench([string] $Role) {
+function Wait-Panel([string] $Role) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
         $snapshot = Invoke-TestControl "tree [data-role='desk.$Role']"
@@ -37,16 +37,26 @@ function Wait-Workbench([string] $Role) {
         }
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $deadline)
-    Save-Workbench failure
+    Save-Panel failure
     $capture = & $launcher @options -Capture -TernArgs @('capture',$opened.BlockId,'--scrollback')
     throw "No $Role in Surface. $capture"
 }
-function Select-Workbench([string] $Role) {
-    $null = Wait-Workbench $Role
+function Select-Panel([string] $Role) {
+    $null = Wait-Panel $Role
     $null = Invoke-TestControl "click [data-role='desk.$Role']"
     Start-Sleep -Milliseconds 200
 }
-function Save-Workbench([string] $Title) {
+function Switch-TestPanel([string] $View) {
+    Select-Panel close
+    $next = & $desk @options -View $View -Config $config
+    if (!$next.BlockId -or $next.BlockId -eq $opened.BlockId -or $next.View -ne $View) {
+        throw "Failed to create independent panel for $View."
+    }
+    $null = Wait-Panel close
+    if ((Invoke-TestControl "tree [data-role='desk.projects']").count) { throw 'Unexpected aggregate navigation.' }
+    return $next
+}
+function Save-Panel([string] $Title) {
     $null = Invoke-TestControl "shot $Title"
     Write-Verbose "Captured $Title"
 }
@@ -84,17 +94,17 @@ try {
     }
     $null = Invoke-TestControl 'resize 970 620'
     $null = Invoke-TestControl 'appearance dark'
-    $opened = & $desk @options
-    Write-Verbose "Started workbench $($opened.BlockId)"
-    $null = Wait-Workbench 'refresh'
+    $opened = & $desk @options -View terminals
+    Write-Verbose "Started panel $($opened.BlockId)"
+    $null = Wait-Panel 'refresh'
     Start-Sleep -Seconds 2
-    Save-Workbench home
+    Save-Panel home
     $null = Invoke-TestControl 'appearance light'
     $null = Invoke-TestControl 'resize 420 680'
     Start-Sleep -Milliseconds 500
-    Save-Workbench narrow
+    Save-Panel narrow
     $null = Invoke-TestControl 'resize 970 620'
-    Select-Workbench close
+    Select-Panel close
 
     $db = Join-Path $root 'demo.sqlite'
     uv run --offline --no-project --no-config --no-python-downloads python -I -B -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table pilot(id integer)'); c.close()" $db
@@ -114,70 +124,70 @@ try {
     @{ projects=@('project.json'); services=@('service.json'); endpoints='links.json'; connections='catalog.json'
         tools=@(@{scope='global';group='Local';file='tool.json'}); snippets='snippets.json' } |
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $config -Encoding UTF8
-    $opened = & $desk @options -Config $config
-    $null = Wait-Workbench 'task-0'
+    $opened = & $desk @options -View projects -Config $config
+    $null = Wait-Panel 'task-0'
     Start-Sleep -Seconds 2
-    Select-Workbench 'task-0'
-    $null = Wait-Workbench run
-    Save-Workbench review
+    Select-Panel 'task-0'
+    $null = Wait-Panel run
+    Save-Panel review
     if ((Test-Path -LiteralPath $marker) -or (Test-Path -LiteralPath (Join-Path $root 'services'))) {
         throw 'Preview triggered an operation.'
     }
-    Select-Workbench services
-    Select-Workbench start
-    $result = Wait-Workbench result
+    $opened = Switch-TestPanel services
+    Select-Panel start
+    $result = Wait-Panel result
     if ($result.text -notmatch 'Running') { throw "Service did not start. $($result.text)" }
-    Save-Workbench running
-    Select-Workbench stop
-    $result = Wait-Workbench result
+    Save-Panel running
+    Select-Panel stop
+    $result = Wait-Panel result
     if ($result.text -notmatch 'Stopped') { throw "Service did not stop. $($result.text)" }
-    Select-Workbench tools
-    Select-Workbench toolbox-item-0
-    $null = Wait-Workbench toolbox-open
-    Save-Workbench tools
-    Select-Workbench toolbox-open
+    $opened = Switch-TestPanel tools
+    Select-Panel toolbox-item-0
+    $null = Wait-Panel toolbox-open
+    Save-Panel tools
+    Select-Panel toolbox-open
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     while (!(Invoke-TestControl "tree [data-role='mint.close']").count) {
-        if ([DateTime]::UtcNow -ge $deadline) { Save-Workbench tool-error; throw 'Tool did not open.' }
+        if ([DateTime]::UtcNow -ge $deadline) { Save-Panel tool-error; throw 'Tool did not open.' }
         Start-Sleep -Milliseconds 200
     }
-    Save-Workbench tool
+    Save-Panel tool
     $null = Invoke-TestControl "click [data-role='mint.close']"
     $null = Invoke-TestCli @('focus',$opened.BlockId,'--json')
-    Select-Workbench terminals
-    $null = Wait-Workbench transfer-source-0
-    Select-Workbench transfer-source-0
-    Select-Workbench transfer-retain
-    $null = Wait-Workbench transfer-confirm
-    Save-Workbench retain
-    Select-Workbench transfer-confirm
-    $result = Wait-Workbench result
+    $opened = Switch-TestPanel terminals
+    $null = Wait-Panel transfer-source-0
+    Select-Panel transfer-source-0
+    Select-Panel transfer-retain
+    $null = Wait-Panel transfer-confirm
+    Save-Panel retain
+    Select-Panel transfer-confirm
+    $result = Wait-Panel result
     if ($result.text -notmatch 'Mint-Retained') { throw "Retention failed. $($result.text)" }
     $one = Invoke-TestCli @('new','session','pair','--json','--direct','--','cmd.exe','/d','/q')
     $two = Invoke-TestCli @('new','tab',$one.session,'--json','--direct','--','cmd.exe','/d','/q')
     $null = Invoke-TestCli @('focus',$opened.BlockId,'--json')
-    Select-Workbench snippets
-    Select-Workbench snippet-item-0
-    foreach ($id in @($one.block,$two.block)) { Select-Workbench "snippet-target-$id" }
-    Select-Workbench snippet-preview
-    $null = Wait-Workbench snippet-apply
-    Save-Workbench send
+    $opened = Switch-TestPanel snippets
+    Select-Panel snippet-item-0
+    foreach ($id in @($one.block,$two.block)) { Select-Panel "snippet-target-$id" }
+    Select-Panel snippet-preview
+    $null = Wait-Panel snippet-apply
+    Save-Panel send
     foreach ($id in @($one.block,$two.block)) {
         if ((Invoke-TestCli @('capture',$id,'--json')).text -match 'mint-ui-check') {throw 'Preview wrote input.'}
     }
-    Select-Workbench snippet-apply
-    $result = Wait-Workbench result
+    Select-Panel snippet-apply
+    $result = Wait-Panel result
     foreach ($id in @($one.block,$two.block)) {
         if ((Invoke-TestCli @('capture',$id,'--json')).text -notmatch 'mint-ui-check') {throw "No synchronized output. $($result.text)"}
     }
-    Select-Workbench endpoints
-    $null = Wait-Workbench connect
-    Select-Workbench connections
-    Select-Workbench catalog-group-0
-    Select-Workbench catalog-item-0
-    $null = Wait-Workbench catalog-open-0
-    Save-Workbench endpoint
-    Select-Workbench catalog-open-0
+    $opened = Switch-TestPanel endpoints
+    $null = Wait-Panel connect
+    $opened = Switch-TestPanel connections
+    Select-Panel catalog-group-0
+    Select-Panel catalog-item-0
+    $null = Wait-Panel catalog-open-0
+    Save-Panel endpoint
+    Select-Panel catalog-open-0
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do {
         Start-Sleep -Milliseconds 250
@@ -185,9 +195,9 @@ try {
     } while (!$view.read_only -and [DateTime]::UtcNow -lt $deadline)
     if (!$view.read_only) { throw 'Missing read-only database block.' }
     $null = Invoke-TestCli @('focus',$opened.BlockId,'--json')
-    Select-Workbench projects
-    Select-Workbench 'task-0'
-    Select-Workbench run
+    $opened = Switch-TestPanel projects
+    Select-Panel 'task-0'
+    Select-Panel run
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     while (!(Test-Path -LiteralPath $marker)) {
         if ([DateTime]::UtcNow -ge $deadline) { throw 'Selected task did not run.' }
@@ -223,4 +233,4 @@ try {
         }
     }
 }
-"PASS: Workbench Surface, preview, tools, retain, synchronized input, service start and stop, SQLite endpoint and project task (PowerShell $($PSVersionTable.PSVersion))"
+"PASS: Panel Surface, preview, tools, retain, synchronized input, service start and stop, SQLite endpoint and project task (PowerShell $($PSVersionTable.PSVersion))"

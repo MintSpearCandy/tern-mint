@@ -172,7 +172,7 @@ def command(entry, executable, expected=None, operation=("shell",)):
         if not key.is_file():
             raise ValueError("找不到本机 SSH 密钥文件。")
         if not expected:
-            raise ValueError("无法确认 SSH 主机清单，请重新打开工作台。")
+            raise ValueError("无法确认 SSH 主机清单，请重新打开此视图。")
         return [str(client), "--expected-sha256", expected, *entry.args, *operation]
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     if entry.kind == "rdp":
@@ -207,7 +207,7 @@ class Catalog:
             if not isinstance(rows, list) or len(rows) + len(self.rows) > 128:
                 raise ValueError("请提供连接列表，合计不超过 128 项。")
             if section == "endpoints":
-                from workbench import invoke
+                from mint_runtime import invoke
 
                 # Use the same URL parser for the preview and the browser.
                 # Listing the whole catalog once keeps this local even for large groups.
@@ -231,7 +231,7 @@ class Catalog:
                 if not self.group or r.group == self.group or r.group.startswith(self.group + "/")]
 
     def launch(self, entry):
-        from workbench import invoke
+        from mint_runtime import invoke
 
         self.panel.check_files()
         options = self.panel.options
@@ -293,7 +293,7 @@ class Catalog:
             self.browser.view(main, controls, button, line, choices)
             return
         if not self.rows:
-            main.append(line("尚未配置连接。请在工作台 JSON 中用 connections 指定本地连接目录。", "catalog-help"))
+            main.append(line("尚未配置连接。请在清单 中用 connections 指定本地连接目录。", "catalog-help"))
             return
         filters = [button("全部", "catalog-all", on=not self.group)]
         for i, group in enumerate(self.groups):

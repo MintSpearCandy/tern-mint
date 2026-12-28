@@ -20,9 +20,18 @@ configuration is needed for the terminal and saved SSH connections.
   host for that session only. For a known endpoint, use its saved profile.
   Never enter credentials or secrets into the search box.
 - In **Settings → Connections**, add, duplicate, edit, group or remove
-  profiles. New, duplicate and edit open a dialog over the list. Pick the
-  protocol at the top. Switching protocols keeps drafts for this edit only.
-  Save with Ctrl+Enter or cancel with Esc. Only the form scrolls.
+  profiles. Hover a row or focus its controls with Tab to show **Play**
+  and **More actions**. The latter offers Edit, Duplicate and Delete.
+  Narrow views keep both controls visible.
+  **New → New connection** opens a searchable template list.
+  Choose a protocol or copy an existing profile with ↑/↓ and Enter.
+  Copies start without a name, host fingerprint, forwarding rules or login
+  script. Check any inherited key path and route before connecting.
+  Use **New → New group** to keep an empty folder and its + button to
+  preselect the destination. Only empty folders can be removed.
+  The editor keeps the controls in place while you switch tabs. Change
+  the protocol on the left to switch between drafts during this edit.
+  Save with Ctrl+Enter or cancel with Esc.
   Use the arrow beside a group or serial setting to choose an existing
   group, a detected COM port, a baud rate or a frame format. The fields
   also accept manual input. Listing ports does not open them.
@@ -72,7 +81,7 @@ to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run
-`./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
+`./tools/mint/Start-MintPanel.ps1 -View Tools -Profile desktop -Config C:/Private/workbench.json`
 in a kit with Surface support.
 
 ### Create a block
@@ -123,12 +132,12 @@ The classic terminal works with the standalone Tern executable.
 ~~~
 
 The [Surface kit](PILOT.md) includes the matching Windows console host and
-Python SDK. With uv and Python 3.11+ installed, open the dashboard in a fresh
-profile. The optional [workbench file](workbench.md) lists definitions you
+Python SDK. With uv and Python 3.11+ installed, open a specific panel in a fresh
+profile. The optional [manifest](panels.md) lists definitions you
 want to see. No project task or network connection starts by default.
 
 ~~~powershell
-./tools/mint/Start-MintWorkbench.ps1 -Profile desk
+./tools/mint/Start-MintPanel.ps1 -View Terminals -Profile desk
 ~~~
 
 ## Choose an operation

@@ -31,7 +31,7 @@ class ToolboxTests(unittest.TestCase):
         self.project = {**self.entry, "scope": "project", "session": "demo"}
         self.panel = Mock(options={"Profile": "test"})
         self.panel.sections = {"projects": [(s, self.root / (s + ".json"), {}) for s in ("demo", "other")]}
-        bridge = patch("workbench.invoke")
+        bridge = patch("mint_runtime.invoke")
         self.invoke = bridge.start()
         self.addCleanup(bridge.stop)
         self.opened = [json.dumps({"session": 27, "block": 18446744073709550000})]
@@ -54,6 +54,27 @@ class ToolboxTests(unittest.TestCase):
     def run_job(self):
         job, *args = self.panel.submit.call_args.args
         return job(*args)
+
+    def test_panel_resolves_project_tools_without_loading_unrelated_sections(self):
+        from mint_panel import Panel
+
+        config = self.root / "manifest.json"
+        project = self.root / "project.json"
+        manifest = dict(tools=[self.entry], projects=[project.name], services=["missing.json"])
+        config.write_text(json.dumps(manifest))
+        panel = Panel({}, config, None, "tools")
+        self.assertEqual(panel.pages["tools"].scope, "global")
+        self.assertNotIn(project, panel.definitions)
+        manifest["tools"].append(self.project)
+        config.write_text(json.dumps(manifest))
+        project.write_text(json.dumps(dict(session="demo", root=".")))
+        panel = Panel({}, config, None, "tools")
+        panel.dispatch("toolbox-scope-project")
+        self.assertEqual(panel.pages["tools"].projects["demo"], project)
+        self.invoke.assert_not_called()
+        project.write_text("{}")
+        with self.assertRaises(ValueError):
+            panel.check_files()
 
     def test_empty_and_selection_never_execute(self):
         self.assertIn("tool-empty", self.render(self.page()))

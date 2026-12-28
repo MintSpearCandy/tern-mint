@@ -1,7 +1,7 @@
-# Open a tool from the Mint workbench
+# Open a tool from the Mint panel
 
 The **工具** page lists the local [v1 tool definitions](blocks/README.md)
-you select in your [workbench configuration](workbench.md). Use a private
+you select in your [manifest](panels.md). Use a private
 directory on a local drive. For a first test, copy [example.json](blocks/example.json)
 and [count_lines.py](blocks/count_lines.py) into a subdirectory named `inspect`.
 Install Git on PATH. Save the following as `workbench.json` beside that directory.
@@ -17,7 +17,7 @@ Install Git on PATH. Save the following as `workbench.json` beside that director
 From the Surface package root in PowerShell, supply the actual configuration path.
 
 ```powershell
-./tools/mint/Start-MintWorkbench.ps1 -Profile dev -Config C:\Private\workbench.json
+./tools/mint/Start-MintPanel.ps1 -View Tools -Profile dev -Config C:\Private\workbench.json
 ```
 
 1. Select **工具**, **全局**, **Files**, then **Inspect a file**. Select an
@@ -25,7 +25,7 @@ From the Surface package root in PowerShell, supply the actual configuration pat
    never runs an action. Changing scope, project or group clears the selection.
 2. Select **只读打开** to open a new Block in its own tab. The selected
    action and initial field values are shown. **Run** is disabled.
-3. To run a trusted tool, return to the workbench, review **all** actions
+3. To run a trusted tool, return to the panel, review **all** actions
    and choose **打开并启用运行**. This opens another instance and enables
    its Run button for every action. Check the field choices and resulting
    command in that tab, then click **Run**. Close each instance separately.
@@ -55,17 +55,17 @@ directory is the **tool JSON file's parent directory**.
 ## Review and change definitions
 
 - To register, regroup or remove a tool, edit `tools` and reopen the
-  workbench. Paths are relative to the workbench file. List at most 32
+  panel. Paths are relative to the manifest. List at most 32
   entries. Titles within a group must be unique ignoring case. Project
   session names must match exactly. Global tools omit `session`.
 - v1 supports fixed command snippets and Python actions. Python scripts
   must be regular files of at most 1 MiB under the tool's directory.
   Linked paths are rejected. Luau steps and named automation snippets use
   the separate [automation runner](automation/README.md).
-- Before launch the workbench checks its loaded configuration files.
+- Before launch the panel checks its loaded configuration files.
   At launch and again on Run the tool checks its definition, Python script
   digests and resolved program paths and file metadata. Reload after edits.
-  Already open tabs remain independent of workbench catalog edits.
+  Already open tabs remain independent of catalog edits.
 - These checks catch accidental changes. Use only trusted programs,
   definitions and PATH entries. Executable contents, imported dependencies
   and data files passed as arguments are outside the digest checks.

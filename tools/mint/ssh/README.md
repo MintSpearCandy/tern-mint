@@ -100,10 +100,10 @@ with the independently verified fingerprint. Only these four arguments are
 accepted. Type the password in the terminal after the host check. The
 client never writes a host entry for this session.
 
-The workbench passes `--expected-sha256 HEX` before the inventory path.
+The panel passes `--expected-sha256 HEX` before the inventory path.
 This optional argument takes the lowercase SHA-256 of the inventory bytes,
 including any UTF-8 BOM. A mismatch stops the client before parsing, key
-loading or connection. Reopen the workbench after editing the file.
+loading or connection. Reopen the panel after editing the file.
 
 ~~~json
 [{

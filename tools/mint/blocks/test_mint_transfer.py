@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from mint_transfer import HOLDING, Transfer
-from workbench import ui
+from mint_block import ui
 
 
 def terminal(block, session, name):
@@ -48,7 +48,7 @@ class TransferTests(unittest.TestCase):
 
     def finish(self, *results):
         worker, *args = self.panel.submit.call_args.args
-        with patch("workbench.invoke", side_effect=results) as invoke:
+        with patch("mint_runtime.invoke", side_effect=results) as invoke:
             message = worker(*args)
             return message, invoke.call_args.kwargs
 
@@ -133,7 +133,7 @@ class TransferTests(unittest.TestCase):
             [self.source, self.host, terminal(3, 48, "调试")],
             [self.source, self.rows[-1]],
         ]:
-            with self.subTest(rows=rows), patch("workbench.invoke", return_value=rows) as invoke:
+            with self.subTest(rows=rows), patch("mint_runtime.invoke", return_value=rows) as invoke:
                 with self.assertRaises(ValueError):
                     worker(*args)
                 invoke.assert_called_once_with(self.panel.options, "terminals", Action="List")

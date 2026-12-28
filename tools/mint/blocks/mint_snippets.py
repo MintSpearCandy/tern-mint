@@ -12,7 +12,7 @@ from mint_automation import Mint, LUAU, _invoke, require
 
 class Snippets:
     def __init__(self, panel, spec, definition):
-        from workbench import label, local_bytes
+        from mint_runtime import label, local_bytes
 
         self.panel = panel
         self.entries = []
@@ -127,10 +127,10 @@ class Snippets:
             self.panel.job = "snippet-send"
 
     def view(self, main, controls, button, line, choices):
-        from workbench import ui
+        from mint_block import ui
 
         if not self.entries:
-            main.append(line("在工作台配置中指定 snippets 文件，即可选择片段或 Luau 脚本。", "empty"))
+            main.append(line("在清单中指定 snippets 文件，即可选择片段或 Luau 脚本。", "empty"))
             return
         main.append(choices([button(f"{session or '全局'} · {name}", f"snippet-item-{i}", on=self.index == i)
                              for i, (session, name, _, _) in enumerate(self.entries)], "snippets"))

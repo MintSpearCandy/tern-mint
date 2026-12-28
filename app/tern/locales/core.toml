@@ -46437,6 +46437,36 @@ en = "Only the saved connection will be removed. Files and open sessions are kep
 zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
 zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
 
+[mint_tree.more]
+en = "More actions"
+zh-Hans = "更多操作"
+zh-Hant = "更多操作"
+
+[mint_tree.new]
+en = "New"
+zh-Hans = "新建"
+zh-Hant = "新增"
+
+[mint_tree.new_group]
+en = "New group"
+zh-Hans = "新建分组"
+zh-Hant = "新增群組"
+
+[mint_tree.create]
+en = "Create"
+zh-Hans = "创建"
+zh-Hant = "建立"
+
+[mint_tree.delete_group]
+en = "Delete empty group"
+zh-Hans = "删除空分组"
+zh-Hant = "刪除空群組"
+
+[mint_tree.delete_hint]
+en = "Delete this empty group?"
+zh-Hans = "确定删除这个空分组吗？"
+zh-Hant = "確定刪除這個空群組嗎？"
+
 [mint_settings.name]
 en = "Name"
 zh-Hans = "名称"
@@ -46762,6 +46792,11 @@ en = "Connection settings"
 zh-Hans = "连接设置"
 zh-Hant = "連線設定"
 
+[mint_settings.timing]
+en = "Timing"
+zh-Hans = "高级"
+zh-Hant = "進階"
+
 [mint_settings.basic]
 en = "General"
 zh-Hans = "基本"
@@ -46921,3 +46956,58 @@ zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必�
 en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
+
+[mint_templates.title]
+en = "New connection"
+zh-Hans = "新建连接"
+zh-Hant = "新增連線"
+
+[mint_templates.search]
+en = "Search templates and saved connections"
+zh-Hans = "搜索模板或已保存的连接"
+zh-Hant = "搜尋範本或已儲存的連線"
+
+[mint_templates.builtin]
+en = "Templates"
+zh-Hans = "模板"
+zh-Hant = "範本"
+
+[mint_templates.copies]
+en = "Duplicate an existing connection"
+zh-Hans = "复制已有连接"
+zh-Hant = "複製現有連線"
+
+[mint_templates.empty]
+en = "No matching templates or connections"
+zh-Hans = "没有匹配的模板或连接"
+zh-Hant = "沒有符合的範本或連線"
+
+[mint_templates.ssh]
+en = "SSH terminal"
+zh-Hans = "SSH 终端"
+zh-Hant = "SSH 終端機"
+
+[mint_templates.sftp]
+en = "SFTP files"
+zh-Hans = "SFTP 文件"
+zh-Hant = "SFTP 檔案"
+
+[mint_templates.serial]
+en = "Serial terminal"
+zh-Hans = "串口终端"
+zh-Hant = "序列埠終端機"
+
+[mint_templates.tcp]
+en = "TCP terminal"
+zh-Hans = "TCP 终端"
+zh-Hant = "TCP 終端機"
+
+[mint_templates.web]
+en = "Web browser"
+zh-Hans = "Web 浏览器"
+zh-Hant = "Web 瀏覽器"
+
+[mint_templates.sqlite]
+en = "SQLite database (read-only)"
+zh-Hans = "SQLite 数据库（只读）"
+zh-Hant = "SQLite 資料庫（唯讀）"
