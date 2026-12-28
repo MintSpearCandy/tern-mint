@@ -55,7 +55,26 @@ pub(super) struct Groups {
 	groups:              HashMap<u64, Group>, // local window connection -> fixed membership
 	owners:              HashMap<u64, u64>,
 	#[cfg(windows)]
-	pub(super) launches: HashMap<u64, String>,
+	pub(super) launches: HashMap<u64, Link>,
+}
+
+// A project task deliberately erases its program on spawn. Remember only
+// the input policy so a build cannot be mistaken for an ordinary PTY
+// during SSH authentication. Never retain its plan or connection arguments.
+#[cfg(windows)]
+pub(super) enum Link {
+	Channel(String),
+	ManualOnly,
+}
+
+#[cfg(windows)]
+impl Link {
+	pub(super) fn channel(&self) -> Option<&str> {
+		match self {
+			Self::Channel(id) => Some(id),
+			Self::ManualOnly => None,
+		}
+	}
 }
 
 type Clients = super::HashMap<u64, Client>;
@@ -93,7 +112,7 @@ impl Groups {
 		if !pipe::helper(program) {
 			return None;
 		}
-		pipe::Peer::grant(self.launches.get(&pane)?, pid, reader)
+		pipe::Peer::grant(self.launches.get(&pane)?.channel()?, pid, reader)
 	}
 
 	#[cfg(windows)]
@@ -174,7 +193,7 @@ impl Daemon {
 			// A helper can outlive its connection and enter an unrelated prompt.
 			#[cfg(windows)]
 			let peer = if pipe::helper(&self.panes[&pane].program) {
-				Some(pipe::Peer::open(self.groups.launches.get(&pane)?, pid)?)
+				Some(pipe::Peer::open(self.groups.launches.get(&pane)?.channel()?, pid)?)
 			} else {
 				None
 			};
@@ -427,7 +446,7 @@ mod tests {
 			let id = prepare("mint-device.exe", &["--debug-channel".into()], &mut env).unwrap();
 			assert_eq!(env.len(), 1);
 			assert_eq!(env[0].1, format!("{id}:{}", std::process::id()));
-			d.groups.launches.insert(8, id);
+			d.groups.launches.insert(8, Link::Channel(id));
 			send(&mut d, 2, start());
 			assert!(heard(&window).contains(&Reply::Broadcast { token: 2, active: false }));
 			d.panes.get_mut(&8).unwrap().program = ordinary;

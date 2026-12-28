@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Build a reviewed set of changes on Linux.** From a bound Windows checkout, select files across repositories, a trusted SSH target, a remote baseline and a command. Review the exact arguments, upload to a fresh run directory and stream the result. The original checkout stays in place. Commands run with the remote account's permissions.
 - **Keep shortcuts with their original input.** Switching terminals, opening a menu or leaving the window clears an unfinished custom sequence. Repeated directional commands still work. No typed keys appear in the interruption notice.
 - **Subscribe to live SSH and device output.** Use `tern observe ID --raw --json` over a pipe or the bundled Python adapter. Readers receive fresh bytes with offsets and gap reports. They cannot send input or follow the next connection.
 - **Save a temporary address as a connection.** Edit a quick address from the picker, or save it later from a running SSH, serial or TCP terminal. Web addresses retain only the site origin. Review which connections depend on a jump host before removing it.
