@@ -72,8 +72,20 @@ impl State {
 		}
 	}
 
+	// Navigation or controller failure, unlike the user's Stop action,
+	// must not leave a reviewable snapshot on the next page. This also
+	// clears the degraded-source marker checked by the view's trace slot.
+	fn discard(&self) {
+		self.stop();
+		self.events.borrow_mut().clear();
+		self.skipped.set(0);
+		self.failed.set(false);
+	}
+
 	fn skip(&self) {
-		self.skipped.set(self.skipped.get().saturating_add(1));
+		if self.live.get() {
+			self.skipped.set(self.skipped.get().saturating_add(1));
+		}
 	}
 
 	fn push(&self, event: WebMetric) {
@@ -166,6 +178,7 @@ impl WebTrace {
 				// owns the exact source and token, and runs on that same thread.
 				unsafe { target.$add(&handler, &mut token) }?;
 				s.hook(move || {
+					// SAFETY: exact source/token pair, retained on the owning STA.
 					let _ = unsafe { target.$remove(token) };
 				});
 			}};
@@ -175,7 +188,7 @@ impl WebTrace {
 				let state = Rc::downgrade(s);
 				listen!(web, $handler, $add, $remove, move |_, _| {
 					if let Some(s) = state.upgrade() {
-						s.stop();
+						s.discard();
 					}
 					Ok(())
 				});
@@ -193,6 +206,9 @@ impl WebTrace {
 			remove_WebResourceResponseReceived,
 			move |_, args| {
 				if let (Some(s), Some(a)) = (state.upgrade(), args) {
+					if !s.live.get() {
+						return Ok(());
+					}
 					let mut code = 0;
 					// SAFETY: callback arguments are live until return. Never
 					// request content.
@@ -261,6 +277,7 @@ fn console(s: &Rc<State>, web: &ICoreWebView2) -> Result<()> {
 		// frees it on every path. Never log the payload or JSON errors.
 		unsafe { args.ParameterObjectAsJson(&raw mut raw) }?;
 		let guard = CoTaskMemPWSTR::from(raw);
+		// SAFETY: non-null, terminated wide string kept live by guard.
 		if raw.is_null() || unsafe { raw.len() } > 16384 {
 			s.skip();
 			return Ok(());
@@ -276,6 +293,7 @@ fn console(s: &Rc<State>, web: &ICoreWebView2) -> Result<()> {
 	// SAFETY: receiver and removal stay on the owning STA.
 	unsafe { receiver.add_DevToolsProtocolEventReceived(&handler, &mut token) }?;
 	s.hook(move || {
+		// SAFETY: only this STA holds the registered receiver and token.
 		let _ = unsafe { receiver.remove_DevToolsProtocolEventReceived(token) };
 	});
 	Ok(())
@@ -296,6 +314,20 @@ mod tests {
 		assert_eq!((events.len(), dropped), (128, 72));
 		assert!(matches!(events[0].event, WebMetric::Http(272)));
 		assert!(matches!(events[127].event, WebMetric::Http(399)));
+	}
+	#[test]
+	fn web_trace_discards_degraded_source_on_navigation() {
+		let trace = WebTrace::empty();
+		trace.0.push(WebMetric::Http(204));
+		trace.0.failed.set(true);
+		trace.0.skip();
+		trace.0.discard();
+		trace.0.skip();
+		trace.0.push(WebMetric::Http(200));
+		assert!(!trace.active() && !trace.failed());
+		let (events, dropped) = trace.snapshot();
+		assert!(events.is_empty());
+		assert_eq!(dropped, 0);
 	}
 	#[test]
 	fn web_trace_never_exports_page_data() {
