@@ -41,7 +41,12 @@
 			gap: 4px;
 		}
 	}
+	.tn-mint-entry .pf-lbl .h {
+		display: flex;
+		align-items: center;
+	}
 	.tn-mint-star {
+		flex-shrink: 0;
 		width: 14px;
 		height: 14px;
 		color: var(--t2);
