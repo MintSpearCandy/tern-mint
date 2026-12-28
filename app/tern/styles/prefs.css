@@ -233,7 +233,9 @@
 		height: 14px;
 		color: var(--t2);
 	}
-	.tn-mint-remove .pf-lbl .h {
+	.tn-mint-remove .pf-lbl .h,
+	.tn-mint-dependent .pf-lbl .t,
+	.tn-mint-dependent .pf-lbl .h {
 		overflow-wrap: anywhere;
 	}
 	.pf-row.stack > .pf-ctl.tn-mint-field {
