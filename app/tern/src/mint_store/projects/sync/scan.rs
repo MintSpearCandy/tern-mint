@@ -18,9 +18,9 @@ fn allowed(name: &str) -> bool {
 		&& name.len() <= 128
 		&& !name.starts_with(['.', ' '])
 		&& !name.is_empty()
-		&& name
-			.bytes()
-			.all(|c| c.is_ascii_alphanumeric() || b" ._+-".contains(&c))
+		&& name.chars().all(|c| {
+			c.is_ascii_alphanumeric() || " ._+-".contains(c) || matches!(c, '\u{4e00}'..='\u{9fff}')
+		})
 		&& !lower.starts_with("id_")
 		&& lower != PACKAGES
 		&& ![
@@ -35,6 +35,17 @@ fn allowed(name: &str) -> bool {
 			"authorized_keys",
 			"known_hosts",
 			"kubeconfig",
+			"私钥",
+			"私鑰",
+			"口令",
+			"密码",
+			"密碼",
+			"凭据",
+			"憑證",
+			"密钥",
+			"金鑰",
+			"令牌",
+			"证书",
 		]
 		.iter()
 		.any(|s| lower.contains(s))
@@ -434,6 +445,16 @@ impl Work<'_> {
 			if meta.is_dir() {
 				if ignored && !state.tree.dirs.contains(&rel) {
 					self.skip(&path, &tr!("mint_sync.ignored"));
+				} else if exists(&dir.join(&name).join(".git"))? {
+					// A parent checkout and its sibling component checkouts may be
+					// nested on disk. Never assign the same tracked path to two
+					// repositories, descend through an ignored tree, or follow
+					// gitfiles into an external metadata store.
+					require(
+						!ignored && !state.tree.folded.contains_key(&rel.to_lowercase()),
+						&unsupported(),
+					)?;
+					self.discover(&dir.join(&name), &path)?;
 				} else {
 					self.walk(state, &rel, rules, ignored)?;
 				}

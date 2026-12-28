@@ -29,6 +29,52 @@ fn fixture() -> (tempfile::TempDir, Project, PathBuf) {
 }
 
 #[test]
+fn mint_sync_independent_checkouts_inside_a_primary_repo() {
+	let (_tmp, p, home) = fixture();
+	let git = p.root.join(".git");
+	fs::create_dir_all(git.join("refs/heads")).unwrap();
+	fs::create_dir_all(git.join("objects")).unwrap();
+	fs::write(git.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+	fs::write(git.join("config"), b"[core]\nrepositoryformatversion = 0\nbare = false\n").unwrap();
+	fs::write(p.root.join("main.c"), b"main").unwrap();
+	let component = p.root.join("Libs/core");
+	fs::write(component.join("板卡 驱动.c"), b"source").unwrap();
+	fs::write(component.join("密码.txt"), b"omit").unwrap();
+	let view = Arc::new(Preview::scan(&p, "fixture", &home, "unique").unwrap());
+	assert_eq!(view.repos.len(), 3);
+	assert_eq!(view.changes.len(), 4);
+	let row = view
+		.changes
+		.iter()
+		.position(|c| c.path == "Libs/core/板卡 驱动.c")
+		.unwrap();
+	assert_eq!(view.repos[view.changes[row].repo].path, "Libs/core");
+	assert!(
+		view
+			.skipped
+			.iter()
+			.any(|(path, _)| path.ends_with("/密码.txt"))
+	);
+	let package = view.plan(&BTreeSet::from([row])).unwrap();
+	package.export(&home, || Ok(())).unwrap();
+	assert_eq!(fs::read(view.destination.join("files/Libs/core/板卡 驱动.c")).unwrap(), b"source");
+	assert!(!view.destination.join("files/main.c").exists());
+
+	fs::write(p.root.join(".gitignore"), b"Components/\n").unwrap();
+	let later = Preview::scan(&p, "fixture", &home, "fresh").unwrap();
+	assert_eq!(later.repos.len(), 2);
+	assert!(
+		later
+			.changes
+			.iter()
+			.all(|c| !c.path.starts_with("Components/"))
+	);
+	fs::create_dir_all(p.root.join("External")).unwrap();
+	fs::write(p.root.join("External/.git"), b"gitdir: ../.git").unwrap();
+	assert!(Preview::scan(&p, "fixture", &home, "blocked").is_err());
+}
+
+#[test]
 fn mint_sync_same_name_repos_and_explicit_selection() {
 	let (_tmp, p, home) = fixture();
 	let view = Arc::new(Preview::scan(&p, "fixture", &home, "unique").unwrap());
