@@ -92,7 +92,6 @@ impl Browser {
 			ticket: 0,
 			job: None,
 			preview: None,
-			position: None,
 			progress: 0,
 			cancelling: false,
 			notice: String::new(),
