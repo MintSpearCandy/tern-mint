@@ -53,7 +53,7 @@
 	.tn-mint-meta, .tn-mint-parameters {
 		overflow-y: auto;
 		scrollbar-width: thin;
-		gap: 18px;
+		gap: 16px;
 	}
 	.tn-mint-meta > *, .tn-mint-parameters > * {
 		flex-shrink: 0;
@@ -246,6 +246,33 @@
 			color: var(--t1);
 			font-weight: 600;
 		}
+	}
+	.tn-mint-step {
+		flex-wrap: wrap;
+		gap: 4px;
+	}
+	.tn-mint-step-settings {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		flex: 1 1 auto;
+		justify-content: flex-end;
+	}
+	.tn-mint-step-settings > .btn, .tn-mint-toggle .tn-mint-forget {
+		min-height: 28px;
+		border-radius: 5px;
+		font-size: 12px;
+	}
+	.tn-mint-step-settings > .btn[aria-pressed="true"] {
+		color: var(--accent-ink);
+		background: var(--accent-tint);
+		font-weight: 600;
+	}
+	.tn-mint-step + .tn-mint-pair {
+		margin-top: -6px;
+	}
+	.tn-mint-switch-text {
+		flex: 1 1 0;
 	}
 	.tn-mint-jump {
 		flex: 1;

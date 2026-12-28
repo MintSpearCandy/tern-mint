@@ -64,8 +64,27 @@ pub(crate) struct Forward {
 #[serde(deny_unknown_fields)]
 pub(crate) struct LoginStep {
 	#[serde(default)]
-	pub(crate) expect: String,
-	pub(crate) send:   String,
+	pub(crate) expect:   String,
+	pub(crate) send:     String,
+	#[serde(default)]
+	pub(crate) regex:    bool,
+	#[serde(default)]
+	pub(crate) optional: bool,
+	#[serde(default)]
+	pub(crate) timeout:  u16,
+}
+
+impl LoginStep {
+	pub(crate) fn valid_pattern(&self) -> bool {
+		!self.regex
+			|| self.expect.is_empty()
+			|| (self.expect.len() <= 256
+				&& regex::bytes::RegexBuilder::new(&self.expect)
+					.size_limit(1 << 20)
+					.dfa_size_limit(1 << 20)
+					.build()
+					.is_ok_and(|re| !re.is_match(b"")))
+	}
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +116,9 @@ pub(crate) struct Connection {
 	/// Authentication mode only. Never store a password.
 	#[serde(default)]
 	pub(crate) password:    bool,
+	/// Opt-in only. The SSH helper owns the Windows credential, never this file.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub(crate) remember:    bool,
 	#[serde(default)]
 	pub(crate) interactive: bool,
 	#[serde(default)]
@@ -317,6 +339,32 @@ fn under(path: &str, parent: &str) -> bool {
 }
 
 impl Connection {
+	pub(crate) fn has_vault_scope(&self) -> bool {
+		self.kind == Kind::Ssh
+			&& self.password
+			&& !self.interactive
+			&& self.remember
+			&& !self.fingerprint.is_empty()
+			&& !self.id.is_empty()
+	}
+
+	pub(crate) fn same_vault(&self, other: &Self) -> bool {
+		other.has_vault_scope()
+			&& (
+				self.id.as_str(),
+				self.host.as_str(),
+				self.port,
+				self.user.as_str(),
+				self.fingerprint.as_str(),
+			) == (
+				other.id.as_str(),
+				other.host.as_str(),
+				other.port,
+				other.user.as_str(),
+				other.fingerprint.as_str(),
+			)
+	}
+
 	pub(crate) fn serial_frame(&self) -> &str {
 		if self.frame.is_empty() {
 			"8N1"
@@ -369,6 +417,9 @@ impl Connection {
 		}
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
 			self.port = 0;
+		}
+		if self.kind != Kind::Ssh || !self.password || self.interactive {
+			self.remember = false;
 		}
 		if self.kind != Kind::Ssh {
 			self.forwards.clear();
@@ -428,7 +479,9 @@ impl Connection {
 		require(
 			self.login.len() <= 8
 				&& self.login.iter().all(|s| {
-					!s.send.trim().is_empty()
+					s.timeout <= 120
+						&& s.valid_pattern()
+						&& !s.send.trim().is_empty()
 						&& s.send.len() <= 1024
 						&& s.expect.len() <= 256
 						&& !s.send.chars().chain(s.expect.chars()).any(char::is_control)
@@ -440,6 +493,10 @@ impl Connection {
 
 	fn validate(&self) -> Result<(), String> {
 		self.validate_ssh_options()?;
+		require(
+			!self.remember || (self.kind == Kind::Ssh && self.password && !self.interactive),
+			CORRUPT,
+		)?;
 		require(
 			self.note.chars().count() <= 256 && !self.note.chars().any(char::is_control),
 			"备注限 256 字符，不支持换行 / Use a single-line note up to 256 characters",
@@ -630,6 +687,9 @@ fn transport(e: &Connection) -> serde_json::Value {
 	"id": e.id, "group": "manager", "host": e.host, "port": e.port,
 	"user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
 	});
+	if e.remember && !e.fingerprint.is_empty() {
+		host["remember"] = true.into();
+	}
 	if e.password {
 		host["auth"] = if e.interactive {
 			"interactive"
@@ -791,6 +851,9 @@ impl Store {
 					 before changing jump transport",
 				)?;
 			}
+			if old.has_vault_scope() && !old.same_vault(&edited) {
+				self.credential(old, true)?;
+			}
 			self.rows[i] = edited.clone();
 		} else {
 			self.rows.push(edited.clone());
@@ -802,6 +865,10 @@ impl Store {
 	fn delete(mut self, previous: &Connection) -> Result<(), String> {
 		let i = self.index(previous)?;
 		self.rows.remove(i);
+		check_routes(&self.rows)?;
+		if previous.has_vault_scope() {
+			self.credential(previous, true)?;
+		}
 		self.commit(&previous.id)
 	}
 
@@ -978,9 +1045,38 @@ impl Store {
 		self.launch(e, exe, false)
 	}
 
+	// The helper never returns a password. Removal uses the old identity and
+	// does not depend on the continued availability of its jump host or key.
+	fn credential(&self, e: &Connection, forget: bool) -> Result<bool, String> {
+		use std::{os::windows::process::CommandExt as _, process::Command};
+
+		use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+		const ERROR: &str = "无法管理 Windows 凭据，请重试 / Cannot manage the Windows credential";
+		require(e.has_vault_scope(), STALE)?;
+		let exe = env::current_exe().map_err(|_| IO)?;
+		let mut argv = if forget {
+			self.catalog(e, client(&exe)?, transport(e), "credential-forget")?
+		} else {
+			let mut args = self.launch(e, &exe, false)?;
+			*args.last_mut().ok_or(IO)? = "credential-status".into();
+			args
+		};
+		let result = Command::new(argv.remove(0))
+			.args(argv)
+			.creation_flags(CREATE_NO_WINDOW)
+			.output()
+			.map_err(|_| ERROR)?;
+		require(result.status.success(), ERROR)?;
+		match std::str::from_utf8(&result.stdout).map(str::trim) {
+			Ok("saved") => Ok(true),
+			Ok("missing") => Ok(false),
+			Ok("") if forget => Ok(false),
+			_ => Err(ERROR.into()),
+		}
+	}
+
 	fn launch(&self, e: &Connection, exe: &Path, probe: bool) -> Result<Vec<String>, String> {
 		let client = client(exe)?;
-		let catalog = self.dir.join(format!("shell-{}.json", e.id));
 		let mut host = transport(e);
 		match e.route.as_str() {
 			"jump" => {
@@ -1004,6 +1100,17 @@ impl Store {
 				host["login"] = serde_json::json!(&e.login);
 			}
 		}
+		self.catalog(e, client, host, if probe { "probe" } else { "shell" })
+	}
+
+	fn catalog(
+		&self,
+		e: &Connection,
+		client: PathBuf,
+		host: serde_json::Value,
+		command: &str,
+	) -> Result<Vec<String>, String> {
+		let catalog = self.dir.join(format!("shell-{}.json", e.id));
 		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
 			write(&catalog, &data)?;
@@ -1014,7 +1121,7 @@ impl Store {
 			stencil_encoding::hex::encode(&Sha256::digest(&data)),
 			catalog.to_str().ok_or(LOCAL)?.to_owned(),
 			e.id.clone(),
-			if probe { "probe" } else { "shell" }.into(),
+			command.into(),
 		])
 	}
 }
@@ -1099,6 +1206,12 @@ pub(crate) fn load() -> Result<Vec<Connection>, String> {
 	records(&profile()?)
 }
 
+pub(crate) fn credential_saved(previous: &Connection) -> Result<bool, String> {
+	let store = Store::open(profile()?)?;
+	store.index(previous)?;
+	store.credential(previous, false)
+}
+
 pub(crate) fn save(
 	previous: Option<&Connection>,
 	edited: Connection,
@@ -1181,6 +1294,7 @@ fn probe_command(entry: &Connection, exe: &Path) -> Result<Vec<String>, String> 
 pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 	require(
 		entry.id.is_empty()
+			&& !entry.remember
 			&& entry.route.is_empty()
 			&& entry.login.is_empty()
 			&& entry.forwards.is_empty()
@@ -1377,8 +1491,11 @@ mod tests {
 		assert!(row.validate().is_err());
 		row.forwards[1].direction = "remote".into();
 		assert!(row.validate().is_ok());
-		row.login
-			.push(LoginStep { expect: "$".into(), send: "date\nexit".into() });
+		row.login.push(LoginStep {
+			expect: "$".into(),
+			send: "date\nexit".into(),
+			..Default::default()
+		});
 		assert!(row.validate().is_err());
 		row.login.clear();
 		row.proxy_port = 0;
@@ -1440,6 +1557,33 @@ mod tests {
 		assert_eq!(fs::read(legacy).unwrap(), bytes);
 		fs::write(dir.join(ENTRIES), b"[").unwrap();
 		assert_eq!(records(&dir).unwrap_err(), CORRUPT);
+	}
+
+	#[test]
+	fn vault_scope_is_explicit_and_bound_to_the_authenticated_host() {
+		let root = tempfile::tempdir().unwrap();
+		let mut e =
+			Connection { password: true, remember: true, id: "1".repeat(32), ..fixture(root.path()) };
+		e.normalize();
+		assert!(e.has_vault_scope());
+		assert_eq!(transport(&e)["remember"], true);
+		assert!(e.same_vault(&Connection { name: "renamed".into(), ..e.clone() }));
+		for v in [
+			Connection { user: "another".into(), ..e.clone() },
+			Connection { port: 2222, ..e.clone() },
+			Connection { remember: false, ..e.clone() },
+			Connection { interactive: true, ..e.clone() },
+			Connection { fingerprint: String::new(), ..e.clone() },
+			Connection { id: "2".repeat(32), ..e.clone() },
+		] {
+			assert!(!e.same_vault(&v));
+		}
+		e.fingerprint.clear();
+		assert!(transport(&e).get("remember").is_none());
+		assert!(quick(e).is_err());
+		let old: LoginStep = serde_json::from_str(r#"{"send":"pwd"}"#).unwrap();
+		assert!(!old.regex && !old.optional && old.timeout == 0);
+		assert!(!LoginStep { regex: true, expect: "a*".into(), ..old }.valid_pattern());
 	}
 
 	#[test]
