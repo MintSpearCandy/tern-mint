@@ -1,6 +1,6 @@
 # Mint Remote Desktop host for Windows
 
-This prototype hosts the [Microsoft Remote Desktop ActiveX control](https://learn.microsoft.com/en-us/windows/win32/termserv/msrdpclient9notsafeforscripting)
+Tern Mint hosts the [Microsoft Remote Desktop ActiveX control](https://learn.microsoft.com/en-us/windows/win32/termserv/msrdpclient9notsafeforscripting)
 in a standalone WinForms window. It requires 64-bit Windows PowerShell 5.1
 with an STA thread and the registered system control. It does not install
 or register components, edit policy, or accept credentials on the command line.
@@ -19,6 +19,28 @@ The probe creates a hidden parent and control, verifies the loaded system
 module and connection settings, resizes the parent and releases both handles.
 It never registers the Connect action. The test repeats the lifecycle four
 times in the same process. A passing test confirms offline behavior only.
+
+## Use a Mint block
+
+Choose **Settings → Connections → New → New connection → Remote Desktop**
+or look for **RDP** in the command palette or the new block menu. Enter
+a DNS host name or a dotted decimal IPv4 address and the port (default
+3389). The picker also accepts `rdp://lab.invalid:3389` for a temporary
+block or an editable draft. Do not enter credentials in the picker.
+
+In **Settings → Connections → Import**, review an older connection catalog
+or endpoint list and select the RDP rows to copy. Each row has the form
+`{"id":"desk","group":"Lab","type":"rdp","host":"lab.invalid","port":3389}`.
+The port may be omitted. Import never starts a client.
+
+Opening a profile starts a Windows PowerShell control block with an idle
+ActiveX control. The remote desktop appears in a separate window. In the
+block, press **F** to show the window or request focus again. Windows may
+require you to switch to the window yourself. Choose **Connect** there to
+start network access. The block shows connection state changes and never
+forwards typed text to the desktop. Press **Q** in the block to close
+the window and end the host. Closing the block also ends its host process.
+Switching tabs leaves the separate window open. Windows handles sign-in.
 
 ## Open a separate window
 

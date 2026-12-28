@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
 Host the Windows Remote Desktop control in a standalone Windows PowerShell window.
@@ -11,10 +11,16 @@ Only the visible Connect button initiates a connection. See README-MintRdp.md.
 param(
     [Parameter(Mandatory)][ValidateLength(1,253)][string] $Server,
     [ValidateRange(1,65535)][int] $Port = 3389,
-    [switch] $Probe
+    [switch] $Probe,
+    [switch] $Panel,
+    [ValidateSet("en", "zh-Hans", "zh-Hant")][string] $Locale = "en"
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Panel -and $Probe) { throw 'Choose either the terminal controller or the offline probe.' }
+if ($Panel -and ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected)) {
+    throw 'The RDP controller requires an interactive terminal.'
+}
 if ($PSEdition -ne 'Desktop' -or ![Environment]::Is64BitProcess -or
     [Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     throw 'Run with 64-bit Windows PowerShell 5.1 using powershell.exe -NoProfile -STA -File.'
@@ -24,7 +30,7 @@ foreach ($label in $Server.Split('.')) {
         throw 'Specify a DNS host name or IPv4 address, without a user, port or path.'
     }
 }
-if ($Server -match '\A[0-9.]+\z' -and
+if ($Server -match '\A(?:[0-9]+|0x[0-9a-f]+)(?:\.(?:[0-9]+|0x[0-9a-f]+))*\z' -and
     ([Uri]::CheckHostName($Server) -ne 'IPv4' -or [Net.IPAddress]::Parse($Server).ToString() -cne $Server)) {
     throw 'Use a dotted decimal IPv4 address.'
 }
@@ -49,6 +55,22 @@ namespace Mint {
 '@
 }
 
+$labels = switch ($Locale) {
+    'zh-Hans' {
+        @('连接', '断开', '未连接', '已连接', '连接中', '独立窗口', 'F  打开窗口', 'F  聚焦窗口',
+          'Q  结束并关闭窗口', '仅在窗口内点击“连接”才会联网。', '已关闭', '已请求聚焦窗口', '连接失败', '断开失败')
+    }
+    'zh-Hant' {
+        @('連線', '中斷', '未連線', '已連線', '連線中', '獨立視窗', 'F  開啟視窗', 'F  聚焦視窗',
+          'Q  結束並關閉視窗', '僅在視窗內按下「連線」才會連網。', '已關閉', '已請求聚焦視窗', '連線失敗', '中斷失敗')
+    }
+    default {
+        @('Connect', 'Disconnect', 'Disconnected', 'Connected', 'Connecting', 'Separate window',
+          'F  Open window', 'F  Focus window', 'Q  End and close window', 'Only Connect in that window starts a connection.',
+          'Closed', 'Window focus requested', 'Connection failed', 'Disconnect failed')
+    }
+}
+
 $form = [Windows.Forms.Form]::new()
 $timer = [Windows.Forms.Timer]::new()
 $viewer = $null
@@ -61,10 +83,10 @@ try {
 
     $bar = [Windows.Forms.ToolStrip]::new()
     $bar.GripStyle = 'Hidden'
-    $connect = [Windows.Forms.ToolStripButton]::new('&Connect')
-    $disconnect = [Windows.Forms.ToolStripButton]::new('&Disconnect')
+    $connect = [Windows.Forms.ToolStripButton]::new($labels[0])
+    $disconnect = [Windows.Forms.ToolStripButton]::new($labels[1])
     $disconnect.Enabled = $false
-    $status = [Windows.Forms.ToolStripLabel]::new('Disconnected')
+    $status = [Windows.Forms.ToolStripLabel]::new($labels[2])
     $bar.Items.AddRange([Windows.Forms.ToolStripItem[]]@(
         $connect, $disconnect, [Windows.Forms.ToolStripSeparator]::new(), $status
     ))
@@ -84,7 +106,7 @@ try {
     $client.Server = $Server
     $client.DesktopWidth = 1280
     $client.DesktopHeight = 800
-    $client.DisconnectedText = "Ready for $Server on port $Port"
+    $client.DisconnectedText = "$Server · $Port · $($labels[2])"
     $advanced = $client.AdvancedSettings9
     $advanced.RDPPort = $Port
     $advanced.SmartSizing = $true
@@ -129,32 +151,68 @@ try {
             Disposed = $false
         }
     } else {
+        if ($Panel) {
+            # The PTY and the window share this STA process. Never turn PTY
+            # input into a remote keystroke or a call to Connect.
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            [Console]::WriteLine("RDP  $($Server):$Port")
+            [Console]::WriteLine("$($labels[5])  ·  $($labels[2])")
+            [Console]::WriteLine($labels[9])
+            [Console]::WriteLine("$($labels[6])    $($labels[8])")
+            do {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Q') { return }
+            } until ($key.Key -eq 'F')
+            $bar.Tag = $status.Text
+            $form.Add_Shown({
+                [Console]::WriteLine("$($labels[7])    $($labels[8])")
+            })
+        }
         # Register the only network action exclusively on the interactive path.
         $connect.Add_Click({
             if (!$form.Visible -or $client.Connected -ne 0) { return }
             $connect.Enabled = $false
-            $status.Text = 'Connecting'
+            $status.Text = $labels[4]
             try { $client.Connect() }
-            catch { $status.Text = "Connection failed. $($_.Exception.Message)" }
+            catch { $status.Text = $labels[12] }
         })
         $disconnect.Add_Click({
             if ($client.Connected -eq 0) { return }
             try { $client.Disconnect() }
-            catch { $status.Text = "Disconnect failed. $($_.Exception.Message)" }
+            catch { $status.Text = $labels[13] }
         })
         $timer.Interval = 300
         $timer.Add_Tick({
             $state = $client.Connected
             $connect.Enabled = $state -eq 0
             $disconnect.Enabled = $state -ne 0
-            if ($state -eq 1) { $status.Text = 'Connected' }
-            elseif ($state -eq 2) { $status.Text = 'Connecting' }
-            elseif ($status.Text -in 'Connected','Connecting') { $status.Text = 'Disconnected' }
+            if ($state -eq 1) { $status.Text = $labels[3] }
+            elseif ($state -eq 2) { $status.Text = $labels[4] }
+            elseif ($status.Text -in $labels[3], $labels[4]) { $status.Text = $labels[2] }
+            if ($Panel) {
+                try {
+                    if ($bar.Tag -ne $status.Text) {
+                        $bar.Tag = $status.Text
+                        [Console]::WriteLine($status.Text)
+                    }
+                    # Bound work on the STA even if a large paste reaches the pane.
+                    for ($i = 0; $i -lt 32 -and [Console]::KeyAvailable; $i++) {
+                        $key = [Console]::ReadKey($true)
+                        if ($key.Key -eq 'Q') { $form.Close(); return }
+                        if ($key.Key -eq 'F') {
+                            if ($form.WindowState -eq 'Minimized') { $form.WindowState = 'Normal' }
+                            $form.Activate()
+                            [Console]::WriteLine($labels[11])
+                            break
+                        }
+                    }
+                } catch { $form.Close() }
+            }
         })
         $form.Add_FormClosing({
             $timer.Stop()
             if ($client.Connected -ne 0) {
-                try { $client.Disconnect() } catch { Write-Warning $_.Exception.Message }
+                try { $client.Disconnect() } catch { Write-Warning $labels[13] }
             }
         })
         $timer.Start()
@@ -163,6 +221,7 @@ try {
 } finally {
     $timer.Dispose()
     $form.Dispose()
+    if ($Panel) { [Console]::WriteLine($labels[10]) }
 }
 if ($Probe) {
     $report.Disposed = $form.IsDisposed -and $viewer.IsDisposed -and

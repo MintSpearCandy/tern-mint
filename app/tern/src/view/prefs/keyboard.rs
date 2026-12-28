@@ -696,6 +696,7 @@ fn rows(settings: &Settings, plugins: &PluginCommands, plugin_keys: &PluginKeys)
 				| Command::NewMintSftpBlock
 				| Command::NewMintSerialBlock
 				| Command::NewMintTcpBlock
+				| Command::NewMintRdpBlock
 				| Command::NewMintToolBlock
 				| Command::MintServices,
 			) => {
@@ -1304,6 +1305,7 @@ const fn topic(command: Command) -> usize {
 		| Command::NewMintSftpBlock
 		| Command::NewMintSerialBlock
 		| Command::NewMintTcpBlock
+		| Command::NewMintRdpBlock
 		| Command::NewMintToolBlock
 		| Command::MintServices
 		| Command::NewAgentBlock

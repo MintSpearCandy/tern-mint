@@ -1685,6 +1685,16 @@ en = "serial|COM|UART|terminal|console"
 zh-Hans = "串口|串行|COM|UART|serial|终端|控制台"
 zh-Hant = "序列埠|COM|UART|serial|終端機|主控台"
 
+[core.commands.new_mint_rdp_block]
+en = "Remote Desktop (RDP) · Separate window"
+zh-Hans = "远程桌面 (RDP) · 独立窗口"
+zh-Hant = "遠端桌面 (RDP) · 獨立視窗"
+
+[core.command_keywords.new_mint_rdp_block]
+en = "RDP|remote desktop|windows|mstsc"
+zh-Hans = "RDP|远程桌面|Windows|mstsc"
+zh-Hant = "RDP|遠端桌面|Windows|mstsc"
+
 [core.commands.new_mint_tcp_block]
 en = "TCP terminal"
 zh-Hans = "TCP 终端"
@@ -1994,6 +2004,11 @@ zh-Hant = "搜尋或輸入 user@host[:連接埠]…"
 en = "Search or enter serial://COM3:115200…"
 zh-Hans = "搜索或输入 serial://COM3:115200…"
 zh-Hant = "搜尋或輸入 serial://COM3:115200…"
+
+[core.mint.search_rdp]
+en = "Search or enter rdp://host:3389…"
+zh-Hans = "搜索或输入 rdp://host:3389…"
+zh-Hant = "搜尋或輸入 rdp://host:3389…"
 
 [core.mint.search_tcp]
 en = "Search or enter tcp://127.0.0.1:8080…"
@@ -47487,6 +47502,31 @@ en = "Serial terminal"
 zh-Hans = "串口终端"
 zh-Hant = "序列埠終端機"
 
+[mint_templates.rdp]
+en = "Remote Desktop (RDP) · Separate window"
+zh-Hans = "远程桌面 (RDP) · 独立窗口"
+zh-Hant = "遠端桌面 (RDP) · 獨立視窗"
+
+[mint_settings.rdp_invalid]
+en = "Enter a DNS name or IPv4 address and a port from 1 to 65535."
+zh-Hans = "请输入 DNS 主机名或 IPv4 地址，端口为 1–65535。"
+zh-Hant = "請輸入 DNS 主機名稱或 IPv4 位址，連接埠為 1–65535。"
+
+[mint_settings.rdp_hint]
+en = "DNS name or IPv4. The block controls a separate Windows window. Select Connect there to sign in."
+zh-Hans = "使用 DNS 主机名或 IPv4。此块控制独立窗口，须在窗口内点击“连接”才会联网。"
+zh-Hant = "使用 DNS 主機名稱或 IPv4。此區塊控制獨立視窗，須在視窗內按下「連線」才會連網。"
+
+[mint_settings.rdp_missing]
+en = "The RDP host requires Windows PowerShell 5.1 and the bundled Start-MintRdp.ps1."
+zh-Hans = "远程桌面需要系统 Windows PowerShell 5.1 和随包的 Start-MintRdp.ps1。"
+zh-Hant = "遠端桌面需要系統 Windows PowerShell 5.1 及隨附的 Start-MintRdp.ps1。"
+
+[mint_settings.rdp_locale]
+en = "en"
+zh-Hans = "zh-Hans"
+zh-Hant = "zh-Hant"
+
 [mint_templates.tcp]
 en = "TCP terminal"
 zh-Hans = "TCP 终端"
@@ -47963,9 +48003,9 @@ zh-Hans = "不支持该连接类型。"
 zh-Hant = "不支援此連線類型。"
 
 [mint_import.rdp]
-en = "RDP is only available through the standalone tool."
-zh-Hans = "RDP 仅支持独立工具。"
-zh-Hant = "RDP 僅支援獨立工具。"
+en = "RDP opens a separate window. Select Connect there to sign in."
+zh-Hans = "RDP 使用独立窗口，须手动点击“连接”。"
+zh-Hant = "RDP 使用獨立視窗，須手動按下「連線」。"
 
 [mint_import.limit]
 en = "A list can contain up to 128 records."

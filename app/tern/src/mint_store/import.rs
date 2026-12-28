@@ -62,6 +62,12 @@ struct Device {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 enum DeviceTarget {
+	#[serde(alias = "Rdp", alias = "RDP")]
+	Rdp {
+		host: String,
+		#[serde(default = "rdp_port")]
+		port: u16,
+	},
 	#[serde(alias = "Serial", alias = "SERIAL")]
 	Serial {
 		port:    String,
@@ -157,12 +163,21 @@ fn check_path(entry: &Connection) -> Result<(), String> {
 	require(fs::symlink_metadata(path).is_ok_and(|m| m.is_file()), &tr!("mint_import.resource"))
 }
 
+fn rdp_port() -> u16 {
+	3389
+}
+
 fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String> {
 	let Device { id, group, target } =
 		serde_json::from_str(raw).map_err(|_| tr!("mint_import.fields"))?;
 	let mut entry = Connection { name: id, group, ..Default::default() };
 	let mut duration = None;
 	match target {
+		DeviceTarget::Rdp { host, port } => {
+			entry.kind = Kind::Rdp;
+			entry.host = host;
+			entry.port = port;
+		},
 		DeviceTarget::Serial { port, baud, receive } => {
 			entry.kind = Kind::Serial;
 			entry.host = port;
@@ -205,6 +220,7 @@ fn device(raw: &str, path: &Path, section: Section) -> Result<Connection, String
 	let endpoint = matches!(entry.kind, Kind::Web | Kind::Sqlite);
 	require(
 		section == Section::Any
+			|| (section == Section::Endpoints && entry.kind == Kind::Rdp)
 			|| section
 				== if endpoint {
 					Section::Endpoints
@@ -250,8 +266,7 @@ fn parse(raw: &str, path: &Path, section: Section, kind: &str) -> Result<Connect
 				..Default::default()
 			}
 		},
-		"serial" | "tcp" | "web" | "sqlite" => device(raw, path, section)?,
-		"rdp" => return Err(tr!("mint_import.rdp").into_owned()),
+		"rdp" | "serial" | "tcp" | "web" | "sqlite" => device(raw, path, section)?,
 		_ => return Err(tr!("mint_import.unsupported").into_owned()),
 	};
 	require(
@@ -435,6 +450,7 @@ impl Plan {
 				Kind::Ssh => tr!("mint_import.key"),
 				Kind::Sftp => tr!("mint_import.sftp"),
 				Kind::Tcp | Kind::Serial => tr!("mint_import.device"),
+				Kind::Rdp => tr!("mint_import.rdp"),
 				Kind::Sqlite => tr!("mint_import.sqlite"),
 				Kind::Web => "".into(),
 			};
