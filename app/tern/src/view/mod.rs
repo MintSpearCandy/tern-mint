@@ -836,6 +836,8 @@ impl Tern {
 	/// Boots the document over `session`: design system, stylesheets, the
 	/// shell and every view, then the first render.
 	pub fn new(mut session: Session) -> Self {
+		#[cfg(windows)]
+		webdata::mint_profiles::configure();
 		if session.ephemeral() {
 			crate::i18n::init();
 		} else {

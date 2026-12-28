@@ -51,6 +51,12 @@ const READ_LIMITS: stencil_image::Limits =
 /// Has the browser views of `ui`'s document keep and draw stills of their
 /// pages in the shared store, opened now the first time.
 pub fn install(ui: &mut stencil_ui::Document) {
+	// The shared still cache predates Mint profiles. Never display an old
+	// account image on the way to a newly isolated login.
+	#[cfg(windows)]
+	if std::env::var_os("TERN_MINT").is_some_and(|flag| flag == "1") {
+		return;
+	}
 	use_page_stills(ui, Stills);
 }
 
