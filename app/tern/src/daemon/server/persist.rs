@@ -470,18 +470,15 @@ impl Daemon {
 			),
 		);
 		let running = pane.cut_off || seed.as_ref().is_some_and(|s| s.running);
-		// The retired Mint Surface was a direct uv process, not a shell.
-		// Preserve its scrollback, but don't run uv without arguments or
-		// start a shell in an obsolete package's tools directory.
+		// A directly launched Mint panel or tool has no login mode. Keep
+		// history, but never carry its authorization into a new process.
 		#[cfg(windows)]
-		let retired = pane.resume.is_empty()
-			&& pane.acp_session.is_none()
-			&& pane.omp_session_file.is_none()
-			&& crate::view::mint::enabled()
-			&& (mint::retired_panel(&self.socket, &pane.program, &pane.args)
-				|| mint::expired_route(&pane.program, &pane.args));
+		let replacement = crate::view::mint::enabled()
+			.then(|| mint::notice(&self.socket, &pane))
+			.flatten();
 		#[cfg(not(windows))]
-		let retired = false;
+		let replacement = None::<&str>;
+		let retired = replacement.is_some();
 		let mut restart = if retired {
 			Restart {
 				program:     String::new(),
@@ -557,8 +554,7 @@ impl Daemon {
 					screen.feed(format!("\x1b]2;{title}\x07").as_bytes());
 				}
 			}
-			if retired {
-				let notice = stencil_i18n::tr!("daemon.server_persist.mint_panel_retired");
+			if let Some(notice) = replacement {
 				p.term
 					.screen_mut()
 					.feed(format!("\x1b[2m{notice}\x1b[0m\r\n").as_bytes());
