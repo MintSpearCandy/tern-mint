@@ -4,6 +4,20 @@ These tools are opt-in. Original Tern settings, endpoints and session
 pipes are separate. Keep configuration and credentials outside the source
 tree. Review any local executable, script and configuration before use.
 
+## Keep a running terminal
+
+On Windows, Shift+right-click a terminal or right-click its tab and open
+**Live terminals**. Keep the terminal before closing its original session,
+or move it directly to another session. To recover one later, open the
+list of kept terminals from the command palette in the destination session.
+Bringing it back moves the running process and its existing scrollback.
+Ending a kept terminal requires confirmation.
+
+This works in the primary window while the same local daemon is alive.
+It does not restart a program after reboot. A separate session called
+`Mint-Kept` holds these terminals. A similarly named session or the older
+script-managed `Mint-Retained` list is never adopted.
+
 ## Start with a terminal
 
 On Windows x64, double-click **TernMint.exe** at the root of a desktop kit.
