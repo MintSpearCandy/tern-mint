@@ -46843,9 +46843,9 @@ zh-Hans = "跳板机不可用，请重新选择。"
 zh-Hant = "跳板主機無法使用，請重新選擇。"
 
 [mint_settings.jump_hint]
-en = "Choose a direct SSH connection with a verified host fingerprint and an unencrypted Ed25519 key."
-zh-Hans = "请选择已固定主机指纹、使用无口令 Ed25519 私钥的直连 SSH 配置。"
-zh-Hant = "請選擇已固定主機指紋且使用無密碼 Ed25519 私鑰的 SSH 直連設定。"
+en = "Choose a verified direct SSH profile. Use an unencrypted key or enter the jump password each time."
+zh-Hans = "选择已核对指纹的直连 SSH。可用无口令私钥，或每次单独输入跳板密码。"
+zh-Hant = "選擇已核對指紋的直連 SSH。可用無密碼私鑰，或每次單獨輸入跳板密碼。"
 
 [mint_settings.no_jump]
 en = "No eligible SSH connections"
@@ -46857,10 +46857,20 @@ en = "Proxy host"
 zh-Hans = "代理主机"
 zh-Hant = "代理主機"
 
+[mint_settings.proxy_user]
+en = "Proxy username (optional)"
+zh-Hans = "代理用户名（可选）"
+zh-Hant = "代理使用者名稱（可選）"
+
+[mint_settings.proxy_user_invalid]
+en = "Remove colons, control characters and surrounding spaces. Use up to 255 bytes."
+zh-Hans = "用户名不能含冒号、控制字符或首尾空格，最多 255 字节。"
+zh-Hant = "使用者名稱不能有冒號、控制字元或前後空格，最多 255 位元組。"
+
 [mint_settings.proxy_hint]
-en = "Use a proxy that does not require authentication."
-zh-Hans = "仅支持无需身份验证的代理。"
-zh-Hant = "僅支援無需身分驗證的代理伺服器。"
+en = "Leave blank for anonymous access. Otherwise enter a password on connection. Use a trusted network as proxy authentication is unencrypted."
+zh-Hans = "留空则免认证。填写后连接时单独输入代理密码。代理认证未加密，请使用可信网络。"
+zh-Hant = "留空則免驗證。填寫後連線時單獨輸入代理密碼。代理驗證未加密，請使用可信網路。"
 
 [mint_settings.proxy_required]
 en = "Enter a proxy hostname or IP address."

@@ -31,9 +31,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v6.json";
-const GROUPS: &str = "groups-v6.json";
-const GROUP_MOVE: &str = "groups-move-v6.json";
+const ENTRIES: &str = "entries-v7.json";
+const GROUPS: &str = "groups-v7.json";
+const GROUP_MOVE: &str = "groups-move-v7.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -139,6 +139,8 @@ pub(crate) struct Connection {
 	pub(crate) proxy_host:  String,
 	#[serde(default)]
 	pub(crate) proxy_port:  u16,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) proxy_user:  String,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(crate) forwards:    Vec<Forward>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -276,6 +278,13 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 	temp.as_file().sync_all().map_err(|_| IO)?;
 	temp.persist(path).map_err(|_| IO)?;
 	Ok(())
+}
+
+pub(crate) fn valid_proxy_user(user: &str) -> bool {
+	user.len() <= 255
+		&& user.trim() == user
+		&& !user.contains(':')
+		&& !user.chars().any(char::is_control)
 }
 
 pub(crate) fn valid_host(host: &str) -> bool {
@@ -451,8 +460,19 @@ impl Connection {
 		}
 		if !matches!(self.route.as_str(), "socks5" | "http") {
 			self.proxy_host.clear();
+			self.proxy_user.clear();
 			self.proxy_port = 0;
 		}
+	}
+
+	pub(crate) fn can_be_jump(&self) -> bool {
+		self.kind == Kind::Ssh
+			&& !self.id.is_empty()
+			&& self.route.is_empty()
+			&& !self.interactive
+			&& !self.prompt
+			&& !self.fingerprint.is_empty()
+			&& (self.password || !self.identity.is_empty())
 	}
 
 	fn validate_ssh_options(&self) -> Result<(), String> {
@@ -460,7 +480,11 @@ impl Connection {
 			match self.route.as_str() {
 				"" => true,
 				"jump" => !self.jump.is_empty() && self.jump != self.id,
-				"socks5" | "http" => valid_host(&self.proxy_host) && self.proxy_port != 0,
+				"socks5" | "http" => {
+					valid_host(&self.proxy_host)
+						&& self.proxy_port != 0
+						&& valid_proxy_user(&self.proxy_user)
+				},
 				_ => false,
 			},
 			"请选择跳板机或检查代理地址与端口 / Check the jump host or proxy",
@@ -623,6 +647,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
 		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v6.json"), LIMIT)? {
+		(data, false)
 	} else if let Some(data) = read(&dir.join(OLD_ENTRIES), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v4.json"), LIMIT)? {
@@ -667,21 +693,15 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 fn check_routes(rows: &[Connection]) -> Result<(), String> {
 	let eligible: std::collections::BTreeSet<_> = rows
 		.iter()
-		.filter(|row| {
-			row.kind == Kind::Ssh
-				&& row.route.is_empty()
-				&& !row.password
-				&& !row.prompt
-				&& !row.fingerprint.is_empty()
-		})
+		.filter(|row| row.can_be_jump())
 		.map(|row| &row.id)
 		.collect();
 	require(
 		rows
 			.iter()
 			.all(|row| row.route != "jump" || eligible.contains(&row.jump)),
-		"跳板机必须是已确认指纹、使用无口令密钥的直连 SSH。删除前请先解除引用 / Select a pinned \
-		 direct SSH key profile or unlink dependents first",
+		"跳板机须为已核对指纹的直连 SSH，使用密码或无口令私钥。删除前请先解除引用 / Select a pinned \
+		 direct SSH profile or unlink dependents first",
 	)
 }
 
@@ -721,7 +741,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => read(&dir.join(OLD_GROUPS), LIMIT),
+		None if file == GROUPS => group_bytes(dir, "groups-v6.json"),
+		None if file == "groups-v6.json" => read(&dir.join(OLD_GROUPS), LIMIT),
 		content => Ok(content),
 	}
 }
@@ -736,7 +757,7 @@ fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 // Only moves involving both explicit paths and connections need two file
-// replacements. Publish the undo record first, then the paths, then the v6
+// replacements. Publish the undo record first, then the paths, then the v7
 // array as the commit point. Never copy credentials or login steps here.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -759,6 +780,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	// A v5 crash must be recovered against its own files, before importing
 	// either list.
 	recover_move_at(dir, "groups-move.json", OLD_ENTRIES, OLD_GROUPS)?;
+	recover_move_at(dir, "groups-move-v6.json", "entries-v6.json", "groups-v6.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -1099,6 +1121,14 @@ impl Store {
 		}
 	}
 
+	fn interactive_route(&self, e: &Connection) -> bool {
+		match e.route.as_str() {
+			"jump" => self.rows.iter().any(|row| row.id == e.jump && row.password),
+			"http" | "socks5" => !e.proxy_user.is_empty(),
+			_ => false,
+		}
+	}
+
 	fn launch(&self, e: &Connection, exe: &Path, probe: bool) -> Result<Vec<String>, String> {
 		let client = client(exe)?;
 		let mut host = transport(e);
@@ -1106,12 +1136,20 @@ impl Store {
 			"jump" => {
 				let jump = self.rows.iter().find(|row| row.id == e.jump).ok_or(STALE)?;
 				jump.check_resources()?;
-				// Never inherit the bastion's shell automation.
-				host["jump"] = transport(jump);
+				// Only pass connection parameters. Saved credentials and shell
+				// automation belong to the standalone profile.
+				let mut endpoint = transport(jump);
+				if let Some(map) = endpoint.as_object_mut() {
+					map.remove("remember");
+				}
+				host["jump"] = endpoint;
 			},
 			"http" | "socks5" => {
 				host["proxy"] =
-					serde_json::json!({"kind":e.route,"host":e.proxy_host,"port":e.proxy_port})
+					serde_json::json!({"kind":e.route,"host":e.proxy_host,"port":e.proxy_port});
+				if !e.proxy_user.is_empty() {
+					host["proxy"]["user"] = e.proxy_user.clone().into();
+				}
 			},
 			"" => {},
 			_ => return Err(CORRUPT.into()),
@@ -1124,7 +1162,12 @@ impl Store {
 				host["login"] = serde_json::json!(&e.login);
 			}
 		}
-		self.catalog(e, client, host, if probe { "probe" } else { "shell" })
+		let command = match (probe, self.interactive_route(e)) {
+			(true, true) => "probe-route",
+			(true, false) => "probe",
+			_ => "shell",
+		};
+		self.catalog(e, client, host, command)
 	}
 
 	fn catalog(
@@ -1393,8 +1436,11 @@ pub(crate) fn downloads() -> Result<PathBuf, String> {
 	Ok(downloads)
 }
 
-pub(crate) fn prepare(previous: &Connection) -> Result<Vec<String>, String> {
-	Store::open(profile()?)?.prepare(previous, &env::current_exe().map_err(|_| IO)?)
+pub(crate) fn prepare(previous: &Connection) -> Result<(Vec<String>, bool), String> {
+	let store = Store::open(profile()?)?;
+	let args = store.prepare(previous, &env::current_exe().map_err(|_| IO)?)?;
+	let interactive = previous.password || previous.prompt || store.interactive_route(previous);
+	Ok((args, interactive))
 }
 
 pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {
@@ -1491,6 +1537,71 @@ mod tests {
 		assert_eq!(launch["login"][0]["send"], "pwd");
 		open().delete(&pinned).unwrap();
 		open().delete(&jump).unwrap();
+	}
+
+	#[test]
+	fn interactive_routes_require_route_prompts_without_inheriting_secrets() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let exe = root.path().join("tern.exe");
+		fs::write(exe.with_file_name("mint-ssh.exe"), []).unwrap();
+		let base = fixture(root.path());
+		let gateway = open()
+			.save(None, Connection {
+				name: "Gateway".into(),
+				password: true,
+				remember: true,
+				login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+				..base.clone()
+			})
+			.unwrap();
+		assert!(gateway.can_be_jump());
+		let target = open()
+			.save(None, Connection {
+				route: "jump".into(),
+				jump: gateway.id.clone(),
+				fingerprint: String::new(),
+				..base.clone()
+			})
+			.unwrap();
+		let catalog = |args: &[String]| {
+			serde_json::from_slice::<serde_json::Value>(&fs::read(&args[3]).unwrap()).unwrap()[0]
+				.clone()
+		};
+		let args = open().probe_args(&target, &exe).unwrap();
+		assert_eq!(args[5], "probe-route");
+		let route = catalog(&args);
+		assert_eq!(route["jump"]["auth"], "password");
+		for field in ["remember", "login", "password"] {
+			assert!(route["jump"].get(field).is_none());
+		}
+		assert!(open().interactive_route(&target));
+		let target = open().trust(&target, base.fingerprint.clone()).unwrap();
+		assert_eq!(catalog(&open().prepare(&target, &exe).unwrap())["jump"], route["jump"]);
+		let mut previous = target;
+		for kind in ["http", "socks5"] {
+			let mut proxy = previous.clone();
+			proxy.route = kind.into();
+			proxy.proxy_host = "proxy.example".into();
+			proxy.proxy_port = 1080;
+			proxy.proxy_user = "alice".into();
+			proxy.fingerprint.clear();
+			let entry = open().save(Some(&previous), proxy).unwrap();
+			let args = open().probe_args(&entry, &exe).unwrap();
+			assert_eq!(args[5], "probe-route");
+			assert_eq!(catalog(&args)["proxy"]["user"], "alice");
+			assert!(open().interactive_route(&entry));
+			previous = entry;
+		}
+		let direct = open()
+			.save(Some(&previous), Connection { route: String::new(), ..previous.clone() })
+			.unwrap();
+		assert!(direct.proxy_user.is_empty());
+		assert!(!open().interactive_route(&direct));
+		for invalid in [" bad", "bad ", "u:p", "u\rv", &"x".repeat(256)] {
+			assert!(!valid_proxy_user(invalid));
+		}
 	}
 
 	#[test]
@@ -1936,7 +2047,7 @@ mod tests {
 		open().create_group("设备").unwrap();
 		open().save(None, fixture(root.path())).unwrap();
 		let rows = records(&dir).unwrap();
-		// Permit reads but temporarily prevent replacing the v6 array.
+		// Permit reads but temporarily prevent replacing the v7 array.
 		let lock = File::options()
 			.read(true)
 			.share_mode(1)

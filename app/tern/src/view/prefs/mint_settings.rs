@@ -74,6 +74,7 @@ enum Tab {
 
 #[derive(Clone)]
 struct Proxy {
+	user: String,
 	host: String,
 	port: String,
 }
@@ -111,22 +112,15 @@ impl Default for Network {
 		Self {
 			tab:        Tab::Basic,
 			jump_label: String::new(),
-			socks:      Proxy { host: String::new(), port: "1080".into() },
-			http:       Proxy { host: String::new(), port: "8080".into() },
+			socks:      Proxy { user: String::new(), host: String::new(), port: "1080".into() },
+			http:       Proxy { user: String::new(), host: String::new(), port: "8080".into() },
 			forwards:   Vec::new(),
 		}
 	}
 }
 
 fn can_jump(entry: &Connection, editing: &str) -> bool {
-	entry.kind == Kind::Ssh
-		&& !entry.id.is_empty()
-		&& entry.id != editing
-		&& entry.route.is_empty()
-		&& !entry.password
-		&& !entry.prompt
-		&& !entry.identity.is_empty()
-		&& !entry.fingerprint.is_empty()
+	entry.id != editing && entry.can_be_jump()
 }
 
 fn jump_name(entry: &Connection) -> String {
@@ -162,6 +156,7 @@ impl Network {
 	fn apply(&self, value: &mut Connection) -> Result<(), Issue> {
 		// Keep partially edited alternatives in memory, never in the profile.
 		value.proxy_host.clear();
+		value.proxy_user.clear();
 		value.proxy_port = 0;
 		value.forwards.clear();
 		if !matches!(value.kind, Kind::Ssh | Kind::Sftp) {
@@ -191,6 +186,14 @@ impl Network {
 						focus:   "tn-mint-proxy-host".into(),
 					});
 				}
+				if !mint_store::valid_proxy_user(&proxy.user) {
+					return Err(Issue {
+						message: tr!("mint_settings.proxy_user_invalid").into_owned(),
+						tab:     Tab::Route,
+						focus:   "tn-mint-proxy-user".into(),
+					});
+				}
+				value.proxy_user.clone_from(&proxy.user);
 				value.proxy_host.clone_from(&proxy.host);
 				value.proxy_port = port(&proxy.port).ok_or_else(|| Issue {
 					message: tr!("mint_settings.port_hint").into_owned(),
@@ -287,6 +290,7 @@ impl Target {
 	fn from_entry(mut value: Connection) -> Self {
 		let mut network = Network::default();
 		if let Some(proxy) = network.proxy_mut(&value.route) {
+			proxy.user = std::mem::take(&mut value.proxy_user);
 			proxy.host = std::mem::take(&mut value.proxy_host);
 			proxy.port = value.proxy_port.to_string();
 		}
@@ -1575,7 +1579,7 @@ impl Form<'_> {
 			("tn-mint-route-direct", direct.as_ref(), ""),
 			("tn-mint-route-jump", jump.as_ref(), "jump"),
 			("tn-mint-route-socks5", "SOCKS5", "socks5"),
-			("tn-mint-route-http", "HTTP", "http"),
+			("tn-mint-route-http", "HTTP CONNECT", "http"),
 		] {
 			self.choice(ctl, class, label, self.target.value.route == route, move |d| {
 				route.clone_into(&mut d.current.value.route);
@@ -1591,6 +1595,9 @@ impl Form<'_> {
 					form.field("tn-mint-proxy-port", &tr!("mint_settings.port"), "", |d| {
 						&mut d.network.proxy_mut(&d.value.route).unwrap().port
 					});
+				});
+				self.field("tn-mint-proxy-user", &tr!("mint_settings.proxy_user"), "", |d| {
+					&mut d.network.proxy_mut(&d.value.route).unwrap().user
 				});
 				caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.proxy_hint"));
 			},
@@ -2315,6 +2322,9 @@ mod tests {
 		let mut target = Target::blank(Kind::Sftp);
 		target.value.route = "http".into();
 		target.network.http.host = "proxy.example".into();
+		target.network.http.user = "incorrect:secret".into();
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-proxy-user");
+		target.network.http.user = "service".into();
 		let saved = target.edited().unwrap();
 		assert_eq!(saved.proxy_port, 8080);
 		let mut target = Target::from_entry(saved);
@@ -2322,6 +2332,7 @@ mod tests {
 		target.network.socks.host = "socks.example".into();
 		let socks = target.edited().unwrap();
 		assert_eq!(socks.proxy_host, "socks.example");
+		assert!(socks.proxy_user.is_empty());
 		assert_eq!(socks.proxy_port, 1080);
 		target.network.socks.port = "65536".into();
 		assert_eq!(target.edited().unwrap_err().tab, Tab::Route);
@@ -2334,6 +2345,7 @@ mod tests {
 		assert!(target.edited().unwrap().jump.is_empty());
 		target.value.route = "http".into();
 		assert_eq!(target.edited().unwrap().proxy_host, "proxy.example");
+		assert_eq!(target.edited().unwrap().proxy_user, "service");
 	}
 
 	#[test]
@@ -2352,6 +2364,12 @@ mod tests {
 		host.route = "jump".into();
 		assert!(!can_jump(&host, "target"));
 		host.route.clear();
+		host.identity.clear();
+		host.password = true;
+		assert!(can_jump(&host, "target"));
+		host.interactive = true;
+		assert!(!can_jump(&host, "target"));
+		host.interactive = false;
 		host.fingerprint.clear();
 		assert!(!can_jump(&host, "target"));
 	}

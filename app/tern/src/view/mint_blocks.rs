@@ -137,14 +137,14 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 }
 
 fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
-	let mut argv = mint_store::prepare(entry)?;
+	let (mut argv, interactive) = mint_store::prepare(entry)?;
 	if !files {
 		return Ok(argv);
 	}
 	if argv.pop().as_deref() != Some("shell") {
 		return Err("Invalid SSH launch arguments".into());
 	}
-	if entry.password || entry.prompt {
+	if interactive {
 		argv.push("files".into());
 		return Ok(argv);
 	}
