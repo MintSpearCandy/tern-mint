@@ -10,6 +10,8 @@ use super::{
 	*,
 };
 
+pub(crate) mod builder;
+
 #[cfg(test)]
 mod tests;
 
@@ -66,30 +68,32 @@ fn json<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<T, String> {
 	serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).map_err(|_| invalid())
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Definition {
-	version: u8,
-	title:   String,
-	fields:  Vec<Field>,
-	actions: Vec<Spec>,
+pub(crate) struct Definition {
+	pub version: u8,
+	pub title:   String,
+	pub fields:  Vec<Field>,
+	pub actions: Vec<Spec>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Field {
-	id:      String,
-	label:   String,
-	choices: Vec<String>,
+pub(crate) struct Field {
+	pub id:      String,
+	pub label:   String,
+	pub choices: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Spec {
-	label:   String,
-	command: Option<String>,
-	python:  Option<String>,
-	args:    Vec<String>,
+pub(crate) struct Spec {
+	pub label:   String,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub command: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub python:  Option<String>,
+	pub args:    Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,7 +108,11 @@ pub(crate) struct Inspection {
 pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 	filename(file, "json")?;
 	let raw = bytes(file, JSON_LIMIT)?;
-	let def: Definition = json(&raw)?;
+	inspect_bytes(file, &raw)
+}
+
+fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
+	let def: Definition = json(raw)?;
 	require(
 		def.version == 1
 			&& short(&def.title)
@@ -126,11 +134,11 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 				&& (1..=12).contains(&field.choices.len())
 				&& field.choices.iter().all(|s| short(s))
 				&& field.choices.iter().collect::<BTreeSet<_>>().len() == field.choices.len(),
-			&invalid(),
+			&tr!("mint_builder.field_error"),
 		)?;
 	}
 	let mut hash = Sha256::new();
-	hash.update(Sha256::digest(&raw));
+	hash.update(Sha256::digest(raw));
 	let mut actions = Vec::new();
 	for action in def.actions {
 		require(
@@ -140,7 +148,7 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 					.args
 					.iter()
 					.all(|a| short(a) && a.strip_prefix("$form.").is_none_or(|id| names.contains(id))),
-			&invalid(),
+			&tr!("mint_builder.action_error"),
 		)?;
 		let command = match (action.command, action.python) {
 			(Some(name), None)
@@ -158,7 +166,7 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 				hash.update(Sha256::digest(bytes(&script, LIMIT)?));
 				format!("Python   {path}")
 			},
-			_ => return Err(invalid()),
+			_ => return Err(tr!("mint_builder.command_error").into_owned()),
 		};
 		let args = action
 			.args

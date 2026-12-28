@@ -1,5 +1,6 @@
 //! Global and project tools share the native block chooser. A file is just
 //! a reference. Every new Surface instance gets its own reviewed run gate.
+mod builder;
 mod dialogs;
 
 use std::{
@@ -140,8 +141,9 @@ impl Menu {
 				vec!["--example".into()],
 				tr!("core.commands.new_mint_tool_block").into_owned(),
 			),
-			1 => self.choose(app, false),
-			2 => self.choose(app, true),
+			1 => builder::open(app, self, None),
+			2 => self.choose(app, false),
+			3 => self.choose(app, true),
 			_ => {},
 		}
 	}

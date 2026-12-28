@@ -77,7 +77,13 @@ pub(super) fn source(app: &mut Tern, menu: Rc<Menu>, import: bool) {
 	state.owner.set(Some(h));
 }
 
-fn node(doc: &mut Document, parent: NodeId, tag: Tag, class: &str, text: &str) -> NodeId {
+pub(super) fn node(
+	doc: &mut Document,
+	parent: NodeId,
+	tag: Tag,
+	class: &str,
+	text: &str,
+) -> NodeId {
 	let id = doc.create(tag);
 	doc.add_classes(id, class);
 	if !text.is_empty() {
@@ -87,13 +93,13 @@ fn node(doc: &mut Document, parent: NodeId, tag: Tag, class: &str, text: &str) -
 	id
 }
 
-fn line(doc: &mut Document, parent: NodeId, class: &str, value: &str) -> NodeId {
+pub(super) fn line(doc: &mut Document, parent: NodeId, class: &str, value: &str) -> NodeId {
 	let id = node(doc, parent, Tag::Div, class, value);
 	doc.set_attr(id, "title", value.to_owned());
 	id
 }
 
-fn button(
+pub(super) fn button(
 	doc: &mut Document,
 	parent: NodeId,
 	class: &str,
@@ -105,7 +111,13 @@ fn button(
 	doc.on_event(id, EventKind::Click, move |doc, _| click(doc));
 }
 
-fn input(doc: &mut Document, parent: NodeId, class: &str, name: &str, value: &str) -> NodeId {
+pub(super) fn input(
+	doc: &mut Document,
+	parent: NodeId,
+	class: &str,
+	name: &str,
+	value: &str,
+) -> NodeId {
 	let id = node(doc, parent, Tag::Input, class, "");
 	doc.add_class(id, "mt-field");
 	doc.set_attr(id, "placeholder", name.to_owned());
@@ -116,7 +128,7 @@ fn input(doc: &mut Document, parent: NodeId, class: &str, name: &str, value: &st
 	id
 }
 
-fn present(app: &mut Tern, spec: Dialog, style: &str) -> DialogHandle {
+pub(super) fn present(app: &mut Tern, spec: Dialog, style: &str) -> DialogHandle {
 	let dialog = spec
 		.cancel(tr!("mint_settings.cancel"))
 		.open(&mut app.ui, app.regions.panel);
@@ -290,6 +302,8 @@ pub(super) fn inspect(
 		} else {
 			String::new()
 		};
+		let edit_menu = menu.clone();
+		let edit_saved = saved.clone();
 		let edit = state.clone();
 		button(doc, form, "mt-add", &register, move |doc| {
 			let (Some(name), Some(group)) = (edit.name.get(), edit.group.get()) else {
@@ -317,7 +331,21 @@ pub(super) fn inspect(
 				true
 			});
 		}
-		line(doc, body, "mt-heading", &tr!("mint_library.actions"));
+		let actions = node(doc, body, Tag::Div, "mb-head", "");
+		line(doc, actions, "mt-heading", &tr!("mint_library.actions"));
+		button(doc, actions, "mt-edit", &tr!("mint_builder.edit"), {
+			let menu = edit_menu;
+			let stamp = review.stamp.clone();
+			let state = state.clone();
+			move |doc| {
+				if let Some(h) = state.dialog(doc) {
+					h.close(doc);
+					let menu = menu.clone();
+					let source = (file.clone(), stamp.clone(), edit_saved.clone());
+					defer(doc, move |app| builder::open(app, menu, Some(source)));
+				}
+			}
+		});
 		for (action, cmd) in &review.actions {
 			let row = node(doc, body, Tag::Div, "mt-action", "");
 			line(doc, row, "mt-action-label", action);
