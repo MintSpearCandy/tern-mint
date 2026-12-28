@@ -729,7 +729,7 @@
 		.pf-ctl select {
 			height: var(--ctl-h, 28px);
 		}
-		.pf-rows > * + * {
+		.pf-rows:not(.pf-flat) > * + * {
 			box-shadow: none;
 			background-image: linear-gradient(var(--l1), var(--l1));
 			background-position: 16px 0;
