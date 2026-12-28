@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Reviewed terminal batches** in Mint for Windows reserve selected terminals while writing. Take over from the focused terminal to stop a batch. JSON scripts can pause once per step across all targets.
 - **Local shell, WSL and custom CLI** templates in Mint for Windows let you review a one-time launch, save a profile and edit each argument separately.
 - **Project checkouts** in Mint for Windows let each session use a different local copy. New terminals open there and existing terminals keep their directories. Additional checkouts have separate tasks and tool permissions.
 - **Service logs** in Mint for Windows now support pausing the displayed text and switching between standard output and errors. Each stream rotates at 1 MiB and keeps the previous segment. Review an interrupted service before manually starting it again.
