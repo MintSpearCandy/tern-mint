@@ -1,0 +1,179 @@
+/* One browser surface in a modal or a native split. Directory scroll,
+   transfer feedback and actions are independent layout regions. */
+@scope (.tn-sftp-layer) {
+	:scope {
+		position: fixed;
+		padding: 14px;
+		align-items: center;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 990px;
+		height: 650px;
+		max-height: 100%;
+		border-radius: 12px;
+	}
+	.mdl-head {
+		padding: 12px 14px 12px 18px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.mdl-body {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		padding: 0;
+		overflow: hidden;
+	}
+	.mdl-foot { padding: 12px 16px; gap: 10px; }
+}
+@scope (.tn-sftp-pane) {
+	:scope {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+		height: 100%;
+		width: 100%;
+		overflow: hidden;
+	}
+	:scope.mf-expired {
+		padding: 22px;
+		color: var(--t2);
+		font-size: 13px;
+	}
+}
+@scope (.tn-sftp) {
+	:scope {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+		overflow: hidden;
+		color: var(--t1);
+		background: var(--bg-2);
+		font-size: 13px;
+		container-type: inline-size;
+		container-name: sftp;
+	}
+	.mf-columns {
+		display: flex;
+		flex: 1 1 0;
+		min-height: 0;
+		min-width: 0;
+		align-items: stretch;
+	}
+	.mf-side {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 0;
+		align-items: stretch;
+		min-height: 0;
+		min-width: 0;
+		overflow: hidden;
+	}
+	.mf-remote { border-left: 1px solid var(--l1); }
+	.mf-nav, .mf-range, .mf-strip {
+		display: flex;
+		align-items: center;
+		flex: none;
+		min-width: 0;
+	}
+	.mf-nav { padding: 10px 12px 6px 18px; gap: 4px; }
+	.mf-tool {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 6px;
+		color: var(--t2);
+		font-size: 14px;
+		flex: none;
+		background: transparent;
+	}
+	.mf-tool:hover, .mf-row:hover { background: var(--fill-2); color: var(--t1); }
+	.mf-tool:disabled, .mf-row:disabled { opacity: .45; }
+	.mf-title, .mf-name, .mf-total, .mf-path, .mf-lead, .mf-hint, .mf-error {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		min-width: 0;
+	}
+	.mf-title, .mf-name, .mf-total { flex: 1 1 0; }
+	.mf-title { font-weight: 580; font-size: 14px; }
+	.mf-path {
+		color: var(--t2);
+		background: var(--fill-1);
+		padding: 7px 10px;
+		margin: 0 12px 8px;
+		border-radius: 6px;
+		font-family: var(--mono);
+		font-size: 12px;
+		flex: none;
+	}
+	.mf-list {
+		flex: 1 1 0;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
+		scrollbar-width: thin;
+		padding: 0 8px;
+	}
+	.mf-list.mf-busy { pointer-events: none; }
+	.mf-empty { padding: 20px 10px; color: var(--t2); text-align: center; }
+	.mf-row {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		background: transparent;
+		gap: 10px;
+		color: var(--t1);
+		font-size: 13px;
+		height: 31px;
+		padding: 0 10px;
+		border-radius: 6px;
+		text-align: left;
+	}
+	.mf-row:focus-visible, .mf-tool:focus-visible { background: var(--row-cur); }
+	.mf-directory { font-weight: 520; }
+	.mf-size, .mf-range, .mf-hint {
+		font-size: 12px;
+		color: var(--t2);
+		font-variant-numeric: tabular-nums;
+	}
+	.mf-range {
+		padding: 4px 12px 6px 18px;
+		gap: 4px;
+	}
+	.mf-strip {
+		gap: 8px;
+		padding: 8px 16px;
+		border-top: 1px solid var(--l1);
+		min-height: 62px;
+	}
+	.mf-details {
+		min-width: 0;
+		flex: 1 1 0;
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+	}
+	.mf-lead { font-size: 13px; font-weight: 520; }
+	.mf-error { color: var(--bad); font-size: 12px; }
+	.mf-strip .btn { flex: none; }
+	@container sftp (width < 640px) {
+		.mf-columns { flex-direction: column; }
+		.mf-remote { border-left: none; border-top: 1px solid var(--l1); }
+		.mf-nav { padding: 6px 8px 4px 12px; }
+		.mf-path { margin: 0 8px 4px; padding: 5px 8px; }
+		.mf-range { padding: 0 8px 4px 12px; }
+		.mf-strip { padding: 8px 12px; }
+		.mf-row { height: 29px; }
+	}
+}

@@ -45,6 +45,8 @@ pub(super) struct Page {
 	pub truncated: bool,
 	#[serde(skip)]
 	pub offset:    usize,
+	#[serde(skip)]
+	pub revision:  u64,
 }
 
 impl Page {

@@ -305,6 +305,8 @@ impl Sides {
 /// Mounted tab bar refs.
 #[derive(Default)]
 pub struct Tabbar {
+	#[cfg(windows)]
+	mint_actions:   Option<[NodeId; 2]>,
 	/// `#tabbar`.
 	bar:            NodeId,
 	/// `.tb-tabs`, the strip's focus, drag and layout owner.
@@ -958,6 +960,8 @@ pub fn mount(app: &mut Tern) {
 	let add_icon = stencil_icons::IconHandle { root: add_icon.expect("mounted tabbar add icon") };
 	let blocks = blocks.expect("mounted tabbar blocks");
 	#[cfg(windows)]
+	let mut mint_actions = None;
+	#[cfg(windows)]
 	if super::mint::enabled() {
 		let label = stencil_i18n::tr!("core.commands.mint_connections");
 		let keys = keymap::shown_caps(&keymap::Action::MintConnections);
@@ -979,6 +983,23 @@ pub fn mount(app: &mut Tern) {
 			</button>
 		);
 		ui.insert_before(inner, button, before);
+		let label = stencil_i18n::tr!("mint_files.title");
+		let files = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row tb-mint-off" data-role="mint-files" title={label.as_ref()} aria-label={label.as_ref()}
+				on:click={|doc,_| super::defer(doc,super::mint_files::open)}>
+				<i:folder/><span class="lbl">{label}</span>
+			</button>
+		);
+		let label = stencil_i18n::tr!("mint_debug.title");
+		let device = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row tb-mint-off" data-role="mint-debug" title={label.as_ref()} aria-label={label.as_ref()}
+				on:click={|doc,_| super::defer(doc, super::mint_channels::inspect)}>
+				<i:activity/><span class="lbl">{label}</span>
+			</button>
+		);
+		ui.insert_before(inner, files, before);
+		ui.insert_before(inner, device, before);
+		mint_actions = Some([files, device]);
 	}
 	tabrow::listen(ui, tabs);
 	ui.on_action::<TabbarAction>(bar, |doc, act| {
@@ -1021,7 +1042,14 @@ pub fn mount(app: &mut Tern) {
 	ui.on_capture_event(body, EventKind::FocusIn, |doc, _| {
 		super::defer_tracked(doc, sync_find);
 	});
-	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
+	app.tabbar = Tabbar {
+		bar,
+		tabs,
+		add,
+		#[cfg(windows)]
+		mint_actions,
+		..Tabbar::default()
+	};
 	super::inbox::badge(app, inner, None);
 }
 
@@ -1157,6 +1185,15 @@ pub fn sync(app: &mut Tern) {
 	let _span = tracing::trace_span!("tabbar_sync").entered();
 	sync_find(app);
 	sync_prefs(app);
+	#[cfg(windows)]
+	if let Some([files, device]) = app.tabbar.mint_actions {
+		let kind = super::mint_channels::kind(app);
+		app.ui
+			.toggle_class(files, "tb-mint-off", kind != Some("files"));
+		app.ui
+			.toggle_class(device, "tb-mint-off", kind != Some("debug"));
+		super::mint_files::collect(app);
+	}
 	// Picked tabs that no longer hold (closed, another tab or session
 	// active) are dropped for good.
 	retain_picked(&app.session, &mut app.tabbar.picked);

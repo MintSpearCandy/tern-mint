@@ -133,6 +133,8 @@ mod mint_channels;
 #[cfg(windows)]
 mod mint_debug;
 #[cfg(windows)]
+mod mint_files;
+#[cfg(windows)]
 mod mint_tool;
 pub mod monochrome;
 #[cfg(native)]
@@ -424,6 +426,8 @@ pub struct Tern {
 	/// A plugin gesture crossed a threshold since the last tick: one light
 	/// impact plays for it ([`touch::haptic`]).
 	pub(crate) replica_feel:  std::rc::Rc<std::cell::Cell<bool>>,
+	#[cfg(windows)]
+	mint_files:               mint_files::Sessions,
 	/// Tab bar refs.
 	pub tabbar:               tabbar::Tabbar,
 	/// The card of the tab under the pointer.
@@ -869,6 +873,8 @@ impl Tern {
 			#[cfg(native)]
 			cap_backend: Default::default(),
 			replica_feel: Default::default(),
+			#[cfg(windows)]
+			mint_files: mint_files::Sessions::default(),
 			tabbar: tabbar::Tabbar::default(),
 			tabcard: tabcard::TabCard::default(),
 			widgets: widgets::Widgets::default(),
