@@ -3317,6 +3317,9 @@ mod tests {
 
 	#[test]
 	fn top_layer_gates_and_dismisses_open_layers() {
+		// Opening Settings checks Windows associations even in an isolated test.
+		#[cfg(windows)]
+		stencil_platform::set_app_identity(<Tern as stencil_window::App>::identity());
 		let dir = tempfile::tempdir().expect("tmp");
 		let settings =
 			crate::settings::Settings { shell: String::from("/bin/sh"), ..Default::default() };
