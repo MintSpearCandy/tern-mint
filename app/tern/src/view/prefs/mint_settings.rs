@@ -23,6 +23,7 @@ use crate::{
 	view::{Tern, defer, mint_blocks},
 };
 
+mod import;
 mod templates;
 
 pub(super) fn enabled() -> bool {
@@ -1263,6 +1264,9 @@ fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 	leading_icon(doc, search, Icon::Search);
 	let input = text_input(doc, search, "tn-mint-filter", &hint, &browser.query);
 	doc.set_attr(input, "placeholder", hint.into_owned());
+	button(doc, ctl, "tn-mint-import", &tr!("mint_import.open"), move |doc| {
+		import::open(doc, prefs)
+	});
 	let add = doc.create(Tag::Button);
 	for class in ["btn", "sm", "tn-mint-add"] {
 		doc.add_class(add, class);

@@ -1,0 +1,91 @@
+/* One scroll region for the catalog, with confirmation always reachable. */
+@scope (.tn-mint-import-dialog) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 16px;
+	}
+	.mdl {
+		max-height: 100%;
+		container-type: inline-size;
+		container-name: mint-import;
+	}
+	.mdl-sub {
+		white-space: normal;
+	}
+	.mdl-body {
+		gap: 12px;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.mdl-body > * {
+		flex-shrink: 0;
+	}
+	.tn-mint-import-source, .tn-mint-import-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+	.tn-mint-import-file, .tn-mint-import-path {
+		flex: 1 1 180px;
+		min-width: 0;
+		font-size: 13px;
+	}
+	.tn-mint-import-path {
+		color: var(--t1);
+		background: var(--fill-2);
+		padding: 7px 10px;
+		border-radius: 6px;
+	}
+	.tn-mint-import-list, .tn-mint-import-info {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.tn-mint-import-row {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 8px 0;
+		font-size: 13px;
+	}
+	.tn-mint-import-row + .tn-mint-import-row {
+		border-top: 1px solid var(--l1);
+	}
+	.tn-mint-import-info {
+		flex: 1;
+		gap: 4px;
+	}
+	.tn-mint-import-head {
+		justify-content: space-between;
+	}
+	.tn-mint-import-name {
+		font-weight: 600;
+	}
+	.tn-mint-import-file, .tn-mint-import-info, .tn-mint-import-head > * {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.tn-mint-import-note, .tn-mint-import-detail, .tn-mint-import-origin, .tn-mint-import-message, .tn-mint-import-skip {
+		font-size: 12px;
+		color: var(--t2);
+	}
+	.tn-mint-import-conflict .tn-mint-import-message {
+		font-weight: 600;
+		color: var(--t1);
+	}
+	.tn-mint-import-skip, .tn-mint-import-check {
+		flex: none;
+		min-width: 32px;
+	}
+	@container mint-import (max-width: 480px) {
+		.tn-mint-import-path, .tn-mint-import-file {
+			flex-basis: 100%;
+		}
+		.tn-mint-import-head {
+			gap: 4px;
+		}
+	}
+}
