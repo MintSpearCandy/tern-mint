@@ -47593,9 +47593,24 @@ zh-Hans = "取消"
 zh-Hant = "取消"
 
 [mint_files.hint]
-en = "Select a file to review the transfer. Existing files are kept."
-zh-Hans = "选中文件后确认传输，已有文件不会被覆盖。"
-zh-Hant = "選取檔案後確認傳輸，已有檔案不會被覆蓋。"
+en = "Select a file or drag one to the remote pane to review. Existing files are kept."
+zh-Hans = "点选文件或拖到远端预览，已有文件不会被覆盖。"
+zh-Hant = "點選檔案或拖到遠端預覽，已有檔案不會被覆蓋。"
+
+[mint_files.recent]
+en = "Recent transfers ({count})"
+zh-Hans = "最近传输（{count}）"
+zh-Hant = "最近傳輸（{count}）"
+
+[mint_files.review_again]
+en = "Review retry…"
+zh-Hans = "重试预览…"
+zh-Hant = "重試預覽…"
+
+[mint_files.drop_invalid]
+en = "Drop a single local file. Folders and links aren’t supported."
+zh-Hans = "请拖入一个本机文件，不支持文件夹或链接。"
+zh-Hant = "請拖入一個本機檔案，不支援資料夾或連結。"
 
 [mint_files.cannot_read]
 en = "Unable to read this local folder."
@@ -47673,9 +47688,39 @@ zh-Hans = "移动终端|迁移|会话"
 zh-Hant = "移動終端機|移轉|工作階段"
 
 [mint_keep.list_words]
-en = "kept terminals|find terminal|retained|restore|reattach|PID"
-zh-Hans = "保留列表|找回|恢复终端|重新接入|PID"
-zh-Hant = "保留清單|找回|還原終端機|重新接入|PID"
+en = "kept terminals|find terminal|retained|restore|reattach|PID|migrate|Mint-Retained"
+zh-Hans = "保留列表|找回|恢复终端|重新接入|PID|迁入旧版终端|Mint-Retained"
+zh-Hant = "保留清單|找回|還原終端機|重新接入|PID|移入舊版終端機|Mint-Retained"
+
+[mint_keep.legacy]
+en = "Legacy Mint-Retained · #{id} · PID {pid}"
+zh-Hans = "旧版 Mint-Retained · #{id} · PID {pid}"
+zh-Hant = "舊版 Mint-Retained · #{id} · PID {pid}"
+
+[mint_keep.preview]
+en = "Migrate…"
+zh-Hans = "迁入…"
+zh-Hant = "移入…"
+
+[mint_keep.migrate]
+en = "Migrate"
+zh-Hans = "确认迁入"
+zh-Hant = "確認移入"
+
+[mint_keep.confirm]
+en = "Move this terminal to Mint-Kept?"
+zh-Hans = "将此终端迁入 Mint-Kept？"
+zh-Hant = "將此終端機移入 Mint-Kept？"
+
+[mint_keep.review]
+en = "Mint-Retained #{space} · Block #{block} · PID {pid}\nThe old script recorded the session only. Check this process and folder before moving it. Its history stays intact. No commands will run."
+zh-Hans = "Mint-Retained #{space} · 块 #{block} · PID {pid}\n旧脚本只记录保留会话。请核对当前进程和目录。迁入会保留历史，不会执行命令。"
+zh-Hant = "Mint-Retained #{space} · 區塊 #{block} · PID {pid}\n舊指令碼只記錄保留工作階段。請核對目前的程序和目錄。移入會保留歷史，不會執行命令。"
+
+[mint_keep.legacy_invalid]
+en = "Cannot verify Mint-Retained. Check retained-session.json and the original marker tab in this profile."
+zh-Hans = "无法核实 Mint-Retained。请检查当前配置中的 retained-session.json 和原始标记标签页。"
+zh-Hant = "無法核實 Mint-Retained。請檢查目前設定檔中的 retained-session.json 和原始標記分頁。"
 
 [mint_keep.done]
 en = "Kept PID {pid} in Mint-Kept. Open Kept terminals to bring it back."
@@ -48011,6 +48056,16 @@ zh-Hant = "輸入本機專案目錄。不會改變終端目錄。"
 en = "Open"
 zh-Hans = "打开"
 zh-Hant = "開啟"
+
+[snips.ambiguous]
+en = "More than one project uses this session name. Make it unique before importing."
+zh-Hans = "多个项目使用此会话名。请先改为唯一名称再导入。"
+zh-Hant = "多個專案使用此工作階段名稱。請先改為唯一名稱再匯入。"
+
+[snips.linked]
+en = "File reference only. Preview checks the original list. If the definition changes, import it again."
+zh-Hans = "仅保存文件引用。预览时核对原始列表，定义变更后请重新导入。"
+zh-Hant = "僅儲存檔案參照。預覽時核對原始清單，定義變更後請重新匯入。"
 
 [snips.scope]
 en = "Different scope or unresolved project. Open its project directory and use the original manifest."

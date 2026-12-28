@@ -61,9 +61,13 @@ pub(super) fn safe(name: &str) -> bool {
 	!matches!(name, "" | "." | "..")
 		&& name.len() <= 255
 		&& !name.contains(['/', '\\', ':'])
-		&& !name
-			.chars()
-			.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+		&& safe_path(name)
+}
+
+fn safe_path(name: &str) -> bool {
+	!name
+		.chars()
+		.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
 }
 
 pub(super) fn child(dir: &str, name: &str) -> Option<String> {
@@ -161,6 +165,47 @@ pub(super) struct Preview {
 }
 
 impl Preview {
+	/// Inspect only the metadata of a single local regular file. The helper
+	/// reopens the source and checks the reviewed size when confirmed.
+	pub fn dropped(path: &Path, remote: &str) -> Option<Self> {
+		mint_store::local(path).ok()?;
+		let name = path.file_name()?.to_str()?;
+		let meta = fs::symlink_metadata(path).ok()?;
+		if !meta.is_file() || meta.file_attributes() & 0x400 != 0 || !safe_path(path.to_str()?) {
+			return None;
+		}
+		Some(Self {
+			source: Side::Local,
+			name:   name.into(),
+			local:  path.into(),
+			remote: child(remote, name)?,
+			size:   meta.len(),
+		})
+	}
+
+	pub fn destination(&self) -> (&str, &str) {
+		match self.source {
+			Side::Local => self
+				.remote
+				.rsplit_once('/')
+				.map_or((".", self.remote.as_str()), |(dir, name)| {
+					(if dir.is_empty() { "/" } else { dir }, name)
+				}),
+			Side::Remote => (
+				self
+					.local
+					.parent()
+					.and_then(Path::to_str)
+					.unwrap_or_default(),
+				self
+					.local
+					.file_name()
+					.and_then(|s| s.to_str())
+					.unwrap_or_default(),
+			),
+		}
+	}
+
 	pub fn new(local: &Path, remote: &str, source: Side, entry: &Entry) -> Option<Self> {
 		if !entry.enabled() || entry.dir() || !local.is_absolute() {
 			return None;
@@ -209,6 +254,20 @@ impl Preview {
 	}
 }
 
+#[derive(Clone, Debug)]
+pub(super) enum Outcome {
+	Done,
+	Cancelled,
+	Failed(String),
+}
+
+pub(super) struct Transfer {
+	pub id:      u64,
+	pub preview: Preview,
+	pub bytes:   u64,
+	pub outcome: Outcome,
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -250,6 +309,25 @@ mod tests {
 	}
 
 	#[test]
+	fn dropped_files_and_retries_keep_the_original_parent_and_reviewed_size() {
+		let temp = tempfile::tempdir().unwrap();
+		let path = temp.path().join("firmware 1.bin");
+		assert!(Preview::dropped(temp.path(), "/").is_none());
+		assert!(Preview::dropped(&path, "/").is_none());
+		fs::write(&path, b"abc").unwrap();
+		for dir in [".", "/", "/first/images", "build"] {
+			let mut p = Preview::dropped(&path, dir).unwrap();
+			assert_eq!(p.destination(), (dir, "firmware 1.bin"));
+			assert!(p.rename_to("new.bin"));
+			assert_eq!(p.destination(), (dir, "new.bin"));
+			assert_eq!(p.local, path);
+			assert_eq!(p.size, 3);
+			assert!(!p.rename_to("../elsewhere"));
+			assert_eq!(p.request(8)["remote"], child(dir, "new.bin").unwrap());
+		}
+	}
+
+	#[test]
 	fn save_as_changes_only_the_destination_leaf() {
 		let file = Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4) };
 		for (source, dst) in [(Side::Remote, r"D:\out\other.txt"), (Side::Local, "/sub/other.txt")] {
@@ -261,6 +339,7 @@ mod tests {
 			}
 			assert!(p.rename_to("other.txt"));
 			assert_eq!(p.paths(), (before.0, dst.into()));
+			assert_eq!(p.destination().1, "other.txt");
 		}
 	}
 
