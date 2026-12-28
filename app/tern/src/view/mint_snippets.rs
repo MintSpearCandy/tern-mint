@@ -2,6 +2,7 @@
 //! Each confirmation is bound to one foreground local PTY and its prompt.
 mod batch;
 mod dispatch;
+mod receipts;
 
 use std::path::{Path, PathBuf};
 
@@ -217,7 +218,7 @@ fn button(
 		"btn",
 		"sm",
 		class,
-		if matches!(class, "ms-send" | "ms-preview" | "ms-add") {
+		if matches!(class, "ms-send" | "ms-preview" | "ms-add" | "ms-retry") {
 			"accent"
 		} else {
 			"ghost"
