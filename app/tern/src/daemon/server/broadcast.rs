@@ -1,5 +1,8 @@
 //! Replicate only explicit manual input. The source follows the ordinary
 //! input path. No selection survives its owning connection or an interruption.
+#[cfg(windows)]
+mod pipe;
+
 use stencil_hash::HashMap;
 use stencil_term::{Key, Mods};
 
@@ -12,6 +15,8 @@ struct Recipient {
 	pane:     u64,
 	pid:      u32,
 	instance: u64,
+	#[cfg(windows)]
+	peer:     Option<pipe::Peer>,
 }
 /// Track only the set of matching prefix lengths across successive text
 /// events. This handles non-echoing programs without retaining typed text.
@@ -47,13 +52,53 @@ struct Group {
 
 #[derive(Default)]
 pub(super) struct Groups {
-	groups: HashMap<u64, Group>, // local window connection -> fixed membership
-	owners: HashMap<u64, u64>,
+	groups:              HashMap<u64, Group>, // local window connection -> fixed membership
+	owners:              HashMap<u64, u64>,
+	#[cfg(windows)]
+	pub(super) launches: HashMap<u64, String>,
 }
 
 type Clients = super::HashMap<u64, Client>;
 
+#[cfg(windows)]
+pub(super) fn prepare(
+	program: &str,
+	args: &[String],
+	env: &mut Vec<(String, String)>,
+) -> Option<String> {
+	if !pipe::helper(program)
+		|| !args
+			.iter()
+			.any(|arg| matches!(arg.as_str(), "--files-channel" | "--debug-channel"))
+	{
+		return None;
+	}
+	let mut bytes = [0; 16];
+	getrandom::fill(&mut bytes).ok()?;
+	let id = stencil_encoding::hex::encode(&bytes);
+	env.retain(|(key, _)| !key.eq_ignore_ascii_case("TERN_MINT_SYNC"));
+	env.push(("TERN_MINT_SYNC".into(), format!("{id}:{}", std::process::id())));
+	Some(id)
+}
+
 impl Groups {
+	#[cfg(windows)]
+	pub(super) fn check_links(&mut self, clients: &Clients) {
+		let mut lost = Vec::new();
+		for group in self.groups.values_mut() {
+			if group
+				.targets
+				.iter_mut()
+				.any(|t| t.peer.as_mut().is_some_and(|p| !p.live()))
+			{
+				lost.push(group.targets[0].pane);
+			}
+		}
+		for pane in lost {
+			self.end(pane, clients);
+		}
+	}
+
 	pub(super) fn includes(&self, pane: u64) -> bool {
 		self.owners.contains_key(&pane)
 	}
@@ -113,18 +158,22 @@ impl Daemon {
 			}
 			let instance = self.ready_target(from, pane, pid).ok()?;
 			// A helper can outlive its connection and enter an unrelated prompt.
-			if std::path::Path::new(&self.panes[&pane].program)
-				.file_name()
-				.is_some_and(|name| {
-					name.eq_ignore_ascii_case("mint-device.exe")
-						|| name.eq_ignore_ascii_case("mint-ssh.exe")
-				}) {
-				return None;
-			}
+			#[cfg(windows)]
+			let peer = if pipe::helper(&self.panes[&pane].program) {
+				Some(pipe::Peer::open(self.groups.launches.get(&pane)?, pid)?)
+			} else {
+				None
+			};
 			if !Broadcast::ready(&self.panes[&pane].term) {
 				return None;
 			}
-			targets.push(Recipient { pane, pid, instance });
+			targets.push(Recipient {
+				pane,
+				pid,
+				instance,
+				#[cfg(windows)]
+				peer,
+			});
 		}
 		Some(targets)
 	}
@@ -177,6 +226,17 @@ impl Daemon {
 			.targets
 			.iter()
 			.skip(1)
+			.filter(|t| {
+				#[cfg(windows)]
+				{
+					t.peer.is_none()
+				}
+				#[cfg(not(windows))]
+				{
+					let _ = t;
+					true
+				}
+			})
 			.map(|t| t.pane)
 			.collect::<Vec<_>>();
 		if let Some(group) = self.groups.groups.get_mut(&from) {
@@ -189,6 +249,20 @@ impl Daemon {
 				},
 				Broadcast::Key(name, _) if name == "Enter" || name == "c" => group.prefixes.0.fill(0),
 				_ => {},
+			}
+			#[cfg(windows)]
+			if group
+				.targets
+				.iter_mut()
+				.any(|t| t.peer.as_mut().is_some_and(|p| !p.live()))
+				|| group
+					.targets
+					.iter_mut()
+					.skip(1)
+					.any(|t| t.peer.as_mut().is_some_and(|p| !p.send(&action)))
+			{
+				self.groups.end(source, &self.clients);
+				return;
 			}
 		}
 		match action {
@@ -325,6 +399,24 @@ mod tests {
 		for bad in [vec![targets[0]], vec![targets[0]; 2], vec![targets[0], (8, 0)]] {
 			send(&mut d, 2, Broadcast::Start(bad));
 			assert!(heard(&window).contains(&Reply::Broadcast { token: 2, active: false }));
+		}
+		#[cfg(windows)]
+		{
+			let ordinary = std::mem::replace(
+				&mut d.panes.get_mut(&8).unwrap().program,
+				"mint-device.exe".to_owned(),
+			);
+			send(&mut d, 2, start());
+			assert!(heard(&window).contains(&Reply::Broadcast { token: 2, active: false }));
+			let mut env = vec![("tern_mint_sync".to_string(), "old".to_string())];
+			assert!(prepare("cmd.exe", &["--debug-channel".into()], &mut env).is_none());
+			let id = prepare("mint-device.exe", &["--debug-channel".into()], &mut env).unwrap();
+			assert_eq!(env.len(), 1);
+			assert_eq!(env[0].1, format!("{id}:{}", std::process::id()));
+			d.groups.launches.insert(8, id);
+			send(&mut d, 2, start());
+			assert!(heard(&window).contains(&Reply::Broadcast { token: 2, active: false }));
+			d.panes.get_mut(&8).unwrap().program = ordinary;
 		}
 		send(&mut d, 3, start());
 		assert!(heard(&window).contains(&Reply::Broadcast { token: 3, active: true }));

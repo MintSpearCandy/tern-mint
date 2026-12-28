@@ -49378,9 +49378,9 @@ zh-Hans = "勾选接收按键、Ctrl+C 和单行短粘贴的终端。认证前�
 zh-Hant = "勾選接收按鍵、Ctrl+C 和單行短貼上的終端。驗證前請點選同步標記停止，部分密碼提示無法辨識。"
 
 [sync_input.helper]
-en = "This connection has no verified online input channel. Use a local shell."
-zh-Hans = "此连接缺少可验证的在线输入通道，请使用本机 Shell。"
-zh-Hant = "此連線缺少可驗證的線上輸入通道，請使用本機 Shell。"
+en = "Select live terminals for keys, Ctrl+C and short single-line pastes. Click a mark to stop before authentication. Password prompts may go undetected."
+zh-Hans = "仅在线时同步按键、Ctrl+C 和单行短粘贴。认证前点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "僅連線時同步按鍵、Ctrl+C 和單行短貼上。驗證前點選同步標記停止，部分密碼提示無法辨識。"
 
 [sync_input.limit]
 en = "Select up to 15 recipients."

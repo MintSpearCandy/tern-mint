@@ -145,6 +145,14 @@ impl<'a> Launch<'a> {
 	}
 
 	pub(super) fn bind(self) -> Result<Pipe> {
+		self.create("debug")
+	}
+
+	pub(super) fn sync(self) -> Result<Pipe> {
+		self.create("sync")
+	}
+
+	fn create(self, service: &str) -> Result<Pipe> {
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
 		let sddl = format!("D:P(A;;GA;;;{}){label}\0", me.sid)
@@ -158,7 +166,13 @@ impl<'a> Launch<'a> {
 			.reject_remote_clients(true)
 			.in_buffer_size(65536)
 			.out_buffer_size(65536);
-		let path = format!(r"\\.\pipe\tern-mint-debug-{name}");
+		if service == "sync" {
+			options
+				.pipe_mode(tokio::net::windows::named_pipe::PipeMode::Message)
+				.in_buffer_size(4096)
+				.out_buffer_size(4096);
+		}
+		let path = format!(r"\\.\pipe\tern-mint-{service}-{name}");
 		// SAFETY: the SDDL is NUL terminated. Its resulting descriptor
 		// remains live until CreateNamedPipe has copied the security data.
 		let server = unsafe {
@@ -186,17 +200,19 @@ impl<'a> Launch<'a> {
 }
 
 impl Pipe {
+	pub(super) async fn accept_once(&self) -> io::Result<bool> {
+		self.server.connect().await?;
+		let mut client = 0;
+		// SAFETY: the server's live handle and a writable DWORD.
+		let ok = unsafe { GetNamedPipeClientProcessId(self.server.as_raw_handle(), &mut client) };
+		Ok(ok != 0 && client == self.gui.pid && self.gui.alive())
+	}
+
 	pub(super) async fn accept(&self) -> io::Result<()> {
-		loop {
-			self.server.connect().await?;
-			let mut client = 0;
-			// SAFETY: the server's live handle and a writable DWORD.
-			let ok = unsafe { GetNamedPipeClientProcessId(self.server.as_raw_handle(), &mut client) };
-			if ok != 0 && client == self.gui.pid && self.gui.alive() {
-				return Ok(());
-			}
+		while !self.accept_once().await? {
 			self.server.disconnect()?;
 		}
+		Ok(())
 	}
 }
 

@@ -1588,6 +1588,14 @@ impl Daemon {
 			}
 			if followed.elapsed() >= FOLLOW_EVERY {
 				self.follow_dirs();
+				#[cfg(windows)]
+				{
+					self
+						.groups
+						.launches
+						.retain(|id, _| self.panes.contains_key(id));
+					self.groups.check_links(&self.clients);
+				}
 				followed = Instant::now();
 			}
 			#[cfg(hosts)]
@@ -4346,6 +4354,8 @@ impl Daemon {
 		env.extend_from_slice(extra_env);
 		self.filter_spawn(&mut program, &mut args, &mut cwd, &mut env);
 		#[cfg(windows)]
+		let sync_id = broadcast::prepare(&program, &args, &mut env);
+		#[cfg(windows)]
 		if project_task {
 			let plan = crate::mint_store::projects::Launch::unpack(&cwd, &spawn.args)?;
 			if Path::new(&program) != plan.exe || args != plan.args {
@@ -4422,6 +4432,12 @@ impl Daemon {
 		}
 		#[cfg(windows)]
 		let args = crate::mint_channel::forget(&program, args);
+		#[cfg(windows)]
+		if let Some(id) = sync_id {
+			self.groups.launches.insert(pane, id);
+		} else {
+			self.groups.launches.remove(&pane);
+		}
 		Ok(Spawned { term, program, args, cwd })
 	}
 }

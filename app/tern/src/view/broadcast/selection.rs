@@ -28,7 +28,6 @@ fn target(app: &Tern, id: u64) -> Option<Target> {
 		|| p.shows_chat()
 		|| p.waking
 		|| p.error.is_some()
-		|| p.mint_channel.is_some()
 		|| p.tmux.is_some()
 		|| p.is_agent()
 		|| p.plugin.is_some()
@@ -185,16 +184,19 @@ pub(in crate::view) fn toggle(app: &mut Tern) {
 		let note = doc.create(Tag::Div);
 		doc.add_class(note, "sync-note");
 		doc.append(body, note);
-		let help = if app
-			.session
-			.focused()
-			.is_some_and(|p| p.mint_channel.is_some())
-		{
-			tr!("sync_input.helper")
-		} else if source.is_none() || choices.is_empty() {
+		let help = if source.is_none() || choices.is_empty() {
 			tr!("sync_input.unavailable")
 		} else if !supported {
 			tr!("sync_input.update")
+		} else if source
+			.iter()
+			.chain(choices.iter().map(|(t, _)| t))
+			.any(|t| {
+				app.session
+					.pane(t.0)
+					.is_some_and(|p| p.mint_channel.is_some())
+			}) {
+			tr!("sync_input.helper")
 		} else {
 			tr!("sync_input.hint")
 		};
