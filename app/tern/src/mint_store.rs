@@ -55,8 +55,14 @@ fn profile() -> Result<PathBuf, String> {
 		.and_then(|u| u.sid_string())
 		.map_err(|_| PROFILE)?;
 	let level = if user::is_elevated() { "admin" } else { "user" };
-	let socket = env::var(crate::daemon::SOCKET_ENV).map_err(|_| PROFILE)?;
+	profile_in(user::Env::current(), &sid, level)
+}
+
+fn profile_in(current: user::Env<'_>, sid: &str, level: &str) -> Result<PathBuf, String> {
+	let socket = current.var(crate::daemon::SOCKET_ENV).ok_or(PROFILE)?;
 	let name = socket
+		.to_str()
+		.ok_or(PROFILE)?
 		.strip_prefix(&format!(r"\\.\pipe\ternmint-{sid}-{level}-"))
 		.ok_or(PROFILE)?;
 	require(
@@ -67,7 +73,6 @@ fn profile() -> Result<PathBuf, String> {
 				.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-_".contains(&c)),
 		PROFILE,
 	)?;
-	let current = user::Env::current();
 	let dir = current
 		.path(crate::settings::CONFIG_DIR_ENV)
 		.ok_or(PROFILE)?;
@@ -78,6 +83,24 @@ fn profile() -> Result<PathBuf, String> {
 		.join(format!("{level}-{name}"));
 	require(dir == expected, PROFILE)?;
 	Ok(dir.join("mint-connections"))
+}
+
+// A path such as C:\keys\COM1.pem can refer to a device even with a suffix.
+fn plain(name: &str) -> bool {
+	let stem = name
+		.split('.')
+		.next()
+		.unwrap_or_default()
+		.trim_end()
+		.to_ascii_uppercase();
+	!name.ends_with([' ', '.'])
+		&& !name.contains([':', '*', '?', '"', '<', '>', '|'])
+		&& !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+		&& !["COM", "LPT"].iter().any(|prefix| {
+			stem
+				.strip_prefix(prefix)
+				.is_some_and(|digit| digit.chars().count() == 1 && "0123456789¹²³".contains(digit))
+		})
 }
 
 // Walk from the drive root so even an intermediate junction is rejected
@@ -92,13 +115,13 @@ fn local(path: &Path) -> Result<(), String> {
 	require(
 		path.is_absolute()
 			&& path.components().all(|part| match part {
-				Component::Normal(s) => !s.to_string_lossy().contains(':'),
+				Component::Normal(s) => s.to_str().is_some_and(plain),
 				Component::ParentDir => false,
 				_ => true,
 			}),
 		LOCAL,
 	)?;
-	let root = [u16::from(letter), 58, 92, 0];
+	let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
 	// SAFETY: root contains a NUL-terminated UTF-16 drive root.
 	let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
 	require(matches!(kind, DRIVE_FIXED | DRIVE_REMOVABLE), LOCAL)?;
@@ -145,9 +168,18 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 }
 
 fn valid_host(host: &str) -> bool {
+	// Reject numeric spellings which the Windows resolver might reinterpret
+	// as an IPv4 address (for example 127.1 or a hexadecimal number).
+	let numeric = host.split('.').all(|s| {
+		s.bytes().all(|b| b.is_ascii_digit())
+			|| s
+				.strip_prefix("0x")
+				.or_else(|| s.strip_prefix("0X"))
+				.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_hexdigit()))
+	});
 	host.parse::<IpAddr>().is_ok()
 		|| (host.len() <= 253
-			&& !host.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+			&& !numeric
 			&& host.split('.').all(|s| {
 				!s.is_empty()
 					&& s.len() <= 63
@@ -330,11 +362,13 @@ impl Store {
 			 "user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
 		}]))
 		.map_err(|_| IO)?;
-		write(&catalog, &data)?;
+		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
+			write(&catalog, &data)?;
+		}
 		Ok(vec![
 			client.to_str().ok_or(LOCAL)?.to_owned(),
 			"--expected-sha256".into(),
-			format!("{:x}", Sha256::digest(&data)),
+			stencil_encoding::hex::encode(&Sha256::digest(&data)),
 			catalog.to_str().ok_or(LOCAL)?.to_owned(),
 			e.id.clone(),
 			"shell".into(),
@@ -343,7 +377,7 @@ impl Store {
 }
 
 fn client(exe: &Path) -> Result<PathBuf, String> {
-	let bin = exe.parent().ok_or(LOCAL)?;
+	let bin = dunce::simplified(exe).parent().ok_or(LOCAL)?;
 	let mut candidates = Vec::new();
 	if let Some(target) = bin.parent()
 		&& target.ends_with("target")
@@ -390,4 +424,146 @@ pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 
 pub(crate) fn prepare(previous: &Connection) -> Result<Vec<String>, String> {
 	Store::open(profile()?)?.prepare(previous, &env::current_exe().map_err(|_| IO)?)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn fixture(root: &Path) -> Connection {
+		let key = PrivateKey::ed25519("local fixture").unwrap();
+		let path = root.join("测试 identity");
+		fs::write(&path, key.to_openssh()).unwrap();
+		Connection {
+			name: "开发板".into(),
+			group: "设备/测试".into(),
+			host: "127.0.0.1".into(),
+			port: 22,
+			user: "tester".into(),
+			identity: path.to_str().unwrap().into(),
+			fingerprint: key.public().fingerprint(),
+			..Connection::default()
+		}
+	}
+
+	#[test]
+	fn profile_binds_the_current_sid_level_and_directory() {
+		let pick = |socket: &str| {
+			let var = |key: &str| match key {
+				"LOCALAPPDATA" => Some(r"C:\Local".into()),
+				"TERN_CONFIG_DIR" => Some(r"C:\Local\TernMint\Profiles\user-test".into()),
+				"TERN_DAEMON_SOCKET" => Some(socket.into()),
+				_ => None,
+			};
+			profile_in(user::Env::new(&var), "fixture", "user")
+		};
+		assert_eq!(
+			pick(r"\\.\pipe\ternmint-fixture-user-test").unwrap(),
+			Path::new(r"C:\Local\TernMint\Profiles\user-test\mint-connections")
+		);
+		for other in
+			["other-user-test", "fixture-admin-test", "fixture-user-x", "fixture-user-../test"]
+		{
+			assert!(pick(&format!(r"\\.\pipe\ternmint-{other}")).is_err());
+		}
+	}
+
+	#[test]
+	fn prepare_pins_only_the_selected_host_and_never_includes_key_material() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let mut entry = fixture(root.path());
+		entry.fingerprint = entry.fingerprint[7..].into();
+		let saved = open().save(None, entry).unwrap();
+		let mut other = saved.clone();
+		other.name = "另一个".into();
+		other.host = "::1".into();
+		other.id.clear();
+		open().save(None, other).unwrap();
+
+		let exe = root.path().join("target/debug/tern.exe");
+		let client = root.path().join("tools/mint/ssh/target/debug/mint-ssh.exe");
+		assert!(open().prepare(&saved, &exe).is_err());
+		fs::create_dir_all(exe.parent().unwrap()).unwrap();
+		fs::create_dir_all(client.parent().unwrap()).unwrap();
+		fs::write(exe.with_file_name("mint-ssh.exe"), []).unwrap();
+		fs::write(&client, []).unwrap();
+		let argv = open().prepare(&saved, &exe).unwrap();
+		assert_eq!(argv, open().prepare(&saved, &exe).unwrap());
+		assert_eq!(argv.len(), 6);
+		assert_eq!(Path::new(&argv[0]), client);
+		assert_eq!(argv[1], "--expected-sha256");
+		let data = fs::read(&argv[3]).unwrap();
+		assert_eq!(argv[2], stencil_encoding::hex::encode(&Sha256::digest(&data)));
+		assert_eq!(argv[4], saved.id);
+		assert_eq!(argv[5], "shell");
+		let catalog: serde_json::Value = serde_json::from_slice(&data).unwrap();
+		assert_eq!(
+			catalog,
+			serde_json::json!([{
+				"id": saved.id, "group": "manager", "host": "127.0.0.1", "port": 22,
+				"user": "tester", "identity": saved.identity, "fingerprint": saved.fingerprint, "prompt": false
+			}])
+		);
+		assert!(
+			!fs::read_to_string(dir.join("entries.json"))
+				.unwrap()
+				.contains("PRIVATE KEY")
+		);
+		fs::remove_file(&saved.identity).unwrap();
+		assert!(open().prepare(&saved, &exe).is_err());
+		open().delete(&saved).unwrap();
+		assert!(!Path::new(&argv[3]).exists());
+		assert_eq!(records(&dir).unwrap().len(), 1);
+	}
+
+	#[test]
+	fn stale_edit_delete_and_launch_fail_without_replacing_the_new_record() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let initial = open().save(None, fixture(root.path())).unwrap();
+		assert!(open().save(None, initial.clone()).is_err());
+		let mut edit = initial.clone();
+		edit.name = "新名称".into();
+		let saved = open().save(Some(&initial), edit).unwrap();
+		assert_eq!(initial.id, saved.id);
+		assert!(open().save(Some(&initial), initial.clone()).is_err());
+		assert!(open().delete(&initial).is_err());
+		assert_eq!(open().prepare(&initial, root.path()).unwrap_err(), STALE);
+		let store = open();
+		assert!(Store::open(dir.clone()).is_err());
+		assert_eq!(records(&dir).unwrap(), [saved]);
+		drop(store);
+		let index = dir.join("entries.json");
+		fs::write(&index, b"[{").unwrap();
+		assert!(Store::open(dir).is_err());
+		assert_eq!(fs::read(&index).unwrap(), b"[{");
+	}
+
+	#[test]
+	fn reject_bad_addresses_unsafe_files_and_non_keys() {
+		let root = tempfile::tempdir().unwrap();
+		let mut item = fixture(root.path());
+		for address in ["127.1", "0x7f000001", "host:22", "demo@host", "bad\nname"] {
+			item.host = address.into();
+			assert!(item.validate().is_err());
+		}
+		item.host = "localhost".into();
+		item.fingerprint = "SHA256:invalid".into();
+		assert!(item.validate().is_err());
+		fs::write(&item.identity, "no private key").unwrap();
+		assert!(item.check_key().is_err());
+		for path in [
+			r"\\remote\share\file",
+			r"C:\foo\..\file",
+			r"C:\file:stream",
+			"relative",
+			r"C:\keys\COM1.pem",
+			r"C:\NUL",
+		] {
+			assert!(local(Path::new(path)).is_err());
+		}
+	}
 }
