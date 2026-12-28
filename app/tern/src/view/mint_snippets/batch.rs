@@ -48,6 +48,7 @@ fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
 	for (i, action) in steps.iter().enumerate() {
 		let label = match action {
 			Action::Capture => tr!("snips.capture"),
+			Action::Wait(ms) => format!("{} · {ms} ms", tr!("snips.wait")).into(),
 			Action::Input(_, true) => tr!("snips.send"),
 			Action::Input(_, false) => tr!("snips.fill"),
 		};
@@ -257,6 +258,9 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 		}
 		describe(doc, body, &req.steps);
 		text(doc, body, "ms-meta", &tr!("snips.batch_warning"));
+		if req.steps.iter().any(|s| matches!(s, Action::Input(..))) {
+			text(doc, body, "ms-meta", &tr!("snips.reserve"));
+		}
 		let bar = part(doc, body, "ms-row");
 		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
 		reactive::install::<Approval>(doc, bar, (dialog, req.focus));
@@ -335,6 +339,9 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 							dialog.is_open(&app.ui) && app.ui.contains(row) && gate(app, &live, i, n);
 						let _ = reply.try_send(ok);
 					});
+				},
+				Event::Waiting(i, ms) => {
+					text(doc, log, "ms-meta", &format!("{} · {} · {ms} ms", i + 1, tr!("snips.wait")));
 				},
 				Event::Done(i, pane, captured) => {
 					let state = captured.map_or_else(

@@ -55,14 +55,14 @@ pub(super) struct Checkout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Directory {
+pub(super) struct Directory {
 	volume:  u32,
 	index:   u64,
 	created: u64,
 }
 
 impl Directory {
-	fn capture(root: &Path) -> Result<Self, String> {
+	pub(super) fn capture(root: &Path) -> Result<Self, String> {
 		check_root(root)?;
 		let dir = File::options()
 			.access_mode(0)

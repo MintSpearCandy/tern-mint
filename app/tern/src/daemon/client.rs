@@ -74,6 +74,8 @@ use crate::{
 mod fs_session;
 mod git_link;
 #[cfg(native)]
+mod input_lease;
+#[cfg(native)]
 mod launch;
 mod listing;
 mod notebook_session;
@@ -83,6 +85,8 @@ mod profile_session;
 mod pull;
 mod screen_session;
 mod shared;
+#[cfg(native)]
+pub use input_lease::{InputLease, input_lease_conflict};
 mod socket;
 mod sqlite_session;
 

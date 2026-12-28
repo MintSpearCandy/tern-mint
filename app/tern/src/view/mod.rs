@@ -113,6 +113,8 @@ pub mod hangs;
 pub mod hosts;
 pub mod hud;
 pub mod inbox;
+#[cfg(native)]
+mod input_offer;
 mod inspector;
 pub mod inspector_dock;
 pub(crate) mod keymap;
@@ -137,11 +139,11 @@ mod mint_files;
 #[cfg(windows)]
 mod mint_keep;
 #[cfg(windows)]
-pub(crate) mod mint_snippets;
-#[cfg(windows)]
 pub(crate) mod mint_projects;
 #[cfg(windows)]
 pub(crate) mod mint_services;
+#[cfg(windows)]
+pub(crate) mod mint_snippets;
 #[cfg(windows)]
 mod mint_tool;
 #[cfg(windows)]
@@ -795,6 +797,7 @@ pub struct ViewWakes {
 #[cfg(native)]
 #[derive(Default)]
 pub struct DaemonPrompts {
+	input:       Option<input_offer::Offer>,
 	/// The question whether to replace a stale daemon is open
 	/// ([`daemon::ask`]).
 	pub asking:  bool,
@@ -1304,6 +1307,8 @@ impl Tern {
 				None => stencil_kit::toast_level(&mut self.ui, toast.level, &toast.text, &toast.sub),
 			}
 		}
+		#[cfg(native)]
+		input_offer::sync(self);
 		if let Some(clip) = self.session.out.take_clipboard() {
 			copy(self, clip);
 		}
