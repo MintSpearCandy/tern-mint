@@ -16,7 +16,7 @@ import tempfile
 
 import asyncssh
 
-from check_routes import Endpoint, LOCAL
+from check_routes import Endpoint, LOCAL, Proxy
 from conpty_fixture import console
 
 
@@ -101,6 +101,29 @@ async def check(binary, root, stack):
     assert gateway.attempts == [False] + [True] * 5
     assert gateway.destinations == [(LOCAL, target.port)] * 5
     print("PASS: probe without target login, independent target pin and hidden credentials, shell and files")
+
+    for kind in ("http", "socks5"):
+        secret = secrets.token_hex(16)
+        proxy = Proxy(kind, target.port, ("proxy-user", secret))
+        server = await stack.enter_async_context(await asyncio.start_server(proxy.serve, LOCAL, 0))
+        address = dict(kind=kind, host=LOCAL, port=server.sockets[0].getsockname()[1], user="proxy-user")
+        via = dict(key, proxy=address, auth="password", identity="", timeout=5)
+        before = target.connections
+        write(dict(via, fingerprint=""))
+        await reject("probe")
+        await console(binary, catalog, [secret], True, checked=True, action="probe-route",
+                      steps=[], visible=["proxy-user", key["fingerprint"]])
+        write(via)
+        await console(binary, catalog, [secret, target.secret], True, checked=True,
+                      visible=["proxy-user", "请输入 SSH 密码"])
+        await console(binary, catalog, [secret, target.secret], True, checked=True,
+                      action="files", steps=[(b"sftp>", b"exit\r")])
+        proxy.reject = True
+        await console(binary, catalog, [secret], False, checked=True)
+        await console(binary, catalog, [""], False, checked=True)
+        assert target.connections == before + 3 and not proxy.errors and proxy.requests == 4
+        assert secret.encode() not in catalog.read_bytes()
+        print(f"PASS: {kind} proxy credentials, probe, shell, files, cancellation and refusal")
 
 
 async def main(binary):

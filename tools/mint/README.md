@@ -60,7 +60,14 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   (0 uses the built-in defaults of 8 seconds for a probe and 15 for login).
 - **Route** selects direct access, a pinned SSH jump profile, SOCKS5 or
   HTTP CONNECT. First contact, subsequent logins and SFTP take the same
-  route. The jump host authenticates with its own key during a probe.
+  route. A jump profile must use a verified fingerprint and a password or
+  an unencrypted Ed25519 key. Leave the proxy username blank for anonymous
+  access. Enter a username to use SOCKS5 password authentication or HTTP
+  Basic. Both send credentials without encryption. Use only trusted networks.
+  Route passwords are requested separately for each connection. On first
+  contact the desktop asks for the route password to retrieve the target
+  fingerprint, then the terminal asks again to open the verified connection.
+  Password routes open interactive SFTP, including when the target uses a key.
 - **Forwarding** creates local or remote loopback listeners for the
   lifetime of that shell. **Login** sends up to eight single lines in order.
   Leave the prompt empty to send immediately or wait for literal text or
@@ -83,8 +90,8 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v6.json`. Explicit groups use
-`groups-v6.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v7.json`. Explicit groups use
+`groups-v7.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an

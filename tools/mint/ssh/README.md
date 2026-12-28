@@ -57,14 +57,27 @@ direct access, no forwarding and no login steps. An independent SFTP
 profile can also select a route.
 
 - **Jump host** selects one direct SSH profile by ID. First verify its
-  fingerprint and configure an unencrypted OpenSSH Ed25519 identity.
+  fingerprint and configure password authentication or an unencrypted
+  OpenSSH Ed25519 identity. The jump client checks the fingerprint before
+  requesting a password. A saved password for the standalone jump profile
+  is never read by a routed connection.
   Unlink dependents before changing its transport or deleting it.
   The target still uses its own fingerprint and authentication method.
   Only the target receives login steps. The jump host must allow TCP
   forwarding to the target.
-- **SOCKS5** and **HTTP CONNECT** support proxies without authentication.
+- **SOCKS5** and **HTTP CONNECT** default to anonymous access. Entering a
+  proxy username requires SOCKS5 username/password or HTTP Basic. There
+  is no downgrade to anonymous access. Only use a trusted network as
+  credentials on the proxy connection are unencrypted.
   The proxy or jump host resolves the target. A failed route stops the
   operation. There is no fallback to a direct connection.
+- For routes needing passwords, use an interactive shell or files terminal.
+  The desktop first-contact probe uses a one-time Windows credential dialog.
+  Verify the displayed role, account and host before entering a password.
+  The probe never logs into the destination. The terminal makes a new
+  connection and asks for the route password again. Enter a known target
+  fingerprint in advance to skip the probe. Background tasks and automated
+  file transfers require a route without password prompts.
 - **Forwarding** supports up to eight TCP rules per shell. Local example
   `127.0.0.1:18080 → localhost:8080` reaches port 8080 on the SSH server.
   Remote reverses those roles. Only request remote forwards on trusted
@@ -89,8 +102,12 @@ profile can also select a route.
   authenticates again and starts no shell, login steps or forwards.
 
 The native picker resolves jump IDs into a single-host snapshot. A manual
-inventory can use a nested `jump` host object with its own pin and key, or
+inventory can use a nested `jump` host object with its own pin and key or password mode, or
 `"proxy":{"kind":"socks5","host":"localhost","port":1080}` (also `http`).
+For an authenticated proxy, add `"user":"operator"` to the proxy object.
+Never add a password to the file. Run `uv run --python 3.14 check_jump_password.py target/debug/mint-ssh.exe`
+to test password routes against temporary loopback servers.
+
 Shell options are arrays such as
 `"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
 and `"login":[{"expect":"board$","send":"pwd"}]`. The remote direction is
