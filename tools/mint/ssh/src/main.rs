@@ -1,5 +1,7 @@
 //! Each invocation owns one transport. A catalog is private local data.
 mod browse;
+#[cfg(windows)]
+mod channel;
 mod forward;
 mod interactive;
 mod prompt;
@@ -193,14 +195,41 @@ async fn routed_probe(h: &Host, desktop: bool) -> Result<String> {
 	.map_err(|_| Error::Message("获取 SSH 主机指纹超时"))?
 }
 
-struct Pinned(String, forward::Gate);
+struct Pinned {
+	pin:       String,
+	gate:      forward::Gate,
+	#[cfg(windows)]
+	challenge: Option<channel::first::Challenge>,
+}
+
+impl Pinned {
+	fn known(h: &Host, gate: forward::Gate) -> Self {
+		Self {
+			pin: h.fingerprint.clone(),
+			gate,
+			#[cfg(windows)]
+			challenge: None,
+		}
+	}
+}
 
 impl client::Handler for Pinned {
 	type Error = russh::Error;
 
 	async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
-		Ok(matches!(key, PublicKeyOrCertificate::PublicKey {key,..}
-            if key.fingerprint(HashAlg::Sha256).to_string() == self.0))
+		let PublicKeyOrCertificate::PublicKey { key, .. } = key else {
+			return Ok(false);
+		};
+		let pin = key.fingerprint(HashAlg::Sha256).to_string();
+		#[cfg(windows)]
+		if let Some(challenge) = self.challenge.take() {
+			let (accept, reply) = tokio::sync::oneshot::channel();
+			if challenge.send((pin.clone(), accept)).is_err() || reply.await.is_err() {
+				return Ok(false);
+			}
+			self.pin.clone_from(&pin);
+		}
+		Ok(pin == self.pin)
 	}
 
 	async fn server_channel_open_forwarded_tcpip(
@@ -213,7 +242,7 @@ impl client::Handler for Pinned {
 		reply: client::ChannelOpenHandle,
 		_session: &mut client::Session,
 	) -> Result<(), Self::Error> {
-		forward::offer(&self.1, address, port, origin, channel, reply);
+		forward::offer(&self.gate, address, port, origin, channel, reply);
 		Ok(())
 	}
 }
@@ -228,7 +257,7 @@ fn config(h: &Host) -> Arc<client::Config> {
 async fn handshake(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
 	let socket = route::dial(h, prompt::Mode::Terminal, limit).await?;
-	timeout(limit, client::connect_stream(config(h), socket, Pinned(h.fingerprint.clone(), gate)))
+	timeout(limit, client::connect_stream(config(h), socket, Pinned::known(h, gate)))
 		.await
 		.map_err(|_| Error::Message("SSH 连接超时"))?
 		.map_err(|_| {
@@ -294,9 +323,16 @@ async fn connect(
 	h: &Host,
 	gate: forward::Gate,
 	vault: Option<&vault::Binding>,
+	verified: Option<client::Handle<Pinned>>,
 ) -> Result<client::Handle<Pinned>> {
+	let transport = async {
+		match verified {
+			Some(session) => Ok(session),
+			None => handshake(h, gate).await,
+		}
+	};
 	if h.auth != Auth::Key {
-		let session = handshake(h, gate).await?;
+		let session = transport.await?;
 		return if h.auth == Auth::Password {
 			password_login(h, session, vault).await
 		} else {
@@ -311,7 +347,7 @@ async fn connect(
 	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
 		.map_err(|_| Error::Message("Cannot load identity"))?;
 	drop(pass);
-	let mut session = handshake(h, gate).await?;
+	let mut session = transport.await?;
 	timeout(network_limit(h.timeout, 15), async {
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
@@ -429,12 +465,37 @@ fn quick_host(args: &[String]) -> Result<Host> {
 	})
 }
 
+fn inventory_digest(bytes: &[u8]) -> String {
+	let mut actual = String::with_capacity(64);
+	for byte in Sha256::digest(bytes) {
+		write!(actual, "{byte:02x}").expect("writing to a string");
+	}
+	actual
+}
+
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
-	let first = args.next().ok_or(Error::Message(USAGE))?;
+	let mut first = args.next().ok_or(Error::Message(USAGE))?;
+	let files_channel = if first == "--files-channel" {
+		let endpoint = args.next().ok_or(Error::Message(USAGE))?;
+		first = args.next().ok_or(Error::Message(USAGE))?;
+		require(
+			matches!(first.as_str(), "--expected-sha256" | "--quick-shell" | "--first-route"),
+			USAGE,
+		)?;
+		Some(endpoint)
+	} else {
+		None
+	};
+	let first_route = first == "--first-route";
+	if first_route {
+		require(cfg!(windows) && files_channel.is_some(), USAGE)?;
+		first = args.next().ok_or(Error::Message(USAGE))?;
+		require(first == "--expected-sha256", USAGE)?;
+	}
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(&h, vec!["shell".into()], None).await;
+		return dispatch(&h, vec!["shell".into()], None, files_channel.as_deref(), None).await;
 	}
 	if first == "--fingerprint" {
 		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
@@ -463,18 +524,22 @@ async fn start() -> Result<ExitCode> {
 	let mut bytes = Vec::new();
 	std::io::Read::read_to_end(&mut catalog, &mut bytes)?;
 	if let Some(expected) = &expected {
-		let mut actual = String::with_capacity(64);
-		for byte in Sha256::digest(&bytes) {
-			write!(actual, "{byte:02x}").expect("writing to a string");
-		}
-		require(*expected == actual, "Inventory changed. Review the connection again")?;
+		require(
+			*expected == inventory_digest(&bytes),
+			"Inventory changed. Review the connection again",
+		)?;
 	}
 	let id = args.next();
 	let args = args.collect::<Vec<_>>();
+	require(
+		files_channel.is_none()
+			|| matches!(args.as_slice(), [op] if op == "shell" || op == "files") && id.is_some(),
+		USAGE,
+	)?;
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
-	let hosts = parse(&bytes, id.as_deref().filter(|_| probe))?;
+	let hosts = parse(&bytes, id.as_deref().filter(|_| probe || first_route))?;
 	let Some(id) = id else {
 		for h in hosts {
 			println!("{}/{}  {:?}", h.group, h.id, h.tasks.keys().collect::<Vec<_>>());
@@ -485,6 +550,21 @@ async fn start() -> Result<ExitCode> {
 		.iter()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
+	#[cfg(windows)]
+	if first_route {
+		require(hosts.len() == 1 && h.fingerprint.is_empty() && route::requires_input(h), USAGE)?;
+		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
+		drop(catalog);
+		let verified = channel::first::confirm(h, &path, &bytes, address).await?;
+		return dispatch(
+			&verified.host,
+			args,
+			verified.binding.as_ref(),
+			Some(address),
+			Some((verified.session, verified.gate)),
+		)
+		.await;
+	}
 	if probe {
 		require(!desktop || h.jump.is_some() || h.proxy.is_some(), "请先配置跳板或代理")?;
 		println!("{}", routed_probe(h, desktop).await?);
@@ -515,13 +595,15 @@ async fn start() -> Result<ExitCode> {
 		}
 		return Ok(ExitCode::SUCCESS);
 	}
-	dispatch(h, args, binding.as_ref()).await
+	dispatch(h, args, binding.as_ref(), files_channel.as_deref(), None).await
 }
 
 async fn dispatch(
 	h: &Host,
 	args: Vec<String>,
 	binding: Option<&vault::Binding>,
+	files_channel: Option<&str>,
+	connected: Option<(client::Handle<Pinned>, forward::Gate)>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
 	if h.auth != Auth::Key || files || route::requires_input(h) {
@@ -559,22 +641,38 @@ async fn dispatch(
 		},
 		_ => return Err(Error::Message(USAGE)),
 	};
-	let gate = forward::Gate::default();
-	let session = connect(h, gate.clone(), binding).await?;
+	let (verified, gate) = match connected {
+		Some((session, gate)) => (Some(session), gate),
+		None => (None, forward::Gate::default()),
+	};
+	// Pin the intended GUI process before any human authentication delay.
+	// Expose the listener only once the transport has been authenticated.
+	#[cfg(windows)]
+	let files_channel = files_channel.map(channel::Launch::prepare);
+	let session = connect(h, gate.clone(), binding, verified).await?;
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
-			forward::shell(
+			let shell = forward::shell(
 				&session,
 				&h.forwards,
 				gate,
 				network_limit(h.timeout, 15),
 				terminal::run(&session, None, &h.login),
-			)
-			.await
+			);
+			#[cfg(windows)]
+			let shell = channel::with_files(&session, h, files_channel, shell);
+			#[cfg(not(windows))]
+			let _ = files_channel;
+			shell.await
 		},
 		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
-		Action::Files => terminal::files(&session).await,
+		Action::Files => {
+			let prompt = terminal::files(&session);
+			#[cfg(windows)]
+			let prompt = channel::with_files(&session, h, files_channel, prompt);
+			prompt.await
+		},
 		Action::Transfer => transfer(&session, &args).await,
 		Action::Browse(request) => request.fetch(&session).await.map(|reply| {
 			pending = Some(reply);
