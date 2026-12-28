@@ -133,6 +133,8 @@ impl Step<'_> {
 
 struct Script<'a> {
 	steps:    VecDeque<Step<'a>>,
+	total:    usize,
+	ready:    VecDeque<usize>,
 	escape:   Escape,
 	pending:  Vec<u8>,
 	clipped:  bool,
@@ -141,12 +143,15 @@ struct Script<'a> {
 
 impl<'a> Script<'a> {
 	fn new(steps: &'a [LoginStep]) -> Result<Self> {
+		let total = steps.len();
 		let steps = steps
 			.iter()
 			.map(|spec| Ok(Step { spec, pattern: spec.pattern()? }))
 			.collect::<Result<_>>()?;
 		Ok(Self {
 			steps,
+			total,
+			ready: VecDeque::new(),
 			escape: Escape::Text,
 			pending: Vec::new(),
 			clipped: false,
@@ -166,6 +171,7 @@ impl<'a> Script<'a> {
 
 	fn cancel(&mut self) {
 		self.steps.clear();
+		self.ready.clear();
 		self.pending.clear();
 	}
 
@@ -191,6 +197,7 @@ impl<'a> Script<'a> {
 
 	fn advance(&mut self, send: &mut Vec<u8>) {
 		while let Some((end, i)) = self.next_match() {
+			self.ready.push_back(self.total - self.steps.len() + i + 1);
 			send.extend_from_slice(self.steps[i].spec.send.as_bytes());
 			send.push(b'\r');
 			self.steps.drain(..=i);
@@ -477,6 +484,19 @@ enum Event {
 	Remote(Option<ChannelMsg>),
 }
 
+// The writer is local stderr, never the remote channel.
+async fn progress(
+	err: &mut (impl tokio::io::AsyncWrite + Unpin),
+	step: usize,
+	total: usize,
+	action: &str,
+) -> Result<()> {
+	let line = format!("\r\n[Mint] Login {step}/{total} · {action}\r\n");
+	err.write_all(line.as_bytes()).await?;
+	err.flush().await?;
+	Ok(())
+}
+
 pub(super) async fn run(
 	session: &client::Handle<Pinned>,
 	command: Option<&str>,
@@ -513,7 +533,16 @@ pub(super) async fn run(
 	let mut script = Script::new(if input { steps } else { &[] })?;
 	let mut send = Vec::new();
 	let mut acks = 0;
+	let mut reported = 0;
+	let mut waiting = 0;
 	loop {
+		if acks == 2 && !script.steps.is_empty() && send.is_empty() {
+			let next = script.total - script.steps.len() + 1;
+			if next != waiting {
+				progress(&mut err, next, script.total, "waiting").await?;
+				waiting = next;
+			}
+		}
 		let event = tokio::select! {
 			// Recheck input before sending an automatic reply. This also covers
 			// keys arriving while the remote output was being rendered.
@@ -548,8 +577,25 @@ pub(super) async fn run(
 				}
 			},
 			Event::Send => {
-				channel.data(&send[..]).await?;
-				send.clear();
+				// Even batched prompts get one write and one input check per step.
+				let n = script
+					.ready
+					.pop_front()
+					.ok_or(Error::Message("Missing login step"))?;
+				let end = send
+					.iter()
+					.position(|&c| c == b'\r')
+					.ok_or(Error::Message("Invalid login step"))?;
+				channel
+					.data(&send[..=end])
+					.await
+					.map_err(|_| Error::Message("Login write failed. Delivery uncertain."))?;
+				send.drain(..=end);
+				for skipped in reported + 1..n {
+					progress(&mut err, skipped, script.total, "skipped").await?;
+				}
+				progress(&mut err, n, script.total, "sent").await?;
+				reported = n;
 			},
 			Event::Resize => {
 				if let Ok(next) = terminal::size()
@@ -562,15 +608,32 @@ pub(super) async fn run(
 				}
 			},
 			Event::Timeout => {
+				let n = script.total - script.steps.len() + 1;
 				if let Some(next) = script.expire() {
+					progress(&mut err, n, script.total, "skipped (timeout)").await?;
+					reported = n;
 					send = next;
 				} else {
-					err.write_all(b"\r\n[Mint] Login step timed out. Continue manually.\r\n")
-						.await?;
-					err.flush().await?;
+					progress(&mut err, n, script.total, "timed out. Continue manually.").await?;
 				}
 			},
 			Event::Remote(msg) => {
+				if matches!(
+					msg,
+					None
+						| Some(
+							ChannelMsg::ExitStatus { .. }
+								| ChannelMsg::Eof
+								| ChannelMsg::Close
+								| ChannelMsg::ExitSignal { .. }
+								| ChannelMsg::Failure
+						)
+				) && !script.steps.is_empty()
+				{
+					progress(&mut err, script.total - script.steps.len() + 1, script.total, "stopped")
+						.await?;
+					script.cancel();
+				}
 				send = match msg {
 					// Both the PTY and shell requests must succeed before sending
 					// anything.
