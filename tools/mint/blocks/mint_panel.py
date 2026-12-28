@@ -64,6 +64,7 @@ class Panel:
             raise ValueError("请检查清单字段。")
         # Only read references needed by this view. An unrelated missing
         # definition must not prevent access to a healthy service or tool.
+        projects = spec.get("projects", [])
         spec = {self.section: spec[self.section]} if self.section in spec else {}
 
         def definition(value):
@@ -72,6 +73,15 @@ class Panel:
                 raise ValueError("仅可引用清单目录内的相对路径。")
             path = self.config.parent / relative
             return path, self.read(path)
+
+        # Only project-scoped actions need to resolve and pin project
+        # definitions. Scope selection must never open a project or run a task.
+        if self.section in ("tools", "snippets") and self.section in spec:
+            rows = spec[self.section]
+            if self.section == "snippets":
+                _, rows = definition(rows)
+            if isinstance(rows, list) and any(isinstance(row, dict) and "session" in row for row in rows):
+                spec["projects"] = projects
 
         for key, field in (("projects", "session"), ("services", "name")):
             files = spec.get(key, [])

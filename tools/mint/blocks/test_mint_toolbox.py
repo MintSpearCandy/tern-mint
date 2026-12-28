@@ -55,6 +55,27 @@ class ToolboxTests(unittest.TestCase):
         job, *args = self.panel.submit.call_args.args
         return job(*args)
 
+    def test_panel_resolves_project_tools_without_loading_unrelated_sections(self):
+        from mint_panel import Panel
+
+        config = self.root / "manifest.json"
+        project = self.root / "project.json"
+        manifest = dict(tools=[self.entry], projects=[project.name], services=["missing.json"])
+        config.write_text(json.dumps(manifest))
+        panel = Panel({}, config, None, "tools")
+        self.assertEqual(panel.pages["tools"].scope, "global")
+        self.assertNotIn(project, panel.definitions)
+        manifest["tools"].append(self.project)
+        config.write_text(json.dumps(manifest))
+        project.write_text(json.dumps(dict(session="demo", root=".")))
+        panel = Panel({}, config, None, "tools")
+        panel.dispatch("toolbox-scope-project")
+        self.assertEqual(panel.pages["tools"].projects["demo"], project)
+        self.invoke.assert_not_called()
+        project.write_text("{}")
+        with self.assertRaises(ValueError):
+            panel.check_files()
+
     def test_empty_and_selection_never_execute(self):
         self.assertIn("tool-empty", self.render(self.page()))
         page = self.page(self.entry, {**self.entry, "group": "发布"}, self.project)

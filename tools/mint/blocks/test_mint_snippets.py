@@ -154,6 +154,17 @@ class SendTest(unittest.TestCase):
         self.assertIsNone(panel.pending)
         self.assertNotIn("navigation", [node.props.get("key") for node in panel.view()["main"]])
 
+    def test_project_scoped_snippet_pins_the_project(self):
+        project = self.root / "project.json"
+        project.write_text(json.dumps(dict(session="demo", root=".")))
+        self.config.write_text(json.dumps(dict(snippets=self.spec.name, projects=[project.name])))
+        self.spec.write_text(json.dumps([dict(name="probe", session="demo", steps=[])]))
+        panel = self.open_panel()
+        self.assertEqual(panel.pages["snippets"].entries[0][0], "demo")
+        project.write_text("{}")
+        with self.assertRaises(ValueError):
+            panel.check_files()
+
     def test_abandon(self):
         event = self.preview()
         self.panel.dispatch("projects")
