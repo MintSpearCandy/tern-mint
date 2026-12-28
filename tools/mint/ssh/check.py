@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -35,12 +36,53 @@ async def check(binary, count, desktop):
             return username == "tester" and key == identity.convert_to_public()
 
     class FileServer(asyncssh.SFTPServer):
+        async def scandir(self, path):
+            if path.endswith(b"many"):
+                for i in range(600):
+                    yield asyncssh.SFTPName(f"entry-{i}".encode(), attrs=asyncssh.SFTPAttrs(
+                        permissions=stat.S_IFREG | 0o600, size=i))
+                return
+            if path.endswith(b"browse"):
+                # Emit POSIX entries even on Windows, without creating symlinks or devices.
+                for name, mode in ((b"alias", stat.S_IFLNK), (b"pipe", stat.S_IFIFO),
+                                   (b"12:00", stat.S_IFREG)):
+                    yield asyncssh.SFTPName(name, attrs=asyncssh.SFTPAttrs(permissions=mode | 0o600))
+            if path.endswith(b"mixed"):
+                for name in (b"invalid\nname", b"a/b", b"z" * 260):
+                    yield asyncssh.SFTPName(name, attrs=asyncssh.SFTPAttrs(permissions=stat.S_IFREG))
+            async for entry in super().scandir(path):
+                if path.endswith(b"browse") and entry.filename in (b"alias", b"pipe"):
+                    continue
+                yield entry
+
+        def lstat(self, path):
+            if path.endswith(b"alias"):
+                return asyncssh.SFTPAttrs(permissions=stat.S_IFLNK | 0o777)
+            if path.endswith(b"pipe"):
+                return asyncssh.SFTPAttrs(permissions=stat.S_IFIFO | 0o600)
+            return super().lstat(path)
+
+        def read(self, file_obj, offset, size):
+            if file_obj is self.download:
+                if self.mode == b"broken" and offset > 0:
+                    raise asyncssh.SFTPFailure("Interrupted download")
+                if self.mode == b"short" and offset > 0:
+                    return b""
+                if self.mode == b"race" and offset == 0:
+                    (root / "race").write_bytes(b"created concurrently")
+                if self.mode == b"growing" and offset == 0:
+                    return super().read(file_obj, offset, size) + b"!"
+            return super().read(file_obj, offset, size)
+
         def open(self, path, pflags, attrs):
             if path.endswith(b"/denied.c"):
                 raise asyncssh.SFTPPermissionDenied("Fixture rejected this file")
             if path.endswith(b"/tamper.c") and pflags & asyncssh.FXF_READ:
                 (remote / "altered/tamper.c").write_bytes(b"bad")
-            return super().open(path, pflags, attrs)
+            file_obj = super().open(path, pflags, attrs)
+            self.download = file_obj
+            self.mode = path.rsplit(b"/", 1)[-1]
+            return file_obj
 
     async def process(proc):
         nonlocal active, peak
@@ -106,9 +148,10 @@ async def check(binary, count, desktop):
                         tasks={"build": "compile", "stream": "burst", "verify": "verify-tree",
                                "check": "check-upload"})
 
-            async def call(*args, expected=0, data=b""):
+            async def call(*args, expected=0, data=b"", inventory_sha=None):
+                flags = ["--expected-sha256", inventory_sha] if inventory_sha else []
                 p = await asyncio.create_subprocess_exec(
-                    binary, catalog, *args, stdin=-1, stdout=-1, stderr=-1)
+                    binary, *flags, catalog, *args, stdin=-1, stdout=-1, stderr=-1)
                 try:
                     out, err = await asyncio.wait_for(p.communicate(data), 45)
                 finally:
@@ -133,6 +176,9 @@ async def check(binary, count, desktop):
             loop.set_exception_handler(on_error)
             try:
                 assert b"host key" in (await call("one", "run", "build", expected=1))[1]
+                for args in [("list-json", "."), ("get", "f", root / "missing", "--max-bytes", "1")]:
+                    out, err = await call("one", *args, expected=1)
+                    assert out == b"" and b"host key" in err
                 await asyncio.sleep(0.1)
             finally:
                 loop.set_exception_handler(None)
@@ -154,6 +200,74 @@ async def check(binary, count, desktop):
             await call("one", "put", source, "test.bin", expected=1)
             await call("one", "get", "test.bin", dest, expected=1)
             assert dest.read_bytes() == (remote / "test.bin").read_bytes() == payload
+
+            before = connections
+            catalog.write_text(json.dumps([dict(item, prompt=True)]))
+            await call("one", "list-json", ".", expected=1)
+            await call("one", "get", "test.bin", root / "unused", "--max-bytes", "32", expected=1)
+            catalog.write_text(json.dumps([item]))
+            await call("one", "list-json", ".", expected=1, inventory_sha="0" * 64)
+            for path in ("../outside", "a//b", "a/./b", "a\\b", "12:00", "//share", "bad\nname"):
+                await call("one", "list-json", path, expected=1)
+                await call("one", "get", path, root / "unused", expected=1)
+            for path in ("unused:stream", "COM1.log", "nul", "aux.txt", "unsafe."):
+                await call("one", "get", "test.bin", root / path, expected=1)
+            await call("one", "get", "test.bin", root / "unused", "--max-bytes", "-2", expected=1)
+            assert connections == before and not (root / "unused").exists()
+
+            browse = remote / "browse"
+            # The backing files are accessible if a client skips lstat checks.
+            (browse / "alias/child").mkdir(parents=True)
+            (browse / "alias/f").write_bytes(payload)
+            (browse / "pipe").write_bytes(payload)
+            (browse / "child").mkdir(parents=True)
+            (browse / "报告 1.txt").write_bytes(payload)
+            (remote / "many").mkdir()
+            (remote / "mixed").mkdir()
+            (remote / "mixed/visible").write_bytes(b"")
+            digest = hashlib.sha256(catalog.read_bytes()).hexdigest()
+
+            async def listing(path):
+                out, err = await call("one", "list-json", path, inventory_sha=digest)
+                assert not err and len(out.splitlines()) == 1, (path, err)
+                return json.loads(out.decode("utf-8"))
+
+            assert not (await listing("."))["truncated"]
+            assert (await listing("/browse/child")) == {"entries": [], "truncated": False}
+            result = await listing("browse")
+            kinds = {entry["name"]: entry["kind"] for entry in result["entries"]}
+            assert not result["truncated"] and kinds == {
+                "alias": "link", "pipe": "other", "12:00": "file", "child": "dir", "报告 1.txt": "file"}
+            assert any(e["size"] == len(payload) for e in result["entries"] if e["name"] == "报告 1.txt")
+            mixed = await listing("mixed")
+            assert mixed == {"entries": [{"name": "visible", "kind": "file", "size": 0}], "truncated": True}
+            many = await listing("many")
+            assert many["truncated"] and len(many["entries"]) == 200
+            assert {e["size"] for e in many["entries"]} == set(range(200))
+            await call("one", "list-json", "browse/alias", expected=1)
+            await call("one", "list-json", "browse/alias/child", expected=1)
+            for name in ("browse/alias", "browse/alias/f", "browse/pipe", "browse/child"):
+                await call("one", "get", name, root / "unused", expected=1)
+            assert not (root / "unused").exists()
+
+            target = root / "下载报告"
+            await call("one", "get", "browse/报告 1.txt", target, "--max-bytes", str(len(payload) - 1), expected=1)
+            assert not target.exists()
+            await call("one", "get", "browse/报告 1.txt", target, "--max-bytes", str(len(payload)),
+                       inventory_sha=digest)
+            assert target.read_bytes() == payload
+            await call("one", "get", "mixed/visible", root / "empty", "--max-bytes", "0")
+            assert (root / "empty").read_bytes() == b""
+            for name in ("broken", "short", "race", "growing"):
+                body = b"x" if name == "growing" else payload
+                (remote / name).write_bytes(body)
+                await call("one", "get", name, root / name, "--max-bytes", str(len(body)), expected=1)
+                if name == "race":
+                    assert (root / name).read_bytes() == b"created concurrently"
+                else:
+                    assert not (root / name).exists()
+                assert not list(root.glob(".mint-*.part"))
+            print("PASS: bounded SFTP JSON listing, pinned non-interactive access, staged no-overwrite downloads")
             checkout = root / "multi repo"
             for part in ("app", "lib"):
                 (checkout / part / ".git").mkdir(parents=True)

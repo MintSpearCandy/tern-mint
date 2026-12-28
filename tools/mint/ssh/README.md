@@ -46,8 +46,58 @@ $client = './target/debug/mint-ssh.exe'
 An explicit run sends a named command. The remote shell interprets the
 exact trusted command. Neither task arguments nor secrets are substituted.
 Transfers require a new destination. If interrupted, check for a partial
-file before retrying. A lost connection does not guarantee a remote task
+upload before retrying. A lost connection does not guarantee a remote task
 stopped. There is no automatic command replay.
+
+## Browse and download
+
+Use a trusted inventory with a confirmed host fingerprint and a key
+which can be loaded without prompting. Omit `prompt` or set it to false.
+Both `list-json` and `get --max-bytes` reject `prompt: true` before connecting.
+The ordinary `get REMOTE LOCAL` can request a passphrase in a terminal.
+
+~~~powershell
+$client = './target/debug/mint-ssh.exe'
+$inventory = 'C:/Private/devices.json'
+$digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $inventory).Hash.ToLowerInvariant()
+& $client --expected-sha256 $digest $inventory board1 list-json .
+& $client --expected-sha256 $digest $inventory board1 list-json logs
+& $client --expected-sha256 $digest $inventory board1 get logs/run.txt run.txt --max-bytes 67108864
+~~~
+
+On success `list-json` writes one UTF-8 JSON object to stdout. Check the
+exit status before parsing. Each entry contains its basename, kind
+(`dir`, `file`, `link` or `other`) and the server's byte size or `null`.
+
+~~~json
+{"entries":[{"name":"logs","kind":"dir","size":null},{"name":"report.txt","kind":"file","size":84}],"truncated":false}
+~~~
+
+Listings return at most 200 entries in server order, with a 10-second
+SFTP deadline. A true `truncated` flag means there may be more entries
+or that an unusable name was skipped. Select a narrower directory to
+continue. Printable POSIX names can include characters such as `:` which
+are unsuitable for Windows. Never use server names as unchecked local
+paths. Directory entries are advisory and may change.
+
+For browsing and downloading, use POSIX paths with up to 64 components
+of at most 255 UTF-8 bytes each, 4096 bytes total. A single leading slash
+is allowed. Use `.` or `/` to list the login directory or root. Empty,
+`.` and `..` components, backslashes, colons and control characters are
+rejected. Directory components must be directories, downloads require
+regular files with a known size, and links are refused. These checks
+rely on the server's reported attributes. SFTP cannot lock names against
+concurrent changes or detect every same-size modification.
+
+Choose a fresh local filename in an existing trusted directory without
+links or parent traversal. The client checks the remote size before,
+during and after the transfer, syncs a temporary file in that directory,
+then publishes it without replacing any existing path. The optional
+`--max-bytes N` sets a byte ceiling and a 90-second SFTP deadline. Plain
+`get` keeps support for larger files without these extra limits. A
+reported transfer failure discards the staged file. Abrupt process
+termination or power loss can leave a `.mint-*.part` file. Inspect it
+before removing it. No transfer is resumed automatically.
 
 ## Upload selected files before a build
 
@@ -121,11 +171,14 @@ Use the absolute path to the client from your own build or checked package.
 {"name":"build-board1","program":"C:/Mint/tools/mint/ssh/target/debug/mint-ssh.exe","args":["C:/Private/devices.json","board1","run","build"]}
 ~~~
 
-Run `uv run check.py target/debug/mint-ssh.exe --desktop ../../..` for
-local tests. The temporary servers only bind to loopback. They use fresh
+Run `uv run check.py target/debug/mint-ssh.exe` for local tests. Append
+`--desktop ../../..` to include a built Mint desktop. The temporary servers
+only bind to loopback. They use fresh
 keys and separate ports. This checks a PTY via a pipe, status and stream
 delivery, host rejection, safe SFTP creation, the project task path, and
-16 simultaneous transports. It also checks preview isolation, stale approvals,
+16 simultaneous transports. It checks bounded directory listings,
+interrupted downloads, size changes and concurrent destination creation.
+It also checks preview isolation, stale approvals,
 exclusive tree creation, interrupted and altered uploads, and a two-repository
 project task. The loopback fixture compiles known Python syntax without
 executing any uploaded code. It does not measure desktop rendering or

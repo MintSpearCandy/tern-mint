@@ -48,12 +48,29 @@
 
 三个来源合计最多 128 个条目，ID 不区分大小写且全局唯一。建议使用英文字母开头的短 ID，可包含数字、点、下划线和连字符，最长 63 个字符。组名区分大小写，用 `/` 分层，最多 8 层、128 个字符。SSH 组名限英文、数字、点、下划线、连字符和分隔符。请勿在配置中存放密码、令牌或私钥内容。
 
+## 浏览 SFTP 和下载单个文件
+
+在“连接”中选择 SSH 主机。使用免口令密钥且清单中未设置 `"prompt": true` 时，预览旁会显示 **浏览 SFTP**。只需浏览时可以省略下载目录。如果需要保存文件，请先创建仅自己可写的本机目录，再把绝对路径写入 `connections.json`，例如
+
+```json
+{"ssh":"hosts.json","downloadDir":"C:/Private/Incoming"}
+```
+
+1. 核对主机、用户和指纹，再点击 **浏览 SFTP** 读取该用户的初始目录。点击带 `/` 的目录进入下一级，通过 **上一级** 返回。**返回连接** 回到 SSH 预览。
+2. 每次最多读取 200 项，按目录在前、名称排序，每页 8 项。如提示只显示部分条目，翻页仅浏览已读取的部分。进入目录、返回上一级或刷新时会建立新的 SFTP 连接，换页和选择文件只更新预览。
+3. 选择普通文件，核对远端路径、字节数和本机目标，再点击 **确认下载新文件**。文件保存到指定目录下，沿用原文件名，不创建远端目录层级。已有同名文件或目录时会拒绝下载。应用不会打开下载的文件。
+
+单文件上限为 64 MiB。链接、特殊文件、大小未知或名称不适用于 Windows 的文件不可下载。下载目录不得是盘符根目录、网络驱动器或链接。远端列表请求最多等待 30 秒，下载最多等待 120 秒。已确认的传输可能在工作台关闭后继续，请等待结果。传输失败时不会发布未完成的目标文件。远端文件大小发生变化时请刷新后重新核对。主机清单校验与文件大小检查无法识别同样大小的远端内容变化。
+
 ## 开发者离线回归
 
 在 Windows 源码根目录运行。需要 uv 已缓存 AsyncSSH 2.25.0、有配套 ConPTY 与 SSH 程序的 Mint 包及系统远程桌面控件。把可执行文件路径改为实际包路径。
 
 ```powershell
 uv run --offline --no-config --no-python-downloads --with asyncssh==2.25.0 python -I -B -X utf8 ./tools/mint/blocks/test_mint_catalog.py --executable C:\Mint\target\debug\tern.exe
+uv run --offline --no-config --no-python-downloads --with asyncssh==2.25.0 python -I -B -X utf8 ./tools/mint/blocks/test_mint_sftp.py --client C:\Mint\tools\mint\ssh\target\debug\mint-ssh.exe
 ```
 
 测试用临时 Profile 和随机密钥，验证分组、预览、重复点击、配置变化、两个独立 SSH 终端、仅接收 TCP 和退出状态。SSH 与 TCP 只连接本机回环。RDP 只创建并销毁隐藏控件，串口、Web 和 SQLite 只检查参数与临时文件。
+
+SFTP 测试使用临时目录和模拟响应验证工作台交互、超时、目录联接点与拒绝覆盖。提供 `--client` 时还会启动临时回环服务器，验证真实的下钻和下载，包括含中文与空格的文件名。

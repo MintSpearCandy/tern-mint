@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from mint_block import ui
+from mint_sftp import Browser, safe_name
 
 TOOLS = Path(__file__).resolve().parents[1]
 PAGE = 10
@@ -73,6 +74,7 @@ class Entry:
     detail: str
     args: tuple[str, ...] = ()
     identity: Path | None = None
+    prompt: bool = False
 
 
 def parse_entry(source, row, section):
@@ -112,7 +114,7 @@ def parse_entry(source, row, section):
         endpoint = address(host(row["host"]), number(row["port"]))
         key = local_path(row["identity"])
         return Entry(*common, f"主机 {endpoint} · 用户 {who}", f"新建独立连接 · 主机指纹 {pin}",
-                     (str(source), name, "shell"), key)
+                     (str(source), name), key, row.get("prompt", False))
     if kind == "rdp":
         server, port = host(row["host"], rdp=True), number(row.get("port", 3389))
         return Entry(*common, address(server, port), "在独立窗口中核对地址并点击 Connect 后才会连接。",
@@ -153,7 +155,7 @@ def parse_entry(source, row, section):
     return Entry(*common, str(db), "在新标签中只读打开已有数据库。")
 
 
-def command(entry, executable, expected=None):
+def command(entry, executable, expected=None, operation=("shell",)):
     if entry.kind == "ssh":
         relative = Path("ssh/target/debug/mint-ssh.exe")
         client = TOOLS / relative
@@ -171,7 +173,7 @@ def command(entry, executable, expected=None):
             raise ValueError("找不到本机 SSH 密钥文件。")
         if not expected:
             raise ValueError("无法确认 SSH 主机清单，请重新打开工作台。")
-        return [str(client), "--expected-sha256", expected, *entry.args]
+        return [str(client), "--expected-sha256", expected, *entry.args, *operation]
     shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     if entry.kind == "rdp":
         return [str(shell), "-NoProfile", "-STA", "-File", str(TOOLS / "Start-MintRdp.ps1"), *entry.args]
@@ -186,11 +188,17 @@ class Catalog:
         self.group = ""
         self.page = 0
         self.selected = None
+        self.browser = None
+        self.download_dir = None
         if "connections" not in spec:
             return
         path, catalog = definition(spec["connections"])
-        if not isinstance(catalog, dict) or set(catalog) - {"ssh", "endpoints", "items"}:
-            raise ValueError("连接目录仅支持 ssh、endpoints 和 items。")
+        if not isinstance(catalog, dict) or set(catalog) - {"ssh", "endpoints", "items", "downloadDir"}:
+            raise ValueError("连接目录仅支持 ssh、endpoints、items 和 downloadDir。")
+        if "downloadDir" in catalog:
+            self.download_dir = local_path(catalog["downloadDir"])
+            if len(self.download_dir.parts) < 2 or not all(map(safe_name, self.download_dir.parts[1:])):
+                raise ValueError("请为 downloadDir 指定本机专用下载目录。")
         seen = set()
         for section in ("ssh", "endpoints", "items"):
             if section not in catalog:
@@ -243,6 +251,18 @@ class Catalog:
     def dispatch(self, event):
         if not self.rows:
             return
+        if self.browser is not None:
+            if event == "sftp-back":
+                self.browser = None
+            else:
+                self.browser.dispatch(event)
+            return
+        if event == "sftp-open" and self.selected is not None:
+            entry = self.rows[self.selected]
+            if entry.kind == "ssh" and not entry.prompt:
+                self.browser = Browser(self.panel, entry, self.download_dir, command)
+                self.browser.refresh(())
+            return
         if event == "catalog-all":
             self.group, self.page, self.selected = "", 0, None
             return
@@ -269,6 +289,9 @@ class Catalog:
                 return
 
     def view(self, main, controls, button, line, choices):
+        if self.browser is not None:
+            self.browser.view(main, controls, button, line, choices)
+            return
         if not self.rows:
             main.append(line("尚未配置连接。请在工作台 JSON 中用 connections 指定本地连接目录。", "catalog-help"))
             return
@@ -289,6 +312,11 @@ class Catalog:
             main.append(ui.code(entry.target, key="catalog-target", wrap=True, role="desk.catalog-target"))
             main.append(line(f"{entry.group} · {entry.detail}", "catalog-detail"))
             controls.append(button(LABELS[entry.kind][1], f"catalog-open-{self.selected}", variant="primary"))
+            if entry.kind == "ssh":
+                if entry.prompt:
+                    main.append(line("SFTP 浏览仅支持免口令密钥。", "sftp-prompt"))
+                else:
+                    controls.append(button("浏览 SFTP", "sftp-open"))
         else:
             main.append(line("选择连接以预览目标。预览不会发起连接。", "catalog-preview"))
         if self.page:
