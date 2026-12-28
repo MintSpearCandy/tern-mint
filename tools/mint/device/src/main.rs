@@ -139,6 +139,8 @@ async fn bridge(
 	let terminal = io::stdout().is_terminal();
 	let mut view = tokio::spawn(view::display(view_rx));
 	let mut panel = Panel::default();
+	let mut raw = channel::raw_stream::Feed::default();
+	raw.open();
 	let (data, _) = tokio::sync::broadcast::channel(32);
 	let (submit, mut jobs) = tokio::sync::mpsc::channel(1);
 	let result = async {
@@ -168,6 +170,7 @@ async fn bridge(
 				} => {
 					let count = read?;
 					if count == 0 {return Ok(Some("对端已关闭连接"));}
+					raw.publish(1, &rx[..count]);
 					let batch = panel.rx.capture(&rx[..count]);
 					if data.receiver_count() > 0 {
 						let _ = data.send(batch.clone());
@@ -242,6 +245,7 @@ async fn bridge(
 	.await;
 	drop(session);
 	channel::detach(listener);
+	raw.close().await;
 	drop(view_tx);
 	panel.close().await?;
 	match timeout(Duration::from_secs(3), &mut view).await {

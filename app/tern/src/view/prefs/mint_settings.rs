@@ -52,12 +52,20 @@ enum Screen {
 	#[default]
 	List,
 	Edit(Box<Draft>),
-	Delete(Box<Connection>, String),
+	Delete(Box<Connection>, Result<Vec<(String, String)>, String>, String),
 	Move(MoveGroup),
 	DeleteGroup(String, String),
 }
 
+impl Screen {
+	fn remove(entry: Connection, issue: String) -> Self {
+		let impact = mint_store::delete_impact(&entry);
+		Self::Delete(Box::new(entry), impact, issue)
+	}
+}
+
 struct Draft {
+	quick:    bool,
 	previous: Option<Connection>,
 	current:  Target,
 	others:   Vec<Target>,
@@ -430,7 +438,7 @@ fn seconds(input: &str, max: u16) -> Option<u16> {
 
 impl Draft {
 	fn open(current: Target, previous: Option<Connection>) -> Screen {
-		Screen::Edit(Box::new(Self { previous, current, others: Vec::new() }))
+		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), quick: false }))
 	}
 
 	fn existing(mut value: Connection, copy: bool, entries: &[Connection]) -> Screen {
@@ -485,7 +493,9 @@ impl State {
 // The list remains mounted behind the dialog. The kit owns focus trapping,
 // Escape, keyboard activation and the fixed header and action row.
 fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
-	let title = if draft.previous.is_some() {
+	let title = if draft.quick {
+		tr!("mint_quick.save")
+	} else if draft.previous.is_some() {
 		tr!("mint_settings.edit_title")
 	} else {
 		tr!("mint_settings.add")
@@ -519,11 +529,11 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 }
 
 fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
-	let Some((handle, mut target)) = with_model(doc, prefs, |m| {
+	let Some((handle, mut target, quick)) = with_model(doc, prefs, |m| {
 		let Screen::Edit(draft) = &m.mint.screen else {
 			return None;
 		};
-		Some((m.mint.dialog?, draft.current.clone()))
+		Some((m.mint.dialog?, draft.current.clone(), draft.quick))
 	}) else {
 		return;
 	};
@@ -531,7 +541,7 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 	if let Some(save) = handle.primary {
 		doc.remove_attr(save, "disabled");
 	}
-	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body));
+	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body, quick));
 	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
 		&& let Some(&node) = nodes.first()
 	{
@@ -658,7 +668,17 @@ pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
 
 pub(super) fn prefill(doc: &mut Document, prefs: Prefs, mut value: Connection) {
 	value.id.clear();
-	show(doc, prefs, Draft::open(Target::from_entry(value), None));
+	let quick = !value.kind.local_terminal();
+	show(
+		doc,
+		prefs,
+		Screen::Edit(Box::new(Draft {
+			current: Target::from_entry(value),
+			previous: None,
+			others: Vec::new(),
+			quick,
+		})),
+	);
 }
 
 pub(super) fn back(doc: &mut Document, prefs: Prefs) -> bool {
@@ -758,25 +778,46 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 				show(doc, prefs, next);
 			});
 		},
-		Screen::Delete(previous, issue) => {
+		Screen::Delete(previous, impact, issue) => {
 			error(doc, prefs, issue);
 			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
 			let detail = row(doc, prefs, sec, &previous.name, &previous.summary());
 			if let Some(parent) = doc.parent(detail) {
 				doc.add_class(parent, "tn-mint-remove");
 			}
-			let ctl = actions(doc, prefs, sec, &previous.group, &tr!("mint_settings.delete_hint"));
+			let hint = if impact.as_ref().is_ok_and(|rows| !rows.is_empty()) {
+				tr!("mint_quick.references")
+			} else if previous.has_vault_scope() {
+				tr!("mint_quick.forget")
+			} else {
+				tr!("mint_settings.delete_hint")
+			};
+			let ctl = actions(doc, prefs, sec, &previous.group, &hint);
 			if !prefs.wide(doc) {
 				kit::stack(doc, ctl);
 			}
 			cancel(doc, ctl, prefs);
+			match impact {
+				Err(reason) => return error(doc, prefs, reason),
+				Ok(rows) if !rows.is_empty() => {
+					let sec = form_section(doc, prefs, &tr!("mint_quick.dependents"));
+					for (name, detail) in rows {
+						let slot = row(doc, prefs, sec, name, detail);
+						if let Some(parent) = doc.parent(slot) {
+							doc.add_class(parent, "tn-mint-dependent");
+						}
+					}
+					return;
+				},
+				_ => {},
+			}
 			let previous = previous.clone();
 			button(doc, ctl, "tn-mint-confirm", &tr!("mint_settings.confirm"), move |doc| {
 				let old = previous.clone();
 				let finish = move |doc: &mut Document, result| {
 					let next = match result {
 						Ok(()) => Screen::List,
-						Err(message) => Screen::Delete(old.clone(), message),
+						Err(message) => Screen::remove(*old.clone(), message),
 					};
 					show(doc, prefs, next);
 				};
@@ -1060,9 +1101,9 @@ impl Tree {
 			doc.add_class(row, "tn-mint-folder");
 			doc.add_class(row, "tn-resource-row");
 			doc.add_class(ctl, "tn-resource-actions");
-			doc.style(row)
-				.set(P::PaddingLeft, 2.0 + f32::from(depth) * 14.0);
+			doc.style(row).var("--tn-branch-depth", f32::from(depth));
 			let label = doc.children(row)[0];
+			doc.set_attr(label, "title", path.clone());
 			let title = doc.children(label)[0];
 			leading_icon(doc, title, Icon::Folder);
 			let tree = self.clone();
@@ -1136,8 +1177,8 @@ impl Tree {
 		let ctl = actions(doc, prefs, self.rows, &item.name, "");
 		let row = doc.parent(ctl).unwrap();
 		doc.add_class(row, "tn-mint-entry");
-		doc.style(row)
-			.set(P::PaddingLeft, 40.0 + f32::from(depth) * 14.0);
+		doc.add_class(row, "tn-mint-link");
+		doc.style(row).var("--tn-branch-depth", f32::from(depth));
 		let label = doc.children(row)[0];
 		leading_icon(doc, row, glyph(item.kind));
 		if item.favorite {
@@ -1145,13 +1186,16 @@ impl Tree {
 			doc.add_class(star, "tn-mint-star");
 			doc.insert_before(row, star, Some(label));
 		}
-		let detail = if item.note.is_empty() {
-			address.to_owned()
-		} else {
-			format!("{address} · {}", item.note)
-		};
+		let mut detail = target_first(item, address);
+		if !item.note.is_empty() {
+			detail.push_str(" · ");
+			detail.push_str(&item.note);
+		}
 		caption(doc, label, "h", &detail);
-		doc.set_attr(label, "title", format!("{}\n{detail}", item.name));
+		doc.set_attr(label, "title", format!("{}\n{protocol} · {detail}", item.name));
+		if matches!(item.kind, Kind::Ssh | Kind::Sftp) {
+			doc.add_class(label, "tn-mint-endpoint");
+		}
 		doc.add_class(row, "tn-resource-row");
 		doc.add_class(ctl, "tn-resource-actions");
 		let entries = self.entries.clone();
@@ -1164,14 +1208,16 @@ impl Tree {
 					mint_blocks::open(app, entry, target);
 				});
 			});
-		doc.set_attr(open, "aria-label", format!("{} {}", tr!("mint_settings.open"), item.name));
+		let destination = format!("{} · {summary}", item.name);
+		doc.set_attr(open, "title", format!("{}\n{destination}", tr!("mint_settings.open")));
+		doc.set_attr(open, "aria-label", format!("{} {destination}", tr!("mint_settings.open")));
 		let more = tr!("mint_tree.more");
 		let anchor = doc.mount_component::<stencil_kit::IconButton>(
 			ctl,
 			stencil_kit::IconButton::default()
 				.icon(Icon::More)
-				.title(more.as_ref())
-				.label(format!("{more} · {}", item.name)),
+				.title(format!("{more}\n{destination}"))
+				.label(format!("{more} · {destination}")),
 		);
 		doc.add_class(anchor, "tn-mint-more");
 		doc.set_attr(anchor, "aria-haspopup", "menu");
@@ -1224,7 +1270,7 @@ impl Tree {
 					.lead(Icon::Trash)
 					.danger()
 					.on_click(move |doc| {
-						show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
+						show(doc, prefs, Screen::remove(entries[index].clone(), String::new()));
 					}),
 			)
 			.open_below(doc, anchor);
@@ -1237,6 +1283,20 @@ impl Tree {
 				doc.add_class(node, class);
 			}
 		}
+	}
+}
+
+/// Give the host the first visible characters even when an account or note
+/// is very long. Search and connection commands still use the original data.
+fn target_first(item: &Connection, address: &str) -> String {
+	if matches!(item.kind, Kind::Ssh | Kind::Sftp)
+		&& let Some(host) = address
+			.strip_prefix(item.user.as_str())
+			.and_then(|rest| rest.strip_prefix('@'))
+	{
+		format!("{host} · {}", item.user)
+	} else {
+		address.to_owned()
 	}
 }
 
@@ -2319,9 +2379,19 @@ impl Form<'_> {
 	}
 }
 
-fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
+fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, quick: bool) {
 	let sec = part(doc, body, "tn-mint-form");
 	let meta = part(doc, sec, "tn-mint-meta");
+	if quick {
+		let note = if target.value.kind == Kind::Web {
+			tr!("mint_quick.web")
+		} else if !target.value.fingerprint.is_empty() {
+			tr!("mint_quick.pin")
+		} else {
+			tr!("mint_quick.review")
+		};
+		caption(doc, meta, "tn-mint-quick-review", &note);
+	}
 	let mut form = Form { doc, prefs, target, sec: meta };
 	form.protocol();
 	form.field("tn-mint-name", &tr!("mint_settings.name"), "", |d| &mut d.value.name);

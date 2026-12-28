@@ -360,6 +360,26 @@ vi = "`tern copy` đưa TEXT, hoặc nội dung đọc từ đầu vào chuẩn,
 zh-Hans = "`tern copy` 将 TEXT（未提供时则读取标准输入）复制到\n显示此终端的 Tern 窗口所在电脑的剪贴板。在远程主机上的块中\n或通过 ssh 运行时，复制到的是你正在使用的电脑，而非远程\n主机。对于通过远程连接在 macOS 或 Linux 主机上打开的块，\npbcopy 也有同样的效果。"
 zh-Hant = "`tern copy` 將 TEXT（未提供時則讀取標準輸入）複製到\n顯示此終端機的 Tern 視窗所在電腦的剪貼簿。在遠端主機上的區塊中\n或透過 ssh 執行時，複製到的是你正在使用的電腦，而非遠端\n主機。對於透過遠端連線在 macOS 或 Linux 主機上開啟的區塊，\npbcopy 也有同樣的效果。"
 
+[daemon.cli.raw_old]
+en = "Raw RX requires a level 103 or newer local daemon."
+zh-Hans = "原始接收流需要协议版本 103 或更高的本机守护进程。"
+zh-Hant = "原始接收串流需要協定版本 103 或更新的本機背景服務。"
+
+[daemon.cli.raw_usage]
+en = "On Windows, pipe tern observe ID --raw --json to a reader. No filters, replay or commands."
+zh-Hans = "在 Windows 将 tern observe 编号 --raw --json 通过管道交给读取程序，不支持过滤、回放或命令。"
+zh-Hant = "在 Windows 將 tern observe 編號 --raw --json 透過管道交給讀取程式，不支援篩選、重播或命令。"
+
+[daemon.cli.raw_unavailable]
+en = "Raw RX unavailable. Select a connected, updated local Mint SSH shell or interactive device outside login. Up to eight readers."
+zh-Hans = "原始接收流不可用。请更新本机 Mint 客户端并选择已完成登录的 SSH 终端或在线交互设备。最多八个读者。"
+zh-Hant = "原始接收串流無法使用。請更新本機 Mint 用戶端並選擇已完成登入的 SSH 終端機或線上互動裝置。最多八個讀取端。"
+
+[daemon.cli.raw_lost]
+en = "Raw RX interrupted. The final offset is unknown. Select a live source again."
+zh-Hans = "原始接收流中断，最终偏移未知。请重新选择在线来源。"
+zh-Hant = "原始接收串流中斷，最終偏移未知。請重新選擇線上來源。"
+
 [daemon.cli.observe_old]
 en = "This daemon cannot observe terminal output. Update and restart it first."
 zh-Hans = "当前守护进程不支持终端观察，请先更新并重启守护进程。"
@@ -376,9 +396,9 @@ zh-Hans = "只读观察一个本机终端的输出。"
 zh-Hant = "唯讀觀察一個本機終端機的輸出。"
 
 [daemon.cli.observe_details]
-en = "Specify a numeric block ID from tern ls. Follow PTY output as text lines until the program ends or Ctrl+C. Output may include sensitive text. --contains matches literal text. --replay starts at the oldest retained byte while another observer is active (256 KiB). Gaps and the live boundary are reported in PTY bytes. This does not capture device traffic."
-zh-Hans = "用 tern ls 查看终端块编号，按编号只读观察 PTY 输出行。输出可能包含敏感信息。程序退出时结束，也可按 Ctrl+C 停止。--contains 匹配字面文本。已有观察者时，--replay 从保留的最早数据开始（最多 256 KiB）。遗漏和实时边界按 PTY 字节计，不采集设备原始流量。"
-zh-Hant = "用 tern ls 查看終端區塊編號，按編號唯讀觀察 PTY 輸出行。輸出可能包含敏感資訊。程式結束時停止，也可按 Ctrl+C 停止。--contains 比對字面文字。已有觀察者時，--replay 從保留的最早資料開始（最多 256 KiB）。遺漏和即時邊界按 PTY 位元組計，不擷取裝置原始流量。"
+en = "Specify a numeric block ID from tern ls. Follow PTY output as text lines until the program ends or Ctrl+C. Output may include sensitive text. --contains matches literal text. --replay starts at the oldest retained byte while another observer is active (256 KiB). Gaps and the live boundary are reported in PTY bytes. On Windows, pipe --raw --json to a reader for live Mint SSH, serial or TCP RX (base64). Remote echo can contain secrets."
+zh-Hans = "用 tern ls 查看终端块编号，按编号只读观察 PTY 输出行。输出可能包含敏感信息。程序退出时结束，也可按 Ctrl+C 停止。--contains 匹配字面文本。已有观察者时，--replay 从保留的最早数据开始（最多 256 KiB）。遗漏和实时边界按 PTY 字节计。在 Windows 通过管道读取 --raw --json 可获取实时 Mint SSH、串口或 TCP 接收字节（base64）。对端回显可能含敏感信息。"
+zh-Hant = "用 tern ls 查看終端區塊編號，按編號唯讀觀察 PTY 輸出行。輸出可能包含敏感資訊。程式結束時停止，也可按 Ctrl+C 停止。--contains 比對字面文字。已有觀察者時，--replay 從保留的最早資料開始（最多 256 KiB）。遺漏和即時邊界按 PTY 位元組計。在 Windows 透過管道讀取 --raw --json 可取得即時 Mint SSH、序列埠或 TCP 接收位元組（base64）。對端回顯可能含敏感資訊。"
 
 [daemon.cli.observe_usage]
 en = "Use a numeric terminal ID, an optional nonempty literal filter and no command."

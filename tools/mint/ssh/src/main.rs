@@ -2,11 +2,15 @@
 mod browse;
 #[cfg(windows)]
 mod channel;
+mod checkout;
 #[cfg(windows)]
-use channel::sync_input;
+use channel::{raw_stream, sync_input};
 mod forward;
 mod interactive;
 mod prompt;
+#[cfg(not(windows))]
+#[path = "../../raw_stream.rs"]
+mod raw_stream;
 mod route;
 #[cfg(not(windows))]
 #[path = "../../sync_input.rs"]
@@ -408,7 +412,7 @@ const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quic
                      USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
                      (shell | files | probe | probe-route | run TASK | ls REMOTE | list-json \
                      REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN \
-                     [--apply SHA256])]";
+                     [--apply SHA256] | build-checkout PLAN PLANHASH)]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -553,6 +557,12 @@ async fn start() -> Result<ExitCode> {
 			|| matches!(args.as_slice(), [op] if op == "shell" || op == "files") && id.is_some(),
 		USAGE,
 	)?;
+	if args.first().is_some_and(|s| s == "build-checkout") {
+		require(
+			expected.is_some() && !first_route && files_channel.is_none(),
+			"Build requires a reviewed catalog digest",
+		)?;
+	}
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
@@ -631,7 +641,16 @@ async fn dispatch(
 	connected: Option<(client::Handle<Pinned>, forward::Gate)>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
-	if h.auth != Auth::Key || files || route::requires_input(h) {
+	let build = matches!(args.as_slice(), [op,..] if op=="build-checkout");
+	if build {
+		require(
+			std::io::stdin().is_terminal()
+				&& std::io::stdout().is_terminal()
+				&& std::io::stderr().is_terminal()
+				&& valid_pin(&h.fingerprint),
+			"Build requires a console and a verified host",
+		)?;
+	} else if h.auth != Auth::Key || files || route::requires_input(h) {
 		require(
 			(files || matches!(args.as_slice(), [op] if op == "shell"))
 				&& std::io::stdin().is_terminal()
@@ -645,6 +664,7 @@ async fn dispatch(
 		Transfer,
 		Browse(browse::Request<'a>),
 		Tree(tree::Batch),
+		Build(checkout::Batch),
 	}
 	let action = match args.as_slice() {
 		[op] if op == "shell" => Action::Run(None),
@@ -658,6 +678,9 @@ async fn dispatch(
 		[op, _] if op == "ls" => Action::Transfer,
 		[op, _, _] if op == "put" => Action::Transfer,
 		[op, ..] if op == "list-json" || op == "get" => Action::Browse(browse::parse(h, &args)?),
+		[op, plan, digest] if op == "build-checkout" => {
+			Action::Build(checkout::prepare(plan, digest)?)
+		},
 		[op, plan, rest @ ..] if op == "put-tree" => {
 			let Some(batch) = tree::prepare(h, plan, rest)? else {
 				return Ok(ExitCode::SUCCESS);
@@ -704,6 +727,7 @@ async fn dispatch(
 			0
 		}),
 		Action::Tree(batch) => batch.upload(&session).await,
+		Action::Build(batch) => batch.run(&session).await,
 	};
 	session
 		.disconnect(Disconnect::ByApplication, "", "")

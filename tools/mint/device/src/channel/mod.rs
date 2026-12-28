@@ -2,6 +2,8 @@
 //! operations, terminal commands or automatic replay cross this pipe.
 #[cfg(windows)]
 mod pipe;
+#[path = "../../../raw_stream.rs"]
+pub(crate) mod raw_stream;
 #[path = "../../../sync_input.rs"]
 pub(crate) mod sync_input;
 

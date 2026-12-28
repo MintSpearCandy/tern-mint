@@ -141,7 +141,14 @@
 				opacity: 1;
 			}
 		}
+		.pf-row.tn-mint-link {
+			padding-left: calc(40px + var(--tn-branch-depth) * 14px);
+			.pf-lbl.tn-mint-endpoint .h {
+				-stencil-ellipsis-at: end;
+			}
+		}
 		.pf-row.tn-mint-folder {
+			padding-left: calc(2px + var(--tn-branch-depth) * 14px);
 			margin-top: 4px;
 			gap: 4px;
 			.pf-lbl {
@@ -164,6 +171,15 @@
 			min-height: 46px;
 			gap: 4px;
 			padding-right: 2px;
+			/* Keep both action targets intact at the eighth level. */
+			&.tn-mint-folder {
+				margin-top: 0;
+				min-height: 32px;
+				padding-left: calc(2px + var(--tn-branch-depth) * 5px);
+			}
+			&.tn-mint-link {
+				padding-left: calc(26px + var(--tn-branch-depth) * 4px);
+			}
 			.tn-resource-actions {
 				opacity: 1;
 				gap: 0;
@@ -233,7 +249,9 @@
 		height: 14px;
 		color: var(--t2);
 	}
-	.tn-mint-remove .pf-lbl .h {
+	.tn-mint-remove .pf-lbl .h,
+	.tn-mint-dependent .pf-lbl .t,
+	.tn-mint-dependent .pf-lbl .h {
 		overflow-wrap: anywhere;
 	}
 	.pf-row.stack > .pf-ctl.tn-mint-field {

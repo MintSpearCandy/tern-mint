@@ -2220,6 +2220,41 @@ en = "Edit and save as a connection…"
 zh-Hans = "编辑并保存为连接…"
 zh-Hant = "編輯並儲存為連線…"
 
+[mint_quick.save]
+en = "Save as a connection…"
+zh-Hans = "另存为连接…"
+zh-Hant = "另存為連線…"
+
+[mint_quick.review]
+en = "Review the connection details below. Temporary credentials and session state are excluded."
+zh-Hans = "请核对连接参数。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對連線參數。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.pin]
+en = "Check the saved fingerprint for this host. Temporary credentials and session state are excluded."
+zh-Hans = "请核对此主机已有的指纹。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對此主機已有的指紋。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.web]
+en = "Only the site origin is copied. Paths, link parameters and sign-in state are excluded."
+zh-Hans = "仅带入站点地址，已去除路径、链接参数和登录状态。"
+zh-Hant = "僅帶入站台位址，已移除路徑、連結參數和登入狀態。"
+
+[mint_quick.dependents]
+en = "Connections using this jump host"
+zh-Hans = "使用此跳板机的连接"
+zh-Hant = "使用此跳板機的連線"
+
+[mint_quick.references]
+en = "Choose another jump host or a direct route for these connections before deleting."
+zh-Hans = "删除前，请先为以下连接选择其他跳板机或改为直连。"
+zh-Hant = "刪除前，請先為以下連線選擇其他跳板機或改為直連。"
+
+[mint_quick.forget]
+en = "Removes this connection from the library and recents and forgets its saved Windows password. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除，并忘记为此连接保存的 Windows 凭据。文件和当前会话保留。"
+zh-Hant = "從連線庫和最近使用中移除，並忘記為此連線儲存的 Windows 認證。檔案和目前工作階段保留。"
+
 [core.mint.favorites]
 en = "Favorites"
 zh-Hans = "收藏"
@@ -34808,6 +34843,16 @@ vi = "Nhập bàn phím an toàn đang bật: ứng dụng khác không thể đ
 zh-Hans = "安全键盘输入已开启：其他应用无法读取你键入的内容"
 zh-Hant = "安全鍵盤輸入已開啟：其他應用程式無法讀取你鍵入的內容"
 
+[core.keys.sequence_cancelled]
+en = "Shortcut cancelled"
+zh-Hans = "已取消未完成的快捷键"
+zh-Hant = "已取消未完成的快捷鍵"
+
+[core.keys.sequence_destination]
+en = "Focus changed. Start the shortcut again here."
+zh-Hans = "焦点已切换。如需使用，请在此处重新输入组合键。"
+zh-Hant = "焦點已切換。如需使用，請在此重新輸入組合鍵。"
+
 [core.keys.some_keybinds_were_left_out]
 en = "Some keybinds were left out"
 ar = "لم تُدرَج بعض اختصارات لوحة المفاتيح"
@@ -46828,14 +46873,14 @@ zh-Hans = "连接"
 zh-Hant = "連線"
 
 [mint_settings.headline]
-en = "Servers, devices and files"
-zh-Hans = "服务器、设备和文件"
-zh-Hant = "伺服器、裝置和檔案"
+en = "Saved connections"
+zh-Hans = "已保存的连接"
+zh-Hant = "已儲存的連線"
 
 [mint_settings.lead]
-en = "Manage SSH, SFTP, serial, TCP, Web and SQLite connections for this Mint profile."
-zh-Hans = "管理当前 Mint 配置的 SSH、SFTP、串口、TCP、Web 和 SQLite 连接。"
-zh-Hant = "管理目前 Mint 設定檔的 SSH、SFTP、序列埠、TCP、Web 和 SQLite 連線。"
+en = "Group local and remote connections in this Mint profile."
+zh-Hans = "按组管理当前配置中的本地和远程连接。"
+zh-Hant = "依群組管理目前設定檔的本機與遠端連線。"
 
 [mint_settings.saved]
 en = "Saved connections"
@@ -46888,9 +46933,9 @@ zh-Hans = "要删除此连接吗？"
 zh-Hant = "要刪除此連線嗎？"
 
 [mint_settings.delete_hint]
-en = "Only the saved connection will be removed. Files and open sessions are kept."
-zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
-zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
+en = "Removes this connection from the library and recents. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除。保留文件和已打开的会话。"
+zh-Hant = "從連線庫和最近使用中移除。保留檔案和已開啟的工作階段。"
 
 [mint_defaults.team]
 en = "Team defaults · revision {revision}"
@@ -47656,6 +47701,131 @@ zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必�
 en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
+
+[mint_filter.title]
+en = "Filter output"
+zh-Hans = "输出筛选"
+zh-Hant = "輸出篩選"
+
+[mint_filter.block]
+en = "Block"
+zh-Hans = "终端块"
+zh-Hant = "終端區塊"
+
+[mint_filter.keyword]
+en = "Keyword · case-sensitive"
+zh-Hans = "输入关键字，区分大小写"
+zh-Hant = "輸入關鍵字，區分大小寫"
+
+[mint_filter.pause]
+en = "Pause view"
+zh-Hans = "暂停显示"
+zh-Hant = "暫停顯示"
+
+[mint_filter.resume]
+en = "Resume"
+zh-Hans = "恢复显示"
+zh-Hant = "恢復顯示"
+
+[mint_filter.record]
+en = "Record matches…"
+zh-Hans = "录制匹配行…"
+zh-Hant = "錄製符合行…"
+
+[mint_filter.stop]
+en = "Stop recording"
+zh-Hans = "停止录制"
+zh-Hant = "停止錄製"
+
+[mint_filter.start]
+en = "Start recording"
+zh-Hans = "开始录制"
+zh-Hant = "開始錄製"
+
+[mint_filter.retry]
+en = "Subscribe again"
+zh-Hans = "重新订阅"
+zh-Hant = "重新訂閱"
+
+[mint_filter.missing]
+en = "Cannot open this local recording."
+zh-Hans = "无法打开此本地记录。"
+zh-Hant = "無法開啟此本機記錄。"
+
+[mint_filter.open]
+en = "Open log"
+zh-Hans = "打开记录"
+zh-Hant = "開啟記錄"
+
+[mint_filter.matches]
+en = "Matches"
+zh-Hans = "匹配"
+zh-Hant = "符合"
+
+[mint_filter.gap]
+en = "Missing"
+zh-Hans = "缺口"
+zh-Hant = "遺失"
+
+[mint_filter.cuts]
+en = "Truncated at 4096 B"
+zh-Hans = "超 4096 字节截断行数"
+zh-Hant = "超過 4096 位元組截斷行數"
+
+[mint_filter.tail]
+en = "Latest lines only"
+zh-Hans = "仅显示最近内容"
+zh-Hant = "僅顯示最近內容"
+
+[mint_filter.generation]
+en = "Generation"
+zh-Hans = "代次"
+zh-Hant = "代次"
+
+[mint_filter.connecting]
+en = "Subscribing…"
+zh-Hans = "正在订阅…"
+zh-Hant = "正在訂閱…"
+
+[mint_filter.live]
+en = "Receiving"
+zh-Hans = "接收中"
+zh-Hant = "接收中"
+
+[mint_filter.ended]
+en = "Connection ended. Reconnect the source before subscribing again."
+zh-Hans = "连接已结束，请先在源终端重连。"
+zh-Hant = "連線已結束，請先在來源終端重新連線。"
+
+[mint_filter.lost]
+en = "Stream interrupted. The last lines may be incomplete."
+zh-Hans = "订阅中断，末尾可能不完整。"
+zh-Hant = "訂閱中斷，末尾可能不完整。"
+
+[mint_filter.unavailable]
+en = "Cannot subscribe. Check the connection and finish signing in first."
+zh-Hans = "无法订阅，请检查连接并先完成登录。"
+zh-Hant = "無法訂閱，請檢查連線並先完成登入。"
+
+[mint_filter.failed]
+en = "Recording stopped. Check storage or the 16 MiB file limit."
+zh-Hans = "录制未完成，请检查存储空间或 16 MiB 文件上限。"
+zh-Hant = "錄製未完成，請檢查儲存空間或 16 MiB 檔案上限。"
+
+[mint_filter.recording]
+en = "Recording matches"
+zh-Hans = "正在录制匹配行"
+zh-Hant = "正在錄製符合行"
+
+[mint_filter.wait]
+en = "Waiting for matching lines…"
+zh-Hans = "等待匹配行…"
+zh-Hant = "等待符合行…"
+
+[mint_filter.warning]
+en = "Save new matching lines as plain text? A blank keyword records every line. Output may contain secrets. Pausing the view does not stop recording. Closing the filter stops recording."
+zh-Hans = "将后续匹配行保存为明文？留空关键字会录制全部行，输出可能包含敏感信息。暂停显示时仍会录制，关闭筛选即停止。"
+zh-Hant = "將後續符合行儲存為純文字？關鍵字留空會錄製所有行，輸出可能含有敏感資訊。暫停顯示時仍會錄製，關閉篩選即停止。"
 
 [mint_debug.title]
 en = "Device inspector"
@@ -50256,3 +50426,153 @@ zh-Hant = "按 Esc 返回終端 #{pane}。工具操作獨立執行，不會向�
 en = "Can’t move this tool. Check that the original terminal is still running in this session and broadcast is off."
 zh-Hans = "无法移动工具。请确认原终端仍在当前会话运行，且广播已关闭。"
 zh-Hant = "無法移動工具。請確認原終端仍在目前工作階段執行，且廣播已關閉。"
+
+[mint_build.title]
+en = "Remote build…"
+zh-Hans = "远程编译…"
+zh-Hant = "遠端編譯…"
+
+[mint_build.host]
+en = "Choose a build host"
+zh-Hans = "选择编译主机"
+zh-Hant = "選擇編譯主機"
+
+[mint_build.search]
+en = "Search saved SSH connections"
+zh-Hans = "搜索已保存的 SSH 连接"
+zh-Hant = "搜尋已儲存的 SSH 連線"
+
+[mint_build.requires]
+en = "Use a trusted, non-root Linux account with Python 3.9+ and Git 2.31+. Choose a full clone at matching commits. Prefer read-only access to that clone."
+zh-Hans = "使用可信的 Linux 普通账户，需要 Python 3.9+ 和 Git 2.31+。基线须为提交一致的完整克隆，建议基线只读。"
+zh-Hant = "使用可信的 Linux 一般帳戶，需要 Python 3.9+ 和 Git 2.31+。基準須為提交一致的完整複本，建議基準唯讀。"
+
+[mint_build.no_hosts]
+en = "No verified SSH connections. Save an SSH connection and verify its host key first."
+zh-Hans = "没有已验证的 SSH 连接。请先保存连接并核对主机指纹。"
+zh-Hant = "沒有已驗證的 SSH 連線。請先儲存連線並核對主機指紋。"
+
+[mint_build.via]
+en = "Via {route}"
+zh-Hans = "经由 {route}"
+zh-Hant = "經由 {route}"
+
+[mint_build.choose]
+en = "Change host"
+zh-Hans = "更换主机"
+zh-Hant = "更換主機"
+
+[mint_build.base]
+en = "Remote baseline"
+zh-Hans = "远端基线目录"
+zh-Hant = "遠端基準目錄"
+
+[mint_build.program]
+en = "Program"
+zh-Hans = "程序"
+zh-Hant = "程式"
+
+[mint_build.args]
+en = "Arguments"
+zh-Hans = "启动参数"
+zh-Hant = "啟動參數"
+
+[mint_build.argument]
+en = "Argument"
+zh-Hans = "参数"
+zh-Hant = "參數"
+
+[mint_build.output]
+en = "Artifact path"
+zh-Hans = "产物路径"
+zh-Hant = "產物路徑"
+
+[mint_build.outputs]
+en = "Check artifacts"
+zh-Hans = "校验产物"
+zh-Hant = "驗證產物"
+
+[mint_build.add_arg]
+en = "Add argument"
+zh-Hans = "添加参数"
+zh-Hant = "新增參數"
+
+[mint_build.add_file]
+en = "Add path"
+zh-Hans = "添加路径"
+zh-Hant = "新增路徑"
+
+[mint_build.max]
+en = "Use at most {n} rows."
+zh-Hans = "最多可添加 {n} 行。"
+zh-Hant = "最多可新增 {n} 行。"
+
+[mint_build.hint]
+en = "One argument per line. Spaces are literal. Artifact paths are relative to the build directory. The local plan is plain text. Omit secrets."
+zh-Hans = "每行一个参数，空格原样保留。产物路径相对于编译目录。计划在本地以明文保存，请勿填写密钥或密码。"
+zh-Hant = "每行一個參數，空格原樣保留。產物路徑相對於編譯目錄。計畫在本機以明文儲存，請勿填寫金鑰或密碼。"
+
+[mint_build.review]
+en = "Review remote build"
+zh-Hans = "核对远程编译"
+zh-Hant = "核對遠端編譯"
+
+[mint_build.run]
+en = "Upload and build"
+zh-Hans = "上传并编译"
+zh-Hant = "上傳並編譯"
+
+[mint_build.warning]
+en = "Upload only the selection. Start from committed files in a new directory. Remote edits are excluded. The command has your SSH account permissions. Local files and the remote directory can remain after disconnect."
+zh-Hans = "只上传所选变更，基于已提交代码创建新目录。远端未提交的修改不参与编译。命令拥有该 SSH 账户的权限。断线后本地变更包和远端目录可能保留。"
+zh-Hant = "只上傳所選變更，以已提交的程式碼建立新目錄。遠端未提交的修改不參與編譯。命令擁有該 SSH 帳戶的權限。斷線後本機變更套件和遠端目錄可能保留。"
+
+[mint_build.work]
+en = "New directory"
+zh-Hans = "新建目录"
+zh-Hant = "新建目錄"
+
+[mint_build.local]
+en = "Local package"
+zh-Hans = "本地变更包"
+zh-Hant = "本機變更套件"
+
+[mint_build.skip]
+en = "Excluded at scan · {n}"
+zh-Hans = "扫描时已跳过 {n} 项"
+zh-Hant = "掃描時已略過 {n} 項"
+
+[mint_build.bad_base]
+en = "Enter an absolute Linux path below / without dot segments."
+zh-Hans = "请输入 Linux 绝对路径，不能使用根目录、. 或 ..。"
+zh-Hant = "請輸入 Linux 絕對路徑，不能使用根目錄、. 或 ..。"
+
+[mint_build.bad_args]
+en = "Check the program and arguments. Use up to 63 single-line arguments, 4096 bytes each. Keep the plan within 64 KiB."
+zh-Hans = "请检查程序和启动参数。最多 63 个单行参数，每项不超过 4096 字节，计划总计不超过 64 KiB。"
+zh-Hant = "請檢查程式和啟動參數。最多 63 個單行參數，每項不超過 4096 位元組，計畫總計不超過 64 KiB。"
+
+[mint_build.bad_files]
+en = "Use up to 16 different relative paths, up to 512 bytes each. Omit . and .. segments."
+zh-Hans = "请填写不同的相对路径，不含 . 或 ..。最多 16 项，每项不超过 512 字节。"
+zh-Hant = "請填寫不同的相對路徑，不含 . 或 ..。最多 16 項，每項不超過 512 位元組。"
+
+[mint_build.bad_repos]
+en = "Use 1–32 repositories with a commit in each. The manifest must fit in 1 MiB."
+zh-Hans = "请选择 1 至 32 个已有提交的仓库。清单不得超过 1 MiB。"
+zh-Hant = "請選取 1 至 32 個已有提交的存放庫。清單不得超過 1 MiB。"
+
+[mint_sync.select_page]
+en = "Select page"
+zh-Hans = "选择本页"
+zh-Hant = "選取本頁"
+
+[mint_sync.clear_page]
+en = "Clear page"
+zh-Hans = "清除本页"
+zh-Hant = "清除本頁"
+
+[mint_build.command]
+en = "Command"
+zh-Hans = "构建命令"
+zh-Hant = "建置命令"

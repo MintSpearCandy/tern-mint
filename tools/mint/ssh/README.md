@@ -384,6 +384,80 @@ Hidden components, Windows reserved names, links and common credential
 paths or private key markers are rejected. This filter cannot identify
 every secret. Review the actual file contents before approval.
 
+## Build a reviewed change package on Linux
+
+Use the project's remote build action to approve a specific SSH host, local
+snapshot, baseline directory, argv and optional output files. This operation
+needs an interactive Windows console, a pinned host and an SSH server that
+accepts non-PTY exec with binary stdin/stdout. It supports the catalog's usual
+routes and authentication, including interactive prompts. It skips shell
+login steps and port forwards. The lower-level invocation is
+
+~~~text
+mint-ssh.exe --expected-sha256 CATALOG_SHA256 CATALOG HOST_ID build-checkout ABSOLUTE_BUILD_JSON PLAN_SHA256
+~~~
+
+Use lowercase SHA-256 of the exact reviewed bytes. `build.json` sits beside
+the exported `manifest.json`, empty `.mint-change-package` marker and selected
+payload under `files/`. Supply UTF-8 without a BOM. For example, replacing
+the digest and generating a fresh random 128-bit lowercase hex ID for each
+approved build,
+
+~~~json
+{
+  "format": "mint-remote-build-v1",
+  "manifest_sha256": "<sha256 of manifest.json>",
+  "base": "/srv/baselines/product",
+  "run_id": "<32 lowercase hex digits>",
+  "argv": ["make", "-j2"],
+  "artifacts": ["build/app.bin"]
+}
+~~~
+
+Use a dedicated non-root Linux account with an ordinary absolute home
+matching the account database, Python 3.9+ as `python3` and Git in
+`/usr/bin/git` (recommend 2.31+). Prefer read-only baselines and keep them
+stable. A standard full clone of each repository must exist at the same
+relative path, checked out at the exact committed HEAD. For local clones
+use `--no-hardlinks`. Linked worktrees, shared object stores, partial or
+shallow clones, metadata links, Git config includes, tracked links and
+submodules are unsupported. A parent may not track a child repository
+or its contents. Only Git object bytes and the executable bit are used.
+The working files, staged changes, checkout filters and LFS smudging are
+excluded. Review any untracked content and secrets before approving.
+
+The client checks the plan, manifest and all selected bytes before
+connecting. The server uses a fixed embedded worker. It creates
+`$HOME/mint-build-<run_id>` exclusively, checks HEADs and object hashes,
+then receives the selected file bytes. A deletion omits only the matching
+baseline file in the fresh input tree. After checking the input inventory,
+digests and HEADs it launches argv once in `src/` without shell interpolation.
+The compiler receives closed stdin and a minimal environment with private
+`HOME` and `TMPDIR` under the run directory. **Run only trusted commands and
+trusted source.** These processes retain the account's filesystem and network
+permissions. Use OS isolation for untrusted builds.
+
+The terminal shows the run path, input hashes, UTF-8 output from both streams,
+build exit code and requested artifact hashes on success. The run retains
+the original plan and manifest. A completed run writes `result.json`, including
+the compiler exit code. A verification failure can leave a partial directory
+without a result. Ctrl+C requests cancellation. Connection loss can leave the
+outcome unknown. A started command may already have had side effects and
+background processes can survive. Inspect the run before approving a new
+build. No automatic retry, reuse, cleanup or artifact download takes place.
+
+Limits include 64 KiB for the plan, 1 MiB for the manifest, 32 repositories,
+128 selected files (8 MiB each, 64 MiB total), 100,000 baseline files
+(128 MiB each, 2 GiB total), 64 single-line arguments of up to 4096 UTF-8
+bytes each and 16 relative artifact paths (512 MiB per ordinary file).
+
+For a local test, run `uv run --python 3.12 check_checkout.py target/debug/mint-ssh.exe`
+on Windows with Git for Windows and non-root WSL Ubuntu. The fixture binds
+only to loopback, compiles a synthetic Python file and simulates the account
+home lookup inside a private temporary tree. It needs no SSH service in WSL.
+
+## Project tasks and loopback checks
+
 To open a dedicated block, add an entry to the trusted project tasks array.
 Use the absolute path to the client from your own build or checked package.
 

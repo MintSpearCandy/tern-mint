@@ -157,6 +157,7 @@ fn session_label(s: &Identity) -> String {
 
 impl Picker {
 	fn page(&self, doc: &mut Document, title: &str, body: impl FnOnce(&mut Document, NodeId)) {
+		doc.remove_class(self.h.card, "pj-sync");
 		self.h.set_title(doc, title);
 		self.h.set_error(doc, None);
 		self.h.set_body(doc, body);
@@ -361,6 +362,7 @@ impl Picker {
 					});
 				}
 				for (class, label) in [
+					("pj-connections", tr!("core.commands.mint_connections")),
 					("pj-tools", tr!("mint_library.title")),
 					("pj-snippets", tr!("snips.title")),
 					("pj-services", tr!("core.commands.mint_services")),
@@ -390,6 +392,7 @@ impl Picker {
 									}
 									me.h.close(&mut app.ui);
 									match class {
+										"pj-connections" => super::mint::open(app),
 										"pj-tools" => super::mint_tool::open(
 											app,
 											super::mint_blocks::Target::capture(app),

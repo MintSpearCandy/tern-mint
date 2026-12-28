@@ -1,0 +1,334 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["asyncssh==2.25.0"]
+# ///
+"""Real ConPTY client + loopback SSH + WSL Ubuntu. No real accounts or repos.
+
+--serve ABSOLUTE_NEW_JSON publishes a short-lived GUI fixture. Create its
+'stop' sentinel to close it. Only a fixed test compiler can run. Requires
+non-root Ubuntu with /usr/bin/git, Python 3.9+, and Git for Windows.
+"""
+
+import argparse
+import asyncio
+from contextlib import suppress
+import json
+from pathlib import Path
+import secrets
+import struct
+import sys
+import subprocess
+import tempfile
+
+import asyncssh
+
+import checkout_fixture as data
+from conpty_fixture import console
+
+HERE = Path(__file__).resolve().parent
+SOURCE = (HERE / "src/checkout/runner.py").read_bytes().replace(b"\r\n", b"\n")
+BOOT = (f'import sys; n={len(SOURCE)}; s=sys.stdin.buffer.read(n); len(s)==n or '
+        'sys.exit(125); exec(compile(s,"<mint-build>","exec"))')
+# Only the disposable user's home lookup is simulated. No login shell,
+# mounts, sudo, account changes or changes to the embedded runner.
+TEST_BOOT = ("import os,pwd,types; pwd.getpwuid=lambda uid: "
+             "types.SimpleNamespace(pw_dir=os.environ['HOME']); " + BOOT)
+
+
+async def ubuntu(home, *args):
+    pipe = asyncio.subprocess.PIPE
+    return await asyncio.create_subprocess_exec(
+        "wsl.exe", "-d", "Ubuntu", "--cd", "/tmp", "--exec", "/usr/bin/env", "-i",
+        "HOME=" + home, "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
+        "/usr/bin/python3", "-I", "-S", "-u", *args,
+        stdin=pipe, stdout=pipe, stderr=pipe, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def publish(path, obj):
+    tmp = path.with_suffix(".part")
+    tmp.write_text(json.dumps(obj, indent=2), encoding="utf8")
+    tmp.replace(path)
+
+
+class Service(asyncssh.SSHServer):
+    def __init__(self, root):
+        self.root = root
+        self.remote = "/tmp/mint-checkout-" + secrets.token_hex(16)
+        self.home = self.remote + "/home"
+        self.base = self.remote + "/base"
+        self.key = asyncssh.generate_private_key("ssh-ed25519")
+        self.host = asyncssh.generate_private_key("ssh-ed25519")
+        self.password = secrets.token_hex(12)
+        self.status = root / "status.json"
+        self.runs = []
+        self.idle = asyncio.Event()
+        self.idle.set()
+        self.connections = 0
+        self.corrupt = False
+        self.tamper = False
+
+    def begin_auth(self, username):
+        self.connections += 1
+        return True
+
+    def public_key_auth_supported(self):
+        return True
+
+    def validate_public_key(self, username, key):
+        return username == "one" and key == self.key.convert_to_public()
+
+    def password_auth_supported(self):
+        return True
+
+    def validate_password(self, username, password):
+        return username == "one" and password == self.password
+
+    async def admin(self, operation, run_id="-"):
+        proc = await ubuntu("/tmp", "-", self.remote, operation, run_id)
+        out, err = await asyncio.wait_for(proc.communicate((HERE / "checkout_fixture.py").read_bytes()), 45)
+        if proc.returncode:
+            raise RuntimeError(err.decode(errors="replace")[-1500:])
+        return json.loads(out)
+
+    async def process(self, proc):
+        if not self.idle.is_set() or proc.command != "python3 -I -S -u -c '" + BOOT + "'":
+            proc.exit(126)
+            return
+        self.idle.clear()
+        try:
+            async with asyncio.timeout(90):
+                await self.execute(proc)
+        except Exception as e:
+            print("Fixture stopped:", type(e).__name__, str(e)[:120], flush=True)
+            proc.exit(126)
+        finally:
+            self.idle.set()
+
+    async def execute(self, proc):
+        if await proc.stdin.readexactly(len(SOURCE)) != SOURCE:
+            raise ValueError("Only the embedded runner is supported")
+        header = await proc.stdin.readexactly(72)
+        p, m = struct.unpack(">II", header[64:])
+        if p > 65536 or m > 1048576:
+            raise ValueError("Frame too large")
+        plan, manifest = await proc.stdin.readexactly(p), await proc.stdin.readexactly(m)
+        cfg, package = json.loads(plan), json.loads(manifest)
+        argv = cfg["argv"]
+        if (cfg["base"] != self.base or argv[:len(data.ARGV)] != data.ARGV
+                or any(r["path"] not in data.REPOS for r in package["repositories"])
+                or any(f["path"] not in data.CHANGES for f in package["files"])):
+            raise ValueError("Fixture-only paths and command required")
+        run_id = cfg["run_id"]
+        publish(self.status, dict(phase="running", run_id=run_id))
+        child = await ubuntu(self.home, "-c", TEST_BOOT)
+
+        async def upload():
+            try:
+                child.stdin.write(SOURCE + header + plan + manifest)
+                await child.stdin.drain()
+                remaining = package["payload_bytes"]
+                while chunk := await proc.stdin.read(65536):
+                    if remaining == 0 and self.tamper:
+                        self.tamper = False
+                        await self.admin("tamper", run_id)
+                    remaining -= len(chunk)
+                    if self.corrupt:
+                        chunk = bytes([chunk[0] ^ 1]) + chunk[1:]
+                        self.corrupt = False
+                    child.stdin.write(chunk)
+                    await child.stdin.drain()
+            finally:
+                child.stdin.close()
+
+        task = asyncio.create_task(upload())
+        try:
+            while chunk := await child.stdout.read(65536):
+                with suppress(asyncssh.Error, BrokenPipeError):
+                    proc.stdout.write(chunk)
+            code = await child.wait()
+            if err := await child.stderr.read():
+                print("Ubuntu error:", err[-512:], flush=True)
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError, asyncssh.Error, OSError):
+                await task
+            if child.returncode is None:
+                await asyncio.wait_for(child.wait(), 10)
+        record = await self.admin("audit", run_id)
+        record.update(phase="done", code=code, base_unchanged=record["baseline"] == self.baseline)
+        self.runs.append(record)
+        publish(self.status, record)
+        proc.exit(code)
+
+    def prepare(self, port, heads):
+        root = self.root
+        self.project = root / "checkout"
+        assert data.checkout(self.project) == heads
+        self.catalog = root / "hosts.json"
+        key = root / "client"
+        key.write_bytes(self.key.export_private_key("openssh"))
+        self.profile = dict(id="one", group="fixture", user="one", host="127.0.0.1", port=port,
+                            identity=str(key), fingerprint=self.host.get_fingerprint())
+        publish(self.catalog, [self.profile])
+        package = root / "snapshot"
+        package.mkdir()
+        (package / ".mint-change-package").touch()
+        self.plan = package / "build.json"
+        self.manifest = package / "manifest.json"
+        files = []
+        for name, value in data.CHANGES.items():
+            local = self.project / name
+            if value is None:
+                local.unlink()
+            else:
+                local.write_bytes(value)
+                dst = package / "files" / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(value)
+            idx = next((i for i, path in enumerate(data.REPOS) if name.startswith(path + "/")), 0)
+            files.append(dict(repo=idx, path=name, modified=name != "extra.bin", staged=False,
+                              untracked=name == "extra.bin", deleted=value is None,
+                              bytes=len(value or b""), sha256=data.sha(value) if value is not None else None))
+        repos = [dict(path=name, head=head, index_sha256=data.sha((self.project / name / ".git/index").read_bytes()))
+                 for name, head in zip(data.REPOS, heads)]
+        self.package = dict(format="mint-local-changes-v1", project="fixture", checkout="checkout",
+                            repositories=repos, files=files, payload_bytes=sum(f["bytes"] for f in files))
+        publish(self.manifest, self.package)
+        cfg = self.new()
+        return dict(**self.profile, project=str(self.project), catalog=str(self.catalog), plan=str(self.plan),
+                    home=self.home, directory=self.home + "/mint-build-" + cfg["run_id"],
+                    stop=str(root / "stop"), status=str(self.status), **cfg)
+
+    def new(self, *args, artifact=data.ARTIFACT):
+        cfg = dict(format="mint-remote-build-v1", manifest_sha256=data.sha(self.manifest.read_bytes()),
+                   base=self.base, run_id=secrets.token_hex(16), argv=data.ARGV + list(args), artifacts=[artifact])
+        publish(self.plan, cfg)
+        return cfg
+
+
+async def verify(service, binary):
+    async def launch(code=0, visible=(), attempts=(), steps=(), checked=True):
+        await console(binary, service.catalog, attempts, code == 0, checked=checked,
+                      action=["build-checkout", service.plan, data.sha(service.plan.read_bytes())],
+                      visible=visible, timeout=45, steps=steps, expected_code=code)
+        await asyncio.wait_for(service.idle.wait(), 20)
+
+    await launch(visible=("COMPILING", "BUILD-STDERR", "Artifact"))
+    record = service.runs[-1]
+    assert record["exact"] and record["base_unchanged"] and record["started"] == []
+    assert record["artifact"] == record["result"]["artifacts"][0]["sha256"]
+    print("PASS raw bytes, clean Git objects, exact deletion, compiler output and artifact", flush=True)
+    await launch(125, visible=("No replay",))
+    assert service.runs[-1]["result"] == record["result"]
+    before = service.connections
+    await launch(1, checked=False)
+    proc = await asyncio.create_subprocess_exec(
+        binary, "--expected-sha256", data.sha(service.catalog.read_bytes()), service.catalog, "one",
+        "build-checkout", service.plan, data.sha(service.plan.read_bytes()),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    out, err = await asyncio.wait_for(proc.communicate(), 10)
+    assert proc.returncode == 1 and not out and b"console" in err
+    await console(binary, service.catalog, [], False, checked=True, steps=[],
+                  action=["build-checkout", service.plan, "1" * 64], visible=("Build plan changed",))
+    changed = service.plan.parent / "files/root.txt"
+    changed.write_bytes(b"0" * changed.stat().st_size)
+    await launch(1, visible=("Snapshot file changed",))
+    changed.write_bytes(data.CHANGES["root.txt"])
+    service.manifest.write_bytes(service.manifest.read_bytes() + b" ")
+    await launch(1, visible=("Manifest changed",))
+    package = json.loads(json.dumps(service.package))
+    package["files"][-1]["repo"] = 0
+    publish(service.manifest, package)
+    service.new()
+    await launch(1, visible=("Invalid or incomplete",))
+    assert service.connections == before
+    print("PASS duplicate run, pipe, missing review, stale plan, changed package, wrong repository", flush=True)
+
+    package = json.loads(json.dumps(service.package))
+    package["repositories"][-1]["head"] = "a" * 40
+    publish(service.manifest, package)
+    service.new()
+    await launch(125, visible=("HEAD mismatch",))
+    assert service.runs[-1]["started"] is None
+    publish(service.manifest, service.package)
+    service.new()
+    service.corrupt = True
+    await launch(125, visible=("SHA-256 mismatch",))
+    assert service.runs[-1]["started"] is None
+    service.new()
+    service.tamper = True
+    await launch(125, visible=("Unsafe or conflicting",))
+    assert not service.tamper and service.runs[-1]["started"] is None
+    print("PASS wrong HEAD, corrupt upload and restored deletion never launched", flush=True)
+
+    original = service.base
+    for mode, message in [("conflict", "Tracked child"), ("symlink", "Links and submodules"),
+                          ("include", "Unsupported or corrupt")]:
+        heads = await service.admin(mode)
+        package = json.loads(json.dumps(service.package))
+        package["repositories"][0]["head"] = heads[0]
+        publish(service.manifest, package)
+        service.base = service.remote + "/" + mode
+        service.new()
+        await launch(125, visible=(message,))
+        assert service.runs[-1]["started"] is None
+    service.base = original
+    publish(service.manifest, service.package)
+    print("PASS overlapping repository trees, Git symlinks and config includes", flush=True)
+
+    publish(service.catalog, [dict(service.profile, auth="password", identity="")])
+    literal = "a; $(printf hello) '单引号'"
+    service.new("exit7", literal)
+    await launch(7, visible=("Build exit 7",), attempts=[service.password])
+    assert service.runs[-1]["started"] == ["exit7", literal]
+    assert service.runs[-1]["result"]["exit_code"] == 7
+    publish(service.catalog, [service.profile])
+    service.new("link")
+    await launch(125, visible=("Build exit 0", "Cannot verify artifact"))
+    assert service.runs[-1]["result"] is None
+    print("PASS password, literal arguments, exit code, unsafe artifact", flush=True)
+
+    service.new("slow")
+    before = service.connections
+    await launch(1, steps=[(b"BUILD-STDERR", b"\x03")])
+    assert service.connections == before + 1
+    assert service.runs[-1]["artifact"] is None and service.runs[-1]["code"] != 0
+    assert all(run["base_unchanged"] for run in service.runs)
+    print("PASS Ctrl+C stops the test compiler without retry or baseline writes", flush=True)
+
+
+async def main():
+    if not __debug__ or sys.platform != "win32":
+        raise SystemExit("Run on Windows with Python assertions enabled")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path, nargs="?", default=HERE / "target/debug/mint-ssh.exe")
+    parser.add_argument("--serve", type=Path)
+    args = parser.parse_args()
+    if args.serve and (not args.serve.is_absolute() or args.serve.exists()):
+        parser.error("Use a new absolute info.json path")
+    with tempfile.TemporaryDirectory(prefix="checkout-") as root:
+        service = Service(Path(root))
+        initial = await service.admin("init")
+        try:
+            service.baseline = initial["baseline"]
+            async with await asyncssh.listen(
+                    "127.0.0.1", 0, server_factory=lambda: service, server_host_keys=[service.host],
+                    process_factory=service.process, encoding=None) as server:
+                info = await asyncio.to_thread(service.prepare, server.get_port(), initial["heads"])
+                if args.serve:
+                    with args.serve.open("x", encoding="utf8") as out:
+                        json.dump(info, out, indent=2)
+                    print("READY", flush=True)
+                    for _ in range(900):
+                        if Path(info["stop"]).exists():
+                            break
+                        await asyncio.sleep(1)
+                else:
+                    await verify(service, args.executable.resolve(strict=True))
+        finally:
+            await asyncio.wait_for(service.idle.wait(), 100)
+            await service.admin("clean")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

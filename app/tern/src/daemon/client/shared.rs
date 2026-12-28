@@ -1241,6 +1241,7 @@ impl Shared {
 			| Reply::Process { id, .. }
 			| Reply::Put { id, .. }
 			| Reply::InputLease { id, .. }
+			| Reply::RawGrant { id, .. }
 			| Reply::Observed { id, .. }
 			| Reply::Capture { id, .. }
 			| Reply::PaneSaved { id, .. }
