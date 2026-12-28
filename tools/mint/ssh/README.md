@@ -90,6 +90,17 @@ profile can also select a route.
   specify literal text such as `board$`. Each send appends CR. Manual input,
   including Ctrl+], cancels pending steps. The client stores commands
   in plain text. Use trusted commands only and never include secrets.
+  The step counter shows waiting, skipped, sent and stopped states. A
+  sent line has been written to the channel. Interactive shells do not
+  report a reliable exit status for each line.
+  In the native SSH login editor, select a named global snippet, fill
+  its arguments and specify a distinct ready prompt. Review the target
+  and every expanded line before appending to the draft. Only plain
+  commands and self-contained Enter steps are supported. The editor
+  blocks common credential patterns but cannot detect every secret.
+  Editing the source later leaves saved commands unchanged. Opening a
+  saved profile starts a fresh sequence. Reusing its generated launch
+  record after disconnect or session restore skips the sequence.
 - **Ctrl+]** in a shell opens a local SFTP prompt over the authenticated
   transport. Shell output is buffered up to 64 KiB while the prompt is
   active. Use `pwd`, `ls [path]`, `cd path`, `get remote file`, `put name`

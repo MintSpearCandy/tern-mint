@@ -47302,6 +47302,86 @@ en = "Use a valid regular expression that does not match empty text."
 zh-Hans = "请使用有效且不能匹配空文本的正则表达式。"
 zh-Hant = "請使用有效且不能符合空文字的正規表示式。"
 
+[mint_login.open]
+en = "From snippet"
+zh-Hans = "从片段添加"
+zh-Hant = "從片段新增"
+
+[mint_login.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[mint_login.source]
+en = "Global snippets"
+zh-Hans = "全局片段"
+zh-Hant = "全域片段"
+
+[mint_login.target]
+en = "Set a valid SSH host, port and user in Basic first."
+zh-Hans = "请先在基本设置中填写 SSH 主机、端口和用户名。"
+zh-Hant = "請先在基本設定中填入 SSH 主機、連接埠及使用者名稱。"
+
+[mint_login.limit]
+en = "Too many steps. A login can contain up to eight."
+zh-Hans = "剩余步骤不足，每次登录最多 8 步。"
+zh-Hant = "剩餘步驟不足，每次登入最多 8 步。"
+
+[mint_login.sensitive]
+en = "Possible credentials or sensitive prompt. Use SSH authentication instead."
+zh-Hans = "可能包含凭据或敏感提示，请使用 SSH 身份验证。"
+zh-Hant = "可能含有憑證或敏感提示，請使用 SSH 身分驗證。"
+
+[mint_login.unsupported]
+en = "Choose plain text or embedded command steps with Enter. Scripts, captures, files and project bindings cannot be copied."
+zh-Hans = "请选择纯文本或明确回车的内置命令步骤。脚本、捕获、文件和项目绑定无法复制。"
+zh-Hant = "請選擇純文字或明確按下 Enter 的內建命令步驟。指令碼、擷取、檔案和專案綁定無法複製。"
+
+[mint_login.search]
+en = "Search by name or group"
+zh-Hans = "搜索片段名称或分组"
+zh-Hant = "搜尋片段名稱或群組"
+
+[mint_login.empty]
+en = "No matches. Name and save a global item in Terminal snippets first."
+zh-Hans = "未找到匹配项。可在终端片段中保存有名称的全局片段。"
+zh-Hant = "找不到符合項目。可在終端機片段中儲存具名全域片段。"
+
+[mint_login.note]
+en = "Commands and values will be saved as plain text. Never enter secrets. Changes to the snippet will not sync."
+zh-Hans = "命令和参数值将以明文保存，请勿填写凭据。源片段的修改不会同步。"
+zh-Hant = "命令與參數值將以明文儲存，請勿填寫憑證。來源片段的修改不會同步。"
+
+[mint_login.prompt]
+en = "Exact prompt before each command"
+zh-Hans = "每步发送前等待的提示文本"
+zh-Hant = "每步傳送前等候的提示文字"
+
+[mint_login.prompt_error]
+en = "Enter a non-sensitive shell prompt of 1–256 bytes."
+zh-Hans = "请填写 1–256 字节的非敏感 Shell 提示文本。"
+zh-Hant = "請填入 1–256 位元組的非敏感 Shell 提示文字。"
+
+[mint_login.argument]
+en = "Use letters, digits, spaces or _-./: in arguments. Never include credentials."
+zh-Hans = "参数仅限字母、数字、空格或 _-./:，请勿填写凭据。"
+zh-Hant = "參數僅限字母、數字、空格或 _-./:，請勿填寫憑證。"
+
+[mint_login.preview]
+en = "Preview steps"
+zh-Hans = "预览步骤"
+zh-Hant = "預覽步驟"
+
+[mint_login.confirm]
+en = "Wait → send with Enter. You can edit each step before saving. Only opening a new shell runs these commands."
+zh-Hans = "等待提示 → 发送命令并回车。追加后可逐步修改，保存不会执行，新开 SSH 终端时才运行。"
+zh-Hant = "等候提示 → 傳送命令並按 Enter。新增後可逐步修改，儲存不會執行，新開 SSH 終端機時才執行。"
+
+[mint_login.append]
+en = "Add to draft"
+zh-Hans = "追加到草稿"
+zh-Hant = "新增至草稿"
+
 [mint_settings.login_hint]
 en = "Each command runs once after its prompt. Typing cancels the sequence. Commands are saved as plain text, so keep passwords out."
 zh-Hans = "匹配提示后逐行发送，手动输入会中止脚本。命令以明文保存，请勿填写密码。"

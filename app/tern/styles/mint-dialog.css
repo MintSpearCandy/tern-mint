@@ -96,6 +96,9 @@
 			overflow-y: auto;
 			scrollbar-width: thin;
 		}
+		.tn-mint-reviewing .tn-mint-meta {
+			display: none;
+		}
 		.tn-mint-form {
 			flex: none;
 			flex-direction: column;
@@ -238,6 +241,49 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
+	}
+	.tn-mint-rule-actions {
+		flex-wrap: wrap;
+	}
+	.tn-mint-save[disabled] {
+		opacity: 0.4;
+	}
+	.tn-mint-snap, .tn-mint-snap-list, .tn-mint-snap-output {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		gap: 10px;
+	}
+	.tn-mint-snap-target, .tn-mint-snap-name, .tn-mint-snap-code {
+		font-size: 13px;
+		color: var(--t1);
+		overflow-wrap: anywhere;
+	}
+	.tn-mint-snap-target {
+		font-weight: 600;
+	}
+	.tn-mint-snap-code {
+		font-family: var(--mono);
+		white-space: pre-wrap;
+	}
+	.tn-mint-snap-output:not(:empty) {
+		border-top: 1px solid var(--l1);
+		padding-top: 12px;
+	}
+	.tn-mint-snap-list {
+		gap: 2px;
+	}
+	.tn-mint-snap .btn.tn-mint-snap-row {
+		justify-content: flex-start;
+		min-height: 32px;
+		background: transparent;
+		text-align: left;
+		&:hover {
+			background: var(--fill-2);
+		}
+		&.on {
+			background: var(--row-cur);
+		}
 	}
 	.tn-mint-rule-head {
 		border-top: 1px solid var(--l1);

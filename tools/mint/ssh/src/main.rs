@@ -473,6 +473,18 @@ fn inventory_digest(bytes: &[u8]) -> String {
 	actual
 }
 
+// The desktop gives each newly opened shell a fresh local channel. The
+// daemon removes that channel from restart and restore records. A restored
+// native catalog is still good for authentication, never for replay.
+fn resumed_catalog(path: &str, host: &Host, checked: bool, channel: Option<&str>) -> bool {
+	checked
+		&& channel.is_none()
+		&& host.group == "manager"
+		&& std::path::Path::new(path)
+			.file_name()
+			.is_some_and(|name| name.eq_ignore_ascii_case(format!("shell-{}.json", host.id).as_str()))
+}
+
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
 	let mut first = args.next().ok_or(Error::Message(USAGE))?;
@@ -539,7 +551,8 @@ async fn start() -> Result<ExitCode> {
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
-	let hosts = parse(&bytes, id.as_deref().filter(|_| probe || first_route))?;
+	let mut hosts = parse(&bytes, id.as_deref().filter(|_| probe || first_route))?;
+	let single = hosts.len() == 1;
 	let Some(id) = id else {
 		for h in hosts {
 			println!("{}/{}  {:?}", h.group, h.id, h.tasks.keys().collect::<Vec<_>>());
@@ -547,12 +560,19 @@ async fn start() -> Result<ExitCode> {
 		return Ok(ExitCode::SUCCESS);
 	};
 	let h = hosts
-		.iter()
+		.iter_mut()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
+	if !h.login.is_empty()
+		&& matches!(args.as_slice(), [op] if op == "shell")
+		&& resumed_catalog(&path, h, expected.is_some(), files_channel.as_deref())
+	{
+		h.login.clear();
+		eprintln!("[Mint] Login steps skipped on resume. Open the profile again to run them.");
+	}
 	#[cfg(windows)]
 	if first_route {
-		require(hosts.len() == 1 && h.fingerprint.is_empty() && route::requires_input(h), USAGE)?;
+		require(single && h.fingerprint.is_empty() && route::requires_input(h), USAGE)?;
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		drop(catalog);
 		let verified = channel::first::confirm(h, &path, &bytes, address).await?;
@@ -571,7 +591,7 @@ async fn start() -> Result<ExitCode> {
 		return Ok(ExitCode::SUCCESS);
 	}
 	let binding = if h.remember {
-		require(hosts.len() == 1 && expected.is_some(), "保存密码需要单个已核对摘要的连接")?;
+		require(single && expected.is_some(), "保存密码需要单个已核对摘要的连接")?;
 		Some(vault::Binding::new(h, &path, bytes, &catalog)?)
 	} else {
 		None
