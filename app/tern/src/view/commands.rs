@@ -171,6 +171,18 @@ pub enum Command {
 	/// Pick a saved SSH connection and open a new terminal for it.
 	#[key(label = "core.commands.new_mint_ssh_block", icon = Icon::Link)]
 	NewMintSshBlock,
+	/// SFTP files in a dedicated Mint pane.
+	#[key(label = "core.commands.new_mint_sftp_block", keywords = "core.command_keywords.new_mint_sftp_block", icon = Icon::FolderGo)]
+	NewMintSftpBlock,
+	/// Serial monitor in a dedicated Mint pane.
+	#[key(label = "core.commands.new_mint_serial_block", keywords = "core.command_keywords.new_mint_serial_block", icon = Icon::Plug)]
+	NewMintSerialBlock,
+	/// TCP client in a dedicated Mint pane.
+	#[key(label = "core.commands.new_mint_tcp_block", keywords = "core.command_keywords.new_mint_tcp_block", icon = Icon::Server)]
+	NewMintTcpBlock,
+	/// Custom tool in a dedicated Mint pane.
+	#[key(label = "core.commands.new_mint_tool_block", keywords = "core.command_keywords.new_mint_tool_block", icon = Icon::Wrench)]
+	NewMintToolBlock,
 	/// Open an agent block beside the focused one.
 	#[key(label = "core.commands.new_agent_block", icon = Icon::Sparkle)]
 	NewAgentBlock,
@@ -1651,7 +1663,11 @@ impl Command {
 			}
 		}
 		match self {
-			Self::NewMintSshBlock => {
+			Self::NewMintSshBlock
+			| Self::NewMintSftpBlock
+			| Self::NewMintSerialBlock
+			| Self::NewMintTcpBlock
+			| Self::NewMintToolBlock => {
 				#[cfg(windows)]
 				{
 					super::mint::enabled() && app.session.current_host() == crate::session::hosts::LOCAL
@@ -2115,10 +2131,18 @@ impl Command {
 				return;
 			},
 			Self::NewShellBlock => s.new_block(BlockKind::Shell),
-			Self::NewMintSshBlock => {
+			cmd @ (Self::NewMintSshBlock
+			| Self::NewMintSftpBlock
+			| Self::NewMintSerialBlock
+			| Self::NewMintTcpBlock
+			| Self::NewMintToolBlock) => {
 				#[cfg(windows)]
-				if self.available(app) {
-					super::mint::open(app);
+				if cmd.available(app) {
+					super::mint_blocks::create(app, cmd);
+				}
+				#[cfg(not(windows))]
+				{
+					let _ = cmd;
 				}
 				return;
 			},

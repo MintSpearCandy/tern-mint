@@ -44,7 +44,7 @@ const LEAVE_MS: f64 = 250.0;
 
 /// The blocks the strip offers, in its order: one icon per block type (no
 /// agents), + standing for the first ([`LEAD`]).
-pub const BLOCKS: [(&str, Command); 12] = [
+pub const BLOCKS: [(&str, Command); 16] = [
 	("stage.addstrip.terminal", Command::NewShellBlock),
 	("stage.crumbs.files", Command::NewFilesBlock),
 	("stage.addstrip.browser", Command::NewBrowserBlock),
@@ -56,6 +56,10 @@ pub const BLOCKS: [(&str, Command); 12] = [
 	("stage.addstrip.task_manager", Command::NewTaskManagerBlock),
 	("stage.addstrip.screen", Command::NewScreenBlock),
 	("stage.addstrip.git", Command::NewGitBlock),
+	("core.commands.new_mint_sftp_block", Command::NewMintSftpBlock),
+	("core.commands.new_mint_serial_block", Command::NewMintSerialBlock),
+	("core.commands.new_mint_tcp_block", Command::NewMintTcpBlock),
+	("core.commands.new_mint_tool_block", Command::NewMintToolBlock),
 	("core.commands.new_mint_ssh_block", Command::NewMintSshBlock),
 ];
 
@@ -101,6 +105,7 @@ pub fn mount(ui: &mut Document, button: NodeId, icon: IconHandle, strip: NodeId)
 				}}
 				on:click={move |doc, _| super::defer(doc, move |app| choose(app, command))}/>
 		);
+		ui.set_attr(btn, "data-block", key);
 		IconHandle::mount(command.icon(), ui, btn);
 	}
 	// The pointer heading from + into the strip keeps + hovered on the way

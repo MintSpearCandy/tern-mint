@@ -263,7 +263,9 @@ enum Mode {
 	Snippets(u64, Rc<[stencil_code::SnippetDef]>),
 	/// The reviewed connections and the tab or split that requested one.
 	#[cfg(windows)]
-	Mint(Rc<[crate::mint_store::Connection]>, super::mint_ssh::Target),
+	Mint(Rc<[crate::mint_store::Connection]>, super::mint_blocks::Target),
+	#[cfg(windows)]
+	MintTool(Rc<[Item]>, super::mint_blocks::Target),
 	/// A plugin's items ([`Question::Items`]).
 	Items(Rc<[Item]>),
 	/// A plugin's line of text ([`Question::Text`]): the field, no list.
@@ -969,18 +971,46 @@ pub fn open_send(app: &mut Tern, snippet: super::file::send::Snippet) {
 	]);
 }
 
+/// Pick a tool with the same keyboard and cancellation behavior as a host.
+#[cfg(windows)]
+pub(super) fn open_mint_tool(app: &mut Tern, target: super::mint_blocks::Target) {
+	let items = [
+		Item {
+			label:   tr!("mint_tool.example").into_owned(),
+			detail:  "Python".into(),
+			group:   String::new(),
+			icon:    Icon::Wrench,
+			current: false,
+		},
+		Item {
+			label:   tr!("mint_tool.browse").into_owned(),
+			detail:  tr!("mint_tool.review").into_owned(),
+			group:   String::new(),
+			icon:    Icon::Folder,
+			current: false,
+		},
+	];
+	open(
+		app,
+		Mode::MintTool(items.into(), target),
+		Icon::Wrench,
+		&tr!("core.commands.new_mint_tool_block"),
+		&tr!("mint_tool.source"),
+	);
+}
+
 /// Open a searchable snapshot of the profile's SSH connections.
 #[cfg(windows)]
 pub(super) fn open_mint(
 	app: &mut Tern,
 	entries: Vec<crate::mint_store::Connection>,
-	target: super::mint_ssh::Target,
+	target: super::mint_blocks::Target,
 ) {
 	open(
 		app,
 		Mode::Mint(entries.into(), target),
 		Icon::Search,
-		&tr!("core.commands.mint_connections"),
+		&target.picker_label(),
 		&tr!("core.mint.search"),
 	);
 	legend(app, &[
@@ -1342,6 +1372,8 @@ pub fn state(app: &Tern) -> Option<serde_json::Value> {
 		Mode::Snippets(..) => ("snippets", None),
 		#[cfg(windows)]
 		Mode::Mint(..) => ("mint-connections", None),
+		#[cfg(windows)]
+		Mode::MintTool(..) => ("mint-tool", None),
 		Mode::Items(_) => ("pick", None),
 		Mode::Text => ("prompt", None),
 	};
@@ -2066,6 +2098,8 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 		Some(Mode::Snippets(_, defs)) => snippet_rows(defs, query),
 		#[cfg(windows)]
 		Some(Mode::Mint(entries, _)) => mint_rows(entries, query),
+		#[cfg(windows)]
+		Some(Mode::MintTool(items, _)) => item_rows(items, query),
 		Some(Mode::Items(items)) => item_rows(items, query),
 		Some(Mode::Text) => Vec::new(),
 	}
@@ -2711,12 +2745,17 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 			app.render();
 			super::stage::focus_grid(app);
 		},
+		#[cfg(windows)]
+		(Mode::MintTool(_, target), Pick::Item(i)) => {
+			dismiss(app);
+			super::mint_tool::select(app, target, i);
+		},
 		(Mode::Items(_), Pick::Item(i)) => answer(app, Answer::Item(i)),
 		#[cfg(windows)]
 		(Mode::Mint(entries, target), Pick::MintConnection(i)) => {
 			if let Some(entry) = entries.get(i).cloned() {
 				dismiss(app);
-				super::mint_ssh::open(app, entry, target);
+				super::mint_blocks::open(app, entry, target);
 			}
 		},
 		#[cfg(windows)]

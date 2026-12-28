@@ -57,7 +57,7 @@ class ReviewedPanel(Panel):
 
     def verify(self, expected):
         if self.digest != expected:
-            raise ValueError("工具定义、脚本或程序已变化，请重新打开工作台并核对预览。")
+            raise ValueError("工具定义、脚本或程序已变化，请重新打开工具并核对预览。")
 
     def recheck(self):
         ReviewedPanel(self.path, self.scope).verify(self.digest)

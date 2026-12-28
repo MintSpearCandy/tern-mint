@@ -17,10 +17,13 @@ pub(crate) fn enabled() -> bool {
 
 /// Load once per opening. Filtering and selection use the same snapshot.
 pub(crate) fn open(app: &mut Tern) {
+	pick(app, super::mint_blocks::Target::capture(app));
+}
+
+pub(super) fn pick(app: &mut Tern, target: super::mint_blocks::Target) {
 	if !enabled() {
 		return;
 	}
-	let target = super::mint_ssh::Target::capture(app);
 	match crate::mint_store::load() {
 		Ok(entries) if entries.is_empty() => super::prefs::open_mint(app, true),
 		Ok(mut entries) => {

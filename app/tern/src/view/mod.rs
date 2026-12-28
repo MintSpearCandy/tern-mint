@@ -127,7 +127,9 @@ pub mod menus;
 #[cfg(windows)]
 pub(crate) mod mint;
 #[cfg(windows)]
-mod mint_ssh;
+mod mint_blocks;
+#[cfg(windows)]
+mod mint_tool;
 pub mod monochrome;
 #[cfg(native)]
 pub mod navworld;
