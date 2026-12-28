@@ -67,35 +67,135 @@
 			background: color-mix(in srgb, var(--accent) 52%, white);
 		}
 	}
-	.pf-row.tn-mint-folder {
-		gap: 4px;
-		padding-block: 6px;
-		background: var(--fill-1);
-		.pf-lbl {
-			cursor: pointer;
-			min-width: 0;
-			flex: 1;
+	/* Resource lists use the kit's searchable section and keyboard rows.
+	   Leave an action slot in flow. Hover never changes the text measure. */
+	.pf-sec.tn-resource-section {
+		margin-top: 16px;
+		> .pf-sec-t {
+			display: none;
 		}
-		.pf-ctl {
+	}
+	.pf-rows.tn-resource-list {
+		container-type: inline-size;
+		container-name: resource-list;
+		background: transparent;
+		box-shadow: none;
+		border-radius: 0;
+		> .pf-row:not(:first-child) {
+			background-size: 0 0;
+			background-image: none;
+		}
+		.tn-mint-toolbar {
+			padding: 0 0 16px;
+			.pf-ctl {
+				margin-block: 0;
+				gap: 10px;
+			}
+			.pf-in {
+				min-height: 32px;
+			}
+		}
+		.pf-row.tn-resource-row {
+			flex-direction: row;
+			flex-wrap: nowrap;
+			align-items: center;
+			min-height: 38px;
+			gap: 9px;
+			padding-block: 4px;
+			padding-right: 8px;
+			border-radius: 6px;
+			&:hover, &:focus-within {
+				background: var(--fill-1);
+			}
+			.pf-lbl {
+				display: flex;
+				align-items: baseline;
+				flex: 1 1 0;
+				gap: 10px;
+				min-width: 0;
+				.t, .h {
+					min-width: 0;
+					white-space: nowrap;
+					overflow: hidden;
+					text-overflow: ellipsis;
+					-stencil-ellipsis-at: middle;
+				}
+				.t {
+					flex: 0 1 auto;
+					max-width: 64%;
+					font-size: 14px;
+				}
+				.h {
+					flex: 1 1 0;
+					color: var(--t3);
+					font-size: 13px;
+				}
+			}
+			.tn-resource-actions {
+				display: flex;
+				align-items: center;
+				flex: none;
+				flex-wrap: nowrap;
+				margin-block: 0;
+				gap: 4px;
+				opacity: 0;
+			}
+			&:hover .tn-resource-actions,
+			&:focus-within .tn-resource-actions {
+				opacity: 1;
+			}
+		}
+		.pf-row.tn-mint-folder {
+			margin-top: 4px;
 			gap: 4px;
+			.pf-lbl {
+				cursor: pointer;
+				.t {
+					display: flex;
+					align-items: center;
+					max-width: 100%;
+					font-weight: 600;
+					gap: 10px;
+				}
+			}
 		}
 	}
-	.pf-row.tn-mint-entry {
-		gap: 8px;
-		padding-block: 6px;
+	@container resource-list (max-width: 480px) {
+		.pf-rows.tn-resource-list .pf-row.tn-resource-row {
+			min-height: 46px;
+			gap: 4px;
+			padding-right: 2px;
+			.tn-resource-actions {
+				opacity: 1;
+				gap: 0;
+			}
+			.pf-lbl {
+				flex-direction: column;
+				align-items: stretch;
+				gap: 0;
+				.t, .h {
+					max-width: none;
+					flex: none;
+				}
+				.h {
+					font-size: 12px;
+				}
+			}
+		}
 	}
-	.tn-mint-folder .pf-lbl .t,
-	.tn-mint-entry .pf-lbl .t {
+	.tn-mint-kind {
 		display: flex;
-		align-items: center;
-		gap: 8px;
+		justify-content: flex-end;
+		flex: 0 0 56px;
 	}
-	.tn-mint-entry .pf-lbl .h,
-	.tn-mint-annotation {
-		margin-left: 24px;
+	@container resource-list (max-width: 350px) {
+		.tn-mint-entry .tn-mint-kind {
+			display: none;
+		}
 	}
 	.tn-mint-protocol {
 		padding: 2px 6px;
+		line-height: 14px;
 		border-radius: 4px;
 		background: var(--fill-2);
 		color: var(--t2);
@@ -122,23 +222,8 @@
 		height: 14px;
 		color: var(--t2);
 	}
-	.tn-mint-annotation {
-		color: var(--t2);
-		font-size: var(--fs-meta);
-		overflow-wrap: anywhere;
-	}
-	.tn-mint-entry .pf-lbl .h,
 	.tn-mint-remove .pf-lbl .h {
 		overflow-wrap: anywhere;
-	}
-	.tn-mint-entry .pf-ctl {
-		gap: 4px;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-	}
-	.tn-mint-entry.stack > .pf-ctl {
-		max-width: none;
-		justify-content: flex-start;
 	}
 	.pf-row.stack > .pf-ctl.tn-mint-field {
 		display: flex;

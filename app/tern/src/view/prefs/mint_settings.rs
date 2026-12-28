@@ -930,8 +930,10 @@ impl Tree {
 			let ctl = actions(doc, prefs, self.rows, &format!("{name}  ·  {}", group.count), "");
 			let row = doc.parent(ctl).unwrap();
 			doc.add_class(row, "tn-mint-folder");
+			doc.add_class(row, "tn-resource-row");
+			doc.add_class(ctl, "tn-resource-actions");
 			doc.style(row)
-				.set(P::PaddingLeft, 8.0 + f32::from(depth) * 12.0);
+				.set(P::PaddingLeft, 2.0 + f32::from(depth) * 14.0);
 			let label = doc.children(row)[0];
 			let title = doc.children(label)[0];
 			leading_icon(doc, title, Icon::Folder);
@@ -1007,14 +1009,52 @@ impl Tree {
 		let row = doc.parent(ctl).unwrap();
 		doc.add_class(row, "tn-mint-entry");
 		doc.style(row)
-			.set(P::PaddingLeft, 36.0 + f32::from(depth) * 12.0);
+			.set(P::PaddingLeft, 40.0 + f32::from(depth) * 14.0);
 		let label = doc.children(row)[0];
-		let detail = doc.create(Tag::Div);
-		doc.add_class(detail, "h");
-		doc.append_text(detail, address);
-		doc.append(label, detail);
-		let tag = doc.create(Tag::Div);
-		doc.add_class(tag, "tn-mint-protocol");
+		leading_icon(doc, row, glyph(item.kind));
+		if item.favorite {
+			let star = stencil_kit::decorative_icon(doc, Icon::Star, row);
+			doc.add_class(star, "tn-mint-star");
+			doc.insert_before(row, star, Some(label));
+		}
+		let detail = if item.note.is_empty() {
+			address.to_owned()
+		} else {
+			format!("{address} · {}", item.note)
+		};
+		caption(doc, label, "h", &detail);
+		doc.set_attr(label, "title", format!("{}\n{detail}", item.name));
+		doc.add_class(row, "tn-resource-row");
+		doc.add_class(ctl, "tn-resource-actions");
+		let entries = self.entries.clone();
+		let open =
+			icon(doc, ctl, "tn-mint-open", Icon::Play, &tr!("mint_settings.open"), move |doc| {
+				let entry = entries[index].clone();
+				defer(doc, move |app| {
+					let target = mint_blocks::Target::capture(app);
+					super::close(app);
+					mint_blocks::open(app, entry, target);
+				});
+			});
+		doc.set_attr(open, "aria-label", format!("{} {}", tr!("mint_settings.open"), item.name));
+		let more = tr!("mint_tree.more");
+		let anchor = doc.mount_component::<stencil_kit::IconButton>(
+			ctl,
+			stencil_kit::IconButton::default()
+				.icon(Icon::More)
+				.title(more.as_ref())
+				.label(format!("{more} · {}", item.name)),
+		);
+		doc.add_class(anchor, "tn-mint-more");
+		doc.set_attr(anchor, "aria-haspopup", "menu");
+		let tree = self.clone();
+		doc.on_event(anchor, EventKind::Click, move |doc, ev| {
+			ev.stop();
+			tree.entry_menu(doc, anchor, index);
+		});
+
+		let kind = part(doc, row, "tn-mint-kind");
+		let tag = part(doc, kind, "tn-mint-protocol");
 		match item.kind {
 			Kind::Ssh => {},
 			Kind::Sftp | Kind::Tcp => doc.add_class(tag, "network"),
@@ -1026,46 +1066,48 @@ impl Tree {
 		} else {
 			doc.append_text(tag, protocol);
 		}
-		doc.append(ctl, tag);
-		if !item.note.is_empty() {
-			let note = doc.create(Tag::Div);
-			doc.add_class(note, "tn-mint-annotation");
-			doc.append_text(note, &item.note);
-			doc.append(label, note);
+	}
+
+	// Instantiate the menu and its callbacks only on demand. Hovering the
+	// row changes paint only, without remounting controls or reading storage.
+	fn entry_menu(&self, doc: &mut Document, anchor: NodeId, index: usize) {
+		let prefs = self.prefs;
+		let mut menu = Menu::default()
+			.label(self.entries[index].name.clone())
+			.class("tn-mint-entry-menu");
+		for (label, glyph, copy) in [
+			(tr!("mint_settings.edit"), Icon::Pen, false),
+			(tr!("mint_settings.copy"), Icon::Copy, true),
+		] {
+			let entries = self.entries.clone();
+			menu = menu.item(
+				MenuItem::new(label.into_owned())
+					.lead(glyph)
+					.on_click(move |doc| {
+						show(doc, prefs, Draft::existing(entries[index].clone(), copy, &entries));
+					}),
+			);
 		}
-		if item.favorite {
-			let title = doc.children(label)[0];
-			let first = doc.children(title).first().copied();
-			let star = stencil_kit::decorative_icon(doc, Icon::Star, title);
-			doc.add_class(star, "tn-mint-star");
-			doc.insert_before(title, star, first);
+		let entries = self.entries.clone();
+		let handle = menu
+			.item(
+				MenuItem::new(tr!("mint_settings.remove").into_owned())
+					.lead(Icon::Trash)
+					.danger()
+					.on_click(move |doc| {
+						show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
+					}),
+			)
+			.open_below(doc, anchor);
+		if let Ok(items) = doc.query_all_in(handle.root, ".mi") {
+			for (node, class) in
+				items
+					.into_iter()
+					.zip(["tn-mint-edit", "tn-mint-copy", "tn-mint-delete"])
+			{
+				doc.add_class(node, class);
+			}
 		}
-		let title = doc.children(label)[0];
-		leading_icon(doc, title, glyph(item.kind));
-		if !prefs.wide(doc) {
-			kit::stack(doc, ctl);
-		}
-		let entries = self.entries.clone();
-		button(doc, ctl, "tn-mint-open", &tr!("mint_settings.open"), move |doc| {
-			let entry = entries[index].clone();
-			defer(doc, move |app| {
-				let target = mint_blocks::Target::capture(app);
-				super::close(app);
-				mint_blocks::open(app, entry, target);
-			});
-		});
-		let entries = self.entries.clone();
-		icon(doc, ctl, "tn-mint-edit", Icon::Pen, &tr!("mint_settings.edit"), move |doc| {
-			show(doc, prefs, Draft::existing(entries[index].clone(), false, &entries));
-		});
-		let entries = self.entries.clone();
-		icon(doc, ctl, "tn-mint-copy", Icon::Copy, &tr!("mint_settings.copy"), move |doc| {
-			show(doc, prefs, Draft::existing(entries[index].clone(), true, &entries));
-		});
-		let entries = self.entries.clone();
-		icon(doc, ctl, "tn-mint-delete", Icon::Trash, &tr!("mint_settings.remove"), move |doc| {
-			show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
-		});
 	}
 }
 
@@ -1130,6 +1172,8 @@ fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 		},
 	};
 	let sec = section(doc, prefs, &tr!("mint_settings.saved"));
+	doc.add_class(sec, "tn-resource-list");
+	doc.add_class(doc.parent(sec).unwrap(), "tn-resource-section");
 	entries.sort_by_cached_key(|c| (!c.favorite, stencil_i18n::search_key(&c.name)));
 	let tree = Tree {
 		empty: Rc::new(empty_groups(&entries, &explicit)),

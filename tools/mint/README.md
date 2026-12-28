@@ -20,7 +20,10 @@ configuration is needed for the terminal and saved SSH connections.
   host for that session only. For a known endpoint, use its saved profile.
   Never enter credentials or secrets into the search box.
 - In **Settings → Connections**, add, duplicate, edit, group or remove
-  profiles. **New → New connection** opens a searchable template list.
+  profiles. Hover a row or focus its controls with Tab to show **Play**
+  and **More actions**. The latter offers Edit, Duplicate and Delete.
+  Narrow views keep both controls visible.
+  **New → New connection** opens a searchable template list.
   Choose a protocol or copy an existing profile with ↑/↓ and Enter.
   Copies start without a name, host fingerprint, forwarding rules or login
   script. Check any inherited key path and route before connecting.

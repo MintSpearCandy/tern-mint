@@ -46437,6 +46437,11 @@ en = "Only the saved connection will be removed. Files and open sessions are kep
 zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
 zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
 
+[mint_tree.more]
+en = "More actions"
+zh-Hans = "更多操作"
+zh-Hant = "更多操作"
+
 [mint_tree.new]
 en = "New"
 zh-Hans = "新建"
