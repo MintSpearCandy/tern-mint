@@ -502,6 +502,20 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 		let who = viewers(&fate.losing);
 		details.push(tr!("stage.ask.viewed_ends", who = &who));
 	}
+	#[cfg(windows)]
+	let held = std::rc::Rc::new(super::mint_keep::impact(app, &targets));
+	#[cfg(windows)]
+	let ends = ends || !held.is_empty();
+	#[cfg(windows)]
+	if !held.is_empty() {
+		let examples = held
+			.iter()
+			.take(3)
+			.map(|i| i.label())
+			.collect::<Vec<_>>()
+			.join(", ");
+		details.push(tr!("mint_keep.impact", count = held.len(), examples = examples.as_str()));
+	}
 	let detail = details.join(" ");
 	if let Some(open) = app.asks.closing.take() {
 		open.close(&mut app.ui);
@@ -513,9 +527,16 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 		.danger(ends)
 		.primary(tr!("stage.ask.close_action"), move |doc| {
 			let (targets, fate) = (targets.clone(), fate.clone());
+			#[cfg(windows)]
+			let held = held.clone();
 			crate::view::defer(doc, move |app| {
 				if let Some(open) = app.asks.closing.take() {
 					open.close(&mut app.ui);
+				}
+				#[cfg(windows)]
+				if super::mint_keep::impact(app, &targets) != *held {
+					super::mint_keep::changed(app);
+					return;
 				}
 				if fate_of(app, target).exceeds(&fate) {
 					let running = guard::running(app, target);
@@ -525,6 +546,10 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 				}
 				for target in targets {
 					guard::perform(app, target);
+				}
+				#[cfg(windows)]
+				if !held.is_empty() {
+					crate::session::mint_keep::forget_closed(&app.session, &held);
 				}
 				app.render();
 			});

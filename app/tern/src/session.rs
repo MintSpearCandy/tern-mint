@@ -4644,6 +4644,8 @@ pub mod host_prefs;
 pub mod hosts;
 mod layout_sync;
 pub mod mark;
+#[cfg(windows)]
+pub(crate) mod mint_keep;
 pub mod notebook;
 pub mod park;
 pub mod pip;

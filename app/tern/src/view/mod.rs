@@ -135,6 +135,8 @@ mod mint_debug;
 #[cfg(windows)]
 mod mint_files;
 #[cfg(windows)]
+mod mint_keep;
+#[cfg(windows)]
 mod mint_tool;
 #[cfg(windows)]
 mod mint_trust;
