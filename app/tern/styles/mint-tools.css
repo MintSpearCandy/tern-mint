@@ -87,6 +87,7 @@
 	}
 	.mb-row, .mb-head, .mb-insert, .mb-add { flex: none; }
 	.mb-head { justify-content: space-between; padding-top: 4px; }
+	.mt-place { justify-content: flex-start; flex-wrap: wrap; }
 	.mb-title-row { font-size: 14px; font-weight: 560; overflow-wrap: anywhere; }
 	.mb-key { flex: none; width: 106px; font-size: 13px; color: var(--t2); text-align: right; }
 	.mb-values, .mb-grow { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }

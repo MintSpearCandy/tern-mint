@@ -464,6 +464,7 @@ impl Path {
 /// Inputs to the pane header template.
 #[derive(Default)]
 struct Head<'a> {
+	tool:   Option<u64>,
 	/// Program title or label.
 	title:  String,
 	/// Working directory as its place names it ([`Place::label`]), a
@@ -2715,7 +2716,19 @@ fn sync(app: &mut Tern, change: Change) {
 		// Where a pane in flight lands; `None` for one not in flight.
 		let mut lands = None;
 		let rect = if summoned {
-			Some(super::summon::RECT)
+			let rect = super::summon::RECT;
+			#[cfg(windows)]
+			let rect = if session.summoned().len() == 1
+				&& session.pane(me).is_some_and(|p| p.mint_tool.is_some())
+			{
+				let area = ui.rect(stage.root).raw();
+				let w = (620.0 / area.w.max(1.0)).min(0.94);
+				let h = (540.0 / area.h.max(1.0)).min(0.90);
+				Rect { x: (1.0 - w) * 0.5, y: (1.0 - h) * 0.5, w, h }
+			} else {
+				rect
+			};
+			Some(rect)
 		} else if glimpsed {
 			Some(super::glimpse::RECT)
 		} else if lying.is_some() || held_cards.contains(&me) {
@@ -2920,6 +2933,8 @@ fn sync(app: &mut Tern, change: Change) {
 		// A card on a plane always wears its header, its handle; the
 		// Workplane under them wears none, its tab names it.
 		let headed = lying.is_some() || (!floating && worn.headed && !pane.is_workplane());
+		#[cfg(windows)]
+		let headed = headed || (pane.mint_tool.is_some() && pane.alive());
 		ui.toggle_class(view.root, "headed", standing || headed);
 		if let Some((handle, run_code, tags, checkout)) = grid {
 			let label = pane.label();
@@ -4189,6 +4204,14 @@ fn sync_head(
 		(place.label.as_str(), place.path.as_str())
 	};
 	let head = Head {
+		#[cfg(windows)]
+		tool: pane
+			.mint_tool
+			.as_ref()
+			.filter(|_| pane.alive())
+			.map(|o| o.terminal),
+		#[cfg(not(windows))]
+		tool: None,
 		title: if studio {
 			pane.caption(&place.label)
 		} else {
@@ -4249,6 +4272,7 @@ fn sync_head(
 			head.failed,
 		),
 		(head.zoomed, head.float, head.lone, head.agent, head.git.clone(), head.file.clone()),
+		head.tool,
 		locale,
 		bindings,
 	);
@@ -4308,8 +4332,9 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 	let mut glyph = NodeId::default();
 	let mut cwd = NodeId::default();
 	let mut git = NodeId::default();
+	let mut toolbar = NodeId::default();
 	ui!(patch ui, bar =>
-		<header class="tn-head" title={head.title.as_str()} aria-label={head.title.as_str()}
+		<header class="tn-head" class:tool={head.tool.is_some()} title={head.title.as_str()} aria-label={head.title.as_str()}
 			on:dblclick={move |doc, _| super::defer(doc, move |app| head_double_click(app, id))}
 			on:pointerdown={move |doc, ev| {
 				head_claim(doc, ev);
@@ -4349,6 +4374,9 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 			<span ref={&mut git} class="tn-git" class:sep={!said}/>
 			<span class="tn-sp"/>
 			<span class="tn-size">{size}</span>
+			if head.tool.is_some() {
+				<span ref={&mut toolbar} class="mt-toolbar"/>
+			}
 			<button class="icon-btn tn-hb tn-split" memo={(locale, bindings.clone())}
 				title={Command::SplitRight.title()} aria-label={tr!("stage.stage.split_right")}
 				on:pointerdown={|_, ev| ev.stop()}
@@ -4387,6 +4415,10 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 		</header>
 	);
 	super::place::path(ui, cwd, if said { "" } else { head.cwd });
+	#[cfg(windows)]
+	if let Some(terminal) = head.tool {
+		super::mint_tool::panels::header(ui, toolbar, id, terminal);
+	}
 	super::place::GitPart::mount(ui, git).sync(ui, head.git.as_ref());
 	glyph
 }

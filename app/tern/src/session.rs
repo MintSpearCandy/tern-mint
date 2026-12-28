@@ -4779,6 +4779,11 @@ pub use outbox::{Clip, Completing, Outbox, Toast};
 use pane::SurfaceFacts;
 pub use pane::{Alert, Body, Finished, HibernatedMeta, Pane, PaneNotes, RAN, Ran, Running};
 pub(crate) use pane::{ColdSearch, WakeInput, WakeQueue};
+
+#[cfg(windows)]
+mod mint_tool;
+#[cfg(windows)]
+pub(crate) use mint_tool::ToolOrigin;
 pub use poll::Polled;
 pub use tab::{Space, Tab, TabColor};
 pub(crate) mod attach;
