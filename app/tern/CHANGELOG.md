@@ -15,6 +15,11 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Keep one tool open across layouts.** Move the same tool between a side panel, a quick overlay and its own tab without running the launch action again. Return to the original terminal with its back button.
+- **Separate web sign-ins on Windows.** Pick a named site profile or a temporary InPrivate view in the account menu. Open DevTools there when needed. Mint uses a new browser data folder, so sign in again after upgrading. Automation uses separate profiles. A private view can still leave a saved address or downloaded files.
+- **Choose the receivers for synchronized input on Windows.** Select live panes in the current tab from Broadcast input. Local shells and connected Mint SSH, serial or TCP terminals can receive manual typing. Losing focus or a connection stops the group. Stop before entering any secret.
+- **Transfer preferences** in Terminal settings lets you export selected font size and scrollback choices, compare them before import and undo the last import in this window.
+- **Local change package** in Projects and tasks lets you select saved changes from several Git repositories, review the result and keep a copy for a build. Files stay on this machine.
 - **Reviewed terminal batches** in Mint for Windows reserve selected terminals while writing. Take over from the focused terminal to stop a batch. JSON scripts can pause once per step across all targets.
 - **Local shell, WSL and custom CLI** templates in Mint for Windows let you review a one-time launch, save a profile and edit each argument separately.
 - **Project checkouts** in Mint for Windows let each session use a different local copy. New terminals open there and existing terminals keep their directories. Additional checkouts have separate tasks and tool permissions.

@@ -13,6 +13,8 @@ use serde_json::{Map, Value};
 use super::{DEFAULT_FONT, Settings};
 use crate::profile::SCROLLBACK_LINES;
 
+pub(crate) mod transfer;
+
 const FILE: &str = "mint-team-defaults.json";
 const BACKUP: &str = "mint-team-defaults.previous.json";
 

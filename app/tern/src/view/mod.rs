@@ -839,6 +839,8 @@ impl Tern {
 	/// Boots the document over `session`: design system, stylesheets, the
 	/// shell and every view, then the first render.
 	pub fn new(mut session: Session) -> Self {
+		#[cfg(windows)]
+		webdata::mint_profiles::configure();
 		if session.ephemeral() {
 			crate::i18n::init();
 		} else {
@@ -1322,6 +1324,13 @@ impl Tern {
 	/// reads pastes itself) and brings the pane's view back to the live end,
 	/// as typing does ([`stencil_termview::Grid::show_input`]).
 	pub fn paste_into(&mut self, pane: u64, text: &str, flavors: Vec<(String, Vec<u8>)>) {
+		// Attachments, drag/drop and programmatic inserts are never a broadcast.
+		#[cfg(windows)]
+		self.session.end_sync(true);
+		self.paste_source(pane, text, flavors);
+	}
+
+	fn paste_source(&mut self, pane: u64, text: &str, flavors: Vec<(String, Vec<u8>)>) {
 		self.stage.reclaim_terms(&mut self.session);
 		if let Some(handle) = self.stage.grid_handle(pane) {
 			self.stage.lend_terms(&mut self.session);

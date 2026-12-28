@@ -2,6 +2,8 @@
 //! operations, terminal commands or automatic replay cross this pipe.
 #[cfg(windows)]
 mod pipe;
+#[path = "../../../sync_input.rs"]
+pub(crate) mod sync_input;
 
 use std::{io, time::Duration};
 

@@ -2,6 +2,7 @@
 //! a reference. Every new Surface instance gets its own reviewed run gate.
 mod builder;
 mod dialogs;
+pub(super) mod panels;
 
 use std::{
 	path::{Component, Path, PathBuf, Prefix},
@@ -140,6 +141,7 @@ impl Menu {
 				self.context.target,
 				vec!["--example".into()],
 				tr!("core.commands.new_mint_tool_block").into_owned(),
+				panels::Placement::new(app, self.context.target),
 			),
 			1 => builder::open(app, self, None),
 			2 => self.choose(app, false),
@@ -247,14 +249,26 @@ fn local_json(path: &Path) -> Option<&str> {
 	path.to_str()
 }
 
-fn preview(app: &mut Tern, target: Target, args: Vec<String>, title: String) {
+fn preview(
+	app: &mut Tern,
+	target: Target,
+	args: Vec<String>,
+	title: String,
+	placement: panels::Placement,
+) {
 	match mint_blocks::surface("mint_tool.py", args) {
-		Ok(argv) => target.launch(app, argv, title),
+		Ok(argv) => placement.open(app, target, argv, title),
 		Err(message) => mint_blocks::error(app, &message),
 	}
 }
 
-fn launch(app: &mut Tern, menu: Rc<Menu>, entry: Entry, read_only: bool) {
+fn launch(
+	app: &mut Tern,
+	menu: Rc<Menu>,
+	entry: Entry,
+	read_only: bool,
+	placement: panels::Placement,
+) {
 	let ctx = menu.context.clone();
 	let lib = menu.lib.clone();
 	let binding = ctx.project.clone();
@@ -281,7 +295,7 @@ fn launch(app: &mut Tern, menu: Rc<Menu>, entry: Entry, read_only: bool) {
 				if entry.scope.is_some() {
 					args.push("--project".into())
 				}
-				preview(app, ctx.target, args, entry.title)
+				preview(app, ctx.target, args, entry.title, placement)
 			},
 			Err(e) => mint_blocks::error(app, &e),
 		},

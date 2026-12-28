@@ -169,6 +169,10 @@ fn drawn() -> Drawn {
 /// merely outdated ([`Verdict::Outdated`]) and its library is installed,
 /// else to `WebView2`.
 fn current() -> Drawn {
+	// An isolated WebView2 directory must never fall back to WPE's shared store.
+	if super::webview::profile::scoped() {
+		return Drawn::System;
+	}
 	match (drawn(), agent::verdict()) {
 		(Drawn::Agent, Some(Verdict::Outdated)) if webengine::wpe::is_installed() => Drawn::Wpe,
 		(Drawn::Agent, Some(_)) => Drawn::System,

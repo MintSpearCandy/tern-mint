@@ -76,13 +76,30 @@ Scrolling › Three-finger swipes does the same by swiping down.
 | Move a divider | ⌃⌘ and an arrow (Alt+Shift and an arrow) |
 | Move the block | ⌥⇧⌘ and an arrow (Ctrl+Alt+Shift+Home/End/PgUp/PgDn) |
 | **Zoom block** | ⇧⌘↩ (Ctrl+Shift+R) |
-| **Broadcast input** | ⌃⌘B (Ctrl+Alt+Shift+B) |
+| **Broadcast input** | ⌃⌘B (Ctrl+Alt+Shift+Y) |
 | **Even out splits** | ⌃⌘= (Alt+Shift+=) |
 
-**Broadcast input** sends what you type or paste in one terminal to every
-visible terminal in the tab. Look for the broadcast icon on each terminal
-before you type. Agent chats and other blocks don’t receive the input.
-Run the command again or switch tabs to stop broadcasting.
+In the Windows desktop app, **Broadcast input** copies manual typing,
+common editing keys, Ctrl+C and short single-line pastes. Focus the source
+terminal, choose up to 15 recipients in the same tab and select **Start
+copying**. To bring terminals together first, use **Move pane to tab…**.
+Check the source and recipient marks before typing. Agent panes are excluded.
+Mint SSH shells and interactive serial and TCP terminals need a connected,
+updated local helper. File prompts, login steps and receive-only sessions
+cannot accept copies.
+
+Click a mark or repeat the command to stop. Focus changes, a disconnected
+helper, a conflicting script or a rejected paste also stop copying. Select
+the recipients again to restart. Ordinary input still follows the focused
+terminal. Check each terminal before continuing: a key can reach only some
+recipients, and stopping cannot recall input already handed to a writer.
+
+**Stop before authentication or entering secrets.** The Windows console
+cannot reliably report hidden input. Checks for familiar password prompts
+cannot detect every prompt, nested shell, language or terminal state.
+
+On other platforms **Broadcast input** targets the visible terminals in
+the tab. Run the command again or switch tabs to stop broadcasting.
 
 Blocks that place themselves (a new agent, a page or file opened beside,
 a parked pane brought back, a block dropped onto a tab or moved there

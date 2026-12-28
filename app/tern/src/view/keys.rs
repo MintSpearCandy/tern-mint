@@ -1416,7 +1416,20 @@ pub fn closes_popover(app: &Tern, press: &KeyPress) -> bool {
 		&& press.mods == Modifiers::default()
 		&& (app.ui.layer_owns_back()
 			|| super::surface::popover_open(app)
-			|| super::glimpse::canvas_focused(app))
+			|| super::glimpse::canvas_focused(app)
+			|| tool_back(app))
+}
+
+fn tool_back(app: &Tern) -> bool {
+	#[cfg(windows)]
+	{
+		super::mint_tool::panels::escape_target(app).is_some() && !focused_in_dialog(app)
+	}
+	#[cfg(not(windows))]
+	{
+		let _ = app;
+		false
+	}
 }
 
 /// Whether a focused code, hex or Markdown view hands `press` to the app
@@ -1663,11 +1676,16 @@ pub fn back(app: &mut Tern) -> bool {
 /// follow: a chat's popovers, a git interaction, the find bar, then focus on
 /// the window's chrome.
 fn dismiss_chrome(app: &mut Tern) -> bool {
-	stencil_kit::dismiss_top_layer(&mut app.ui)
+	let handled = stencil_kit::dismiss_top_layer(&mut app.ui)
 		|| super::surface::escape(app)
 		|| git_escape(app)
 		|| close_find(app)
-		|| super::tabbar::escape_chrome(app)
+		|| super::tabbar::escape_chrome(app);
+	#[cfg(windows)]
+	if !handled && tool_back(app) {
+		return super::mint_tool::panels::escape(app);
+	}
+	handled
 }
 
 /// Esc with the find bar open (and its field unfocused): closes it.

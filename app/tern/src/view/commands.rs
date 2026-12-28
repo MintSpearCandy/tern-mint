@@ -2352,6 +2352,9 @@ impl Command {
 			},
 			Self::BroadcastInput => {
 				if super::broadcast::available(app) {
+					#[cfg(windows)]
+					super::broadcast::toggle(app);
+					#[cfg(not(windows))]
 					app.session.toggle_broadcast();
 				}
 			},

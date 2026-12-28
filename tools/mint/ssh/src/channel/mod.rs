@@ -2,6 +2,8 @@
 //! connection is one lease; no queue, retries, TCP listener or PTY input.
 pub(crate) mod first;
 mod pipe;
+#[path = "../../../sync_input.rs"]
+pub(crate) mod sync_input;
 mod transfer;
 
 use std::{io, time::Duration};

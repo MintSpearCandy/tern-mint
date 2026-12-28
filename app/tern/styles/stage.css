@@ -197,6 +197,27 @@
 			display: none;
 		}
 	}
+	.tn-head.tool {
+		gap: 4px;
+		padding-left: 7px;
+		.tn-split, .tn-pipb, .tn-zoomb, .tn-size, .tn-cwd, .tn-git { display: none; }
+		.mt-toolbar {
+			display: flex;
+			align-items: center;
+			flex: none;
+			gap: 2px;
+			.icon-btn { height: 24px; width: 24px; }
+			.mt-panel-back {
+				display: flex;
+				align-items: center;
+				width: auto;
+				gap: 2px;
+				padding: 0 4px;
+				font-size: 12px;
+				white-space: nowrap;
+			}
+		}
+	}
 	.tn-hb {
 		width: 24px;
 		height: 24px;
@@ -1173,6 +1194,14 @@
    corner, the lock chip's frosted glass in ink (beside the lock while that shows). It is the one mark of the
    state: no tint, ring or header label besides. A click ends the broadcast; only the chip takes the pointer. */
 	.tn-bcast {
+        &.sync-mark {
+            width: auto;
+            padding: 0 9px;
+            gap: 5px;
+            color: var(--accent-ink);
+            font-size: 11px;
+            font-weight: 500;
+        }
 		position: absolute;
 		top: 10px;
 		right: 12px;
