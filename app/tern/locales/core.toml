@@ -50436,3 +50436,48 @@ zh-Hant = "清除本頁"
 en = "Command"
 zh-Hans = "构建命令"
 zh-Hant = "建置命令"
+
+[mint_close.ssh]
+en = "SSH × {n}"
+zh-Hans = "SSH × {n}"
+zh-Hant = "SSH × {n}"
+
+[mint_close.devices]
+en = "Devices × {n}"
+zh-Hans = "设备 × {n}"
+zh-Hant = "裝置 × {n}"
+
+[mint_close.tasks]
+en = "Project tasks × {n}"
+zh-Hans = "项目任务 × {n}"
+zh-Hant = "專案工作 × {n}"
+
+[mint_close.builds]
+en = "Remote builds × {n}"
+zh-Hans = "远程编译 × {n}"
+zh-Hant = "遠端編譯 × {n}"
+
+[mint_close.remote]
+en = "A remote command may keep running after disconnection. Check its result before retrying."
+zh-Hans = "断开后远程命令可能仍在运行。重试前请核对结果。"
+zh-Hant = "中斷後遠端命令可能仍在執行。重試前請核對結果。"
+
+[mint_close.transfer]
+en = "This can interrupt {n} SFTP transfers. Cancel to leave them running."
+zh-Hans = "关闭可能中断 {n} 项 SFTP 传输。取消可让传输继续。"
+zh-Hant = "關閉可能中斷 {n} 項 SFTP 傳輸。取消可讓傳輸繼續。"
+
+[mint_close.title]
+en = "Review before closing"
+zh-Hans = "关闭前确认"
+zh-Hant = "關閉前確認"
+
+[mint_close.changed]
+en = "The targets or running transfers changed. Review them again before closing."
+zh-Hans = "目标或传输状态已变化。请重新核对后再关闭。"
+zh-Hant = "目標或傳輸狀態已變更。請重新核對後再關閉。"
+
+[mint_close.restart]
+en = "Finish or cancel the SFTP transfer before restarting these terminals."
+zh-Hans = "请先完成或取消 SFTP 传输，再重启这些终端。"
+zh-Hant = "請先完成或取消 SFTP 傳輸，再重新啟動這些終端。"

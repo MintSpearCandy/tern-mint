@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Review active transfers before closing.** An SFTP copy can keep going after you hide its file view. Closing the owning SSH terminal asks first, even with ordinary close prompts disabled. A changed transfer, task or terminal invalidates the old confirmation.
 - **Identify nested profiles at narrow widths.** Connections and saved templates reserve more room for the target host and reveal the full destination on hover. The original account and host still match searches.
 - **Filter live SSH, serial and TCP output.** Use the funnel in a compatible terminal to search incoming lines, pause the view or explicitly record a plain-text timeline. Recordings can contain sensitive output. Closing the inspector leaves the terminal running.
 - **Build a reviewed set of changes on Linux.** From a bound Windows checkout, select files across repositories, a trusted SSH target, a remote baseline and a command. Review the exact arguments, upload to a fresh run directory and stream the result. The original checkout stays in place. Commands run with the remote account's permissions.
