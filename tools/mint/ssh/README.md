@@ -56,9 +56,9 @@ profile can also select a route.
   the shell releases its listeners. A second shell needs free ports.
 - **Login steps** send up to eight single lines in order after PTY and
   shell acceptance. Leave the prompt empty for an immediate send, or
-  specify literal text such as `board$`. Each send appends CR. Manual
-  input or a 15-second wait stops remaining steps. These are trusted
-  commands stored in plain text. Never include passwords or tokens.
+  specify literal text such as `board$`. Each send appends CR. Manual input,
+  including Ctrl+], cancels pending steps. The client stores commands
+  in plain text. Use trusted commands only and never include secrets.
 - **Ctrl+]** in a shell opens a local SFTP prompt over the authenticated
   transport. Shell output is buffered up to 64 KiB while the prompt is
   active. Use `pwd`, `ls [path]`, `cd path`, `get remote file`, `put name`
@@ -78,7 +78,33 @@ Shell options are arrays such as
 and `"login":[{"expect":"board$","send":"pwd"}]`. The remote direction is
 `remote`. Use only trusted inventories.
 
-The optional inventory fields `keepalive` and `timeout` use whole seconds.
+For prompts that vary, use a login sequence like this one.
+
+~~~json
+{
+  "login": [
+    {"expect":"Choose [0-9]+:", "regex":true, "optional":true, "timeout":3, "send":"1"},
+    {"expect":"board$", "send":"pwd"}
+  ]
+}
+~~~
+
+If the menu appears, the first step selects option 1. If the shell prompt
+appears first or three seconds pass, the client skips the menu. Only
+optional steps can be skipped. A required step that times out stops the
+whole sequence and leaves the shell open. Each step has its own timer,
+from 1 to 120 seconds. Omitting it or setting it to 0 gives 15 seconds.
+
+Use a distinct prompt terminator. A match can trigger as soon as the
+prompt is complete, including across SSH packets. Matching ignores ANSI
+color changes and terminal titles, and retains up to 8 KiB of prior output.
+Patterns use Rust regex syntax with UTF-8 text by default and support
+neither lookaround nor backreferences. Nonempty patterns must not match
+empty text. Each compiled expression and its DFA cache have separate
+1 MiB limits. The prompt and sent line allow 256 and 1024 UTF-8 bytes
+respectively. The sent line is literal, with no capture substitution.
+
+The optional host fields `keepalive` and `timeout` use whole seconds.
 Keepalive defaults to 30 seconds. Set it to 0 to disable it or choose an
 interval from 1 to 3600. The login timeout accepts 1 to 120 seconds.
 Omitting it or specifying 0 gives the default of 15 seconds. For key

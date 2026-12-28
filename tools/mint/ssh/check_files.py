@@ -46,14 +46,16 @@ async def check(binary, root):
             sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=bytes(remote))) as listener:
         host = dict(id="one", group="test", host="127.0.0.1", user="tester",
                     port=listener.get_port(), identity="", auth="password",
-                    fingerprint=key.get_fingerprint())
+                    fingerprint=key.get_fingerprint(),
+                    login=[dict(expect=r"image file\.bin", regex=True, send="must not run")])
         catalog.write_text(json.dumps([host]), encoding="utf-8")
         await console(binary, catalog, [password], True, cwd=root,
                       steps=[(b"SHELL-READY", b"\x1d"), (b"sftp>", b"cd build\r"),
                              (b"sftp>", b"ls\r"), (b"sftp>", b"get image file.bin\r"),
                              (b"sftp>", b"put notes.txt\r"), (b"sftp>", b"\x1d"),
                              (b"[Mint] SSH", b"back\r")],
-                      visible=("image file.bin", "Downloaded 8 bytes", "Uploaded 10 bytes"))
+                      visible=("image file.bin", "Downloaded 8 bytes", "Uploaded 10 bytes"),
+                      absent=("must not run",))
         assert logins == ["tester"] and received == [b"back\r"]
         assert (root / "image file.bin").read_bytes() == b"firmware"
         assert (remote / "build" / "notes.txt").read_bytes() == b"local file"

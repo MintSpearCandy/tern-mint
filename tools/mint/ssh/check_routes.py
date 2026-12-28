@@ -23,7 +23,9 @@ LOCAL = "127.0.0.1"
 LOGIN = [
     {"expect": "", "send": "start"},
     {"expect": "pick[0]?", "send": "first"},
-    {"expect": "next:", "send": "second"},
+    {"expect": "optional:", "optional": True, "send": "skip"},
+    {"expect": r"next:\d+>", "regex": True, "send": "second"},
+    {"expect": "done:", "send": "third"},
 ]
 
 
@@ -192,7 +194,7 @@ async def check(binary, root, stack):
     (files / "sample").write_bytes(b"sample")
     shell_errors = []
     shells = []
-    cancel_login = False
+    scenario = "ordered"
 
     async def process(proc):
         if proc.command is not None:
@@ -204,7 +206,17 @@ async def check(binary, root, stack):
             return
         try:
             shells.append(proc.get_terminal_type())
-            if cancel_login:
+            if scenario == "timeout":
+                # Optional timeout releases the unconditional step. After
+                # a required timeout even a late matching prompt is inert.
+                assert await proc.stdin.readuntil(b"\r") == b"resumed\r"
+                await asyncio.sleep(1.4)
+                proc.stdout.write(b"late:READY\r\n")
+                assert await proc.stdin.readuntil(b"\r") == b"hello\r"
+                proc.stdout.write(b"pty hello\r\n")
+                proc.exit(0)
+                return
+            if scenario == "manual":
                 proc.stdout.write(b"READY\r\n")
                 assert await proc.stdin.readuntil(b"\r") == b"hello\r"
                 proc.stdout.write(b"manual:")
@@ -224,12 +236,17 @@ async def check(binary, root, stack):
             assert not done, "answered an incomplete prompt"
             proc.stdout.write(b"ck[0]?")
             assert await first == b"first\r"
-            proc.stdout.write(b"next:")
-            assert await proc.stdin.readuntil(b"\r") == b"second\r"
+            proc.stdout.write(b"\x1b]0;optional:\x07ne\x1b[3")
+            reply = asyncio.create_task(proc.stdin.readuntil(b"\r"))
+            done, _ = await asyncio.wait({reply}, timeout=0.1)
+            assert not done, "answered a hidden title or partial regex"
+            proc.stdout.write(b"2mxt:12>\x1b[0mdone:")
+            assert await reply == b"second\r"
+            assert await proc.stdin.readuntil(b"\r") == b"third\r"
             await asyncio.gather(round_trip(local), round_trip(remote))
             # Repeated prompts must be inert. READY wakes the real terminal
             # driver, whose hello should be the very next input.
-            proc.stdout.write(b"pick[0]?next:READY\r\n")
+            proc.stdout.write(b"pick[0]?next:12>done:READY\r\n")
             assert await proc.stdin.readuntil(b"\r") == b"hello\r"
             proc.stdout.write(b"pty hello\r\n")
             proc.exit(0)
@@ -327,25 +344,36 @@ async def check(binary, root, stack):
     async def terminal(entry):
         client.save(entry)
         try:
-            await console(binary, client.file, [], True)
+            await console(binary, client.file, [], True,
+                          visible=("timed out",) if scenario == "timeout" else ())
         finally:
             if shell_errors:
                 raise shell_errors[0]
 
     before = target.connections
-    for steps in [LOGIN * 3, [dict(expect="", send="first\nsecond")]]:
+    for steps in [LOGIN * 2, [dict(expect="", send="first\nsecond")],
+                  [dict(expect="[", regex=True, send="invalid")], [dict(send="x", timeout=121)]]:
         await client.call(dict(host, login=steps), "shell", fails=True)
     assert not shells and target.connections == before
     await terminal(shell)
     assert shells == ["xterm-256color"]
     assert target.listeners == [(LOCAL, remote)] and target.destinations == [(LOCAL, target.allowed)]
     await asyncio.gather(released(local), released(remote))
-    print("PASS: ConPTY ordered login, split literal prompt, no replay, two forwards and teardown")
+    print("PASS: ConPTY ordered login, split literal and regex prompts, two forwards and teardown")
 
-    cancel_login = True
+    scenario = "manual"
     await terminal(dict(host, login=[dict(expect="manual:", send="unexpected")]))
     assert len(shells) == 2
     print("PASS: manual input cancels pending login")
+
+    scenario = "timeout"
+    await terminal(dict(host, login=[
+        dict(expect="absent", send="skip", timeout=1, optional=True),
+        dict(send="resumed"),
+        dict(expect="late:", send="unexpected", timeout=1),
+        dict(send="must not run"),
+    ]))
+    print("PASS: optional timeout continues and required timeout returns control to the user")
 
 
 async def main(binary):
