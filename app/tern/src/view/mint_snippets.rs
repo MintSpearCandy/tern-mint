@@ -1,5 +1,8 @@
 //! Windows Mint text snippets. Nothing stored here is evaluated on load.
 //! Each confirmation is bound to one foreground local PTY and its prompt.
+mod batch;
+mod dispatch;
+
 use std::path::{Path, PathBuf};
 
 use stencil_i18n::tr;
@@ -45,7 +48,16 @@ fn sensitive(line: &str) -> bool {
 
 impl Target {
 	fn capture(app: &Tern) -> Option<Self> {
-		let p = app.session.focused()?;
+		Self::at(app, app.session.focus_id()?)
+	}
+
+	fn at(app: &Tern, id: u64) -> Option<Self> {
+		if app.session.pane_space(id) != Some(app.session.space)
+			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
+		{
+			return None;
+		}
+		let p = app.session.pane(id)?;
 		let t = p.term.as_ref()?;
 		let screen = t.screen();
 		if !app.session.window_focused
@@ -119,7 +131,7 @@ pub(super) fn window_blurred(app: &mut Tern) {
 		&& doc.contains(owner)
 		&& dialog.is_open(doc)
 	{
-		doc.remove(owner);
+		batch::revoke(doc, owner);
 		dialog.set_error(doc, Some(&tr!("snips.blocked")));
 	}
 }
@@ -139,7 +151,7 @@ impl reactive::Reaction for Approval {
 					.pane(*pane)
 					.is_none_or(|p| p.exited.is_some() || p.hibernated))
 		{
-			app.ui.remove(owner);
+			batch::revoke(&mut app.ui, owner);
 			dialog.set_error(&mut app.ui, Some(&tr!("snips.blocked")));
 		}
 	}
@@ -474,7 +486,7 @@ impl Panel {
 			}
 			if self.entry.reference {
 				text(doc, body, "ms-code", &self.entry.text);
-				text(doc, body, "ms-meta", &tr!("snips.readonly"));
+				batch::reference(doc, body, &self.entry);
 				return;
 			}
 			let group = field(doc, body, "ms-group", &tr!("snips.group"), &self.entry.group);
@@ -588,6 +600,7 @@ impl Panel {
 					let bar = part(doc, body, "ms-row");
 					doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
 					reactive::install::<Approval>(doc, bar, (dialog, target.pane));
+					batch::many(doc, bar, body, args.clone());
 					for send in [false, true] {
 						let target = target.clone();
 						let entry = entry.clone();

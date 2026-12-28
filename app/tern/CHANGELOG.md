@@ -15,7 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
-- **Terminal snippets** in Mint for Windows lets you group text and drafts by project, import legacy entries and preview a single terminal before sending.
+- **Terminal snippets** in Mint for Windows group text and drafts by project and preview imported Luau or declarative steps for selected terminals.
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
 - **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.
 - **Local services** in Mint on Windows let you import definitions, review commands, start or stop a service and follow live output in a split.
