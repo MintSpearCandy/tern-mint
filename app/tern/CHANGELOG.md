@@ -23,7 +23,7 @@ versions (`src/changelog.rs`).
 - **Local services** in Mint on Windows let you import definitions, review commands, start or stop a service and follow live output in a split.
 - **Mint SSH routes** support separate password prompts for jump hosts, SOCKS5 username and password authentication, and HTTP CONNECT Basic authentication.
 - **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
-- **Serial and TCP terminals** on Windows keep a live console in a normal terminal block, with selectable Enter, Backspace, local echo and manual reconnect.
+- **Serial and TCP terminals** on Windows default to an interactive console with configurable keys, echo and reconnect. Importing a legacy catalog now preserves receive-only mode and its time limit, defaulting to three seconds. Existing profiles stay unchanged.
 - **Mint profile editor** opens in a dialog with protocol-specific fields, fixed actions and selectable groups, COM ports and serial presets. You can still type custom values.
 - **Mint serial** profiles let you set data bits, parity, stop bits and flow control.
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.

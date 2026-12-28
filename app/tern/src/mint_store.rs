@@ -124,6 +124,10 @@ pub(crate) struct Connection {
 	pub(crate) backspace:   String,
 	#[serde(default)]
 	pub(crate) echo:        bool,
+	/// Zero keeps the interactive terminal. A positive value permits only
+	/// bounded device input and never opens the device inspector.
+	#[serde(default)]
+	pub(crate) receive_ms:  u32,
 	/// Authentication mode only. Never store a password.
 	#[serde(default)]
 	pub(crate) password:    bool,
@@ -404,7 +408,7 @@ impl Connection {
 			Ok(ip) => std::net::SocketAddr::new(ip, self.port).to_string(),
 			Err(_) => format!("{}:{}", self.host, self.port),
 		};
-		match self.kind {
+		let mut text = match self.kind {
 			Kind::Ssh => format!("SSH · {}@{}", self.user, endpoint()),
 			Kind::Sftp => format!("SFTP · {}@{}", self.user, endpoint()),
 			Kind::Serial => format!(
@@ -421,7 +425,12 @@ impl Connection {
 			Kind::Tcp => format!("TCP · {}", endpoint()),
 			Kind::Web => format!("Web · {}", self.host),
 			Kind::Sqlite => format!("SQLite · {}", self.host),
+		};
+		if self.receive_ms != 0 {
+			let mode = stencil_i18n::tr!("mint_settings.receive_only");
+			text.push_str(&format!(" · {mode} {} ms", self.receive_ms));
 		}
+		text
 	}
 
 	fn normalize(&mut self) {
@@ -429,6 +438,12 @@ impl Connection {
 			self.group = UNGROUPED.into();
 		}
 		if !matches!(self.kind, Kind::Serial | Kind::Tcp) {
+			self.receive_ms = 0;
+		}
+		if self.receive_ms != 0 {
+			self.flow.clear();
+		}
+		if self.receive_ms != 0 || !matches!(self.kind, Kind::Serial | Kind::Tcp) {
 			self.enter.clear();
 			self.backspace.clear();
 			self.echo = false;
@@ -533,6 +548,17 @@ impl Connection {
 
 	fn validate(&self) -> Result<(), String> {
 		self.validate_ssh_options()?;
+		require(
+			self.receive_ms == 0
+				|| (matches!(self.kind, Kind::Tcp | Kind::Serial)
+					&& (10..=60_000).contains(&self.receive_ms)
+					&& self.enter.is_empty()
+					&& self.backspace.is_empty()
+					&& !self.echo
+					&& self.flow.is_empty()
+					&& self.login.is_empty()),
+			&stencil_i18n::tr!("mint_settings.receive_hint"),
+		)?;
 		require(
 			!self.remember || (self.kind == Kind::Ssh && self.password && !self.interactive),
 			CORRUPT,
@@ -1365,6 +1391,10 @@ fn device_args(exe: &Path, kind: Kind, preset: Option<&Connection>) -> Result<Ve
 		} else {
 			args.push(entry.port.to_string());
 		}
+		if entry.receive_ms != 0 {
+			args.extend(["--receive-ms".into(), entry.receive_ms.to_string()]);
+			return Ok(args);
+		}
 		if !entry.enter.is_empty() {
 			args.extend(["--enter".into(), entry.enter.clone()]);
 		}
@@ -2050,6 +2080,24 @@ mod tests {
 		assert_eq!(Path::new(&argv[0]), device);
 		assert_eq!(&argv[1..], ["serial", "COM17", "115200", "--frame", "7E2", "--flow", "rtscts"]);
 		assert_eq!(&device_args(&exe, Kind::Serial, None).unwrap()[1..], ["serial"]);
+		let mut passive = Connection { receive_ms: 250, ..old.clone() };
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err(), "flow control");
+		passive.normalize();
+		let args = device_args(&exe, Kind::Serial, Some(&passive)).unwrap();
+		assert_eq!(&args[1..], [
+			"serial",
+			"COM17",
+			"115200",
+			"--frame",
+			"7E2",
+			"--receive-ms",
+			"250"
+		]);
+		passive.echo = true;
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err());
+		passive.echo = false;
+		passive.receive_ms = 9;
+		assert!(device_args(&exe, Kind::Serial, Some(&passive)).is_err());
 		assert!(device_args(&exe, Kind::Tcp, Some(&old)).is_err());
 		let saved = open()
 			.save(Some(&old), Connection {

@@ -55,9 +55,9 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Moving preserves profile IDs and rejects duplicate names for the same protocol.
   SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
   Web uses the built-in browser. SQLite opens an existing local database
-  read-only. Selecting a saved serial or TCP profile now opens a live terminal
-  immediately, including profiles created in earlier builds. Check the target
-  first. Opening a serial port can change hardware control lines.
+  read-only. Selecting a saved serial or TCP profile connects immediately.
+  Check the target and device mode first. Opening a serial port can change
+  hardware control lines even in **Receive only** mode.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
   A blank response cancels. Enable **Remember password** to save it in
@@ -169,7 +169,14 @@ desktop kit with Surface support, uv on PATH and an installed Python 3.11 or lat
 | Local services | Add or import a [local process](services.md). | Check the command before starting. Closing the view leaves the service running. |
 | Custom tool | Try the line counter or search the [tool library](toolbox.md). | Local definitions open read-only by default. Review the script, grant this block access and click Run to execute. |
 
-Device terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
+New serial and TCP profiles default to **Interactive terminal**. Profiles
+imported from legacy catalogs use **Receive only** for the original
+`receiveMs` duration (10–60000 ms, default 3000 ms). They display a bounded
+hex and ASCII capture without sending input or enabling the inspector.
+Previously imported interactive profiles stay interactive. Reimport the
+catalog to review a separate receive-only copy, or edit the device mode.
+
+Interactive terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
 to disconnect, then Enter to reconnect or Esc to exit the client.
 Switching tabs keeps the session open. Use the connection editor to choose
 CR, LF or CRLF, BS or DEL and local echo. Echo starts off. The defaults are

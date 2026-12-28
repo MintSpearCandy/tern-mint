@@ -194,12 +194,12 @@ impl Drop for Serial {
 	}
 }
 
-pub fn serial(port: &Port) -> io::Result<Serial> {
+pub fn serial(port: &Port, writable: bool) -> io::Result<Serial> {
 	// Open exactly once. A close/reopen between configuration and async I/O
 	// can reset attached boards and briefly releases exclusive ownership.
 	let file = OpenOptions::new()
 		.read(true)
-		.write(true)
+		.write(writable)
 		.share_mode(0)
 		.custom_flags(FILE_FLAG_OVERLAPPED)
 		.open(format!(r"\\.\{}", port.name))?;

@@ -77,7 +77,9 @@ fn manifest_preserves_pins_and_relative_paths_without_opening_resources_or_runni
 	}
 	assert_eq!(saved[2].host, "COM7");
 	assert_eq!(saved[2].baud, 9600);
+	assert_eq!(saved[2].receive_ms, 3000);
 	assert_eq!(saved[3].host, "::1");
+	assert_eq!(saved[3].receive_ms, 25);
 	assert_eq!(saved[4].host, "https://docs.test/");
 	assert_eq!(Path::new(&saved[5].host), db);
 	assert_eq!(fs::read(&root).unwrap(), before);
@@ -384,4 +386,53 @@ fn a_missing_key_on_confirmation_does_not_publish_other_selected_rows() {
 	fs::remove_file(key).unwrap();
 	assert!(plan.apply([0, 1].into()).is_err());
 	assert!(!dir.join(ENTRIES).exists());
+}
+
+#[test]
+fn passive_reimport_never_replaces_an_interactive_terminal_or_loses_a_changed_window() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let source = tmp.path().join("items.json");
+	let open = || Plan::preview(dir.clone(), source.clone()).unwrap();
+	let write = |ms| {
+		fixture(
+			&source,
+			json!([
+				{"id":"listen","group":"Lab","type":"tcp","host":"127.0.0.1","port":7000,"receiveMs":ms},
+				{"id":"uart","group":"Lab","type":"serial","port":"COM7"}
+			]),
+		)
+	};
+	write(25);
+	// Simulate an existing native row saved by a previous importer,
+	// including a local rename. The old row remains interactive.
+	let mut rows: Vec<_> = open().items.into_iter().map(|i| i.entry.unwrap()).collect();
+	for row in &mut rows {
+		row.receive_ms = 0;
+		row.echo = true;
+		row.name.push_str(" renamed");
+	}
+	fs::create_dir_all(&dir).unwrap();
+	fixture(&dir.join(ENTRIES), serde_json::to_value(&rows).unwrap());
+	assert_eq!(actions(&open()), [Action::Copy, Action::Copy]);
+	assert!(open().items[0].detail.contains("25 ms"));
+	open().apply([0].into()).unwrap();
+	assert_eq!(actions(&open()), [Action::Skip, Action::Copy]);
+	write(50);
+	assert_eq!(actions(&open()), [Action::Copy, Action::Copy]);
+	open().apply([0, 1].into()).unwrap();
+	let saved = records(&dir).unwrap();
+	assert_eq!(saved[..2], rows);
+	assert_eq!(saved.iter().map(|c| c.receive_ms).collect::<Vec<_>>(), [0, 0, 25, 50, 3000]);
+	assert_eq!(actions(&open()), [Action::Skip, Action::Skip]);
+}
+
+#[test]
+fn passive_import_rejects_malformed_duration_instead_of_switching_to_interactive() {
+	for value in ["null", "0", "-1", "9", "60001", "false", "\"30\"", "1.5"] {
+		let raw = format!(
+			r#"{{"id":"test","group":"Lab","type":"serial","port":"COM2","receiveMs":{value}}}"#
+		);
+		assert!(device(&raw, Path::new("unused"), Section::Any).is_err(), "{value}");
+	}
 }
