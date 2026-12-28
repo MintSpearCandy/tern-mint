@@ -1740,6 +1740,61 @@ en = "The local terminal target changed. Select the connection again."
 zh-Hans = "本地终端目标已变化，请重新选择连接。"
 zh-Hant = "本機終端機目標已變更，請重新選擇連線。"
 
+[core.mint.quick_search]
+en = "Search or type an address…"
+zh-Hans = "搜索连接、备注或输入地址…"
+zh-Hant = "搜尋連線、備註或輸入位址…"
+
+[core.mint.search_ssh]
+en = "Search or enter user@host[:port]…"
+zh-Hans = "搜索或输入 user@host[:端口]…"
+zh-Hant = "搜尋或輸入 user@host[:連接埠]…"
+
+[core.mint.search_serial]
+en = "Search or enter serial://COM3:115200…"
+zh-Hans = "搜索或输入 serial://COM3:115200…"
+zh-Hant = "搜尋或輸入 serial://COM3:115200…"
+
+[core.mint.search_tcp]
+en = "Search or enter tcp://127.0.0.1:8080…"
+zh-Hans = "搜索或输入 tcp://127.0.0.1:8080…"
+zh-Hant = "搜尋或輸入 tcp://127.0.0.1:8080…"
+
+[core.mint.quick_open]
+en = "Open once"
+zh-Hans = "临时打开"
+zh-Hant = "暫時開啟"
+
+[core.mint.quick_draft]
+en = "Edit and save as a connection…"
+zh-Hans = "编辑并保存为连接…"
+zh-Hant = "編輯並儲存為連線…"
+
+[core.mint.favorites]
+en = "Favorites"
+zh-Hans = "收藏"
+zh-Hant = "收藏"
+
+[core.mint.recent]
+en = "Recently used"
+zh-Hans = "最近使用"
+zh-Hant = "最近使用"
+
+[core.mint.clear_recent]
+en = "Clear connection history"
+zh-Hans = "清空连接历史"
+zh-Hant = "清除連線記錄"
+
+[core.mint.quick_verify]
+en = "Check this host fingerprint with a trusted source. This connection won’t save it."
+zh-Hans = "通过可信渠道核对主机指纹。本次连接不会保存指纹。"
+zh-Hant = "透過可信管道核對主機指紋。本次連線不會儲存指紋。"
+
+[core.mint.trust_once]
+en = "Trust once"
+zh-Hans = "仅本次信任"
+zh-Hant = "僅本次信任"
+
 [core.mint.temporary]
 en = "Open without a saved profile"
 zh-Hans = "打开临时连接"
