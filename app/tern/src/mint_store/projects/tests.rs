@@ -153,11 +153,13 @@ fn mint_projects_sessions_are_bound_by_identity_and_writes_are_conditional() {
 	let project = Project::create(tmp.path().to_owned());
 	let session = identity(42, "same");
 	let mut book = Book {
-		projects: vec![project.clone()],
-		bindings: vec![Binding {
-			session: session.id,
-			key:     session.key.clone(),
-			project: project.id.clone(),
+		projects:  vec![project.clone()],
+		checkouts: vec![],
+		bindings:  vec![Binding {
+			checkout: None,
+			session:  session.id,
+			key:      session.key.clone(),
+			project:  project.id.clone(),
 		}],
 	};
 	assert_eq!(book.bound(&session), Some(&project));
@@ -178,4 +180,120 @@ fn mint_projects_sessions_are_bound_by_identity_and_writes_are_conditional() {
 	fs::write(&path, b"broken").unwrap();
 	assert!(book.save_at(&original, &path).is_err());
 	assert_eq!(fs::read(&path).unwrap(), b"broken");
+}
+
+#[test]
+fn mint_projects_checkout_sessions_do_not_share_tasks_or_trust() {
+	let tmp = tempfile::tempdir().unwrap();
+	let (dir, exe) = specimen(tmp.path());
+	let mut base = Project::create(dir);
+	base.source = Some(tmp.path().join("legacy.json"));
+	base.legacy_session = Some("old".into());
+	base.tasks.push(Task {
+		name:    "original".into(),
+		program: exe.to_str().unwrap().into(),
+		args:    vec![],
+	});
+	let mut book = Book { projects: vec![base.clone()], ..Default::default() };
+	let one = identity(5, "one");
+	let two = identity(6, "one");
+	book.bindings.push(book.binding(&base, &one).unwrap());
+	book.bindings.push(book.binding(&base, &two).unwrap());
+	let legacy = serde_json::to_value(&book).unwrap();
+	assert!(legacy.get("checkouts").is_none());
+	assert!(legacy["bindings"][0].get("checkout").is_none());
+	let second = Project::create(tmp.path().join("another"));
+	fs::create_dir(&second.root).unwrap();
+	let notes =
+		MapNotes { wsl: "Distro:/work/source".into(), remote: "host:/build/folder 1".into() };
+	let book = book
+		.add_or_edit(&base, second.clone(), notes.clone())
+		.unwrap();
+	assert_eq!(book.bound(&one), Some(&base));
+	let mut changed = book.reassign(&second, &one).unwrap();
+	assert_eq!(changed.bound(&two), Some(&base));
+	assert_eq!(changed.owner(changed.bound(&one).unwrap()), &base);
+	assert_eq!(changed.notes(&second), notes);
+	let renamed = Identity { name: "renamed".into(), ..one.clone() };
+	assert_eq!(changed.bound(&renamed), Some(&second));
+	assert!(
+		changed
+			.reassign(&base, &identity(one.id, "renamed"))
+			.is_err()
+	);
+	assert!(
+		changed
+			.reassign(&base, &Identity { locked: true, ..one.clone() })
+			.is_err()
+	);
+	let mut edited = second.clone();
+	edited.tasks.push(Task {
+		name:    "local".into(),
+		program: "local.exe".into(),
+		args:    vec![],
+	});
+	assert!(changed.edit_copy(&edited).unwrap());
+	assert_eq!(changed.bound(&one), Some(&edited));
+	assert_eq!(changed.bound(&two), Some(&base));
+	assert_eq!(changed.bindings[0].project, base.id);
+	let path = tmp.path().join("catalog.json");
+	changed.save_at(&Book::default(), &path).unwrap();
+	assert_eq!(Book::read_at(&path).unwrap(), changed);
+	assert!(book.save_at(&book, &path).is_err());
+	assert_eq!(Book::read_at(&path).unwrap(), changed);
+	changed.bindings[0].project = second.id;
+	assert!(changed.validate().is_err());
+}
+
+#[test]
+fn mint_projects_checkout_rejects_replacements_and_foreign_scopes() {
+	let tmp = tempfile::tempdir().unwrap();
+	let (dir, _) = specimen(tmp.path());
+	let base = Project::create(dir);
+	let other = Project::create(tmp.path().join("other"));
+	fs::create_dir(&other.root).unwrap();
+	let mut book = Book { projects: vec![base.clone(), other.clone()], ..Default::default() };
+	let session = identity(12, "one");
+	book.bindings.push(book.binding(&base, &session).unwrap());
+	let copy = Project::create(tmp.path().join("branch"));
+	fs::create_dir(&copy.root).unwrap();
+	let add = |p| book.add_or_edit(&base, p, MapNotes::default());
+	assert!(add(Project::create(base.root.clone())).is_err());
+	assert!(add(Project { legacy_session: Some("inherited".into()), ..copy.clone() }).is_err());
+	assert!(add(Project { source: Some(tmp.path().join("project.json")), ..copy.clone() }).is_err());
+	for note in [
+		"https://example.invalid",
+		"name@host:/work",
+		"unit:/work/../outside",
+		"unit:/work\nline",
+		"unit:/work?key=value",
+	] {
+		assert!(
+			book
+				.add_or_edit(&base, copy.clone(), MapNotes {
+					remote: note.into(),
+					..MapNotes::default()
+				})
+				.is_err()
+		);
+	}
+	let book = add(copy.clone()).unwrap();
+	assert!(book.reassign(&other, &session).is_err());
+	let mut invalid = book.reassign(&copy, &session).unwrap();
+	invalid.bindings[0].project = other.id.clone();
+	assert!(invalid.validate().is_err());
+	fs::rename(&copy.root, tmp.path().join("moved")).unwrap();
+	fs::create_dir(&copy.root).unwrap();
+	assert!(book.verify_root(&copy).is_err());
+	assert!(book.reassign(&copy, &session).is_err());
+	assert!(
+		book
+			.add_or_edit(
+				&base,
+				Project { name: "replacement".into(), ..Project::create(copy.root.clone()) },
+				MapNotes::default()
+			)
+			.is_err()
+	);
+	assert_eq!(book.bound(&session), Some(&base));
 }

@@ -13,6 +13,8 @@ use crate::session::{
 	webdata,
 };
 
+mod checkouts;
+pub(crate) use checkouts::MapNotes;
 mod launch;
 pub(crate) use launch::{Launch, TASK_PROGRAM};
 pub(crate) mod legacy;
@@ -186,16 +188,27 @@ impl Identity {
 	/// the live session before applying the result.
 	#[allow(dead_code)]
 	pub(crate) fn resolve(&self) -> Result<Option<Project>, String> {
-		Ok(Book::load()?.bound(self).cloned())
+		let book = Book::load()?;
+		let Some(p) = book.bound(self) else {
+			return Ok(None);
+		};
+		// Additional checkouts have their own tool scope, even if removed
+		// and later registered again at the same path.
+		if book.registered(p) {
+			book.verify_root(p)?;
+		}
+		Ok(Some(p.clone()))
 	}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Binding {
-	session: u64,
-	key:     String,
-	project: String,
+	session:  u64,
+	key:      String,
+	project:  String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	checkout: Option<String>,
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +216,8 @@ struct Binding {
 pub(crate) struct Book {
 	pub(crate) projects: Vec<Project>,
 	bindings:            Vec<Binding>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	checkouts:           Vec<checkouts::Checkout>,
 }
 
 fn path() -> Result<PathBuf, String> {
@@ -235,10 +250,11 @@ impl Book {
 			)?;
 			require(names.insert(p.name.to_lowercase()), &tr!("projects.duplicate"))?;
 		}
+		self.validate_copies()?;
 		let mut seen = BTreeSet::new();
 		for b in &self.bindings {
 			require(
-				ids.contains(&b.project) && !b.key.is_empty() && seen.insert((b.session, &b.key)),
+				self.selection(b).is_some() && !b.key.is_empty() && seen.insert((b.session, &b.key)),
 				&err(),
 			)?;
 		}
@@ -250,7 +266,7 @@ impl Book {
 			.bindings
 			.iter()
 			.find(|b| b.session == session.id && b.key == session.key)?;
-		self.projects.iter().find(|p| p.id == binding.project)
+		self.selection(binding)
 	}
 
 	pub(crate) fn verify(&self) -> Result<(), String> {
@@ -285,7 +301,12 @@ impl Book {
 
 	pub(crate) fn change(&self, p: Project, remove: bool) -> Result<Self, String> {
 		let mut next = self.clone();
+		if !remove && next.edit_copy(&p)? {
+			next.save(self)?;
+			return Ok(next);
+		}
 		let previous = self.projects.iter().find(|old| old.id == p.id);
+		next.primary_change(&p, remove)?;
 		if remove {
 			require(previous == Some(&p), &stale())?;
 			next.projects.retain(|item| item.id != p.id);
@@ -307,13 +328,9 @@ impl Book {
 	}
 
 	pub(crate) fn bind(&self, p: &Project, to: &Identity) -> Result<(), String> {
-		require(self.projects.contains(p) && self.bound(to).is_none(), &stale())?;
+		require(self.bound(to).is_none(), &stale())?;
 		let mut next = self.clone();
-		next.bindings.push(Binding {
-			session: to.id,
-			key:     to.key.clone(),
-			project: p.id.clone(),
-		});
+		next.bindings.push(self.binding(p, to)?);
 		next.save(self)
 	}
 }
