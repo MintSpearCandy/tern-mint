@@ -156,7 +156,7 @@ def stream(binary, listener, port):
     with console(binary, "tcp", LOOPBACK, port) as term:
         with connected(listener, term) as peer:
             # Require each byte to arrive before entering the next one.
-            for code in b"nOeChO":
+            for code in b"nOeChO" * 32:
                 term.key(bytes([code]))
                 received(peer, bytes([code]))
             # The remote side emits an unsolicited update while input is idle.
@@ -166,14 +166,17 @@ def stream(binary, listener, port):
             assert b"nOeChO" not in term.expect("PUSH="), "local echo is on by default"
             peer.sendall(text[1:] + b"\r\n")
             term.expect("在线")
-            term.key("你好".encode())
-            received(peer, "你好".encode())
+            term.key("你好𠀀".encode())
+            received(peer, "你好𠀀".encode())
             for key, wire in [(b"\r", b"\r"), (b"\x7f", b"\x7f"), (b"\x08", b"\x7f"),
                               (b"\x1b[3~", b"\x1b[3~"), (b"\x1b[A", b"\x1b[A"),
                               (b"\x1b[D", b"\x1b[D"), (b"\x03", b"\x03")]:
                 term.key(key)
                 received(peer, wire)
-            term.key(b"\x1d")  # Ctrl+] is local even after forwarding Ctrl+C.
+            # Flush the last typed bytes even when Ctrl+] arrives with them.
+            # The disconnect itself must stay local, unlike Ctrl+C above.
+            term.key(b"final\x1d")
+            received(peer, b"final")
             disconnected(listener, term, peer)
         term.key(b"\r")
         with connected(listener, term) as peer:
