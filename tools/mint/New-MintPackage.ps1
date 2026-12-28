@@ -126,6 +126,9 @@ $paths += @($scripts | Where-Object {
         ($_ -match '^tools/mint/[a-z0-9_.-]+\.psm?1$' -and $_ -notmatch '^tools/mint/(Test-|New-MintPackage\.)')
 })
 if (!$IncludeSurface) { $paths = @($paths | Where-Object { $_ -notin 'tools/mint/Start-MintPanel.ps1', 'tools/mint/panels.md' }) }
+if ('tools/mint/Start-MintWorkbench.ps1' -in $paths -or 'tools/mint/workbench.md' -in $paths) {
+    throw 'Retired Mint launcher or guide in the package sources. Build from the current panel sources.'
+}
 $paths += 'tools/mint/Test-MintPackage.ps1'
 if ('tools/mint/Start-Mint.ps1' -notin $paths -or 'tools/mint/PILOT.md' -notin $paths) {
     throw 'Missing tracked Mint launcher or pilot notes.'
@@ -135,10 +138,9 @@ if ($IncludeSurface) {
     if ($LASTEXITCODE -or 'sdk/python/src/tern_sdk/__init__.py' -notin $sdk) { throw 'Missing Python SDK.' }
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
-    if ('tools/mint/Start-MintPanel.ps1' -in $paths) {
-        foreach ($file in 'mint_panel.py','mint_runtime.py','mint_catalog.py','mint_toolbox.py','mint_transfer.py','mint_snippets.py','mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','demo.json') {
-            $paths += "tools/mint/blocks/$file"
-        }
+    if ('tools/mint/Start-MintPanel.ps1' -notin $paths) { throw 'Missing Mint panel launcher.' }
+    foreach ($file in 'mint_panel.py','mint_runtime.py','mint_catalog.py','mint_toolbox.py','mint_transfer.py','mint_snippets.py','mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','demo.json') {
+        $paths += "tools/mint/blocks/$file"
     }
     foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt','test_mint_block.py') {
         $paths += "tools/mint/blocks/$file"

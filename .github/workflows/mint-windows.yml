@@ -35,6 +35,11 @@ jobs:
               if ($profileInfo.Profile -ne 'default') { throw 'Cannot resolve the default profile' }
               & "$PSHOME/powershell.exe" -NoProfile -NonInteractive -File ./tools/mint/Start-Mint.ps1 -Describe | Out-Null
               if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell -File failed' }
+              ./tools/mint/Test-MintUpgrade.ps1
+
+         - name: Check Mint package upgrades in PowerShell 7
+           shell: pwsh
+           run: ./tools/mint/Test-MintUpgrade.ps1
 
          - name: Install the pinned toolchain
            run: rustup toolchain install
@@ -97,7 +102,7 @@ jobs:
          - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
            with:
               enable-cache: false
-         - name: Test workbench actions and review boundaries
+         - name: Test individual panel actions and review boundaries
            shell: pwsh
            run: |
               foreach ($suite in 'block', 'snippets', 'transfer', 'toolbox', 'sftp', 'files', 'tool', 'device') {
