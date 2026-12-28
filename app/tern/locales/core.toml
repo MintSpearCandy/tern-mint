@@ -1915,6 +1915,16 @@ en = "Use a TCP port from 1 to 65535."
 zh-Hans = "TCP 端口范围为 1 至 65535。"
 zh-Hant = "TCP 連接埠範圍為 1 到 65535。"
 
+[mint_services.interrupted]
+en = "Worker interrupted · no exit code"
+zh-Hans = "服务意外中断 · 无退出码"
+zh-Hant = "服務意外中斷 · 無結束代碼"
+
+[mint_services.incomplete]
+en = "Log may be incomplete"
+zh-Hans = "日志可能不完整"
+zh-Hant = "記錄可能不完整"
+
 [mint_services.stale]
 en = "The definition or process changed. Refresh before continuing."
 zh-Hans = "定义或进程已变化，请刷新后重新核对。"

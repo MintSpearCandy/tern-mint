@@ -546,7 +546,7 @@ impl Watch {
 	fn retry(&self) -> bool {
 		let n = self.settling.get();
 		self.settling.set(n.saturating_add(1));
-		n < 2
+		n < 6
 	}
 
 	fn update(self: Rc<Self>, doc: &mut Document, snap: Snapshot) {
@@ -563,7 +563,11 @@ impl Watch {
 			State::Exited(code) => format!("{} · {code}", tr!("mint_services.exited")),
 			State::Stale => tr!("mint_services.stale").into_owned(),
 			State::Failed => tr!("mint_services.failed").into_owned(),
+			State::Interrupted => tr!("mint_services.interrupted").into_owned(),
 		};
+		if snap.incomplete {
+			status.push_str(&format!(" · {}", tr!("mint_services.incomplete")));
+		}
 		if !snap.port.is_empty() {
 			status.push_str(&format!(" · {}", snap.port));
 		}
@@ -576,7 +580,13 @@ impl Watch {
 		}
 		doc.set_text(self.status, &status);
 		doc.toggle_class(self.status, "ms-running", running);
-		doc.toggle_class(self.status, "ms-error", matches!(snap.state, State::Failed | State::Stale));
+		doc.toggle_class(
+			self.status,
+			"ms-error",
+			matches!(snap.state, State::Failed | State::Stale | State::Interrupted)
+				|| matches!(snap.state, State::Exited(code) if code!=0)
+				|| snap.incomplete,
+		);
 		if self
 			.last
 			.borrow()
