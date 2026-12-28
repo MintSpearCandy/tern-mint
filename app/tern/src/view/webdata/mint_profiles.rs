@@ -1,6 +1,8 @@
 //! Browser identities inside a single validated Windows Mint profile.
 //! Control-protocol webcall stays a separate, explicitly enabled debugging
 //! channel. The script relay can address only automation-owned pages.
+mod events;
+
 use sha2::{Digest as _, Sha256};
 
 use super::*;
@@ -109,6 +111,11 @@ pub(super) fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 		);
 	}
 	items.push(MenuItem::separator());
+	if let Some(page) = page
+		&& !automated(&current.profile())
+	{
+		events::menu(&mut items, app, id, page, current.clone());
+	}
 	items.push(
 		MenuItem::new(tr!("stage.mint_web.inspect"))
 			.lead(Icon::Code)

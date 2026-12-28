@@ -246,6 +246,10 @@ impl Daemon {
 	}
 
 	pub(super) fn ready_target(&self, from: u64, pane: u64, pid: u32) -> Result<u64, &'static str> {
+		#[cfg(windows)]
+		if matches!(self.groups.launches.get(&pane), Some(super::broadcast::Link::ManualOnly)) {
+			return Err(UNAVAILABLE);
+		}
 		let p = self
 			.panes
 			.get(&pane)
@@ -321,7 +325,12 @@ impl Daemon {
 					// without exiting. Never fall back to that process's stdin.
 					#[cfg(windows)]
 					let peer = if pipe::helper(&self.panes[&pane].program) {
-						let endpoint = self.groups.launches.get(&pane).ok_or(UNAVAILABLE)?;
+						let endpoint = self
+							.groups
+							.launches
+							.get(&pane)
+							.and_then(|l| l.channel())
+							.ok_or(UNAVAILABLE)?;
 						Some(Peer::open(endpoint, pid).ok_or(UNAVAILABLE)?)
 					} else {
 						None
@@ -488,12 +497,16 @@ mod tests {
 		#[cfg(windows)]
 		{
 			let shell = d.panes[&7].program.clone();
+			use crate::daemon::server::broadcast::Link;
+			d.groups.launches.insert(7, Link::ManualOnly);
+			assert!(d.lease_action(1, claim()).is_err());
+			d.groups.launches.remove(&7);
 			for program in ["mint-device.exe", r"C:\bin\MINT-SSH.EXE"] {
 				d.panes.get_mut(&7).unwrap().program = program.to_owned();
 				assert!(d.lease_action(1, claim()).is_err());
 				d.groups
 					.launches
-					.insert(7, format!("{}-missing", std::process::id()));
+					.insert(7, Link::Channel(format!("{}-missing", std::process::id())));
 				assert!(d.lease_action(1, claim()).is_err());
 				d.groups.launches.remove(&7);
 			}

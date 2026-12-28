@@ -15,6 +15,11 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Optional web diagnostics.** Start on a visible WebView2 page, stop to review up to 128 recent HTTP status codes or console levels and export selected rows with elapsed times. Hiding the page, navigating or losing the controller discards the active capture. No page text, addresses, headers or bodies are exported.
+- **Send reviewed bytes to a running Windows service.** Enable manual input for one run, preview UTF-8 or hex, then send or close stdin explicitly. A new observer starts read-only. Partial delivery and unknown results are reported without retry.
+- **Identify nested profiles at narrow widths.** Connections and saved templates reserve more room for the target host and reveal the full destination on hover. The original account and host still match searches.
+- **Filter live SSH, serial and TCP output.** Use the funnel in a compatible terminal to search incoming lines, pause the view or explicitly record a plain-text timeline. Recordings can contain sensitive output. Closing the inspector leaves the terminal running.
+- **Build a reviewed set of changes on Linux.** From a bound Windows checkout, select files across repositories, a trusted SSH target, a remote baseline and a command. Review the exact arguments, upload to a fresh run directory and stream the result. The original checkout stays in place. Commands run with the remote account's permissions.
 - **Keep shortcuts with their original input.** Switching terminals, opening a menu or leaving the window clears an unfinished custom sequence. Repeated directional commands still work. No typed keys appear in the interruption notice.
 - **Subscribe to live SSH and device output.** Use `tern observe ID --raw --json` over a pipe or the bundled Python adapter. Readers receive fresh bytes with offsets and gap reports. They cannot send input or follow the next connection.
 - **Save a temporary address as a connection.** Edit a quick address from the picker, or save it later from a running SSH, serial or TCP terminal. Web addresses retain only the site origin. Review which connections depend on a jump host before removing it.

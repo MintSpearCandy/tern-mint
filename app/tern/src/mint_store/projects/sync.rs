@@ -14,6 +14,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use super::{checkouts::Directory, *};
 
+pub(crate) mod remote;
 mod scan;
 #[cfg(test)]
 mod tests;

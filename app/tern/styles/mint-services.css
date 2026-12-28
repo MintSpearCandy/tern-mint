@@ -111,7 +111,31 @@
 		gap: 6px;
 		max-height: 30%;
 	}
-	.ms-running { color: var(--ok-ink); }
+	.ms-detail { overflow-y: auto; scrollbar-width: thin; }
+	.ms-detail .ms-logs { min-height: 64px; }
+	.ms-dock, .ms-compose, .ms-dock .ms-preview {
+		display: flex;
+		flex-direction: column;
+		flex-shrink: 0;
+		gap: 6px;
+		min-width: 0;
+	}
+	.ms-dock { padding-top: 8px; border-top: 1px solid var(--l1); }
+	.ms-dock.ms-hidden, .ms-compose.ms-hidden, .ms-dock .ms-preview.ms-hidden { display: none; }
+	.ms-encoding { align-self: flex-start; }
+	.ms-compose .ms-input-text { flex: 0 0 62px; min-height: 62px; font-family: var(--mono); }
+	.ms-bytes {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		overflow-y: auto;
+		max-height: 130px;
+		scrollbar-width: thin;
+		font-family: var(--mono);
+		font-size: var(--fs-meta);
+		color: var(--t2);
+	}
+	.ms-dismiss, .ms-confirm-input { margin-left: auto; }
+	.ms-notice.ms-confirmed, .ms-running { color: var(--ok-ink); }
 	.ms-actions { flex-wrap: wrap; }
 	.ms-actions .ms-caption { margin-left: auto; }
 	.ms-logs {
