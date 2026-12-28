@@ -94,7 +94,7 @@ jobs:
          - name: Test workbench actions and review boundaries
            shell: pwsh
            run: |
-              foreach ($suite in 'block', 'snippets', 'transfer', 'toolbox') {
+              foreach ($suite in 'block', 'snippets', 'transfer', 'toolbox', 'sftp') {
                  uv run --no-project --python 3.12 python -B -X utf8 "./tools/mint/blocks/test_mint_$suite.py"
                  if ($LASTEXITCODE -ne 0) { throw "$suite failed" }
               }

@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.
 - **Mint workbench** on Windows groups connections, opens project tools, previews input across terminals and moves live terminals between sessions.
 - **Windows projects** let you reopen a local folder in its Mint session and run a named task in a new tab with `Open-MintProject.ps1`.
 - **Local services** on Windows can be started, stopped and restarted with `Manage-MintService.ps1`, which also shows logs and listening ports.
