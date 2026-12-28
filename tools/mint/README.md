@@ -20,9 +20,15 @@ configuration is needed for the terminal and saved SSH connections.
   host for that session only. For a known endpoint, use its saved profile.
   Never enter credentials or secrets into the search box.
 - In **Settings → Connections**, add, duplicate, edit, group or remove
-  profiles. New, duplicate and edit open a dialog over the list. Pick the
-  protocol at the top. Switching protocols keeps drafts for this edit only.
-  Save with Ctrl+Enter or cancel with Esc. Only the form scrolls.
+  profiles. **New → New connection** opens a searchable template list.
+  Choose a protocol or copy an existing profile with ↑/↓ and Enter.
+  Copies start without a name, host fingerprint, forwarding rules or login
+  script. Check any inherited key path and route before connecting.
+  Use **New → New group** to keep an empty folder and its + button to
+  preselect the destination. Only empty folders can be removed.
+  The editor keeps the controls in place while you switch tabs. Change
+  the protocol on the left to switch between drafts during this edit.
+  Save with Ctrl+Enter or cancel with Esc.
   Use the arrow beside a group or serial setting to choose an existing
   group, a detected COM port, a baud rate or a frame format. The fields
   also accept manual input. Listing ports does not open them.

@@ -16,7 +16,7 @@
 		container-type: inline-size;
 		container-name: mint-editor;
 		border-radius: 10px;
-		background: var(--bg-1);
+		background: var(--bg-2);
 		border: 1px solid var(--l2);
 	}
 	.mdl-head {
@@ -194,6 +194,7 @@
 	}
 	.tn-mint-form .tn-mint-tabs > .btn {
 		flex: 0 1 auto;
+		font-weight: 600;
 		min-height: 36px;
 		padding: 0 12px;
 		border-radius: 7px 7px 0 0;
@@ -214,10 +215,19 @@
 		gap: 2px;
 	}
 	.tn-mint-form .tn-mint-auth > .btn {
+		flex: 1 1 0;
+		min-width: 114px;
 		min-height: 52px;
 		flex-direction: column;
 		gap: 4px;
 		background: var(--fill-1);
+	}
+	@container mint-editor (max-width: 700px) {
+		.tn-mint-form .tn-mint-auth > .btn {
+			flex: 1 1 100%;
+			flex-direction: row;
+			min-height: 34px;
+		}
 	}
 	.tn-mint-form .tn-mint-auth > .btn[aria-pressed="true"] {
 		background: var(--row-cur);

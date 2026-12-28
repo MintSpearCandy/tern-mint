@@ -31,17 +31,6 @@ impl Source {
 	}
 }
 
-fn glyph(kind: Kind) -> Icon {
-	match kind {
-		Kind::Ssh => Icon::Terminal,
-		Kind::Sftp => Icon::FolderGo,
-		Kind::Serial => Icon::Plug,
-		Kind::Tcp => Icon::Server,
-		Kind::Web => Icon::Globe,
-		Kind::Sqlite => Icon::Database,
-	}
-}
-
 fn matches(query: &str, title: &str, detail: &str) -> bool {
 	if query.is_empty() {
 		return true;

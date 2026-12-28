@@ -1015,7 +1015,17 @@ impl Tree {
 		doc.append(label, detail);
 		let tag = doc.create(Tag::Div);
 		doc.add_class(tag, "tn-mint-protocol");
-		doc.append_text(tag, protocol);
+		match item.kind {
+			Kind::Ssh => {},
+			Kind::Sftp | Kind::Tcp => doc.add_class(tag, "network"),
+			Kind::Serial => doc.add_class(tag, "serial"),
+			Kind::Web | Kind::Sqlite => doc.add_class(tag, "resource"),
+		}
+		if item.kind == Kind::Serial {
+			doc.append_text(tag, &tr!("mint_settings.serial"));
+		} else {
+			doc.append_text(tag, protocol);
+		}
 		doc.append(ctl, tag);
 		if !item.note.is_empty() {
 			let note = doc.create(Tag::Div);
@@ -1030,16 +1040,8 @@ impl Tree {
 			doc.add_class(star, "tn-mint-star");
 			doc.insert_before(title, star, first);
 		}
-		let glyph = match item.kind {
-			Kind::Ssh => Icon::Terminal,
-			Kind::Sftp => Icon::FolderGo,
-			Kind::Serial => Icon::Plug,
-			Kind::Tcp => Icon::Server,
-			Kind::Web => Icon::Globe,
-			Kind::Sqlite => Icon::Database,
-		};
 		let title = doc.children(label)[0];
-		leading_icon(doc, title, glyph);
+		leading_icon(doc, title, glyph(item.kind));
 		if !prefs.wide(doc) {
 			kit::stack(doc, ctl);
 		}
@@ -1064,6 +1066,17 @@ impl Tree {
 		icon(doc, ctl, "tn-mint-delete", Icon::Trash, &tr!("mint_settings.remove"), move |doc| {
 			show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
 		});
+	}
+}
+
+fn glyph(kind: Kind) -> Icon {
+	match kind {
+		Kind::Ssh => Icon::Terminal,
+		Kind::Sftp => Icon::FolderGo,
+		Kind::Serial => Icon::Plug,
+		Kind::Tcp => Icon::Server,
+		Kind::Web => Icon::Globe,
+		Kind::Sqlite => Icon::Database,
 	}
 }
 
@@ -1105,9 +1118,7 @@ fn explicit_folders_filter_without_hiding_occupancy() {
 }
 
 fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
-	let (mut entries, explicit) = match mint_store::load()
-		.and_then(|entries| mint_store::groups().map(|groups| (entries, groups)))
-	{
+	let (mut entries, explicit) = match mint_store::library() {
 		Ok(entries) => entries,
 		Err(message) => {
 			let sec = section(doc, prefs, &tr!("mint_settings.error"));
@@ -1176,8 +1187,8 @@ impl Suggestions {
 		let values = match self {
 			Self::Group => {
 				let mut groups = BTreeSet::new();
-				let mut paths = mint_store::groups()?;
-				paths.extend(mint_store::load()?.into_iter().map(|entry| entry.group));
+				let (entries, mut paths) = mint_store::library()?;
+				paths.extend(entries.into_iter().map(|entry| entry.group));
 				for group in paths {
 					let mut path = group.as_str();
 					while !path.is_empty() && groups.insert(path.to_owned()) {
@@ -1430,32 +1441,17 @@ impl Form<'_> {
 			.doc
 			.set_attr(ctl, "aria-label", tr!("mint_settings.tabs").into_owned());
 		let tab = self.target.network.tab;
-		for (section, class, label, count) in [
-			(Tab::Basic, "tn-mint-tab-basic", tr!("mint_settings.basic"), 0),
-			(Tab::Route, "tn-mint-tab-route", tr!("mint_settings.route"), 0),
-			(Tab::Advanced, "tn-mint-tab-advanced", tr!("mint_settings.timing"), 0),
-			(
-				Tab::Forward,
-				"tn-mint-tab-forward",
-				tr!("mint_settings.forwards"),
-				self.target.network.forwards.len(),
-			),
-			(
-				Tab::Login,
-				"tn-mint-tab-login",
-				tr!("mint_settings.login"),
-				self.target.value.login.len(),
-			),
+		for (section, class, label) in [
+			(Tab::Basic, "tn-mint-tab-basic", tr!("mint_settings.basic")),
+			(Tab::Route, "tn-mint-tab-route", tr!("mint_settings.route")),
+			(Tab::Advanced, "tn-mint-tab-advanced", tr!("mint_settings.timing")),
+			(Tab::Forward, "tn-mint-tab-forward", tr!("mint_settings.forwards")),
+			(Tab::Login, "tn-mint-tab-login", tr!("mint_settings.login")),
 		] {
 			if self.target.value.kind == Kind::Sftp && !matches!(section, Tab::Basic | Tab::Route) {
 				continue;
 			}
-			let text = if count > 0 {
-				format!("{label} · {count}")
-			} else {
-				label.into_owned()
-			};
-			self.choice(ctl, class, &text, tab == section, move |d| d.current.network.tab = section);
+			self.choice(ctl, class, &label, tab == section, move |d| d.current.network.tab = section);
 		}
 	}
 
@@ -1713,7 +1709,7 @@ impl Form<'_> {
 		doc.set_attr(anchor, "aria-haspopup", "menu");
 		let items = [
 			(Kind::Ssh, "SSH".to_owned(), Icon::Terminal),
-			(Kind::Sftp, "SFTP".to_owned(), Icon::FolderOpen),
+			(Kind::Sftp, "SFTP".to_owned(), Icon::FolderGo),
 			(Kind::Serial, tr!("mint_settings.serial").into_owned(), Icon::Plug),
 			(Kind::Tcp, "TCP".to_owned(), Icon::Server),
 			(Kind::Web, "Web".to_owned(), Icon::Globe),

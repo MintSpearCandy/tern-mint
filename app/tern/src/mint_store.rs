@@ -837,6 +837,7 @@ impl Store {
 		write(&self.dir.join(GROUPS), &serde_json::to_vec(&groups).map_err(|_| IO)?)
 	}
 
+	#[cfg(test)]
 	fn move_group(self, previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
 		let groups = explicit_groups(&self.dir)?;
 		self.move_group_checked(previous, from, to, &groups)
@@ -1109,9 +1110,10 @@ pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.delete(previous)
 }
 
-pub(crate) fn groups() -> Result<Vec<String>, String> {
+pub(crate) fn library() -> Result<(Vec<Connection>, Vec<String>), String> {
 	let store = Store::open(profile()?)?;
-	explicit_groups(&store.dir)
+	let groups = explicit_groups(&store.dir)?;
+	Ok((store.rows, groups))
 }
 
 pub(crate) fn create_group(path: &str) -> Result<(), String> {
@@ -1120,12 +1122,6 @@ pub(crate) fn create_group(path: &str) -> Result<(), String> {
 
 pub(crate) fn delete_group(path: &str) -> Result<(), String> {
 	Store::open(profile()?)?.delete_group(path)
-}
-
-// Compatibility for callers that have only a connection snapshot.
-#[allow(dead_code, reason = "Snapshot-aware editors use move_group_checked")]
-pub(crate) fn move_group(previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
-	Store::open(profile()?)?.move_group(previous, from, to)
 }
 
 pub(crate) fn move_group_checked(

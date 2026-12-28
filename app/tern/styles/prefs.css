@@ -54,7 +54,9 @@
 	.tn-mint-toolbar .btn.tn-mint-add {
 		flex-shrink: 0;
 		background: color-mix(in srgb, var(--accent) 42%, white);
-		color: light-dark(var(--t1), var(--bg-1));
+		color: color-mix(in srgb, var(--accent) 12%, black);
+		font-weight: 600;
+		min-height: 30px;
 		> svg {
 			color: inherit;
 		}
@@ -101,6 +103,18 @@
 		font-weight: 500;
 		flex-shrink: 0;
 		margin-right: 4px;
+		&.network {
+			color: var(--accent-ink);
+			background: var(--accent-tint);
+		}
+		&.serial {
+			color: var(--ok-ink);
+			background: color-mix(in srgb, var(--ok-ink) 14%, transparent);
+		}
+		&.resource {
+			color: var(--warn-ink);
+			background: color-mix(in srgb, var(--warn-ink) 14%, transparent);
+		}
 	}
 	.tn-mint-star {
 		flex-shrink: 0;
