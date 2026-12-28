@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Filter live SSH, serial and TCP output.** Use the funnel in a compatible terminal to search incoming lines, pause the view or explicitly record a plain-text timeline. Recordings can contain sensitive output. Closing the inspector leaves the terminal running.
 - **Build a reviewed set of changes on Linux.** From a bound Windows checkout, select files across repositories, a trusted SSH target, a remote baseline and a command. Review the exact arguments, upload to a fresh run directory and stream the result. The original checkout stays in place. Commands run with the remote account's permissions.
 - **Keep shortcuts with their original input.** Switching terminals, opening a menu or leaving the window clears an unfinished custom sequence. Repeated directional commands still work. No typed keys appear in the interruption notice.
 - **Subscribe to live SSH and device output.** Use `tern observe ID --raw --json` over a pipe or the bundled Python adapter. Readers receive fresh bytes with offsets and gap reports. They cannot send input or follow the next connection.
