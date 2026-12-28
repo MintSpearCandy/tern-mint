@@ -1,6 +1,6 @@
 //! Explicit retention moves an existing local PTY, never a command or a
 //! snapshot. A dedicated, initially empty session needs no marker process.
-//! The old script's holding session is reserved for that script alone.
+//! The script's legacy area is read-only until a specific move is confirmed.
 
 use std::{path::PathBuf, time::SystemTime};
 
@@ -15,9 +15,13 @@ use super::{
 use crate::mint_store;
 
 const NAME: &str = "Mint-Kept";
+pub(crate) const LEGACY: &str = "Mint-Retained";
+
+mod legacy;
+pub(crate) use legacy::Origin;
 
 pub(crate) fn reserved(name: &str) -> bool {
-	name.eq_ignore_ascii_case(NAME) || name.eq_ignore_ascii_case("Mint-Retained")
+	name.eq_ignore_ascii_case(NAME) || name.eq_ignore_ascii_case(LEGACY)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +107,7 @@ pub(crate) struct List {
 pub(crate) struct Shelf {
 	path:  PathBuf,
 	probe: fn(&Session, u64) -> Option<Process>,
+	kept:  fn(&Session, u64) -> bool,
 }
 
 fn stale() -> String {
@@ -135,7 +140,7 @@ impl Shelf {
 		}
 		let dir = mint_store::profile()?;
 		let path = dir.parent().ok_or_else(invalid)?.join("mint-kept.json");
-		Ok(Self { path, probe: live })
+		Ok(Self { path, probe: live, kept: Session::keeps_open })
 	}
 
 	fn read(&self) -> Result<Binding, String> {
@@ -227,7 +232,19 @@ impl Shelf {
 		if reserved(&ticket.source.name) {
 			return Err(tr!("mint_keep.already").into_owned());
 		}
+		self.store(s, ticket, None)
+	}
+
+	fn store(
+		&self,
+		s: &mut Session,
+		ticket: &Ticket,
+		origin: Option<&Origin>,
+	) -> Result<(), String> {
 		let mut b = self.read()?;
+		if let Some(origin) = origin {
+			self.verify_in(s, &b, ticket, origin)?;
+		}
 		let new_area = match self.area(s, &b)? {
 			Some(area) if area.locked => return Err(tr!("mint_keep.locked").into_owned()),
 			Some(_) => None,
@@ -253,7 +270,12 @@ impl Shelf {
 		// Metadata first. Membership also requires the exact live process in
 		// this session, so an interrupted move cannot claim the source pane.
 		self.save(&b)?;
-		if self.ticket(s, ticket.pane)? != *ticket {
+		if let Some(origin) = origin {
+			if self.read()? != b {
+				return Err(stale());
+			}
+			self.verify_in(s, &b, ticket, origin)?;
+		} else if self.ticket(s, ticket.pane)? != *ticket {
 			return Err(stale());
 		}
 		if let Some(area) = new_area {

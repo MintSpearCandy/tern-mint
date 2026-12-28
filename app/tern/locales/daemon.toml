@@ -32626,9 +32626,19 @@ zh-Hans = "没有缓存文件夹"
 zh-Hant = "沒有快取資料夾"
 
 [daemon.server_persist.mint_panel_retired]
-en = "The old Mint panel is now a terminal. Use Settings → Connections or open your existing JSON with Start-MintPanel.ps1 -View Tools -Config <file> in a Surface kit."
-zh-Hans = "旧版 Mint 工作台已恢复为终端。请在「设置 → 连接」管理连接，或在含 Surface 的版本中用 Start-MintPanel.ps1 -View Tools -Config <文件> 打开原清单。"
-zh-Hant = "舊版 Mint 工作台已還原為終端機。請在「設定 → 連線」管理連線，或在含 Surface 的版本中用 Start-MintPanel.ps1 -View Tools -Config <檔案> 開啟原清單。"
+en = "The old Mint panel is now a terminal. Open the command palette for projects, services, tools, snippets and kept terminals. Manage connections in Settings → Connections."
+zh-Hans = "旧版 Mint 面板已恢复为终端。请在命令面板中查找项目、服务、工具、片段和保留的终端，在「设置 → 连接」管理连接。"
+zh-Hant = "舊版 Mint 面板已還原為終端機。請在命令面板中尋找專案、服務、工具、片段和保留的終端機，在「設定 → 連線」管理連線。"
+
+[daemon.server_persist.mint_tool_expired]
+en = "Mint kept this terminal's history. To use the tool again, open Tool library from the command palette and review it before enabling Run."
+zh-Hans = "Mint 已保留终端历史。请从命令面板打开「工具库」，重新审阅工具后再允许运行。"
+zh-Hant = "Mint 已保留終端機歷史。請從命令面板開啟「工具庫」，重新檢閱工具後再允許執行。"
+
+[daemon.server_persist.mint_route_expired]
+en = "The temporary SSH route has expired. Reconnect from Settings → Connections."
+zh-Hans = "临时 SSH 路由已失效。请从「设置 → 连接」重新连接。"
+zh-Hant = "暫時 SSH 路由已失效。請從「設定 → 連線」重新連線。"
 
 [daemon.server_persist.waiting_for_folder]
 en = "{folder} isn't available. This pane's program starts there again once it's back; run a command to keep this shell instead."

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::session::{
 	hosts::LOCAL,
-	mint_keep::{self, Destination, Impact, Shelf, Ticket},
+	mint_keep::{self, Destination, Impact, Origin, Shelf, Ticket},
 };
 
 pub(super) fn available(app: &Tern, command: Command, pane: Option<u64>) -> bool {
@@ -31,7 +31,8 @@ pub(super) fn available(app: &Tern, command: Command, pane: Option<u64>) -> bool
 	};
 	s.pane(id).is_some_and(|p| {
 		p.body.is_program() && p.plugin.is_none() && p.exited.is_none() && !p.hibernated
-	}) && !(command == Command::KeepTerminal && mint_keep::reserved(&space.name))
+	}) && !space.name.eq_ignore_ascii_case(mint_keep::LEGACY)
+		&& !(command == Command::KeepTerminal && mint_keep::reserved(&space.name))
 }
 
 pub(super) fn menu(app: &Tern, pane: Option<u64>) -> Option<MenuItem> {
@@ -85,6 +86,8 @@ pub(super) fn impact(app: &Tern, targets: &[Target]) -> Vec<Impact> {
 
 enum Action {
 	Keep(Ticket),
+	Review(Ticket, Origin),
+	Migrate(Ticket, Origin),
 	List,
 	Choose(Ticket),
 	Move(Ticket, Destination),
@@ -116,6 +119,14 @@ fn dispatch(app: &mut Tern, action: impl FnOnce(&Shelf, &Tern) -> Result<Action,
 				notify(app, ToastLevel::Info, &tr!("mint_keep.done", pid = ticket.pid()));
 			},
 			Action::List => list(app, &shelf)?,
+			Action::Review(ticket, origin) => {
+				shelf.verify(&app.session, &ticket, &origin)?;
+				review(app, ticket, origin);
+			},
+			Action::Migrate(ticket, origin) => {
+				shelf.migrate(&mut app.session, &ticket, &origin)?;
+				list(app, &shelf)?;
+			},
 			Action::Move(ticket, dest) => shelf.transfer(&mut app.session, &ticket, &dest)?,
 			Action::Choose(ticket) => {
 				if shelf.capture(&app.session, ticket.pane)? != ticket {
@@ -141,15 +152,45 @@ fn dispatch(app: &mut Tern, action: impl FnOnce(&Shelf, &Tern) -> Result<Action,
 }
 
 fn dialog(app: &mut Tern, title: &str, detail: &str) -> DialogHandle {
+	open(app, Dialog::new(title).subtitle(detail))
+}
+
+fn open(app: &mut Tern, dialog: Dialog) -> DialogHandle {
 	const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-keep.css");
-	let handle = Dialog::new(title)
-		.subtitle(detail)
+	let handle = dialog
 		.cancel(tr!("mint_settings.cancel"))
 		.open(&mut app.ui, app.regions.panel);
 	app.ui.add_class(handle.layer, "tn-mint-keep-dialog");
 	app.ui
 		.attach_component_sheets(handle.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
 	handle
+}
+
+fn review(app: &mut Tern, ticket: Ticket, origin: Origin) {
+	let detail = tr!(
+		"mint_keep.review",
+		space = ticket.source.id.to_string(),
+		block = ticket.pane.to_string(),
+		pid = ticket.pid().to_string(),
+	);
+	let cwd = origin.cwd.display().to_string();
+	let slot = std::rc::Rc::new(std::cell::Cell::new(None::<DialogHandle>));
+	let close = slot.clone();
+	let dialog = Dialog::new(tr!("mint_keep.confirm"))
+		.subtitle(detail)
+		.primary(tr!("mint_keep.migrate"), move |doc| {
+			let Some(handle) = close.take() else {
+				return;
+			};
+			handle.close(doc);
+			let action = Action::Migrate(ticket.clone(), origin.clone());
+			super::defer(doc, move |app| dispatch(app, move |_, _| Ok(action)));
+		});
+	let h = open(app, dialog);
+	slot.set(Some(h));
+	h.set_body(&mut app.ui, |doc, body| {
+		node(doc, body, Tag::Div, "tn-keep-path", &cwd);
+	});
 }
 
 fn node(doc: &mut Document, root: NodeId, tag: Tag, class: &str, text: &str) -> NodeId {
@@ -184,6 +225,7 @@ struct Row {
 	detail: String,
 	ticket: Ticket,
 	dest:   Option<Destination>,
+	origin: Option<Origin>,
 }
 
 fn rows(app: &mut Tern, h: DialogHandle, items: Vec<Row>, message: &str, choosing: bool) {
@@ -200,7 +242,7 @@ fn rows(app: &mut Tern, h: DialogHandle, items: Vec<Row>, message: &str, choosin
 		doc.set_attr(search, "placeholder", label.into_owned());
 		let list = node(doc, body, Tag::Div, "tn-keep-rows", "");
 		let mut index = Vec::new();
-		for Row { title, detail, ticket, dest } in items {
+		for Row { title, detail, ticket, dest, origin } in items {
 			let row = node(doc, list, Tag::Div, "tn-keep-row", "");
 			let info = node(doc, row, Tag::Div, "tn-keep-info", "");
 			doc.set_attr(info, "title", format!("{title}\n{detail}"));
@@ -208,6 +250,12 @@ fn rows(app: &mut Tern, h: DialogHandle, items: Vec<Row>, message: &str, choosin
 			node(doc, info, Tag::Div, "tn-keep-title", &title);
 			node(doc, info, Tag::Div, "tn-keep-detail", &detail);
 			let actions = node(doc, row, Tag::Div, "tn-keep-actions", "");
+			if let Some(origin) = origin {
+				button(doc, actions, h, "tn-keep-migrate", &tr!("mint_keep.preview"), move || {
+					Action::Review(ticket.clone(), origin.clone())
+				});
+				continue;
+			}
 			if let Some(target) = dest {
 				let t = ticket.clone();
 				let label = if choosing {
@@ -264,15 +312,38 @@ fn list(app: &mut Tern, shelf: &Shelf) -> Result<(), String> {
 			detail: p.dir.path.display().to_string(),
 			ticket,
 			dest,
+			origin: None,
 		});
 	}
-	let message = if list.unavailable > 0 {
-		tr!("mint_keep.unavailable", count = list.unavailable)
-	} else if items.is_empty() {
-		tr!("mint_keep.empty").into_owned()
-	} else {
-		String::new()
-	};
+	let mut notices = Vec::new();
+	let mut unavailable = list.unavailable;
+	match shelf.legacy(s) {
+		Ok((old, skipped)) => {
+			unavailable += skipped;
+			for (ticket, origin) in old {
+				let p = s.pane(ticket.pane).ok_or_else(|| tr!("mint_keep.stale"))?;
+				items.push(Row {
+					title: tr!(
+						"mint_keep.legacy",
+						id = ticket.pane.to_string(),
+						pid = ticket.pid().to_string()
+					),
+					detail: format!("{} · {}", p.program_name(), origin.cwd.display()),
+					ticket,
+					dest: None,
+					origin: Some(origin),
+				});
+			}
+		},
+		Err(reason) => notices.push(reason),
+	}
+	if unavailable > 0 {
+		notices.push(tr!("mint_keep.unavailable", count = unavailable));
+	}
+	if items.is_empty() && notices.is_empty() {
+		notices.push(tr!("mint_keep.empty").into_owned());
+	}
+	let message = notices.join("\n");
 	let h = dialog(app, &tr!("mint_keep.list"), &tr!("mint_keep.scope"));
 	rows(app, h, items, &message, false);
 	Ok(())
@@ -288,6 +359,7 @@ fn choose(app: &mut Tern, ticket: &Ticket) {
 				detail: format!("ID {} · {}", dest.id, tr!("mint_keep.tabs", count = count)),
 				ticket: ticket.clone(),
 				dest:   Some(dest),
+				origin: None,
 			}
 		})
 		.collect();

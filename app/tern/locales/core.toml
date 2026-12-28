@@ -47688,9 +47688,39 @@ zh-Hans = "移动终端|迁移|会话"
 zh-Hant = "移動終端機|移轉|工作階段"
 
 [mint_keep.list_words]
-en = "kept terminals|find terminal|retained|restore|reattach|PID"
-zh-Hans = "保留列表|找回|恢复终端|重新接入|PID"
-zh-Hant = "保留清單|找回|還原終端機|重新接入|PID"
+en = "kept terminals|find terminal|retained|restore|reattach|PID|migrate|Mint-Retained"
+zh-Hans = "保留列表|找回|恢复终端|重新接入|PID|迁入旧版终端|Mint-Retained"
+zh-Hant = "保留清單|找回|還原終端機|重新接入|PID|移入舊版終端機|Mint-Retained"
+
+[mint_keep.legacy]
+en = "Legacy Mint-Retained · #{id} · PID {pid}"
+zh-Hans = "旧版 Mint-Retained · #{id} · PID {pid}"
+zh-Hant = "舊版 Mint-Retained · #{id} · PID {pid}"
+
+[mint_keep.preview]
+en = "Migrate…"
+zh-Hans = "迁入…"
+zh-Hant = "移入…"
+
+[mint_keep.migrate]
+en = "Migrate"
+zh-Hans = "确认迁入"
+zh-Hant = "確認移入"
+
+[mint_keep.confirm]
+en = "Move this terminal to Mint-Kept?"
+zh-Hans = "将此终端迁入 Mint-Kept？"
+zh-Hant = "將此終端機移入 Mint-Kept？"
+
+[mint_keep.review]
+en = "Mint-Retained #{space} · Block #{block} · PID {pid}\nThe old script recorded the session only. Check this process and folder before moving it. Its history stays intact. No commands will run."
+zh-Hans = "Mint-Retained #{space} · 块 #{block} · PID {pid}\n旧脚本只记录保留会话。请核对当前进程和目录。迁入会保留历史，不会执行命令。"
+zh-Hant = "Mint-Retained #{space} · 區塊 #{block} · PID {pid}\n舊指令碼只記錄保留工作階段。請核對目前的程序和目錄。移入會保留歷史，不會執行命令。"
+
+[mint_keep.legacy_invalid]
+en = "Cannot verify Mint-Retained. Check retained-session.json and the original marker tab in this profile."
+zh-Hans = "无法核实 Mint-Retained。请检查当前配置中的 retained-session.json 和原始标记标签页。"
+zh-Hant = "無法核實 Mint-Retained。請檢查目前設定檔中的 retained-session.json 和原始標記分頁。"
 
 [mint_keep.done]
 en = "Kept PID {pid} in Mint-Kept. Open Kept terminals to bring it back."
