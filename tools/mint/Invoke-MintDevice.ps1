@@ -97,7 +97,7 @@ try {
         return [pscustomobject]@{
             Transport = $PSCmdlet.ParameterSetName
             Endpoint = $endpoint
-            Handshake = if ($serial) { $port.Handshake.ToString() }
+            Handshake = $(if ($serial) { $port.Handshake.ToString() })
             TotalSendBytes = $payload.Length * $repeats
             Count = $repeats
             IntervalMs = $IntervalMs

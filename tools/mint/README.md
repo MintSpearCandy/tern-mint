@@ -11,9 +11,19 @@ The first launch opens a local terminal. Neither Python nor a workbench
 configuration is needed for the terminal and saved SSH connections.
 
 - Select the link icon beside **+**, use **Ctrl+Shift+U**, or search the
-  command palette for connections. Search by name, group, user or host.
+  command palette for connections. Search by name, group, note, user or host.
+  Star frequent targets. The picker shows favorites first among profiles,
+  then recently opened profiles. Clear recent items without deleting profiles.
+- Type `user@host:2222`, `ssh://user@host`, `tcp://127.0.0.1:8000`,
+  `serial://COM9:115200` or an HTTP(S) URL. Open a temporary block or review
+  a draft before saving. Temporary SSH uses a password and verifies the
+  host for that session only. For a known endpoint, use its saved profile.
+  Never enter credentials or secrets into the search box.
 - In **Settings → Connections**, add, duplicate, edit, group or remove
-  profiles. SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
+  profiles. Use paths like `Lab/Boards` to organize nested groups. Collapse
+  a group, create a connection inside it, or rename or move the whole group.
+  Moving preserves profile IDs and rejects duplicate names for the same protocol.
+  SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
   Web uses the built-in browser. SQLite opens an existing local database
   read-only. A serial or TCP profile fills in the device form without
   opening a port. Select Receive or review a send before connecting.
@@ -21,7 +31,12 @@ configuration is needed for the terminal and saved SSH connections.
   and display name. Enter the password at the hidden terminal prompt.
   A blank response cancels. The profile contains the authentication mode
   only. To use an OpenSSH Ed25519 private key instead, select **Private key**
-  and enable the passphrase prompt for an encrypted key.
+  and enable the passphrase prompt for an encrypted key. For servers that
+  use keyboard-interactive prompts (such as a one-time code), select the
+  interactive login method. Answers are hidden. This does not automatically
+  combine an SSH key with a second authentication method. Advanced settings
+  let you change keepalive (30 seconds by default, 0 disables it) and timeout
+  (0 uses the built-in defaults of 8 seconds for a probe and 15 for login).
 - Enter the SSH server's trusted SHA256 fingerprint when available.
   Otherwise the first launch retrieves it without authenticating. Compare
   the displayed fingerprint with the administrator's value before saving.
@@ -35,8 +50,9 @@ configuration is needed for the terminal and saved SSH connections.
 The native list belongs to the local Mint profile. It is independent of
 older workbench catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's mint-connections/entries-v2.json. Older versions continue
-to read their original list. Avoid credentials or tokens in saved URLs. The desktop launcher uses the
+in the profile's `mint-connections/entries-v3.json`. Older versions continue
+to read their original list. Later edits in an older version are not synced.
+Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run
 `./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
@@ -53,7 +69,7 @@ They start only on demand and never read a project's workbench configuration.
 | Block | First action | Scope |
 | --- | --- | --- |
 | SFTP files | Pick an SFTP profile or a compatible SSH key profile. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
-| Serial monitor | Enter a COM port and baud rate. | A short 8N1 exchange using the Windows device helper. Even receive-only access may change control lines. |
+| Serial monitor | Enter a COM port and baud rate. | A short exchange using the Windows device helper. Profiles support frames like 8N1 or 7E2, RTS/CTS and XON/XOFF. Even receive-only access may change control lines. |
 | TCP client | Enter an IP address and port. | One short client exchange. Check the payload preview before sending UTF-8 or hex. |
 | Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
 
