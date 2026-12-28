@@ -1255,6 +1255,9 @@ mod tests {
 		let dir = root.path().join("profile");
 		let open = || Store::open(dir.clone()).unwrap();
 		let mut entry = fixture(root.path());
+		// Match the 30-second setting used by the original key-only profile.
+		// Explicit zero is serialized separately to disable keepalives.
+		entry.keepalive = 30;
 		entry.fingerprint = entry.fingerprint[7..].into();
 		let saved = open().save(None, entry).unwrap();
 		let mut other = saved.clone();
