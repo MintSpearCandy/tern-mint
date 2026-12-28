@@ -26,6 +26,7 @@ use crate::{
 mod import;
 mod login;
 mod templates;
+mod terminal;
 
 pub(super) fn enabled() -> bool {
 	crate::view::mint::enabled()
@@ -273,7 +274,21 @@ struct Target {
 impl Target {
 	fn blank(kind: Kind) -> Self {
 		Self {
-			value:     Connection { kind, password: kind == Kind::Ssh, ..Connection::default() },
+			value:     Connection {
+				kind,
+				host: match kind {
+					Kind::Shell => "powershell.exe".into(),
+					Kind::Wsl => "/bin/sh".into(),
+					_ => String::new(),
+				},
+				cwd: if kind == Kind::Wsl {
+					"/".into()
+				} else {
+					String::new()
+				},
+				password: kind == Kind::Ssh,
+				..Connection::default()
+			},
 			port:      if matches!(kind, Kind::Ssh | Kind::Sftp) {
 				"22".into()
 			} else if kind == Kind::Rdp {
@@ -554,7 +569,8 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			return;
 		},
 	};
-	let needs_helper = previous.as_ref().is_some_and(Connection::has_vault_scope);
+	let needs_helper =
+		value.kind.local_terminal() || previous.as_ref().is_some_and(Connection::has_vault_scope);
 	let save = move || mint_store::save(previous.as_ref(), value);
 	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
 		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
@@ -1172,6 +1188,7 @@ impl Tree {
 			Kind::Sftp | Kind::Tcp | Kind::Rdp => doc.add_class(tag, "network"),
 			Kind::Serial => doc.add_class(tag, "serial"),
 			Kind::Web | Kind::Sqlite => doc.add_class(tag, "resource"),
+			Kind::Shell | Kind::Wsl | Kind::Cli => doc.add_class(tag, "resource"),
 		}
 		if item.kind == Kind::Serial {
 			doc.append_text(tag, &tr!("mint_settings.serial"));
@@ -1232,6 +1249,7 @@ fn glyph(kind: Kind) -> Icon {
 		Kind::Rdp => Icon::Monitor,
 		Kind::Web => Icon::Globe,
 		Kind::Sqlite => Icon::Database,
+		Kind::Shell | Kind::Wsl | Kind::Cli => Icon::Terminal,
 	}
 }
 
@@ -1552,8 +1570,9 @@ impl Form<'_> {
 		let ctl = self.field(class, label, hint, value);
 		let title = label.to_owned();
 		let prefs = self.prefs;
+		let directory = class == "tn-mint-cwd";
 		button(self.doc, ctl, "tn-mint-browse", &tr!("mint_settings.browse"), move |doc| {
-			choose_file(doc, prefs, ctl, title.clone(), value)
+			choose_file(doc, prefs, ctl, title.clone(), value, directory)
 		});
 	}
 
@@ -1894,6 +1913,9 @@ impl Form<'_> {
 			(Kind::Rdp, "RDP".to_owned(), Icon::Monitor),
 			(Kind::Web, "Web".to_owned(), Icon::Globe),
 			(Kind::Sqlite, "SQLite".to_owned(), Icon::Database),
+			(Kind::Shell, tr!("mint_local.shell").into_owned(), Icon::Terminal),
+			(Kind::Wsl, "WSL".to_owned(), Icon::Terminal),
+			(Kind::Cli, tr!("mint_local.cli").into_owned(), Icon::Terminal),
 		];
 		for (kind, label, icon) in &items {
 			if *kind == selected {
@@ -2310,6 +2332,8 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 	form.sec = detail;
 	if matches!(kind, Kind::Ssh | Kind::Sftp) {
 		form.navigation();
+	} else if kind.local_terminal() {
+		form.terminal_heading();
 	} else {
 		caption(form.doc, detail, "tn-mint-general", &tr!("mint_settings.basic"));
 	}
@@ -2327,6 +2351,7 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId) {
 		form.device_mode();
 	}
 	match kind {
+		Kind::Shell | Kind::Wsl | Kind::Cli => form.local_terminal(),
 		Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp => {
 			let host = if kind == Kind::Tcp {
 				tr!("mint_settings.ip")
@@ -2377,9 +2402,19 @@ fn choose_file(
 	ctl: NodeId,
 	title: String,
 	value: fn(&mut Target) -> &mut String,
+	directory: bool,
 ) {
 	defer(doc, move |app| {
-		let dialog = OpenDialog { title: Some(title), ..OpenDialog::default() };
+		use stencil_window::system::Pick;
+		let dialog = OpenDialog {
+			title: Some(title),
+			pick: if directory {
+				Pick::Directories
+			} else {
+				Pick::Files
+			},
+			..OpenDialog::default()
+		};
 		app.system
 			.open_dialog_then(dialog, move |app: &mut Tern, result| {
 				let DialogResult::Open { files, .. } = result else {
