@@ -1446,6 +1446,20 @@ impl Client {
 		self.shared.recording
 	}
 
+	#[cfg(windows)]
+	pub(super) fn observe_raw(&self, pane: u64) -> io::Result<(u32, String)> {
+		if self.level() < wire::RAW_LEVEL {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				stencil_i18n::tr!("daemon.cli.raw_old").into_owned(),
+			));
+		}
+		match self.ask(|id| Request::RawObserve { id, pane }, Some(QUERY))? {
+			Reply::RawGrant { pid, ticket, .. } => Ok((pid, ticket)),
+			_ => Err(unexpected()),
+		}
+	}
+
 	#[cfg(native)]
 	pub(super) fn observe(
 		&self,

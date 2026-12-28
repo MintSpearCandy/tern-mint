@@ -6,6 +6,15 @@ use super::*;
 /// timings as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
+	/// Short-lived, process-bound permit for an online helper.
+	RawGrant {
+		/// Correlation id.
+		id:     u64,
+		/// Child process that must own the pipe.
+		pid:    u32,
+		/// One-use endpoint, never a credential for another process.
+		ticket: String,
+	},
 	/// Broadcast preflight succeeded or the selection became invalid.
 	Broadcast {
 		/// The activation being updated.

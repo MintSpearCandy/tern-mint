@@ -19,25 +19,29 @@ use windows_sys::Win32::{
 
 use super::{Broadcast, Mods};
 
-pub(super) fn helper(program: &str) -> bool {
+pub(in crate::daemon::server) fn helper(program: &str) -> bool {
 	Path::new(program).file_name().is_some_and(|name| {
 		name.eq_ignore_ascii_case("mint-device.exe") || name.eq_ignore_ascii_case("mint-ssh.exe")
 	})
 }
 
-pub(super) struct Peer {
+pub(in crate::daemon::server) struct Peer {
 	file:        File,
 	outstanding: usize,
 	last:        Instant,
 }
 
 impl Peer {
-	pub(super) fn open(id: &str, expected: u32) -> Option<Self> {
+	pub(in crate::daemon::server) fn open(id: &str, expected: u32) -> Option<Self> {
+		Self::open_service("sync", id, expected)
+	}
+
+	fn open_service(service: &str, id: &str, expected: u32) -> Option<Self> {
 		let file = OpenOptions::new()
 			.read(true)
 			.write(true)
 			.security_qos_flags(SECURITY_IDENTIFICATION)
-			.open(format!(r"\\.\pipe\tern-mint-sync-{id}"))
+			.open(format!(r"\\.\pipe\tern-mint-{service}-{id}"))
 			.ok()?;
 		let mut pid = 0;
 		let handle = file.as_raw_handle();
@@ -54,7 +58,20 @@ impl Peer {
 		Some(Self { file, outstanding: 0, last: Instant::now() })
 	}
 
-	pub(super) fn live(&mut self) -> bool {
+	pub(super) fn grant(id: &str, expected: u32, reader: u32) -> Option<String> {
+		let mut ticket = [0; 16];
+		getrandom::fill(&mut ticket).ok()?;
+		let issued = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.ok()?
+			.as_millis() as u64;
+		let packet = [&issued.to_le_bytes()[..], &reader.to_le_bytes(), &ticket].concat();
+		let mut peer = (0..4).find_map(|n| Self::open_service(&format!("rx{n}"), id, expected))?;
+		(peer.file.write(&packet).ok() == Some(packet.len()))
+			.then(|| stencil_encoding::hex::encode(&ticket))
+	}
+
+	pub(in crate::daemon::server) fn live(&mut self) -> bool {
 		let mut available = 0;
 		// SAFETY: valid handle and counter, no buffer. No waiting for a response.
 		if unsafe {
@@ -106,6 +123,23 @@ impl Peer {
 			},
 			_ => return false,
 		};
+		self.post(data)
+	}
+
+	/// A tagged, reviewed line. Unlike a key event, text and the optional
+	/// carriage return must be accepted together. Never split or replay it.
+	pub(in crate::daemon::server) fn submit(&mut self, line: &str) -> bool {
+		if self.outstanding != 0 {
+			return false;
+		}
+		self.post(&[&[0_u8][..], line.as_bytes()].concat())
+	}
+
+	pub(in crate::daemon::server) fn waiting(&self) -> bool {
+		self.outstanding != 0
+	}
+
+	fn post(&mut self, data: &[u8]) -> bool {
 		let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
 			return false;
 		};

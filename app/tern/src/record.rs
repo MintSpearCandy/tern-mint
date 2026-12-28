@@ -359,7 +359,9 @@ pub fn status() -> Option<Status> {
 /// Records reply `reply` that client `client`'s daemon sent (but the
 /// recording's own pane saves, which `start/` holds).
 pub fn reply(client: u64, reply: &Reply) {
-	if ON.load(Ordering::Acquire) && !matches!(reply, Reply::PaneSaved { .. }) {
+	if ON.load(Ordering::Acquire)
+		&& !matches!(reply, Reply::PaneSaved { .. } | Reply::RawGrant { .. })
+	{
 		let encoded = match *reply {
 			Reply::Synced { pane, seq, lines, replayed, gone, generation, child_pid: Some(_) } => {
 				// Replaying a recording does not bring its processes back.
@@ -377,7 +379,10 @@ pub fn request(client: u64, request: &Request) {
 	if ON.load(Ordering::Acquire)
 		&& !matches!(
 			request,
-			Request::PaneSave { .. } | Request::InputLease { .. } | Request::Broadcast { .. }
+			Request::PaneSave { .. }
+				| Request::InputLease { .. }
+				| Request::RawObserve { .. }
+				| Request::Broadcast { .. }
 		) {
 		frame(client, true, request.encode());
 	}

@@ -207,6 +207,51 @@ impl Streams {
 }
 
 impl Daemon {
+	pub(super) fn observe_raw(&self, from: u64, id: u64, pane: u64) {
+		let ticket = self.raw_ticket(from, pane);
+		let reply = match ticket {
+			Some((pid, ticket)) => Reply::RawGrant { id, pid, ticket },
+			None => {
+				Reply::Error { id, error: stencil_i18n::tr!("daemon.cli.raw_unavailable").into_owned() }
+			},
+		};
+		self.send(from, &reply);
+	}
+
+	#[cfg(not(windows))]
+	fn raw_ticket(&self, _: u64, _: u64) -> Option<(u32, String)> {
+		None
+	}
+
+	#[cfg(windows)]
+	fn raw_ticket(&self, from: u64, pane: u64) -> Option<(u32, String)> {
+		let c = self.clients.get(&from)?;
+		let reader = c.conn.pid.filter(|&p| p != 0)?;
+		if !c.conn.ready
+			|| c.conn.kind != ClientKind::Cli
+			|| c.conn.version < wire::RAW_LEVEL
+			|| c.key.every
+		{
+			return None;
+		}
+		let p = self.panes.get(&pane)?;
+		if !c.key.sees(&p.window)
+			|| !p.open
+			|| p.exited.is_some()
+			|| !p.sleep.is_awake()
+			|| p.plugin.is_some()
+			|| p.shadow.is_some()
+			|| p.cc.is_some()
+			|| p.password_input()
+			|| p.term.output_closed()
+		{
+			return None;
+		}
+		let pid = p.term.child_pid()?;
+		let ticket = self.groups.rx_ticket(pane, &p.program, pid, reader)?;
+		Some((pid, ticket))
+	}
+
 	pub(super) fn observe(
 		&mut self,
 		from: u64,

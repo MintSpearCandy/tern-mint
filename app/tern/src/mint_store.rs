@@ -767,6 +767,13 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	Ok(rows)
 }
 
+/// Renaming or moving an entry does not change an SSH route.
+fn dependents<'a>(rows: &'a [Connection], id: &'a str) -> impl Iterator<Item = &'a Connection> {
+	rows
+		.iter()
+		.filter(move |row| row.route == "jump" && row.jump == id)
+}
+
 fn check_routes(rows: &[Connection]) -> Result<(), String> {
 	let eligible: std::collections::BTreeSet<_> = rows
 		.iter()
@@ -977,7 +984,7 @@ impl Store {
 		edited.check_resources()?;
 		if let Some(i) = index {
 			let old = &self.rows[i];
-			if self.rows.iter().any(|row| row.jump == old.id) {
+			if dependents(&self.rows, &old.id).next().is_some() {
 				require(
 					transport(old) == transport(&edited)
 						&& old.kind == edited.kind
@@ -1004,7 +1011,16 @@ impl Store {
 		if previous.has_vault_scope() {
 			self.credential(previous, true)?;
 		}
-		self.commit(&previous.id)
+		self.commit(&previous.id)?;
+		// History is advisory. Only prune after the actual deletion committed.
+		let mut ids = history(&self.dir);
+		if ids.contains(&previous.id) {
+			ids.retain(|id| id != &previous.id);
+			if let Ok(bytes) = serde_json::to_vec(&ids) {
+				let _ = write(&self.dir.join(RECENT), &bytes);
+			}
+		}
+		Ok(())
 	}
 
 	fn create_group(self, path: &str) -> Result<(), String> {
@@ -1520,6 +1536,17 @@ pub(crate) fn save(
 	Store::open(profile()?)?.save(previous, edited)
 }
 
+/// Resolve the current snapshot when showing the impact. Delete independently
+/// checks the old row and the entire remaining route graph under the store
+/// lock.
+pub(crate) fn delete_impact(previous: &Connection) -> Result<Vec<(String, String)>, String> {
+	let store = Store::open(profile()?)?;
+	store.index(previous)?;
+	Ok(dependents(&store.rows, &previous.id)
+		.map(|row| (row.name.clone(), format!("{} · {}", row.group, row.summary())))
+		.collect())
+}
+
 pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.delete(previous)
 }
@@ -1748,6 +1775,7 @@ mod tests {
 			})
 			.unwrap();
 		assert!(open().delete(&jump).is_err());
+		assert_eq!(dependents(&open().rows, &jump.id).next(), Some(&entry));
 		assert!(
 			open()
 				.save(Some(&jump), Connection { port: 42, ..jump.clone() })
@@ -1756,6 +1784,8 @@ mod tests {
 		let jump = open()
 			.save(Some(&jump), Connection { name: "renamed".into(), ..jump.clone() })
 			.unwrap();
+		assert_eq!(dependents(&open().rows, &jump.id).next(), Some(&entry));
+		assert!(dependents(&open().rows, &jump.name).next().is_none());
 		let exe = root.path().join("target/debug/tern.exe");
 		let client = root.path().join("tools/mint/ssh/target/debug/mint-ssh.exe");
 		fs::create_dir_all(exe.parent().unwrap()).unwrap();
@@ -2581,7 +2611,9 @@ mod tests {
 		for entry in [&pinned, &second, &pinned] {
 			open().record(&entry.id).unwrap();
 		}
-		assert_eq!(history(&dir), [pinned.id.clone(), second.id]);
+		assert_eq!(history(&dir), [pinned.id.clone(), second.id.clone()]);
+		open().delete(&second).unwrap();
+		assert_eq!(history(&dir), [pinned.id.clone()]);
 		fs::write(dir.join(RECENT), b"[").unwrap();
 		assert!(history(&dir).is_empty());
 		assert_eq!(records(&dir).unwrap()[0], pinned);

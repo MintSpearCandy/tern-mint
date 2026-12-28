@@ -1,4 +1,74 @@
-# One device stream with independent readers
+# Read live output from an open Mint terminal
+
+## Read a connected device or SSH shell
+
+On Windows open an interactive TCP, serial or SSH terminal through Mint.
+Use `tern ls --json` in the same profile to find its numeric block ID. Run
+the script below in a **different local shell**. Supply an absolute path to
+the trusted matching `tern.exe`. The script inherits the daemon socket
+and window of the calling shell. For an external process, use the socket
+and config directory reported by `Start-Mint.ps1 -Profile NAME -Describe`
+as `TERN_DAEMON_SOCKET` and `TERN_CONFIG_DIR`.
+
+The Python 3.11+ adapter is next to this document. For example, save this
+as `count_rx.py` alongside `mint_raw.py` in your own working copy.
+
+~~~python
+import sys
+from mint_raw import subscribe
+
+with subscribe(sys.argv[1], int(sys.argv[2])) as events:
+    for item in events:
+        if item.event == "data":
+            # Read item.data as bytes. Never evaluate terminal escape sequences.
+            print(item.lane, item.seq, len(item.data), flush=True)
+        elif item.event == "gap":
+            print("Missed", item.end - item.start, "bytes", flush=True)
+            # Reset any partial frame or incremental decoder here.
+        else:
+            print(item.event, item.generation, item.start, flush=True)
+~~~
+
+~~~powershell
+uv run --offline --no-project python -B count_rx.py C:\Mint\target\debug\tern.exe 42
+~~~
+
+Each call starts `tern observe ID --raw --json` with standard output piped
+to the script. Use a pipe, never a terminal or direct file redirection.
+Plain `tern observe ID` still observes PTY lines. Raw mode requires a
+level-103 or newer local daemon and matching helpers. There is no PTY
+fallback, filter, history, input forwarding or automatic reconnection.
+
+- Read one JSON object per line. All include `pane`, helper `pid`, a
+  decimal `generation` string, zero-based `seq`, a half-open byte range
+  `[from,to)` and `us` (local monotonic microseconds since opening the
+  stream). The Python adapter calls these offsets `start` and `end`.
+- `start` is the cursor at subscription. `data` carries `base64`
+  (decoded to `bytes` in Python) and `lane`. Device bytes precede local
+  decoding and echo. SSH bytes follow decryption and demultiplexing,
+  before terminal rendering. Normal output is `rx`, extended channel data
+  is `extended`. Both use one observed sequence. One batch need not be
+  one message, character or line.
+- `gap` reports the missing interval and the next available sequence in
+  `next_seq`. A slow reader can fall behind the shared 32-batch ring
+  (8 KiB per batch maximum). Up to eight readers can subscribe per
+  online stream. Reader registration expires after two seconds. Each
+  process must claim its own authorization.
+- `end` gives the final observed offset. A broken stream or stalled
+  consumer can end with an error instead. Treat the tail as unknown and
+  explicitly subscribe again. Close the context manager when finished.
+- The tap excludes outbound data, initial authentication and login
+  scripts, SFTP transfers and forwarded payloads. Wait until SSH login steps complete. A cancelled login
+  script, failed required step or local SFTP prompt prevents observing.
+  Entering the SFTP prompt closes any active subscription. **Remote output
+  may echo secrets** including commands. Stop before entering sensitive
+  data. Nothing is automatically written to a log.
+
+From a checkout with both debug helpers built, run
+`uv run --python 3.12 tools/mint/check_raw.py` to exercise private
+loopback fixtures.
+
+## Independent Python byte-source experiment
 
 `mint_streams.py` is a Python 3.11 experiment for trusted scripts in one
 process. A single reader owns the byte source. Subscribers advance their

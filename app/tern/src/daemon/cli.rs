@@ -134,7 +134,10 @@ pub(crate) const SYNTAX: [(&str, &str); 54] = [
 	("upload", "tern upload [DIR]                         "),
 	("record", "tern record [DIR]                         "),
 	("record", "tern record stop                          "),
-	("observe", "tern observe ID [--contains TEXT] [--replay] [--json]  "),
+	(
+		"observe",
+		"tern observe ID [--contains TEXT] [--replay] [--json] | tern observe ID --raw --json",
+	),
 ];
 
 /// Descriptions paired with the syntax entries, separate from completion words.

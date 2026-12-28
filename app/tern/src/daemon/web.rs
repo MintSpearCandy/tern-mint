@@ -1253,6 +1253,7 @@ async fn forward(
 			Ok(
 				Request::Browsers
 				| Request::Controls
+				| Request::RawObserve { .. }
 				| Request::Broadcast { .. }
 				| Request::InputLease { .. }
 				| Request::Stop
