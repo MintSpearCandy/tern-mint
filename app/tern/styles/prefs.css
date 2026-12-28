@@ -18,6 +18,45 @@
 
 @scope (.pf) {
 	/* Local connections. Keep long addresses and file paths in their rows. */
+	.tn-mint-toolbar > .pf-lbl {
+		display: none;
+	}
+	.tn-mint-toolbar > .pf-ctl {
+		width: 100%;
+		max-width: none;
+		flex-wrap: wrap;
+	}
+	.tn-mint-toolbar .tn-mint-filter {
+		flex: 1 1 140px;
+	}
+	.pf-row.tn-mint-folder {
+		gap: 4px;
+		background: var(--fill-1);
+		.pf-lbl {
+			cursor: pointer;
+			min-width: 0;
+			flex: 1;
+		}
+		.pf-ctl {
+			gap: 4px;
+		}
+	}
+	.tn-mint-entry .pf-lbl .t {
+		display: flex;
+		align-items: center;
+	}
+	.tn-mint-star {
+		flex-shrink: 0;
+		width: 14px;
+		height: 14px;
+		color: var(--t2);
+		margin-right: 6px;
+	}
+	.tn-mint-annotation {
+		color: var(--t2);
+		font-size: var(--fs-meta);
+		overflow-wrap: anywhere;
+	}
 	.tn-mint-entry .pf-lbl .h,
 	.tn-mint-remove .pf-lbl .h {
 		overflow-wrap: anywhere;

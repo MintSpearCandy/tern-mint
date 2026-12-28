@@ -57,12 +57,13 @@ function Test-Loopback([hashtable] $Options, [byte[]] $Expected, [int] $Writes) 
     }
 }
 
-$plan = & $device -SerialPort COM9999 -BaudRate 9600 -DataBits 7 -Parity Even -StopBits Two -Describe
-if ($plan.Endpoint -ne 'COM9999 9600 7 Even Two' -or $plan.TotalSendBytes -ne 0) {
+$plan = & $device -SerialPort COM9999 -BaudRate 9600 -DataBits 7 -Parity Even -StopBits Two -Handshake RequestToSend -Describe
+if ($plan.Handshake -ne 'RequestToSend' -or $plan.Endpoint -ne 'COM9999 9600 7 Even Two' -or $plan.TotalSendBytes -ne 0) {
     throw 'Unexpected serial configuration.'
 }
 foreach ($invalid in @(
     @{ SerialPort = 'COM0' },
+    @{ SerialPort = 'COM9999'; Handshake = 'unknown' },
     @{ SerialPort = 'COM9999'; BaudRate = 0 },
     @{ SerialPort = 'COM9999'; Hex = 'AA' },
     @{ SerialPort = 'COM9999'; Send = $true; Hex = '0G' },

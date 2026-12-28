@@ -27,6 +27,9 @@ async def check(binary, count, desktop):
     logins = 0
     secret = secrets.token_hex(16)
     attempts = []
+    otp = secrets.token_hex(4)
+    challenge_replies = []
+    keepalives = asyncio.Event()
     tree_commands = []
 
     class Endpoint(asyncssh.SSHServer):
@@ -38,6 +41,32 @@ async def check(binary, count, desktop):
             nonlocal logins
             logins += 1
             return True
+
+        def kbdint_auth_supported(self):
+            return True
+
+        def get_kbdint_challenge(self, username, lang, submethods):
+            self.round = 0
+            cases = {
+                "escape": ("", "unsafe\x1b[2J", "", [("OTP", False)]),
+                "bidi": ("", "", "", [("unsafe\u202e", True)]),
+                "long": ("", "", "", [("unsafe" * 50, False)]),
+                "many": ("unsafe", "", "", [("OTP", False)] * 5),
+                "loop": ("", "", "", []),
+            }
+            return cases.get(username, ("MFA", "Verify\nlogin", "", [("Password", False)]))
+
+        async def validate_kbdint_response(self, username, responses):
+            self.round += 1
+            challenge_replies.append(len(responses))
+            if username == "loop":
+                return ("", "", "", [])
+            if username == "delayed":
+                await asyncio.sleep(4)
+                return True
+            if self.round == 1 and responses == [secret]:
+                return ("", "", "", [("OTP", True), ("PIN", False)])
+            return self.round == 2 and responses == [otp, secret]
 
         def public_key_auth_supported(self):
             return True
@@ -112,6 +141,18 @@ async def check(binary, count, desktop):
             proc.stderr.write("diagnostic\n")
             proc.stdout.write("output\n")
             proc.exit(23)
+        elif proc.command == "wait-keepalive":
+            # Observe an actual OpenSSH global request on this one fixture.
+            conn = proc.get_extra_info("connection")
+            respond = conn._process_keepalive_at_openssh_dot_com_global_request
+
+            def observed(packet):
+                respond(packet)
+                keepalives.set()
+
+            conn._process_keepalive_at_openssh_dot_com_global_request = observed
+            await asyncio.wait_for(keepalives.wait(), 6)
+            proc.exit(0)
         elif proc.command.startswith("cd ./"):
             tree_commands.append(proc.command)
             # Verify the uploaded source only. Never run shell input or uploaded code.
@@ -166,9 +207,9 @@ async def check(binary, count, desktop):
                         tasks={"build": "compile", "stream": "burst", "verify": "verify-tree",
                                "check": "check-upload"})
 
-            async def call(*args, expected=0, data=b"", inventory_sha=None, probe=False):
+            async def call(*args, expected=0, data=b"", inventory_sha=None, probe=False, quick=False):
                 flags = ["--expected-sha256", inventory_sha] if inventory_sha else []
-                flags += ["--fingerprint"] if probe else [catalog]
+                flags += ["--fingerprint"] if probe else ["--quick-shell"] if quick else [catalog]
                 p = await asyncio.create_subprocess_exec(
                     binary, *flags, *args, stdin=-1, stdout=-1, stderr=-1)
                 try:
@@ -194,15 +235,22 @@ async def check(binary, count, desktop):
 
             loop.set_exception_handler(on_error)
             password_host = dict(item, auth="password", identity="", prompt=False)
+            interactive = dict(password_host, auth="interactive")
             try:
                 host, port = item["host"], str(item["port"])
                 out, err = await call(host, port, probe=True)
-                assert out == (item["fingerprint"] + "\n").encode() and not err
+                out_pin = (item["fingerprint"] + "\n").encode()
+                assert out == out_pin and not err
                 assert connections == 1 and logins == 0
                 for args in [(host, "0"), (host, "65536"), (host, port, host)]:
                     out, err = await call(*args, probe=True, expected=1)
                     assert not out and err
                 assert connections == 1
+                for value in ["0", "120"]:
+                    assert await call(host, port, value, probe=True) == (out_pin, b"")
+                for args in [(host, port, "121"), (host, port, "3", "extra")]:
+                    await call(*args, probe=True, expected=1)
+                assert connections == 3 and logins == 0
                 assert b"host key" in (await call("one", "run", "build", expected=1))[1]
                 for args in [("list-json", "."), ("get", "f", root / "missing", "--max-bytes", "1")]:
                     out, err = await call("one", *args, expected=1)
@@ -210,6 +258,10 @@ async def check(binary, count, desktop):
                 assert logins == 0
                 if sys.platform == "win32":
                     from conpty_fixture import console
+                    quick = (host, port, "tester", item["fingerprint"])
+                    await console(binary, None, [], False, quick=(*quick[:3], identity.get_fingerprint()))
+                    catalog.write_text(json.dumps([dict(interactive, fingerprint=identity.get_fingerprint())]))
+                    await console(binary, catalog, [], False)
                     wrong = dict(password_host, fingerprint=identity.get_fingerprint())
                     catalog.write_text(json.dumps([wrong]))
                     await console(binary, catalog, [], False)
@@ -222,23 +274,70 @@ async def check(binary, count, desktop):
                     await console(binary, catalog, ["incorrect-four", secret], True)
                     assert attempts == [False] * 4 + [True]
                     print("PASS: interactive password login, cancellation, hidden input and retry")
+                    await console(binary, None, [secret], True, quick=quick, visible=[host, port])
+                    assert attempts[-1]
+                    before = connections
+                    for invalid in [quick[:3], (*quick, "shell"), (*quick[:3], "SHA256:" + "!" * 43)]:
+                        await console(binary, None, [], False, quick=invalid)
+                    assert connections == before
+                    for mode in ["escape", "bidi", "long", "many"]:
+                        catalog.write_text(json.dumps([dict(interactive, user=mode)]))
+                        await console(binary, catalog, [], False, absent=["unsafe"])
+                    catalog.write_text(json.dumps([interactive]))
+                    await console(binary, catalog, [""], False)
+                    await console(binary, catalog, ["x" * 1025], False)
+                    assert not challenge_replies
+                    await console(binary, catalog, [secret, otp, secret], True,
+                                  visible=[host, port, "MFA", "Password", "OTP", "PIN"])
+                    assert challenge_replies == [1, 2]
+                    catalog.write_text(json.dumps([dict(interactive, user="loop")]))
+                    await console(binary, catalog, [], False)
+                    assert challenge_replies[2:] == [0] * 8
+                    catalog.write_text(json.dumps([dict(interactive, user="delayed", timeout=1)]))
+                    await console(binary, catalog, [secret], False, visible=["交互式验证超时"])
+                    assert challenge_replies[-1] == 1
+                    print("PASS: pinned quick shell, multi-round OTP, echo suppression and challenge bounds")
                 await asyncio.sleep(0.1)
             finally:
                 loop.set_exception_handler(None)
             assert not unexpected, unexpected
             before = connections
             for invalid in [dict(prompt=True), dict(identity=str(key)), dict(fingerprint=""),
+                            dict(auth="interactive", prompt=True), dict(auth="interactive", identity=str(key)),
+                            dict(keepalive=3601), dict(keepalive=-1), dict(timeout=121), dict(timeout=-1),
                             dict(auth="unknown"), dict(password="")]:
                 catalog.write_text(json.dumps([dict(password_host, **invalid)]))
                 await call(expected=1)
-            catalog.write_text(json.dumps([password_host]))
-            assert b"lab/test/one" in (await call())[0]
-            for args in [("shell",), ("run", "build"), ("ls", "."), ("list-json", "."),
-                         ("put", "file", "file"), ("get", "file", "file"), ("put-tree", "plan")]:
-                out, err = await call("one", *args, expected=1)
-                assert not out and err
+            for entry in [password_host, interactive]:
+                catalog.write_text(json.dumps([entry]))
+                assert b"lab/test/one" in (await call())[0]
+                for args in [("shell",), ("run", "build"), ("ls", "."), ("list-json", "."),
+                             ("put", "file", "file"), ("get", "file", "file"), ("put-tree", "plan")]:
+                    out, err = await call("one", *args, expected=1)
+                    assert not out and err
+            await call(host, port, "tester", item["fingerprint"], quick=True, expected=1)
             assert connections == before
             print("PASS: fingerprint only, no user authentication, no password over pipes or tasks")
+            async def silent(reader, writer):
+                try:
+                    await reader.read()
+                finally:
+                    writer.close()
+
+            async with await asyncio.start_server(silent, host, 0) as stalled:
+                stalled_port = stalled.sockets[0].getsockname()[1]
+                catalog.write_text(json.dumps([dict(item, port=stalled_port, timeout=1, keepalive=0)]))
+                start = time.monotonic()
+                failed = await asyncio.wait_for(asyncio.gather(
+                    call(host, str(stalled_port), "1", probe=True, expected=1),
+                    call("one", "run", "build", expected=1),
+                ), 6)
+                assert time.monotonic() - start >= 0.9
+                assert all(not out and err for out, err in failed)
+            catalog.write_text(json.dumps([dict(item, keepalive=1, timeout=120, tasks={"wait": "wait-keepalive"})]))
+            await call("one", "run", "wait")
+            assert keepalives.is_set()
+            print("PASS: configured handshake and fingerprint timeouts, SSH keepalive")
             catalog.write_text(json.dumps([dict(item, user="other")]))
             assert b"authentication failed" in (await call("one", "run", "build", expected=1))[1]
             catalog.write_text(json.dumps([item]))

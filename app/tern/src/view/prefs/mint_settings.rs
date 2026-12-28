@@ -1,16 +1,21 @@
-//! The local Mint profile's connection editor. The palette owns opening a
-//! connection. Typing, picking a file or searching Settings never saves a
-//! record.
+//! Native Mint profile browser and editor. Keep private metadata out of
+//! global settings search and persist only on explicit save.
+
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	rc::Rc,
+};
 
 use stencil_i18n::tr;
 use stencil_kit::prefs::{self as kit, Prefs, actions, row, section};
-use stencil_ui::{Document, EventKind, Key, NodeId, ScrollBehavior, Tag};
+use stencil_ui::{Document, EventKind, Key, NodeId, ScrollBehavior, Tag, css::Property as P};
 use stencil_window::system::{DialogResult, OpenDialog};
+use tern_icons::Icon;
 
 use super::{Page, with_model};
 use crate::{
 	mint_store::{self, Connection, Kind},
-	view::{Tern, defer},
+	view::{Tern, defer, mint_blocks},
 };
 
 pub(super) fn enabled() -> bool {
@@ -18,14 +23,29 @@ pub(super) fn enabled() -> bool {
 }
 
 #[derive(Default)]
-pub(super) enum State {
+pub(super) struct State {
+	screen:  Screen,
+	browser: Browser,
+}
+
+#[derive(Clone, Default)]
+struct Browser {
+	query:         String,
+	folded:        BTreeSet<String>,
+	// Search reveals matches without changing the normal tree.
+	search_folded: BTreeSet<String>,
+}
+
+#[derive(Default)]
+enum Screen {
 	#[default]
 	List,
 	Edit(Box<Draft>),
-	Delete(Connection, String),
+	Delete(Box<Connection>, String),
+	Move(MoveGroup),
 }
 
-pub(super) struct Draft {
+struct Draft {
 	previous: Option<Connection>,
 	current:  Target,
 	others:   Vec<Target>,
@@ -33,22 +53,43 @@ pub(super) struct Draft {
 }
 
 struct Target {
-	value: Connection,
+	value:     Connection,
 	// Keep intermediate input intact until the user submits.
-	port:  String,
-	baud:  String,
+	port:      String,
+	baud:      String,
+	keepalive: String,
+	timeout:   String,
+	advanced:  bool,
 }
 
 impl Target {
 	fn blank(kind: Kind) -> Self {
 		Self {
-			value: Connection { kind, password: kind == Kind::Ssh, ..Connection::default() },
-			port:  if matches!(kind, Kind::Ssh | Kind::Sftp) {
+			value:     Connection { kind, password: kind == Kind::Ssh, ..Connection::default() },
+			port:      if matches!(kind, Kind::Ssh | Kind::Sftp) {
 				"22".into()
 			} else {
 				String::new()
 			},
-			baud:  "115200".into(),
+			baud:      "115200".into(),
+			keepalive: if kind == Kind::Ssh {
+				"30".into()
+			} else {
+				"0".into()
+			},
+			timeout:   "0".into(),
+			advanced:  false,
+		}
+	}
+
+	fn from_entry(value: Connection) -> Self {
+		Self {
+			port: value.port.to_string(),
+			baud: value.baud.to_string(),
+			keepalive: value.keepalive.to_string(),
+			timeout: value.timeout.to_string(),
+			advanced: false,
+			value,
 		}
 	}
 
@@ -71,6 +112,22 @@ impl Target {
 				.ok()
 				.filter(|b| (50..=4_000_000).contains(b))
 				.ok_or_else(|| tr!("mint_settings.baud_hint").into_owned())?;
+			value.frame = value.frame.trim().to_ascii_uppercase();
+			if !matches!(
+				value.frame.as_bytes(),
+				[] | [b'5'..=b'8', b'N' | b'O' | b'E' | b'M' | b'S', b'1' | b'2']
+			) {
+				return Err(tr!("mint_settings.frame_hint").into_owned());
+			}
+		}
+		if value.kind == Kind::Ssh {
+			value.keepalive = seconds(&self.keepalive, 3600)
+				.ok_or_else(|| tr!("mint_settings.keepalive_hint").into_owned())?;
+			value.timeout = seconds(&self.timeout, 120)
+				.ok_or_else(|| tr!("mint_settings.timeout_hint").into_owned())?;
+		} else {
+			value.keepalive = 0;
+			value.timeout = 0;
 		}
 		if value.password {
 			value.identity.clear();
@@ -80,24 +137,30 @@ impl Target {
 	}
 }
 
+fn seconds(input: &str, max: u16) -> Option<u16> {
+	input.trim().parse().ok().filter(|n| *n <= max)
+}
+
 impl Draft {
-	fn open(current: Target, previous: Option<Connection>) -> State {
-		State::Edit(Box::new(Self { previous, current, others: Vec::new(), error: String::new() }))
+	fn open(current: Target, previous: Option<Connection>) -> Screen {
+		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), error: String::new() }))
 	}
 
-	fn existing(mut value: Connection, copy: bool) -> State {
+	fn existing(mut value: Connection, copy: bool) -> Screen {
 		let previous = if copy {
 			value.id.clear();
 			value.name.clear();
+			// A duplicate may point to an entirely different server.
+			value.fingerprint.clear();
 			None
 		} else {
 			Some(value.clone())
 		};
-		let current = Target { port: value.port.to_string(), baud: value.baud.to_string(), value };
+		let current = Target::from_entry(value);
 		Self::open(current, previous)
 	}
 
-	// Only the name and group follow a protocol change. In particular, never
+	// Only descriptive fields follow a protocol change. In particular, never
 	// put a key path or a local database path in another protocol's host field.
 	fn switch(&mut self, kind: Kind) {
 		let mut next = self
@@ -107,12 +170,14 @@ impl Draft {
 			.map_or_else(|| Target::blank(kind), |i| self.others.swap_remove(i));
 		next.value.name = std::mem::take(&mut self.current.value.name);
 		next.value.group = std::mem::take(&mut self.current.value.group);
+		next.value.note = std::mem::take(&mut self.current.value.note);
+		next.value.favorite = self.current.value.favorite;
 		self.others.push(std::mem::replace(&mut self.current, next));
 	}
 }
 
-fn show(doc: &mut Document, prefs: Prefs, state: State) {
-	with_model(doc, prefs, |m| m.mint = state);
+fn show(doc: &mut Document, prefs: Prefs, state: Screen) {
+	with_model(doc, prefs, |m| m.mint.screen = state);
 	kit::refresh(doc, prefs);
 	kit::sync(doc, prefs);
 	if let Some(scroll) = super::scroller(doc, prefs) {
@@ -120,9 +185,10 @@ fn show(doc: &mut Document, prefs: Prefs, state: State) {
 	}
 	// Keep keyboard focus in the sheet after replacing its controls.
 	let root = prefs.target(doc);
-	if let Ok(nodes) =
-		doc.query_all_in(root, ".tn-mint-name, .tn-mint-cancel, .tn-mint-add, .tn-mint-reload")
-		&& let Some(&first) = nodes.first()
+	if let Ok(nodes) = doc.query_all_in(
+		root,
+		".tn-mint-name, .tn-mint-destination, .tn-mint-cancel, .tn-mint-add, .tn-mint-reload",
+	) && let Some(&first) = nodes.first()
 	{
 		doc.focus(first);
 	}
@@ -136,14 +202,19 @@ pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
 	show(doc, prefs, Draft::open(Target::blank(kind), None));
 }
 
+pub(super) fn prefill(doc: &mut Document, prefs: Prefs, mut value: Connection) {
+	value.id.clear();
+	show(doc, prefs, Draft::open(Target::from_entry(value), None));
+}
+
 pub(super) fn back(doc: &mut Document, prefs: Prefs) -> bool {
 	if prefs.page::<Page>(doc) != Some(Page::Mint)
 		|| !prefs.query(doc).is_empty()
-		|| with_model(doc, prefs, |m| matches!(m.mint, State::List))
+		|| with_model(doc, prefs, |m| matches!(m.mint.screen, Screen::List))
 	{
 		return false;
 	}
-	show(doc, prefs, State::List);
+	show(doc, prefs, Screen::List);
 	true
 }
 
@@ -166,7 +237,7 @@ fn button(
 
 fn cancel(doc: &mut Document, ctl: NodeId, prefs: Prefs) {
 	button(doc, ctl, "tn-mint-cancel", &tr!("mint_settings.cancel"), move |doc| {
-		show(doc, prefs, State::List)
+		show(doc, prefs, Screen::List)
 	});
 }
 
@@ -209,10 +280,11 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 		});
 		return;
 	}
-	match state {
-		State::List => list(doc, prefs),
-		State::Edit(draft) => editor(doc, prefs, draft),
-		State::Delete(previous, issue) => {
+	match &mut state.screen {
+		Screen::List => list(doc, prefs, &state.browser),
+		Screen::Move(group) => move_editor(doc, prefs, group),
+		Screen::Edit(draft) => editor(doc, prefs, draft),
+		Screen::Delete(previous, issue) => {
 			error(doc, prefs, issue);
 			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
 			let detail = row(doc, prefs, sec, &previous.name, &previous.summary());
@@ -227,8 +299,8 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 			let previous = previous.clone();
 			button(doc, ctl, "tn-mint-confirm", &tr!("mint_settings.confirm"), move |doc| {
 				let next = match mint_store::delete(&previous) {
-					Ok(()) => State::List,
-					Err(message) => State::Delete(previous.clone(), message),
+					Ok(()) => Screen::List,
+					Err(message) => Screen::Delete(previous.clone(), message),
 				};
 				show(doc, prefs, next);
 			});
@@ -236,57 +308,336 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 	}
 }
 
-fn list(doc: &mut Document, prefs: Prefs) {
+fn text_input(doc: &mut Document, ctl: NodeId, class: &str, label: &str, value: &str) -> NodeId {
+	let input = doc.create(Tag::Input);
+	doc.add_class(input, "pf-in");
+	doc.add_class(input, class);
+	doc.set_attr(input, "aria-label", label.to_owned());
+	doc.set_attr(input, "autocomplete", "off");
+	doc.set_attr(input, "spellcheck", "false");
+	doc.append(ctl, input);
+	doc.set_input_value(input, value);
+	input
+}
+
+fn icon(
+	doc: &mut Document,
+	ctl: NodeId,
+	class: &str,
+	glyph: Icon,
+	title: &str,
+	click: impl Fn(&mut Document) + 'static,
+) -> NodeId {
+	let node = kit::EditableList::action(doc, ctl, glyph, title, title, click);
+	doc.add_class(node, class);
+	node
+}
+
+#[derive(Default)]
+struct Group {
+	children: BTreeMap<String, Group>,
+	items:    Vec<usize>,
+	count:    usize,
+}
+
+impl Group {
+	fn filtered(entries: &[Connection], query: &str) -> Self {
+		let query = stencil_i18n::search_key(query);
+		let mut root = Self::default();
+		for (index, item) in entries.iter().enumerate() {
+			if !query.is_empty() {
+				let key = stencil_i18n::search_key(&format!(
+					"{} {} {} {}",
+					item.group,
+					item.name,
+					item.summary(),
+					item.note
+				));
+				if !query.split_whitespace().all(|term| key.contains(term)) {
+					continue;
+				}
+			}
+			let mut group = &mut root;
+			for name in item.group.split('/') {
+				group = group.children.entry(name.to_owned()).or_default();
+				group.count += 1;
+			}
+			group.items.push(index);
+		}
+		root
+	}
+}
+
+fn belongs(group: &str, path: &str) -> bool {
+	group == path
+		|| group
+			.strip_prefix(path)
+			.is_some_and(|suffix| suffix.starts_with('/'))
+}
+
+struct MoveGroup {
+	entries: Rc<Vec<Connection>>,
+	from:    String,
+	to:      String,
+	error:   String,
+}
+
+fn move_editor(doc: &mut Document, prefs: Prefs, group: &MoveGroup) {
+	error(doc, prefs, &group.error);
+	let sec = form_section(doc, prefs, &tr!("mint_settings.move"));
+	let total = group
+		.entries
+		.iter()
+		.filter(|e| belongs(&e.group, &group.from))
+		.count();
+	row(doc, prefs, sec, &group.from, &format!("{} · {total}", tr!("mint_settings.affected")));
+	let label = tr!("mint_settings.destination");
+	let ctl = row(doc, prefs, sec, &label, &tr!("mint_settings.move_hint"));
+	kit::stack(doc, ctl);
+	doc.add_class(ctl, "tn-mint-field");
+	let input = text_input(doc, ctl, "tn-mint-destination", &label, &group.to);
+	doc.on_event(input, EventKind::Input, move |doc, _| {
+		with_model(doc, prefs, |m| {
+			if let Screen::Move(group) = &mut m.mint.screen {
+				doc.input_value(input).clone_into(&mut group.to);
+			}
+		});
+	});
+	let ctl = actions(doc, prefs, sec, "", "");
+	cancel(doc, ctl, prefs);
+	let apply = button(doc, ctl, "tn-mint-apply", &tr!("mint_settings.apply"), move |doc| {
+		let next = with_model(doc, prefs, |m| {
+			let Screen::Move(mut group) = std::mem::take(&mut m.mint.screen) else {
+				return Screen::List;
+			};
+			match mint_store::move_group(&group.entries, &group.from, &group.to) {
+				Ok(()) => {
+					m.mint.browser.reveal(&group.to);
+					Screen::List
+				},
+				Err(error) => {
+					group.error = error;
+					Screen::Move(group)
+				},
+			}
+		});
+		show(doc, prefs, next);
+	});
+	doc.add_class(apply, "accent");
+}
+
+impl Browser {
+	fn folds(&mut self) -> &mut BTreeSet<String> {
+		if self.query.trim().is_empty() {
+			&mut self.folded
+		} else {
+			&mut self.search_folded
+		}
+	}
+
+	fn reveal(&mut self, group: &str) {
+		self.query.clear();
+		self.search_folded.clear();
+		self.folded.retain(|path| !belongs(group, path));
+	}
+}
+
+#[derive(Clone)]
+struct Tree {
+	entries: Rc<Vec<Connection>>,
+	prefs:   Prefs,
+	rows:    NodeId,
+}
+
+impl Tree {
+	fn draw(&self, doc: &mut Document, browser: &Browser) {
+		// Only replace the results. The input, selection and IME stay live.
+		for child in doc.children(self.rows).to_vec().into_iter().skip(1) {
+			doc.remove(child);
+		}
+		let root = Group::filtered(&self.entries, &browser.query);
+		if root.children.is_empty() {
+			let empty = if self.entries.is_empty() {
+				tr!("mint_settings.empty")
+			} else {
+				tr!("mint_settings.no_match")
+			};
+			row(doc, self.prefs, self.rows, &empty, "");
+			return;
+		}
+		let folded = if browser.query.trim().is_empty() {
+			&browser.folded
+		} else {
+			&browser.search_folded
+		};
+		self.groups(doc, &root, "", 0, folded);
+	}
+
+	fn groups(
+		&self,
+		doc: &mut Document,
+		parent: &Group,
+		prefix: &str,
+		depth: u8,
+		folded: &BTreeSet<String>,
+	) {
+		let prefs = self.prefs;
+		for (name, group) in &parent.children {
+			let path = if prefix.is_empty() {
+				name.clone()
+			} else {
+				format!("{prefix}/{name}")
+			};
+			let closed = folded.contains(&path);
+			let ctl = actions(doc, prefs, self.rows, &format!("{name}  ·  {}", group.count), "");
+			let row = doc.parent(ctl).unwrap();
+			doc.add_class(row, "tn-mint-folder");
+			doc.style(row)
+				.set(P::PaddingLeft, 8.0 + f32::from(depth) * 12.0);
+			let label = doc.children(row)[0];
+			let tree = self.clone();
+			let key = path.clone();
+			let glyph = if closed { Icon::ChevR } else { Icon::Chev };
+			let fold = icon(doc, row, "tn-mint-fold", glyph, &path, move |doc| {
+				let browser = with_model(doc, prefs, |m| {
+					let folds = m.mint.browser.folds();
+					if !folds.remove(&key) {
+						folds.insert(key.clone());
+					}
+					m.mint.browser.clone()
+				});
+				tree.draw(doc, &browser);
+				if let Ok(nodes) = doc.query_all_in(tree.rows, ".tn-mint-fold")
+					&& let Some(node) = nodes.into_iter().find(|&n| {
+						doc.attr(n, "data-path").and_then(|v| v.text()).as_deref() == Some(key.as_str())
+					}) {
+					doc.focus(node);
+				}
+			});
+			doc.set_attr(fold, "data-path", path.clone());
+			doc.set_attr(fold, "aria-expanded", (!closed).to_string());
+			doc.insert_before(row, fold, Some(label));
+			doc.on_event(label, EventKind::Click, move |doc, _| {
+				doc.click(fold);
+			});
+			let into = path.clone();
+			icon(
+				doc,
+				ctl,
+				"tn-mint-group-add",
+				Icon::Plus,
+				&tr!("mint_settings.group_add"),
+				move |doc| {
+					let mut target = Target::blank(Kind::Ssh);
+					target.value.group.clone_from(&into);
+					show(doc, prefs, Draft::open(target, None));
+				},
+			);
+			let from = path.clone();
+			let entries = self.entries.clone();
+			icon(doc, ctl, "tn-mint-move", Icon::Pen, &tr!("mint_settings.move"), move |doc| {
+				show(
+					doc,
+					prefs,
+					Screen::Move(MoveGroup {
+						entries: entries.clone(),
+						from:    from.clone(),
+						to:      from.clone(),
+						error:   String::new(),
+					}),
+				);
+			});
+			if !closed {
+				for &index in &group.items {
+					self.entry(doc, index, depth);
+				}
+				self.groups(doc, group, &path, depth + 1, folded);
+			}
+		}
+	}
+
+	fn entry(&self, doc: &mut Document, index: usize, depth: u8) {
+		let prefs = self.prefs;
+		let item = &self.entries[index];
+		let ctl = actions(doc, prefs, self.rows, &item.name, &item.summary());
+		let row = doc.parent(ctl).unwrap();
+		doc.add_class(row, "tn-mint-entry");
+		doc.style(row)
+			.set(P::PaddingLeft, 36.0 + f32::from(depth) * 12.0);
+		let label = doc.children(row)[0];
+		if !item.note.is_empty() {
+			let note = doc.create(Tag::Div);
+			doc.add_class(note, "tn-mint-annotation");
+			doc.append_text(note, &item.note);
+			doc.append(label, note);
+		}
+		if item.favorite {
+			let title = doc.children(label)[0];
+			let first = doc.children(title).first().copied();
+			let star = stencil_kit::decorative_icon(doc, Icon::Star, title);
+			doc.add_class(star, "tn-mint-star");
+			doc.insert_before(title, star, first);
+		}
+		if !prefs.wide(doc) {
+			kit::stack(doc, ctl);
+		}
+		let entries = self.entries.clone();
+		button(doc, ctl, "tn-mint-open", &tr!("mint_settings.open"), move |doc| {
+			let entry = entries[index].clone();
+			defer(doc, move |app| {
+				let target = mint_blocks::Target::capture(app);
+				super::close(app);
+				mint_blocks::open(app, entry, target);
+			});
+		});
+		let entries = self.entries.clone();
+		icon(doc, ctl, "tn-mint-edit", Icon::Pen, &tr!("mint_settings.edit"), move |doc| {
+			show(doc, prefs, Draft::existing(entries[index].clone(), false));
+		});
+		let entries = self.entries.clone();
+		icon(doc, ctl, "tn-mint-copy", Icon::Copy, &tr!("mint_settings.copy"), move |doc| {
+			show(doc, prefs, Draft::existing(entries[index].clone(), true));
+		});
+		let entries = self.entries.clone();
+		icon(doc, ctl, "tn-mint-delete", Icon::Trash, &tr!("mint_settings.remove"), move |doc| {
+			show(doc, prefs, Screen::Delete(Box::new(entries[index].clone()), String::new()));
+		});
+	}
+}
+
+fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 	let mut entries = match mint_store::load() {
 		Ok(entries) => entries,
 		Err(message) => {
 			let sec = section(doc, prefs, &tr!("mint_settings.error"));
 			let ctl = actions(doc, prefs, sec, &message, "");
 			button(doc, ctl, "tn-mint-reload", &tr!("mint_settings.reload"), move |doc| {
-				show(doc, prefs, State::List)
+				show(doc, prefs, Screen::List)
 			});
 			return;
 		},
 	};
 	let sec = section(doc, prefs, &tr!("mint_settings.saved"));
-	let label = if entries.is_empty() {
-		tr!("mint_settings.empty")
-	} else {
-		tr!("mint_settings.headline")
-	};
-	let ctl = actions(doc, prefs, sec, &label, "");
-	if !prefs.wide(doc) {
-		kit::stack(doc, ctl);
-	}
+	let ctl = actions(doc, prefs, sec, "", "");
+	doc.add_class(doc.parent(ctl).unwrap(), "tn-mint-toolbar");
+	let hint = tr!("mint_settings.filter");
+	let input = text_input(doc, ctl, "tn-mint-filter", &hint, &browser.query);
+	doc.set_attr(input, "placeholder", hint.into_owned());
 	button(doc, ctl, "tn-mint-add", &tr!("mint_settings.add"), move |doc| create(doc, prefs));
-	button(doc, ctl, "tn-mint-reload", &tr!("mint_settings.reload"), move |doc| {
-		show(doc, prefs, State::List)
+	icon(doc, ctl, "tn-mint-reload", Icon::Refresh, &tr!("mint_settings.reload"), move |doc| {
+		show(doc, prefs, Screen::List)
 	});
-	entries.sort_by_cached_key(|c| (c.group.to_lowercase(), c.group.clone(), c.name.to_lowercase()));
-	for group in entries.chunk_by(|a, b| a.group == b.group) {
-		let sec = section(doc, prefs, &group[0].group);
-		for item in group {
-			let ctl = actions(doc, prefs, sec, &item.name, &item.summary());
-			if let Some(parent) = doc.parent(ctl) {
-				doc.add_class(parent, "tn-mint-entry");
-			}
-			if !prefs.wide(doc) {
-				kit::stack(doc, ctl);
-			}
-			let previous = item.clone();
-			button(doc, ctl, "tn-mint-edit", &tr!("mint_settings.edit"), move |doc| {
-				show(doc, prefs, Draft::existing(previous.clone(), false));
-			});
-			let previous = item.clone();
-			button(doc, ctl, "tn-mint-copy", &tr!("mint_settings.copy"), move |doc| {
-				show(doc, prefs, Draft::existing(previous.clone(), true));
-			});
-			let previous = item.clone();
-			button(doc, ctl, "tn-mint-delete", &tr!("mint_settings.remove"), move |doc| {
-				show(doc, prefs, State::Delete(previous.clone(), String::new()));
-			});
-		}
-	}
+	entries.sort_by_cached_key(|c| (!c.favorite, stencil_i18n::search_key(&c.name)));
+	let tree = Tree { entries: Rc::new(entries), prefs, rows: sec };
+	tree.draw(doc, browser);
+	doc.on_event(input, EventKind::Input, move |doc, _| {
+		let browser = with_model(doc, prefs, |m| {
+			doc.input_value(input).clone_into(&mut m.mint.browser.query);
+			m.mint.browser.search_folded.clear();
+			m.mint.browser.clone()
+		});
+		tree.draw(doc, &browser);
+	});
 }
 
 struct Form<'a> {
@@ -314,17 +665,10 @@ impl Form<'_> {
 			kit::stack(doc, ctl);
 		}
 		doc.add_class(ctl, "tn-mint-field");
-		let input = doc.create(Tag::Input);
-		doc.add_class(input, "pf-in");
-		doc.add_class(input, class);
-		doc.set_attr(input, "aria-label", label.to_owned());
-		doc.set_attr(input, "autocomplete", "off");
-		doc.set_attr(input, "spellcheck", "false");
-		doc.append(ctl, input);
-		doc.set_input_value(input, value(self.target));
+		let input = text_input(doc, ctl, class, label, value(self.target));
 		doc.on_event(input, EventKind::Input, move |doc, _| {
 			with_model(doc, prefs, |model| {
-				if let State::Edit(draft) = &mut model.mint {
+				if let Screen::Edit(draft) = &mut model.mint.screen {
 					doc.input_value(input).clone_into(value(&mut draft.current));
 				}
 			});
@@ -366,7 +710,7 @@ impl Form<'_> {
 				return;
 			}
 			with_model(doc, prefs, |m| {
-				if let State::Edit(draft) = &mut m.mint {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
 					draft.error.clear();
 					change(draft);
 				}
@@ -400,18 +744,49 @@ impl Form<'_> {
 		}
 	}
 
+	fn serial_options(&mut self) {
+		self.field(
+			"tn-mint-frame",
+			&tr!("mint_settings.frame"),
+			&tr!("mint_settings.frame_hint"),
+			|d| &mut d.value.frame,
+		);
+		let ctl = self.choices(&tr!("mint_settings.flow"));
+		let off = tr!("mint_settings.flow_off");
+		for (class, label, value) in [
+			("tn-mint-flow-off", off.as_ref(), ""),
+			("tn-mint-flow-rtscts", "RTS/CTS", "rtscts"),
+			("tn-mint-flow-xonxoff", "XON/XOFF", "xonxoff"),
+		] {
+			self.choice(ctl, class, label, self.target.value.flow == value, move |d| {
+				value.clone_into(&mut d.current.value.flow);
+			});
+		}
+	}
+
 	fn authentication(&mut self) {
 		self.sec = form_section(self.doc, self.prefs, &tr!("mint_settings.security"));
 		let ssh = self.target.value.kind == Kind::Ssh;
 		if ssh {
 			let ctl = self.choices(&tr!("mint_settings.method"));
 			let password = self.target.value.password;
-			self.choice(ctl, "tn-mint-password", &tr!("mint_settings.password"), password, |d| {
-				d.current.value.password = true
-			});
-			self.choice(ctl, "tn-mint-key", &tr!("mint_settings.key"), !password, |d| {
-				d.current.value.password = false
-			});
+			let interactive = self.target.value.interactive;
+			for (class, label, use_password, ask) in [
+				("tn-mint-password", tr!("mint_settings.password"), true, false),
+				("tn-mint-interactive", tr!("mint_settings.interactive"), true, true),
+				("tn-mint-key", tr!("mint_settings.key"), false, false),
+			] {
+				self.choice(
+					ctl,
+					class,
+					&label,
+					password == use_password && interactive == ask,
+					move |d| {
+						d.current.value.password = use_password;
+						d.current.value.interactive = ask;
+					},
+				);
+			}
 		}
 		if !ssh || !self.target.value.password {
 			let hint = if ssh {
@@ -423,7 +798,12 @@ impl Form<'_> {
 				&mut d.value.identity
 			});
 			if ssh {
-				self.passphrase();
+				self.toggle(
+					"tn-mint-prompt",
+					&tr!("mint_settings.prompt"),
+					&tr!("mint_settings.prompt_hint"),
+					|d| &mut d.prompt,
+				);
 			}
 		}
 		self.field(
@@ -434,21 +814,68 @@ impl Form<'_> {
 		);
 	}
 
-	fn passphrase(&mut self) {
+	fn advanced(&mut self) {
+		let prefs = self.prefs;
+		let expanded = self.target.advanced;
+		let ctl = actions(self.doc, prefs, self.sec, &tr!("mint_settings.advanced"), "");
+		let label = if expanded {
+			tr!("mint_settings.hide")
+		} else {
+			tr!("mint_settings.show")
+		};
+		let toggle = button(self.doc, ctl, "tn-mint-advanced", &label, move |doc| {
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					draft.current.advanced = !expanded;
+				}
+			});
+			kit::refresh(doc, prefs);
+			kit::sync(doc, prefs);
+			if let Ok(nodes) = doc.query_all_in(prefs.target(doc), ".tn-mint-advanced")
+				&& let Some(&node) = nodes.first()
+			{
+				doc.focus(node);
+			}
+		});
+		self
+			.doc
+			.set_attr(toggle, "aria-expanded", expanded.to_string());
+		if expanded {
+			self.field(
+				"tn-mint-keepalive",
+				&tr!("mint_settings.keepalive"),
+				&tr!("mint_settings.keepalive_hint"),
+				|d| &mut d.keepalive,
+			);
+			self.field(
+				"tn-mint-timeout",
+				&tr!("mint_settings.timeout"),
+				&tr!("mint_settings.timeout_hint"),
+				|d| &mut d.timeout,
+			);
+		}
+	}
+
+	fn toggle(
+		&mut self,
+		class: &str,
+		label: &str,
+		hint: &str,
+		field: fn(&mut Connection) -> &mut bool,
+	) {
 		let doc = &mut *self.doc;
 		let prefs = self.prefs;
-		let prompt = tr!("mint_settings.prompt");
-		let ctl = row(doc, prefs, self.sec, &prompt, &tr!("mint_settings.prompt_hint"));
-		let toggle = kit::switch_frame(doc, ctl, self.target.value.prompt, &prompt);
-		doc.add_class(toggle, "tn-mint-prompt");
+		let ctl = row(doc, prefs, self.sec, label, hint);
+		let toggle = kit::switch_frame(doc, ctl, *field(&mut self.target.value), label);
+		doc.add_class(toggle, class);
 		doc.on_event(toggle, EventKind::Click, move |doc, _| {
 			let checked = with_model(doc, prefs, |model| {
-				let State::Edit(draft) = &mut model.mint else {
+				let Screen::Edit(draft) = &mut model.mint.screen else {
 					return false;
 				};
-				let prompt = &mut draft.current.value.prompt;
-				*prompt = !*prompt;
-				*prompt
+				let checked = field(&mut draft.current.value);
+				*checked = !*checked;
+				*checked
 			});
 			doc.toggle_class(toggle, "on", checked);
 			doc.set_attr(toggle, "aria-checked", checked.to_string());
@@ -473,6 +900,8 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 		&tr!("mint_settings.group_hint"),
 		|d| &mut d.value.group,
 	);
+	form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
+	form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
 	let kind = form.target.value.kind;
 	match kind {
 		Kind::Ssh | Kind::Sftp | Kind::Tcp => {
@@ -486,6 +915,9 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 			if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
+				if kind == Kind::Ssh {
+					form.advanced();
+				}
 			}
 		},
 		Kind::Serial => {
@@ -493,6 +925,7 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 				&mut d.value.host
 			});
 			form.field("tn-mint-baud", &tr!("mint_settings.baud"), "", |d| &mut d.baud);
+			form.serial_options();
 		},
 		Kind::Web => {
 			form.field("tn-mint-host", "URL", &tr!("mint_settings.url_hint"), |d| &mut d.value.host);
@@ -510,18 +943,27 @@ fn editor(doc: &mut Document, prefs: Prefs, draft: &mut Draft) {
 	cancel(doc, ctl, prefs);
 	let save = button(doc, ctl, "tn-mint-save", &tr!("mint_settings.save"), move |doc| {
 		let next = with_model(doc, prefs, |model| {
-			let State::Edit(mut draft) = std::mem::take(&mut model.mint) else {
-				return State::List;
+			let Screen::Edit(mut draft) = std::mem::take(&mut model.mint.screen) else {
+				return Screen::List;
 			};
 			match draft
 				.current
 				.edited()
 				.and_then(|v| mint_store::save(draft.previous.as_ref(), v))
 			{
-				Ok(_) => State::List,
+				Ok(saved) => {
+					model.mint.browser.reveal(&saved.group);
+					Screen::List
+				},
 				Err(message) => {
+					if draft.current.value.kind == Kind::Ssh
+						&& (seconds(&draft.current.keepalive, 3600).is_none()
+							|| seconds(&draft.current.timeout, 120).is_none())
+					{
+						draft.current.advanced = true;
+					}
 					draft.error = message;
-					State::Edit(draft)
+					Screen::Edit(draft)
 				},
 			}
 		});
@@ -550,7 +992,7 @@ fn choose_file(
 					return;
 				}
 				with_model(&app.ui, prefs, |m| {
-					if let State::Edit(draft) = &mut m.mint {
+					if let Screen::Edit(draft) = &mut m.mint.screen {
 						*value(&mut draft.current) = path.to_string_lossy().into_owned();
 					}
 				});
@@ -566,7 +1008,7 @@ mod tests {
 
 	#[test]
 	fn switch_preserves_input_without_mixing_protocols() {
-		let State::Edit(mut draft) = Draft::open(Target::blank(Kind::Ssh), None) else {
+		let Screen::Edit(mut draft) = Draft::open(Target::blank(Kind::Ssh), None) else {
 			unreachable!()
 		};
 		draft.current.value.name = "Demo".into();
@@ -594,22 +1036,98 @@ mod tests {
 		let original = Connection {
 			id: "first".into(),
 			name: "Demo".into(),
+			host: "first.example".into(),
+			fingerprint: "SHA256:old".into(),
 			identity: "test-key".into(),
 			prompt: true,
 			port: 22,
 			..Connection::default()
 		};
-		let State::Edit(mut draft) = Draft::existing(original, true) else {
+		let Screen::Edit(mut draft) = Draft::existing(original, true) else {
 			unreachable!()
 		};
 		assert!(draft.previous.is_none());
 		assert!(draft.current.value.name.is_empty());
+		draft.current.value.host = "other.example".into();
 		draft.current.value.password = true;
 		let copy = draft.current.edited().unwrap();
 		assert!(copy.id.is_empty());
+		assert!(copy.fingerprint.is_empty());
 		assert!(copy.identity.is_empty());
 		assert!(!copy.prompt);
 		draft.current.value.password = false;
 		assert_eq!(draft.current.edited().unwrap().identity, "test-key");
+	}
+
+	#[test]
+	fn filter_reveals_descendants_but_does_not_search_key_paths() {
+		let entries = [
+			Connection {
+				group: "Lab/Rack".into(),
+				name: "Test".into(),
+				host: "router.example".into(),
+				note: "spare".into(),
+				identity: "private-location".into(),
+				..Connection::default()
+			},
+			Connection { group: "Lab".into(), ..Connection::default() },
+			Connection { group: "Lab2".into(), ..Connection::default() },
+		];
+		let all = Group::filtered(&entries, "");
+		assert_eq!(all.children["Lab"].count, 2);
+		let found = Group::filtered(&entries, "TEST router spare");
+		assert_eq!(found.children.len(), 1);
+		assert_eq!(found.children["Lab"].count, 1);
+		assert_eq!(found.children["Lab"].children["Rack"].items, [0]);
+		assert!(
+			Group::filtered(&entries, "private-location")
+				.children
+				.is_empty()
+		);
+
+		let mut browser = Browser::default();
+		browser
+			.folded
+			.extend(["Lab".into(), "Lab2".into(), "Lab/Rack".into()]);
+		browser.query = "TEST".into();
+		assert!(!browser.folds().contains("Lab"));
+		browser.query.clear();
+		assert!(browser.folds().contains("Lab"));
+		browser.reveal("Lab/Rack");
+		assert_eq!(browser.folded, BTreeSet::from(["Lab2".to_owned()]));
+	}
+
+	#[test]
+	fn serial_frame_defaults_to_empty_and_validates_all_three_positions() {
+		let mut target = Target::blank(Kind::Serial);
+		assert!(target.edited().unwrap().frame.is_empty());
+		for frame in ["8N1", "7e1", "8N2", "5s1", "6o2", "7m1"] {
+			target.value.frame = frame.to_owned();
+			assert_eq!(target.edited().unwrap().frame, frame.to_ascii_uppercase());
+		}
+		for frame in ["9N1", "7P1", "8N3", "8N", "8N12"] {
+			target.value.frame = frame.to_owned();
+			assert!(target.edited().is_err());
+		}
+	}
+
+	#[test]
+	fn ssh_limits_apply_only_to_ssh_and_preserve_zero() {
+		let mut target = Target::blank(Kind::Ssh);
+		target.keepalive = "3601".into();
+		assert!(target.edited().is_err());
+		target.keepalive = "3600".into();
+		target.timeout = "121".into();
+		assert!(target.edited().is_err());
+		target.timeout = "120".into();
+		let saved = target.edited().unwrap();
+		assert_eq!((saved.keepalive, saved.timeout), (3600, 120));
+		target.keepalive = "0".into();
+		target.timeout = "0".into();
+		assert_eq!(target.edited().unwrap().keepalive, 0);
+		let mut other = Target::blank(Kind::Sftp);
+		other.keepalive = "bad".into();
+		let saved = other.edited().unwrap();
+		assert_eq!((saved.keepalive, saved.timeout), (0, 0));
 	}
 }

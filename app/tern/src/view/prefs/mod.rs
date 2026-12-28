@@ -1423,6 +1423,15 @@ pub(super) fn new_mint(app: &mut Tern, kind: crate::mint_store::Kind) {
 	}
 }
 
+/// Let the user review a quick connection before saving it as a new profile.
+#[cfg(windows)]
+pub(super) fn draft_mint(app: &mut Tern, entry: crate::mint_store::Connection) {
+	if mint_settings::enabled() {
+		open(app, Some(Page::Mint));
+		mint_settings::prefill(&mut app.ui, app.prefs.kit, entry);
+	}
+}
+
 /// Opens host `id`'s page.
 ///
 /// On the phone Settings › Computers and hosts ›

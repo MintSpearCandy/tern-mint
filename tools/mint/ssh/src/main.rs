@@ -1,5 +1,6 @@
 //! Each invocation owns one transport. A catalog is private local data.
 mod browse;
+mod interactive;
 mod tree;
 
 use std::{
@@ -15,7 +16,9 @@ use std::{
 use crossterm::terminal;
 use russh::{
 	ChannelMsg, Disconnect, client,
-	keys::{HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_secret_key},
+	keys::{
+		HashAlg, PrivateKeyWithHashAlg, PublicKeyOrCertificate, load_secret_key, ssh_key::Fingerprint,
+	},
 };
 use russh_sftp::{client::SftpSession, protocol::OpenFlags};
 use serde::Deserialize;
@@ -52,6 +55,15 @@ enum Auth {
 	#[default]
 	Key,
 	Password,
+	Interactive,
+}
+
+fn default_keepalive() -> u16 {
+	30
+}
+
+fn network_limit(seconds: u16, default: u16) -> Duration {
+	Duration::from_secs(if seconds == 0 { default } else { seconds }.into())
 }
 
 #[derive(Deserialize)]
@@ -66,6 +78,10 @@ struct Host {
 	identity:    PathBuf,
 	#[serde(default)]
 	auth:        Auth,
+	#[serde(default = "default_keepalive")]
+	keepalive:   u16,
+	#[serde(default)]
+	timeout:     u16,
 	#[serde(default)]
 	prompt:      bool,
 	#[serde(default)]
@@ -90,11 +106,13 @@ fn parse(bytes: &[u8]) -> Result<Vec<Host>> {
 			"Invalid group or task",
 		)?;
 		require(!h.host.is_empty() && !h.user.is_empty() && h.port != 0, "Invalid endpoint")?;
+		require(h.keepalive <= 3600, "SSH 保活间隔应为 0 到 3600 秒")?;
+		require(h.timeout <= 120, "SSH 超时应为 0 到 120 秒")?;
 		match h.auth {
 			Auth::Key => require(h.identity.is_absolute(), "Invalid identity")?,
-			Auth::Password => require(
+			Auth::Password | Auth::Interactive => require(
 				h.identity.as_os_str().is_empty() && !h.prompt,
-				"密码登录时请清空私钥路径并关闭私钥口令提示",
+				"使用密码或交互式验证时请清空私钥路径并关闭私钥口令提示",
 			)?,
 		}
 		require(
@@ -121,14 +139,15 @@ impl client::Handler for Probe {
 	}
 }
 
-async fn fingerprint(host: &str, port: u16) -> Result<String> {
+async fn fingerprint(host: &str, port: u16, seconds: u16) -> Result<String> {
+	require(seconds <= 120, "SSH 超时应为 0 到 120 秒")?;
 	require(
 		!host.is_empty() && !host.chars().any(|c| c.is_control() || c.is_whitespace()) && port != 0,
 		"请检查 SSH 主机地址和端口",
 	)?;
 	let pin = Arc::new(OnceLock::new());
 	let _ = timeout(
-		Duration::from_secs(8),
+		network_limit(seconds, 8),
 		client::connect(Arc::default(), (host, port), Probe(pin.clone())),
 	)
 	.await
@@ -151,7 +170,7 @@ impl client::Handler for Pinned {
 
 async fn handshake(h: &Host) -> Result<client::Handle<Pinned>> {
 	let mut cfg = client::Config::default();
-	cfg.keepalive_interval = Some(Duration::from_secs(30));
+	cfg.keepalive_interval = (h.keepalive != 0).then(|| Duration::from_secs(h.keepalive.into()));
 	cfg.keepalive_max = 3;
 	client::connect(Arc::new(cfg), (h.host.as_str(), h.port), Pinned(h.fingerprint.clone()))
 		.await
@@ -167,14 +186,15 @@ fn prompt(message: &str) -> Result<Zeroizing<String>> {
 		.build();
 	rpassword::prompt_password_with_config(message, config)
 		.map(Zeroizing::new)
-		.map_err(|_| Error::Message("无法从终端读取 SSH 密码"))
+		.map_err(|_| Error::Message("无法从终端读取 SSH 验证信息"))
 }
 
 async fn password_login(h: &Host) -> Result<client::Handle<Pinned>> {
-	let limit = Duration::from_secs(15);
+	let limit = network_limit(h.timeout, 15);
 	let mut session = timeout(limit, handshake(h))
 		.await
 		.map_err(|_| Error::Message("SSH 连接超时"))??;
+	println!("SSH 已核对主机 {:?} 端口 {}", h.host, h.port);
 	for attempt in 1..=3 {
 		let secret = prompt(if attempt == 1 {
 			"请输入 SSH 密码（输入时不显示，留空取消）："
@@ -198,8 +218,10 @@ async fn password_login(h: &Host) -> Result<client::Handle<Pinned>> {
 }
 
 async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
-	if h.auth == Auth::Password {
-		return password_login(h).await;
+	match h.auth {
+		Auth::Key => {},
+		Auth::Password => return password_login(h).await,
+		Auth::Interactive => return interactive::login(h).await,
 	}
 	let pass = if h.prompt {
 		Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
@@ -209,7 +231,7 @@ async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
 	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
 		.map_err(|_| Error::Message("Cannot load identity"))?;
 	drop(pass);
-	timeout(Duration::from_secs(15), async {
+	timeout(network_limit(h.timeout, 15), async {
 		let mut session = handshake(h).await?;
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
@@ -314,9 +336,10 @@ async fn transfer(session: &client::Handle<Pinned>, args: &[String]) -> Result<u
 	Ok(0)
 }
 
-const USAGE: &str = "mint-ssh [--expected-sha256 HEX] INVENTORY [ID (shell | run TASK | ls REMOTE \
-                     | list-json REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | \
-                     put-tree PLAN [--apply SHA256])]";
+const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quick-shell HOST PORT \
+                     USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
+                     (shell | run TASK | ls REMOTE | list-json REMOTE | put LOCAL REMOTE | get \
+                     REMOTE LOCAL [--max-bytes N] | put-tree PLAN [--apply SHA256])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -339,18 +362,66 @@ fn execute() -> Result<ExitCode> {
 	result
 }
 
+fn quick_host(args: &[String]) -> Result<Host> {
+	let [host, port, user, pin] = args else {
+		return Err(Error::Message("用法：mint-ssh --quick-shell 主机地址 端口 用户名 SHA256:指纹"));
+	};
+	let port = port
+		.parse::<u16>()
+		.ok()
+		.filter(|&p| p != 0)
+		.ok_or(Error::Message("SSH 端口无效"))?;
+	for field in [host, user] {
+		require(
+			!field.is_empty()
+				&& field.len() <= 255
+				&& !field.chars().any(|c| c.is_control() || c.is_whitespace()),
+			"请检查临时 SSH 连接的主机地址和用户名",
+		)?;
+	}
+	require(
+		pin.parse::<Fingerprint>()
+			.is_ok_and(|fp| fp.is_sha256() && fp.to_string() == *pin),
+		"请提供已核对的 OpenSSH SHA256 主机指纹",
+	)?;
+	Ok(Host {
+		id: "quick".into(),
+		group: "quick".into(),
+		host: host.clone(),
+		port,
+		user: user.clone(),
+		fingerprint: pin.clone(),
+		auth: Auth::Password,
+		identity: PathBuf::new(),
+		prompt: false,
+		keepalive: default_keepalive(),
+		timeout: 0,
+		tasks: BTreeMap::new(),
+	})
+}
+
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
 	let first = args.next().ok_or(Error::Message(USAGE))?;
+	if first == "--quick-shell" {
+		let h = quick_host(&args.collect::<Vec<_>>())?;
+		return dispatch(&h, vec!["shell".into()]).await;
+	}
 	if first == "--fingerprint" {
-		let usage = "用法：mint-ssh --fingerprint 主机地址 端口";
+		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
 		let host = args.next().ok_or(Error::Message(usage))?;
 		let port = args
 			.next()
 			.and_then(|s| s.parse().ok())
 			.ok_or(Error::Message(usage))?;
+		let seconds = args
+			.next()
+			.map(|s| s.parse())
+			.transpose()
+			.map_err(|_| Error::Message(usage))?
+			.unwrap_or(0);
 		require(args.next().is_none(), usage)?;
-		println!("{}", fingerprint(&host, port).await?);
+		println!("{}", fingerprint(&host, port, seconds).await?);
 		return Ok(ExitCode::SUCCESS);
 	}
 	let (path, expected) = if first == "--expected-sha256" {
@@ -378,13 +449,16 @@ async fn start() -> Result<ExitCode> {
 		.iter()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
-	let args = args.collect::<Vec<_>>();
-	if h.auth == Auth::Password {
+	dispatch(h, args.collect()).await
+}
+
+async fn dispatch(h: &Host, args: Vec<String>) -> Result<ExitCode> {
+	if h.auth != Auth::Key {
 		require(
 			matches!(args.as_slice(), [op] if op == "shell")
 				&& std::io::stdin().is_terminal()
 				&& std::io::stdout().is_terminal(),
-			"密码登录仅支持交互式 SSH 终端，文件传输和任务请使用私钥",
+			"密码和交互式验证仅支持 SSH 终端，文件传输和任务请使用私钥",
 		)?;
 	}
 	enum Action<'a> {

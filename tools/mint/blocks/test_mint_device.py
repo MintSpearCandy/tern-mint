@@ -32,6 +32,17 @@ class DeviceTests(unittest.TestCase):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 request(*params)
 
+    def test_serial_profile_carries_frame_and_handshake_into_the_approved_request(self):
+        panel = Panel("serial", "7E2", "rtscts")
+        panel.values.update(target="COM9", data="hello")
+        panel.dispatch(action("preview"))
+        self.assertEqual(panel.preview.endpoint, "COM9 · 115200 baud · 7E2 · RTS/CTS")
+        for frame, flow in (("7E0", ""), ("8Q1", ""), ("X", "rtscts"), ("8N1", "other")):
+            with self.assertRaises(ValueError):
+                request("serial", "COM1", "115200", frame=frame, flow=flow)
+        with self.assertRaises(ValueError):
+            request("tcp", "127.0.0.1", "80", frame="7E2")
+
     def test_focus_keys_native_selection_and_length(self):
         panel = Panel("tcp")
         self.assertIn(panel.focus, tern_sdk.View.build(panel.view()).nodes())
