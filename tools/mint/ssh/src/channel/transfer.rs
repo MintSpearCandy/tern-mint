@@ -1,0 +1,170 @@
+//! A request gets a fresh subsystem on the original authenticated transport.
+//! No file names or commands are sent to the terminal.
+use std::{os::windows::fs::OpenOptionsExt, path::Path, time::Duration};
+
+use russh::client;
+use russh_sftp::{
+	client::{RawSftpSession, SftpSession, error::Error as SftpError},
+	protocol::{OpenFlags, StatusCode},
+};
+use serde_json::{Value, json};
+use tokio::{
+	sync::{oneshot, watch},
+	time::{Instant, timeout},
+};
+use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
+
+use super::Request;
+use crate::{Error, Pinned, Result, browse, require, tree};
+
+const OPEN: Duration = Duration::from_secs(15);
+const TIMEOUT: Error = Error::Message("SFTP 请求超时");
+
+fn cancelled() -> Value {
+	json!({"event":"cancelled", "message":"已取消"})
+}
+
+fn done(bytes: u64) -> Value {
+	json!({"event":"done","bytes":bytes,"total":bytes})
+}
+
+async fn open(ssh: &client::Handle<Pinned>) -> Result<SftpSession> {
+	let channel = ssh.channel_open_session().await?;
+	channel.request_subsystem(true, "sftp").await?;
+	Ok(SftpSession::new(channel.into_stream()).await?)
+}
+
+async fn list(ssh: &client::Handle<Pinned>, remote: &str, offset: usize) -> Result<Value> {
+	browse::remote_path(remote, true)?;
+	let channel = ssh.channel_open_session().await?;
+	channel.request_subsystem(true, "sftp").await?;
+	let sftp = RawSftpSession::new(channel.into_stream());
+	sftp.init().await?;
+	let (mut page, skipped) = browse::page(&sftp, remote, offset).await?;
+	page["event"] = json!("listing");
+	page["skipped"] = json!(skipped);
+	Ok(page)
+}
+
+pub(super) async fn run(
+	ssh: &client::Handle<Pinned>,
+	request: Request,
+	mut cancel: oneshot::Receiver<()>,
+	progress: &watch::Sender<(u64, u64)>,
+) -> Result<Value> {
+	let mut last = Instant::now();
+	let report = |bytes, total| {
+		if bytes == 0 || last.elapsed() >= Duration::from_millis(100) {
+			progress.send_replace((bytes, total));
+			last = Instant::now();
+		}
+	};
+	match request {
+		Request::List { remote, offset, .. } => tokio::select! {
+			biased;
+			_ = cancel => Ok(cancelled()),
+			result = timeout(OPEN, list(ssh, &remote, offset)) => result.map_err(|_| TIMEOUT)?,
+		},
+		Request::Get { remote, local, size, .. } => {
+			browse::remote_path(&remote, false)?;
+			require(Path::new(&local).is_absolute(), "需要本地绝对路径")?;
+			let target = browse::destination(&local)?;
+			let copy = async {
+				let sftp = timeout(OPEN, open(ssh)).await.map_err(|_| TIMEOUT)??;
+				browse::download(&sftp, &remote, target, u64::MAX, size, report).await
+			};
+			let result = tokio::select! {
+				biased;
+				_ = cancel => return Ok(cancelled()),
+				result = copy => result?,
+			};
+			let browse::Reply::Download { staged, target, bytes } = result else {
+				unreachable!()
+			};
+			staged.persist_noclobber(target).map_err(|e| e.error)?;
+			Ok(done(bytes))
+		},
+		Request::Put { remote, local, size, .. } => {
+			browse::remote_path(&remote, false)?;
+			require(Path::new(&local).is_absolute(), "需要本地绝对路径")?;
+			let source = browse::local_path(&local)?;
+			tree::plain(&source, false)?;
+			let file = std::fs::OpenOptions::new()
+				.read(true)
+				.share_mode(FILE_SHARE_READ)
+				.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+				.open(source)?;
+			let metadata = file.metadata()?;
+			let bytes = metadata.len();
+			require(metadata.is_file() && size.is_none_or(|n| n == bytes), "本地源文件已更改")?;
+			let mut source = tokio::fs::File::from_std(file);
+			let prepare = async {
+				let sftp = open(ssh).await?;
+				for parent in browse::parents(&remote) {
+					require(
+						sftp.symlink_metadata(parent).await?.file_type().is_dir(),
+						"远端路径含链接或非目录",
+					)?;
+				}
+				absent(&sftp, &remote).await?;
+				Ok::<_, Error>(sftp)
+			};
+			let sftp = tokio::select! {
+				biased;
+				_ = &mut cancel => return Ok(cancelled()),
+				result = timeout(OPEN, prepare) => result.map_err(|_| TIMEOUT)??,
+			};
+			let parent = remote.rfind('/').map_or("", |i| &remote[..=i]);
+			let mut random = [0; 16];
+			getrandom::fill(&mut random).map_err(|_| Error::Message("无法创建临时文件名"))?;
+			let stage = format!("{parent}.mint-{:032x}.part", u128::from_le_bytes(random));
+			// Wait for exclusive creation to finish before allowing cancellation:
+			// only a temporary file we actually created may ever be removed.
+			let mut out = sftp
+				.open_with_flags(
+					stage.as_str(),
+					OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
+				)
+				.await?;
+			let copy = async {
+				browse::copy_exact(&mut source, &mut out, bytes, report).await?;
+				out.close().await?;
+				require(
+					sftp.symlink_metadata(stage.as_str()).await?.size == Some(bytes),
+					"远端大小不匹配",
+				)?;
+				absent(&sftp, &remote).await
+			};
+			let copied = tokio::select! {
+				biased;
+				_ = cancel => None,
+				result = copy => Some(result),
+			};
+			// SSH_FXP_RENAME v3 must fail if the destination exists. Never
+			// request the overwriting posix-rename extension. A commit in
+			// flight is allowed to finish, even if cancellation arrives late.
+			let outcome = match copied {
+				None => Ok(cancelled()),
+				Some(Err(error)) => Err(error),
+				Some(Ok(())) => match sftp.rename(stage.as_str(), remote.as_str()).await {
+					Ok(()) => return Ok(done(bytes)),
+					Err(error) => Err(error.into()),
+				},
+			};
+			sftp
+				.remove_file(stage)
+				.await
+				.map_err(|_| Error::Message("请检查远端目录，临时文件可能未清除"))?;
+			outcome
+		},
+		Request::Cancel { .. } => unreachable!(),
+	}
+}
+
+async fn absent(sftp: &SftpSession, path: &str) -> Result<()> {
+	match sftp.symlink_metadata(path).await {
+		Err(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(()),
+		Ok(_) => Err(Error::Message("远端文件已存在")),
+		Err(e) => Err(e.into()),
+	}
+}

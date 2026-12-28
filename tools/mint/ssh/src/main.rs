@@ -1,5 +1,7 @@
 //! Each invocation owns one transport. A catalog is private local data.
 mod browse;
+#[cfg(windows)]
+mod channel;
 mod forward;
 mod interactive;
 mod prompt;
@@ -431,10 +433,18 @@ fn quick_host(args: &[String]) -> Result<Host> {
 
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
-	let first = args.next().ok_or(Error::Message(USAGE))?;
+	let mut first = args.next().ok_or(Error::Message(USAGE))?;
+	let files_channel = if first == "--files-channel" {
+		let endpoint = args.next().ok_or(Error::Message(USAGE))?;
+		first = args.next().ok_or(Error::Message(USAGE))?;
+		require(first == "--expected-sha256" || first == "--quick-shell", USAGE)?;
+		Some(endpoint)
+	} else {
+		None
+	};
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(&h, vec!["shell".into()], None).await;
+		return dispatch(&h, vec!["shell".into()], None, files_channel.as_deref()).await;
 	}
 	if first == "--fingerprint" {
 		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
@@ -471,6 +481,10 @@ async fn start() -> Result<ExitCode> {
 	}
 	let id = args.next();
 	let args = args.collect::<Vec<_>>();
+	require(
+		files_channel.is_none() || matches!(args.as_slice(), [op] if op == "shell") && id.is_some(),
+		USAGE,
+	)?;
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
@@ -515,13 +529,14 @@ async fn start() -> Result<ExitCode> {
 		}
 		return Ok(ExitCode::SUCCESS);
 	}
-	dispatch(h, args, binding.as_ref()).await
+	dispatch(h, args, binding.as_ref(), files_channel.as_deref()).await
 }
 
 async fn dispatch(
 	h: &Host,
 	args: Vec<String>,
 	binding: Option<&vault::Binding>,
+	files_channel: Option<&str>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
 	if h.auth != Auth::Key || files || route::requires_input(h) {
@@ -560,18 +575,26 @@ async fn dispatch(
 		_ => return Err(Error::Message(USAGE)),
 	};
 	let gate = forward::Gate::default();
+	// Pin the intended GUI process before any human authentication delay.
+	// Expose the listener only once the transport has been authenticated.
+	#[cfg(windows)]
+	let files_channel = files_channel.map(channel::Launch::prepare);
 	let session = connect(h, gate.clone(), binding).await?;
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
-			forward::shell(
+			let shell = forward::shell(
 				&session,
 				&h.forwards,
 				gate,
 				network_limit(h.timeout, 15),
 				terminal::run(&session, None, &h.login),
-			)
-			.await
+			);
+			#[cfg(windows)]
+			let shell = channel::with_files(&session, h, files_channel, shell);
+			#[cfg(not(windows))]
+			let _ = files_channel;
+			shell.await
 		},
 		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
 		Action::Files => terminal::files(&session).await,

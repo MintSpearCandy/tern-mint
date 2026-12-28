@@ -33,7 +33,8 @@ def check(value):
 
 
 async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
-                  action="shell", steps=None, cwd=None, checked=False):
+                  action="shell", steps=None, cwd=None, checked=False, files_channel=None,
+                  started=None, timeout=10):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -62,14 +63,18 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         args = [catalog, "one", action] if quick is None else ["--quick-shell", *quick]
         if checked:
             args = ["--expected-sha256", hashlib.sha256(catalog.read_bytes()).hexdigest(), *args]
+        if files_channel is not None:
+            args = ["--files-channel", f"{files_channel}:{os.getpid()}", *args]
         cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, *args]))
         check(kernel.CreateProcessW(None, cmd, None, None, False, 0x80000, None, c.c_wchar_p(str(cwd)) if cwd else None,
                                     c.byref(startup), c.byref(info)))
         proc = Ptr(info.process)
         stack.callback(kernel.CloseHandle, proc)
         kernel.CloseHandle(Ptr(info.thread))
+        if started:
+            started(info.pid)
         output = bytearray()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + timeout
         prompt_count = 0
         sent = False
         pending = list(steps or [])
