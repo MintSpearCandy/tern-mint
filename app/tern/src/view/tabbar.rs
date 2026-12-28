@@ -306,7 +306,7 @@ impl Sides {
 #[derive(Default)]
 pub struct Tabbar {
 	#[cfg(windows)]
-	mint_actions:   Option<[NodeId; 2]>,
+	mint_actions:   Option<[NodeId; 3]>,
 	/// `#tabbar`.
 	bar:            NodeId,
 	/// `.tb-tabs`, the strip's focus, drag and layout owner.
@@ -997,9 +997,17 @@ pub fn mount(app: &mut Tern) {
 				<i:activity/><span class="lbl">{label}</span>
 			</button>
 		);
+		let label = stencil_i18n::tr!("mint_filter.title");
+		let filter = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row tb-mint-off" data-role="mint-filter" title={label.as_ref()} aria-label={label.as_ref()}
+				on:click={|doc,_| super::defer(doc, super::mint_filter::open)}>
+				<i:funnel/><span class="lbl">{label}</span>
+			</button>
+		);
+		ui.insert_before(inner, filter, before);
 		ui.insert_before(inner, files, before);
 		ui.insert_before(inner, device, before);
-		mint_actions = Some([files, device]);
+		mint_actions = Some([files, device, filter]);
 	}
 	tabrow::listen(ui, tabs);
 	ui.on_action::<TabbarAction>(bar, |doc, act| {
@@ -1186,12 +1194,13 @@ pub fn sync(app: &mut Tern) {
 	sync_find(app);
 	sync_prefs(app);
 	#[cfg(windows)]
-	if let Some([files, device]) = app.tabbar.mint_actions {
+	if let Some([files, device, filter]) = app.tabbar.mint_actions {
 		let kind = super::mint_channels::kind(app);
 		app.ui
 			.toggle_class(files, "tb-mint-off", kind != Some("files"));
 		app.ui
 			.toggle_class(device, "tb-mint-off", kind != Some("debug"));
+		app.ui.toggle_class(filter, "tb-mint-off", kind.is_none());
 		super::mint_files::collect(app);
 	}
 	// Picked tabs that no longer hold (closed, another tab or session
