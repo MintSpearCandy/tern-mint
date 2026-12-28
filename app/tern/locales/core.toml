@@ -49753,9 +49753,9 @@ zh-Hans = "当前后台版本不支持独占输入。请先保存工作，再使
 zh-Hant = "目前背景版本不支援獨佔輸入。請先儲存工作，再使用新版重新啟動本機背景程序。本次未傳送命令。"
 
 [snips.reserve_failed]
-en = "Could not reserve every terminal. Check the selection and any password prompts. No commands sent."
-zh-Hans = "未能同时取得所有终端的输入权，请检查选中目标和密码提示。本次未发送命令。"
-zh-Hant = "無法同時取得所有終端的輸入權，請檢查選取的目標和密碼提示。本次未傳送命令。"
+en = "Could not reserve every terminal. Check online status and password prompts. No commands sent."
+zh-Hans = "未能同时取得所有终端的输入权，请检查连接是否在线及是否有密码提示。本次未发送命令。"
+zh-Hant = "無法同時取得所有終端的輸入權，請檢查連線是否在線及是否有密碼提示。本次未傳送命令。"
 
 [snips.interrupted]
 en = "Input control was released. Remaining steps stopped."

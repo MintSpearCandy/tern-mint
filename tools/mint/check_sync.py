@@ -84,6 +84,8 @@ def tcp(binary):
                     for key in ["测试".encode(), b"\x03", b"\x7f", b"\x1b[A", b"\r"]:
                         send(pipe, key)
                     device.received(peer, "测试".encode() + b"\x03\x08\x1b[A\r\n")
+                    send(pipe, b"\x00tagged line\r")
+                    device.received(peer, b"tagged line\r\n")
                     term.key(b"\x1c")
                     term.expect("调试>")
                     closed(pipe)
@@ -133,6 +135,7 @@ async def ssh(binary, root):
         assert (await proc.stdin.readline()).strip() == "login"
         ready.set()
         assert (await proc.stdin.readline()).strip() == "manual"
+        assert (await proc.stdin.readline()).strip() == "tagged line"
         proc.exit(0)
         done.set()
 
@@ -150,6 +153,7 @@ async def ssh(binary, root):
         with await asyncio.to_thread(connect, path, ids[0]) as pipe:
             send(pipe, b"manual")
             send(pipe, b"\r")
+            send(pipe, b"\x00tagged line\r")
             await proc
             assert done.is_set()
             closed(pipe)

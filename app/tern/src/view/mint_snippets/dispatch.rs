@@ -78,8 +78,14 @@ pub(super) struct Request {
 	pub steps:   Vec<Action>,
 }
 
+pub(super) enum Gate {
+	Allow,
+	WindowChanged,
+	TargetChanged(usize),
+}
+
 pub(super) enum Event {
-	Check(usize, usize, flume::Sender<bool>),
+	Check(usize, usize, flume::Sender<Gate>),
 	Waiting(usize, u32),
 	Done(usize, usize, Option<usize>),
 	Failed(usize, usize, Fault),
@@ -237,9 +243,14 @@ impl Request {
 				self.current()?;
 				let (tx, rx) = flume::bounded(1);
 				report(Event::Check(i, n, tx));
-				if rx.recv_timeout(Duration::from_secs(5)) != Ok(true) {
-					check()?;
-					return Err(blocked());
+				match rx.recv_timeout(Duration::from_secs(5)) {
+					Ok(Gate::Allow) => {},
+					Ok(Gate::TargetChanged(index)) => {
+						check()?;
+						report(Event::Failed(i, index, Fault::Blocked));
+						return Err(stopped());
+					},
+					Ok(Gate::WindowChanged) | Err(_) => return Err(stopped()),
 				}
 				check()?;
 				let pane = target.pane;

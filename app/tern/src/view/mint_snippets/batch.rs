@@ -9,7 +9,7 @@ use std::{
 };
 
 use super::{
-	dispatch::{Event, Front, Request, stopped},
+	dispatch::{Event, Front, Gate, Request, stopped},
 	*,
 };
 use crate::mint_store::snippets::plan::{Action, Plan};
@@ -302,21 +302,37 @@ impl Drop for Stop {
 	}
 }
 
-fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> bool {
+fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 	if app.session.focus_id() != Some(req.focus)
 		|| app.session.space != req.space
 		|| app.session.current_space().name != req.name
 		|| app.session.window_key() != req.window
 	{
-		return false;
+		return Gate::WindowChanged;
 	}
 	let allowed = |t: &Target, first: bool| {
 		Target::at(app, t.pane).is_some_and(|now| now.pid == t.pid && (!first || &now == t))
 	};
-	if i == 0 && n == 0 {
-		return req.targets.iter().all(|t| allowed(t, true));
+	// A leading wait or capture must not consume the initial prompt check.
+	// Check the full selection before the first write and identify the actual
+	// stale sibling. Losing focus or a window never implicates a single row.
+	let first_input = matches!(req.steps[i], Action::Input(..))
+		&& !req.steps[..i]
+			.iter()
+			.any(|a| matches!(a, Action::Input(..)));
+	let first = i == 0 || first_input;
+	if first && n == 0 {
+		return req
+			.targets
+			.iter()
+			.position(|t| !allowed(t, true))
+			.map_or(Gate::Allow, Gate::TargetChanged);
 	}
-	allowed(&req.targets[n], i == 0)
+	if allowed(&req.targets[n], first) {
+		Gate::Allow
+	} else {
+		Gate::TargetChanged(n)
+	}
 }
 
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
@@ -367,9 +383,12 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 					let live = live.clone();
 					defer(doc, move |app| {
 						app.stage.reclaim_terms(&mut app.session);
-						let ok =
-							dialog.is_open(&app.ui) && app.ui.contains(row) && gate(app, &live, i, n);
-						let _ = reply.try_send(ok);
+						let verdict = if dialog.is_open(&app.ui) && app.ui.contains(row) {
+							gate(app, &live, i, n)
+						} else {
+							Gate::WindowChanged
+						};
+						let _ = reply.try_send(verdict);
 					});
 				},
 				Event::Waiting(i, ms) => {

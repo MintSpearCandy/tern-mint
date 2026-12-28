@@ -39,6 +39,12 @@ impl Client {
 	}
 
 	pub(in crate::daemon) fn claim_input(&self, targets: &[(u64, u32)]) -> io::Result<InputLease> {
+		if cfg!(windows) && self.level() < wire::LIVE_SCRIPT_LEVEL {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				"Update the daemon to reserve live terminal input.",
+			));
+		}
 		if !(1..=64).contains(&targets.len()) {
 			return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid input target count."));
 		}
