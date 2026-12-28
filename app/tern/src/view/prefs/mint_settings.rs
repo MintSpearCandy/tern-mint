@@ -49,6 +49,7 @@ enum Screen {
 	Edit(Box<Draft>),
 	Delete(Box<Connection>, String),
 	Move(MoveGroup),
+	DeleteGroup(String, String),
 }
 
 struct Draft {
@@ -636,6 +637,23 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 	match &mut state.screen {
 		Screen::List | Screen::Edit(_) => list(doc, prefs, &state.browser),
 		Screen::Move(group) => move_editor(doc, prefs, group),
+		Screen::DeleteGroup(path, issue) => {
+			error(doc, prefs, issue);
+			let sec = form_section(doc, prefs, &tr!("mint_tree.delete_group"));
+			let ctl = actions(doc, prefs, sec, path, &tr!("mint_tree.delete_hint"));
+			if !prefs.wide(doc) {
+				kit::stack(doc, ctl);
+			}
+			cancel(doc, ctl, prefs);
+			let path = path.clone();
+			button(doc, ctl, "tn-mint-confirm", &tr!("mint_settings.confirm"), move |doc| {
+				let next = match mint_store::delete_group(&path) {
+					Ok(()) => Screen::List,
+					Err(message) => Screen::DeleteGroup(path.clone(), message),
+				};
+				show(doc, prefs, next);
+			});
+		},
 		Screen::Delete(previous, issue) => {
 			error(doc, prefs, issue);
 			let sec = form_section(doc, prefs, &tr!("mint_settings.delete_title"));
@@ -718,6 +736,19 @@ impl Group {
 		}
 		root
 	}
+
+	fn include_paths(&mut self, paths: &[String], query: &str) {
+		let query = stencil_i18n::search_key(query);
+		for path in paths {
+			let key = stencil_i18n::search_key(path);
+			if query.split_whitespace().all(|term| key.contains(term)) {
+				let mut group = &mut *self;
+				for name in path.split('/') {
+					group = group.children.entry(name.to_owned()).or_default();
+				}
+			}
+		}
+	}
 }
 
 fn belongs(group: &str, path: &str) -> bool {
@@ -728,21 +759,30 @@ fn belongs(group: &str, path: &str) -> bool {
 }
 
 struct MoveGroup {
-	entries: Rc<Vec<Connection>>,
-	from:    String,
-	to:      String,
-	error:   String,
+	entries:  Rc<Vec<Connection>>,
+	explicit: Rc<Vec<String>>,
+	from:     String,
+	to:       String,
+	error:    String,
 }
 
 fn move_editor(doc: &mut Document, prefs: Prefs, group: &MoveGroup) {
 	error(doc, prefs, &group.error);
-	let sec = form_section(doc, prefs, &tr!("mint_settings.move"));
-	let total = group
-		.entries
-		.iter()
-		.filter(|e| belongs(&e.group, &group.from))
-		.count();
-	row(doc, prefs, sec, &group.from, &format!("{} · {total}", tr!("mint_settings.affected")));
+	let new = group.from.is_empty();
+	let title = if new {
+		tr!("mint_tree.new_group")
+	} else {
+		tr!("mint_settings.move")
+	};
+	let sec = form_section(doc, prefs, &title);
+	if !new {
+		let total = group
+			.entries
+			.iter()
+			.filter(|e| belongs(&e.group, &group.from))
+			.count();
+		row(doc, prefs, sec, &group.from, &format!("{} · {total}", tr!("mint_settings.affected")));
+	}
 	let label = tr!("mint_settings.destination");
 	let ctl = row(doc, prefs, sec, &label, &tr!("mint_settings.move_hint"));
 	kit::stack(doc, ctl);
@@ -757,14 +797,25 @@ fn move_editor(doc: &mut Document, prefs: Prefs, group: &MoveGroup) {
 	});
 	let ctl = actions(doc, prefs, sec, "", "");
 	cancel(doc, ctl, prefs);
-	let apply = button(doc, ctl, "tn-mint-apply", &tr!("mint_settings.apply"), move |doc| {
+	let action = if new {
+		tr!("mint_tree.create")
+	} else {
+		tr!("mint_settings.apply")
+	};
+	let apply = button(doc, ctl, "tn-mint-apply", &action, move |doc| {
 		let next = with_model(doc, prefs, |m| {
 			let Screen::Move(mut group) = std::mem::take(&mut m.mint.screen) else {
 				return Screen::List;
 			};
-			match mint_store::move_group(&group.entries, &group.from, &group.to) {
+			let to = group.to.trim();
+			let result = if new {
+				mint_store::create_group(to)
+			} else {
+				mint_store::move_group_checked(&group.entries, &group.from, to, &group.explicit)
+			};
+			match result {
 				Ok(()) => {
-					m.mint.browser.reveal(&group.to);
+					m.mint.browser.reveal(to);
 					Screen::List
 				},
 				Err(error) => {
@@ -796,20 +847,64 @@ impl Browser {
 
 #[derive(Clone)]
 struct Tree {
-	entries: Rc<Vec<Connection>>,
-	prefs:   Prefs,
-	rows:    NodeId,
+	entries:  Rc<Vec<Connection>>,
+	explicit: Rc<Vec<String>>,
+	empty:    Rc<BTreeSet<String>>,
+	prefs:    Prefs,
+	rows:     NodeId,
 }
 
 impl Tree {
+	fn edit_group(&self, doc: &mut Document, path: &str) {
+		show(
+			doc,
+			self.prefs,
+			Screen::Move(MoveGroup {
+				entries:  self.entries.clone(),
+				explicit: self.explicit.clone(),
+				from:     path.to_owned(),
+				to:       path.to_owned(),
+				error:    String::new(),
+			}),
+		);
+	}
+
+	fn menu(&self, doc: &mut Document, anchor: NodeId) {
+		let prefs = self.prefs;
+		let tree = self.clone();
+		let menu = Menu::default()
+			.label(tr!("mint_tree.new").into_owned())
+			.class("tn-mint-new-menu")
+			.item(
+				MenuItem::new(tr!("mint_settings.add").into_owned())
+					.lead(Icon::Plus)
+					.on_click(move |doc| create(doc, prefs)),
+			)
+			.item(
+				MenuItem::new(tr!("mint_tree.new_group").into_owned())
+					.lead(Icon::Folder)
+					.on_click(move |doc| tree.edit_group(doc, "")),
+			)
+			.open_below(doc, anchor);
+		if let Ok(items) = doc.query_all_in(menu.root, ".mi") {
+			for (item, class) in items
+				.into_iter()
+				.zip(["tn-mint-new-profile", "tn-mint-new-group"])
+			{
+				doc.add_class(item, class);
+			}
+		}
+	}
+
 	fn draw(&self, doc: &mut Document, browser: &Browser) {
 		// Only replace the results. The input, selection and IME stay live.
 		for child in doc.children(self.rows).to_vec().into_iter().skip(1) {
 			doc.remove(child);
 		}
-		let root = Group::filtered(&self.entries, &browser.query);
+		let mut root = Group::filtered(&self.entries, &browser.query);
+		root.include_paths(&self.explicit, &browser.query);
 		if root.children.is_empty() {
-			let empty = if self.entries.is_empty() {
+			let empty = if self.entries.is_empty() && self.explicit.is_empty() {
 				tr!("mint_settings.empty")
 			} else {
 				tr!("mint_settings.no_match")
@@ -847,6 +942,8 @@ impl Tree {
 			doc.style(row)
 				.set(P::PaddingLeft, 8.0 + f32::from(depth) * 12.0);
 			let label = doc.children(row)[0];
+			let title = doc.children(label)[0];
+			leading_icon(doc, title, Icon::Folder);
 			let tree = self.clone();
 			let key = path.clone();
 			let glyph = if closed { Icon::ChevR } else { Icon::Chev };
@@ -879,26 +976,28 @@ impl Tree {
 				"tn-mint-group-add",
 				Icon::Plus,
 				&tr!("mint_settings.group_add"),
-				move |doc| {
-					let mut target = Target::blank(Kind::Ssh);
-					target.value.group.clone_from(&into);
-					show(doc, prefs, Draft::open(target, None));
-				},
+				move |doc| templates::open(doc, prefs, into.clone()),
 			);
-			let from = path.clone();
-			let entries = self.entries.clone();
-			icon(doc, ctl, "tn-mint-move", Icon::Pen, &tr!("mint_settings.move"), move |doc| {
-				show(
-					doc,
-					prefs,
-					Screen::Move(MoveGroup {
-						entries: entries.clone(),
-						from:    from.clone(),
-						to:      from.clone(),
-						error:   String::new(),
-					}),
-				);
-			});
+			if path != "未分组" {
+				let from = path.clone();
+				let tree = self.clone();
+				icon(doc, ctl, "tn-mint-move", Icon::Pen, &tr!("mint_settings.move"), move |doc| {
+					tree.edit_group(doc, &from);
+				});
+				if self.empty.contains(&path) {
+					let from = path.clone();
+					icon(
+						doc,
+						ctl,
+						"tn-mint-group-delete",
+						Icon::Trash,
+						&tr!("mint_tree.delete_group"),
+						move |doc| {
+							show(doc, prefs, Screen::DeleteGroup(from.clone(), String::new()));
+						},
+					);
+				}
+			}
 			if !closed {
 				for &index in &group.items {
 					self.entry(doc, index, depth);
@@ -911,12 +1010,22 @@ impl Tree {
 	fn entry(&self, doc: &mut Document, index: usize, depth: u8) {
 		let prefs = self.prefs;
 		let item = &self.entries[index];
-		let ctl = actions(doc, prefs, self.rows, &item.name, &item.summary());
+		let summary = item.summary();
+		let (protocol, address) = summary.split_once(" · ").unwrap_or(("", &summary));
+		let ctl = actions(doc, prefs, self.rows, &item.name, "");
 		let row = doc.parent(ctl).unwrap();
 		doc.add_class(row, "tn-mint-entry");
 		doc.style(row)
 			.set(P::PaddingLeft, 36.0 + f32::from(depth) * 12.0);
 		let label = doc.children(row)[0];
+		let detail = doc.create(Tag::Div);
+		doc.add_class(detail, "h");
+		doc.append_text(detail, address);
+		doc.append(label, detail);
+		let tag = doc.create(Tag::Div);
+		doc.add_class(tag, "tn-mint-protocol");
+		doc.append_text(tag, protocol);
+		doc.append(ctl, tag);
 		if !item.note.is_empty() {
 			let note = doc.create(Tag::Div);
 			doc.add_class(note, "tn-mint-annotation");
@@ -930,6 +1039,16 @@ impl Tree {
 			doc.add_class(star, "tn-mint-star");
 			doc.insert_before(title, star, first);
 		}
+		let glyph = match item.kind {
+			Kind::Ssh => Icon::Terminal,
+			Kind::Sftp => Icon::FolderGo,
+			Kind::Serial => Icon::Plug,
+			Kind::Tcp => Icon::Server,
+			Kind::Web => Icon::Globe,
+			Kind::Sqlite => Icon::Database,
+		};
+		let title = doc.children(label)[0];
+		leading_icon(doc, title, glyph);
 		if !prefs.wide(doc) {
 			kit::stack(doc, ctl);
 		}
@@ -957,8 +1076,47 @@ impl Tree {
 	}
 }
 
+fn leading_icon(doc: &mut Document, parent: NodeId, glyph: Icon) {
+	let first = doc.children(parent).first().copied();
+	let svg = stencil_kit::decorative_icon(doc, glyph, parent);
+	doc.add_class(svg, "tn-mint-glyph");
+	if first.is_some() {
+		doc.insert_before(parent, svg, first);
+	}
+}
+
+// Filtering must never make an occupied folder appear deletable.
+fn empty_groups(entries: &[Connection], explicit: &[String]) -> BTreeSet<String> {
+	let mut empty = explicit.iter().cloned().collect::<BTreeSet<_>>();
+	for entry in entries {
+		empty.remove(&entry.group);
+	}
+	for path in explicit.iter().chain(entries.iter().map(|e| &e.group)) {
+		for (i, _) in path.match_indices('/') {
+			empty.remove(&path[..i]);
+		}
+	}
+	empty
+}
+
+#[test]
+fn explicit_folders_filter_without_hiding_occupancy() {
+	let paths = ["Lab", "Lab/Spare", "Rack", "Rack2", "Site"].map(String::from);
+	let entries = [Connection { group: "Rack".into(), ..Connection::default() }, Connection {
+		group: "Site/West".into(),
+		..Connection::default()
+	}];
+	let mut found = Group::filtered(&entries, "spare LAB");
+	found.include_paths(&paths, "spare LAB");
+	assert_eq!(found.children.len(), 1);
+	assert_eq!(found.children["Lab"].children["Spare"].count, 0);
+	assert_eq!(empty_groups(&entries, &paths), BTreeSet::from(["Lab/Spare".into(), "Rack2".into()]));
+}
+
 fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
-	let mut entries = match mint_store::load() {
+	let (mut entries, explicit) = match mint_store::load()
+		.and_then(|entries| mint_store::groups().map(|groups| (entries, groups)))
+	{
 		Ok(entries) => entries,
 		Err(message) => {
 			let sec = section(doc, prefs, &tr!("mint_settings.error"));
@@ -970,17 +1128,37 @@ fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 		},
 	};
 	let sec = section(doc, prefs, &tr!("mint_settings.saved"));
+	entries.sort_by_cached_key(|c| (!c.favorite, stencil_i18n::search_key(&c.name)));
+	let tree = Tree {
+		empty: Rc::new(empty_groups(&entries, &explicit)),
+		entries: Rc::new(entries),
+		explicit: Rc::new(explicit),
+		prefs,
+		rows: sec,
+	};
 	let ctl = actions(doc, prefs, sec, "", "");
 	doc.add_class(doc.parent(ctl).unwrap(), "tn-mint-toolbar");
 	let hint = tr!("mint_settings.filter");
-	let input = text_input(doc, ctl, "tn-mint-filter", &hint, &browser.query);
+	let search = doc.create(Tag::Div);
+	doc.add_class(search, "tn-mint-search");
+	doc.append(ctl, search);
+	leading_icon(doc, search, Icon::Search);
+	let input = text_input(doc, search, "tn-mint-filter", &hint, &browser.query);
 	doc.set_attr(input, "placeholder", hint.into_owned());
-	button(doc, ctl, "tn-mint-add", &tr!("mint_settings.add"), move |doc| create(doc, prefs));
+	let add = doc.create(Tag::Button);
+	for class in ["btn", "sm", "tn-mint-add"] {
+		doc.add_class(add, class);
+	}
+	doc.set_attr(add, "aria-haspopup", "menu");
+	doc.append_text(add, &tr!("mint_tree.new"));
+	leading_icon(doc, add, Icon::Plus);
+	stencil_kit::decorative_icon(doc, Icon::Chev, add);
+	doc.append(ctl, add);
+	let menu = tree.clone();
+	doc.on_event(add, EventKind::Click, move |doc, _| menu.menu(doc, add));
 	icon(doc, ctl, "tn-mint-reload", Icon::Refresh, &tr!("mint_settings.reload"), move |doc| {
 		show(doc, prefs, Screen::List)
 	});
-	entries.sort_by_cached_key(|c| (!c.favorite, stencil_i18n::search_key(&c.name)));
-	let tree = Tree { entries: Rc::new(entries), prefs, rows: sec };
 	tree.draw(doc, browser);
 	doc.on_event(input, EventKind::Input, move |doc, _| {
 		let browser = with_model(doc, prefs, |m| {

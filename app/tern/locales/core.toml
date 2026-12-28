@@ -46437,6 +46437,31 @@ en = "Only the saved connection will be removed. Files and open sessions are kep
 zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
 zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
 
+[mint_tree.new]
+en = "New"
+zh-Hans = "新建"
+zh-Hant = "新增"
+
+[mint_tree.new_group]
+en = "New group"
+zh-Hans = "新建分组"
+zh-Hant = "新增群組"
+
+[mint_tree.create]
+en = "Create"
+zh-Hans = "创建"
+zh-Hant = "建立"
+
+[mint_tree.delete_group]
+en = "Delete empty group"
+zh-Hans = "删除空分组"
+zh-Hant = "刪除空群組"
+
+[mint_tree.delete_hint]
+en = "Delete this empty group?"
+zh-Hans = "确定删除这个空分组吗？"
+zh-Hant = "確定刪除這個空群組嗎？"
+
 [mint_settings.name]
 en = "Name"
 zh-Hans = "名称"
