@@ -48172,6 +48172,51 @@ en = "Draft"
 zh-Hans = "草稿"
 zh-Hant = "草稿"
 
+[snips.close_draft]
+en = "Close"
+zh-Hans = "关闭"
+zh-Hant = "關閉"
+
+[snips.details]
+en = "Edit details"
+zh-Hans = "编辑详情"
+zh-Hant = "編輯詳細資料"
+
+[snips.manual]
+en = "Save before switching or closing. Local drafts are plain text. Avoid secrets."
+zh-Hans = "切换或关闭前请保存。本机明文存储，勿填密码。"
+zh-Hant = "切換或關閉前請儲存。本機明文儲存，勿填密碼。"
+
+[snips.compose]
+en = "New draft"
+zh-Hans = "起草"
+zh-Hant = "起草"
+
+[snips.resume]
+en = "Resume draft"
+zh-Hans = "恢复草稿"
+zh-Hant = "繼續草稿"
+
+[snips.replace_question]
+en = "Replace the saved draft for this group?"
+zh-Hans = "替换这个分组已保存的草稿？"
+zh-Hant = "取代此群組已儲存的草稿？"
+
+[snips.previous]
+en = "Saved draft"
+zh-Hans = "已保存的草稿"
+zh-Hant = "已儲存的草稿"
+
+[snips.replacement]
+en = "New draft · stored as plain text"
+zh-Hans = "新草稿 · 本地明文保存"
+zh-Hant = "新草稿 · 本機明文儲存"
+
+[snips.replace]
+en = "Replace draft"
+zh-Hans = "替换草稿"
+zh-Hant = "取代草稿"
+
 [snips.group]
 en = "Group or subgroup (optional, use /)"
 zh-Hans = "分组（可选，用 / 分层）"
