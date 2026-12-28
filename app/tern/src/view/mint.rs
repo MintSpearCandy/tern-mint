@@ -3,7 +3,8 @@
 use std::{env, sync::LazyLock};
 
 use super::Tern;
-use crate::mint_store::Kind;
+#[path = "mint_quick.rs"]
+pub(super) mod quick;
 
 /// Only the dedicated Windows profile opts into the additional controls.
 pub(crate) fn enabled() -> bool {
@@ -27,25 +28,10 @@ pub(super) fn pick(app: &mut Tern, target: super::mint_blocks::Target) {
 	}
 	match crate::mint_store::load() {
 		Ok(mut entries) => {
-			if let Some(kind) = target.kind {
-				entries.retain(|entry| {
-					entry.kind == kind
-						|| (kind == Kind::Sftp
-							&& entry.kind == Kind::Ssh
-							&& !entry.password
-							&& !entry.prompt)
-				});
-			}
-			if entries.is_empty() {
-				match target.kind {
-					Some(kind @ (Kind::Tcp | Kind::Serial)) => target.temporary(app, kind),
-					Some(kind) => super::prefs::new_mint(app, kind),
-					None => super::prefs::open_mint(app, true),
-				}
-				return;
-			}
+			// Keep every pin in the snapshot, including SFTP pins when the user
+			// requests an SSH shell. Only filter the visible choices.
 			entries.sort_by(|a, b| (&a.group, &a.name, &a.id).cmp(&(&b.group, &b.name, &b.id)));
-			super::picker::open_mint(app, entries, target);
+			super::picker::open_mint(app, entries, crate::mint_store::recent(), target);
 		},
 		Err(error) => stencil_kit::toast_level(
 			&mut app.ui,

@@ -263,7 +263,7 @@ enum Mode {
 	Snippets(u64, Rc<[stencil_code::SnippetDef]>),
 	/// The reviewed connections and the tab or split that requested one.
 	#[cfg(windows)]
-	Mint(Rc<[crate::mint_store::Connection]>, super::mint_blocks::Target),
+	Mint(Rc<[crate::mint_store::Connection]>, Rc<[String]>, super::mint_blocks::Target),
 	#[cfg(windows)]
 	MintTool(Rc<[Item]>, super::mint_blocks::Target),
 	/// A plugin's items ([`Question::Items`]).
@@ -301,6 +301,10 @@ enum Pick {
 	Snippet(usize),
 	#[cfg(windows)]
 	MintConnection(usize),
+	#[cfg(windows)]
+	MintQuick { draft: bool, entry: Rc<crate::mint_store::Connection> },
+	#[cfg(windows)]
+	MintClearRecent,
 	#[cfg(windows)]
 	MintTemporary(crate::mint_store::Kind),
 	#[cfg(windows)]
@@ -364,6 +368,9 @@ pub struct Picker {
 	card:     NodeId,
 	/// What it picks (`None`: closed).
 	mode:     Option<Mode>,
+	/// Reject a queued choice if the field changed since its rows were built.
+	#[cfg(windows)]
+	mint_key: u64,
 	/// Listbox owns the rendered options and their interactions.
 	listbox:  Option<ListboxHandle>,
 	/// Content consumed by the listbox's row and empty slots.
@@ -1001,25 +1008,40 @@ pub(super) fn open_mint_tool(app: &mut Tern, target: super::mint_blocks::Target)
 	);
 }
 
-/// Open a searchable snapshot of the profile's SSH connections.
+/// Search a snapshot of saved connections or type a one-off address.
 #[cfg(windows)]
 pub(super) fn open_mint(
 	app: &mut Tern,
 	entries: Vec<crate::mint_store::Connection>,
+	recent: Vec<String>,
 	target: super::mint_blocks::Target,
 ) {
+	use crate::mint_store::Kind;
+	let hint = match target.kind {
+		Some(Kind::Ssh) => tr!("core.mint.search_ssh"),
+		Some(Kind::Serial) => tr!("core.mint.search_serial"),
+		Some(Kind::Tcp) => tr!("core.mint.search_tcp"),
+		Some(_) => tr!("core.mint.search"),
+		None => tr!("core.mint.quick_search"),
+	};
 	open(
 		app,
-		Mode::Mint(entries.into(), target),
+		Mode::Mint(entries.into(), recent.into(), target),
 		Icon::Search,
 		&target.picker_label(),
-		&tr!("core.mint.search"),
+		&hint,
 	);
-	legend(app, &[
-		(&["↑", "↓"], &tr!("stage.picker.hint_choose")),
-		(&["↵"], &tr!("stage.picker.hint_open")),
-		(&["esc"], &tr!("stage.picker.hint_cancel")),
-	]);
+	let example = match target.kind {
+		Some(Kind::Ssh) => "ssh://user@host:22",
+		Some(Kind::Serial) => "serial://COM3 · serial://COM3:9600",
+		Some(Kind::Tcp) => "tcp://127.0.0.1:80 · tcp://[::1]:80",
+		Some(_) => {
+			legend(app, &[(&[], &tr!("core.mint.search"))]);
+			return;
+		},
+		None => "user@host · https:// · tcp://IP:port · serial://COM3",
+	};
+	legend(app, &[(&[], example)]);
 }
 
 /// Opens Insert snippet… for file block `block_id`.
@@ -2099,7 +2121,7 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 		Some(Mode::SendTo(_)) => agent_rows(app, query),
 		Some(Mode::Snippets(_, defs)) => snippet_rows(defs, query),
 		#[cfg(windows)]
-		Some(Mode::Mint(entries, target)) => mint_rows(entries, target.kind, query),
+		Some(Mode::Mint(entries, recent, target)) => mint_rows(entries, recent, target.kind, query),
 		#[cfg(windows)]
 		Some(Mode::MintTool(items, _)) => item_rows(items, query),
 		Some(Mode::Items(items)) => item_rows(items, query),
@@ -2107,78 +2129,183 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 	}
 }
 
-/// Keep management reachable at the top of a long list. Matching never
-/// consults key paths, fingerprints or anything outside the displayed fields.
 #[cfg(windows)]
-fn mint_rows(
+fn mint_action(pick: Pick, icon: Icon, label: Cow<'static, str>, sub: String) -> Row {
+	Row {
+		pick,
+		group: Cow::Borrowed(""),
+		icon: icon.any(),
+		dim: String::new(),
+		label: label.into_owned(),
+		hits: Vec::new(),
+		sub,
+		check: false,
+		deck: None,
+	}
+}
+
+#[cfg(windows)]
+fn mint_saved(i: usize, entry: &crate::mint_store::Connection, query: &str) -> Option<Row> {
+	use crate::mint_store::Kind;
+	let sub = entry.summary();
+	let icon = match entry.kind {
+		Kind::Ssh => Icon::Link,
+		Kind::Sftp => Icon::FolderGo,
+		Kind::Serial => Icon::Plug,
+		Kind::Tcp => Icon::Server,
+		Kind::Web => Icon::Globe,
+		Kind::Sqlite => Icon::Database,
+	};
+	let hits = if query.is_empty() {
+		Vec::new()
+	} else {
+		let search = format!("{} {} {sub} {}", entry.group, entry.name, entry.note).to_lowercase();
+		if query.split_whitespace().all(|word| search.contains(word)) {
+			fuzzy(query, &entry.name).map_or_default(|m| m.hits)
+		} else {
+			fuzzy(query, &entry.name)?.hits
+		}
+	};
+	Some(Row {
+		pick: Pick::MintConnection(i),
+		group: Cow::Owned(entry.group.clone()),
+		icon: icon.any(),
+		dim: String::new(),
+		label: entry.name.clone(),
+		hits,
+		sub,
+		check: false,
+		deck: None,
+	})
+}
+
+#[cfg(windows)]
+fn mint_address_rows(
 	entries: &[crate::mint_store::Connection],
 	kind: Option<crate::mint_store::Kind>,
 	query: &str,
 ) -> Vec<Row> {
+	use super::mint::quick;
+	let Some(mut entry) = quick::parse(query, kind) else {
+		// Never turn a malformed address or a different protocol into a
+		// fuzzy match on another profile.
+		return Vec::new();
+	};
+	let mut rows = Vec::new();
+	let mut known_server = false;
+	let mut conflicting = false;
+	for (i, saved) in entries.iter().enumerate() {
+		if quick::same_server(&entry, saved) {
+			known_server = true;
+			if !saved.fingerprint.is_empty() {
+				if entry.fingerprint.is_empty() {
+					entry.fingerprint.clone_from(&saved.fingerprint);
+				} else if entry.fingerprint != saved.fingerprint {
+					conflicting = true;
+				}
+			}
+		}
+		if quick::matches(&entry, saved)
+			&& let Some(row) = mint_saved(i, saved, "")
+		{
+			rows.push(row);
+		}
+	}
+	// Prefer the pinned variant when multiple saved logins share an address.
+	// A different account's pin may seed an editable draft, never its login.
+	rows.sort_by_key(|row| match row.pick {
+		Pick::MintConnection(i) => entries[i].fingerprint.is_empty(),
+		_ => false,
+	});
+	let entry = Rc::new(entry);
+	if !known_server {
+		rows.push(mint_action(
+			Pick::MintQuick { draft: false, entry: entry.clone() },
+			Icon::Link,
+			tr!("core.mint.quick_open"),
+			entry.summary(),
+		));
+	}
+	if !conflicting {
+		rows.push(mint_action(
+			Pick::MintQuick { draft: true, entry: entry.clone() },
+			Icon::Plus,
+			tr!("core.mint.quick_draft"),
+			entry.summary(),
+		));
+	}
+	rows
+}
+
+#[cfg(windows)]
+fn mint_rows(
+	entries: &[crate::mint_store::Connection],
+	recent: &[String],
+	kind: Option<crate::mint_store::Kind>,
+	query: &str,
+) -> Vec<Row> {
+	use super::mint::quick;
 	use crate::mint_store::Kind;
+	if quick::address(query) {
+		return mint_address_rows(entries, kind, query);
+	}
 	let mut rows = Vec::new();
 	if query.is_empty()
 		&& let Some(protocol @ (Kind::Serial | Kind::Tcp)) = kind
 	{
-		rows.push(Row {
-			pick:  Pick::MintTemporary(protocol),
-			group: Cow::Borrowed(""),
-			icon:  Icon::Terminal.any(),
-			dim:   String::new(),
-			label: tr!("core.mint.temporary").into_owned(),
-			hits:  Vec::new(),
-			sub:   String::new(),
-			check: false,
-			deck:  None,
-		});
+		rows.push(mint_action(
+			Pick::MintTemporary(protocol),
+			Icon::Terminal,
+			tr!("core.mint.temporary"),
+			String::new(),
+		));
 	}
+	let mut clear = false;
+	let mut saved = Vec::new();
+	let query = query.to_lowercase();
+	for (i, entry) in entries.iter().enumerate() {
+		if !quick::accepts(kind, entry) {
+			continue;
+		}
+		let Some(mut row) = mint_saved(i, entry, &query) else {
+			continue;
+		};
+		let rank = recent.iter().position(|id| id == &entry.id);
+		clear |= rank.is_some();
+		let order = if entry.favorite {
+			row.group = tr!("core.mint.favorites");
+			(0, 0)
+		} else if let Some(pos) = rank {
+			row.group = tr!("core.mint.recent");
+			(1, pos)
+		} else {
+			(2, 0)
+		};
+		if order.0 < 2 {
+			row.sub = format!("{} · {}", entry.group, row.sub);
+		}
+		saved.push((order, row));
+	}
+	saved.sort_by_key(|(order, _)| *order);
 	for (create, icon, label, alias) in [
 		(true, Icon::Plus, tr!("core.mint.new"), "new"),
 		(false, Icon::Gear, tr!("core.mint.manage"), "settings"),
 	] {
-		if query.is_empty() || query.eq_ignore_ascii_case(alias) || label.contains(query) {
-			rows.push(Row {
-				pick:  Pick::MintSettings { create },
-				group: Cow::Borrowed(""),
-				icon:  icon.any(),
-				dim:   String::new(),
-				label: label.into_owned(),
-				hits:  Vec::new(),
-				sub:   String::new(),
-				check: false,
-				deck:  None,
-			});
+		if query.is_empty()
+			|| (saved.is_empty() && (query == alias || label.to_lowercase().contains(&query)))
+		{
+			rows.push(mint_action(Pick::MintSettings { create }, icon, label, String::new()));
 		}
 	}
-	let query = query.to_lowercase();
-	rows.extend(entries.iter().enumerate().filter_map(|(i, entry)| {
-		let sub = entry.summary();
-		let icon = match entry.kind {
-			Kind::Ssh => Icon::Link,
-			Kind::Sftp => Icon::FolderGo,
-			Kind::Serial => Icon::Plug,
-			Kind::Tcp => Icon::Server,
-			Kind::Web => Icon::Globe,
-			Kind::Sqlite => Icon::Database,
-		};
-		let search = format!("{} {} {sub}", entry.group, entry.name).to_lowercase();
-		let hits = if query.split_whitespace().all(|word| search.contains(word)) {
-			fuzzy(&query, &entry.name).map_or_default(|m| m.hits)
-		} else {
-			fuzzy(&query, &entry.name)?.hits
-		};
-		Some(Row {
-			pick: Pick::MintConnection(i),
-			group: Cow::Owned(entry.group.clone()),
-			icon: icon.any(),
-			dim: String::new(),
-			label: entry.name.clone(),
-			hits,
-			sub,
-			check: false,
-			deck: None,
-		})
-	}));
+	rows.extend(saved.into_iter().map(|(_, row)| row));
+	if clear && query.is_empty() {
+		rows.push(mint_action(
+			Pick::MintClearRecent,
+			Icon::History,
+			tr!("core.mint.clear_recent"),
+			String::new(),
+		));
+	}
 	rows
 }
 
@@ -2539,6 +2666,10 @@ fn render(app: &mut Tern) {
 		listbox:      app.picker.listbox,
 	};
 	app.ui.set_state(app.picker.input(), key_state);
+	#[cfg(windows)]
+	if matches!(app.picker.mode, Some(Mode::Mint(..))) {
+		app.picker.mint_key = stencil_hash::hash(app.ui.input_value(app.picker.input()));
+	}
 	let rows = rows(app, app.ui.input_value(app.picker.input()).trim());
 	let options = rows
 		.iter()
@@ -2593,6 +2724,23 @@ fn pick_key(pick: &Pick) -> Option<u64> {
 		Pick::HostWindow(key) => return Some(stencil_hash::hash((7u8, key))),
 		#[cfg(windows)]
 		Pick::MintConnection(i) => (8, *i as u64),
+		#[cfg(windows)]
+		Pick::MintQuick { draft, entry } => {
+			return Some(stencil_hash::hash((
+				9u8,
+				*draft,
+				&entry.host,
+				&entry.user,
+				entry.port,
+				entry.baud,
+			)));
+		},
+		#[cfg(windows)]
+		Pick::MintClearRecent => (10, 0),
+		#[cfg(windows)]
+		Pick::MintSettings { create } => (11, u64::from(*create)),
+		#[cfg(windows)]
+		Pick::MintTemporary(kind) => (12, *kind as u64),
 		_ => return None,
 	};
 	Some(stencil_hash::hash(id))
@@ -2685,6 +2833,12 @@ fn select(app: &mut Tern, sel: usize) {
 
 /// Runs row `i` (`split`: ⌘↵, Go to directory opens a split).
 fn choose(app: &mut Tern, i: usize, split: bool) {
+	#[cfg(windows)]
+	if matches!(app.picker.mode, Some(Mode::Mint(..)))
+		&& app.picker.mint_key != stencil_hash::hash(app.ui.input_value(app.picker.input()))
+	{
+		return;
+	}
 	let pick = app
 		.picker
 		.content
@@ -2777,19 +2931,39 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 		},
 		(Mode::Items(_), Pick::Item(i)) => answer(app, Answer::Item(i)),
 		#[cfg(windows)]
-		(Mode::Mint(entries, target), Pick::MintConnection(i)) => {
+		(Mode::Mint(entries, _, target), Pick::MintConnection(i)) => {
 			if let Some(entry) = entries.get(i).cloned() {
 				dismiss(app);
 				super::mint_blocks::open(app, entry, target);
 			}
 		},
 		#[cfg(windows)]
-		(Mode::Mint(_, target), Pick::MintTemporary(kind)) => {
+		(Mode::Mint(_, _, target), Pick::MintQuick { draft, entry }) => {
+			dismiss(app);
+			if draft {
+				super::prefs::draft_mint(app, (*entry).clone());
+			} else {
+				super::mint_blocks::quick(app, (*entry).clone(), target);
+			}
+		},
+		#[cfg(windows)]
+		(Mode::Mint(entries, _, target), Pick::MintClearRecent) => {
+			match crate::mint_store::clear_recent() {
+				Ok(()) => {
+					app.picker.mode = Some(Mode::Mint(entries, Rc::from([]), target));
+					clear_selection(app);
+					render(app);
+				},
+				Err(message) => super::mint_blocks::error(app, &message),
+			}
+		},
+		#[cfg(windows)]
+		(Mode::Mint(_, _, target), Pick::MintTemporary(kind)) => {
 			dismiss(app);
 			target.temporary(app, kind);
 		},
 		#[cfg(windows)]
-		(Mode::Mint(_, target), Pick::MintSettings { create }) => {
+		(Mode::Mint(_, _, target), Pick::MintSettings { create }) => {
 			dismiss(app);
 			if create && let Some(kind) = target.kind {
 				super::prefs::new_mint(app, kind);
@@ -3022,6 +3196,71 @@ mod tests {
 		app.session.settings.material = crate::settings::Material::Clear;
 		sync_style(&mut app);
 		assert!(!app.ui.has_class(html, "glass"));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn mint_quick_actions_preserve_known_servers_and_never_select_a_different_login() {
+		use super::{mint_rows, pick_key};
+		use crate::mint_store::{Connection, Kind};
+		let rows = mint_rows(&[], &[], None, "alice@host");
+		assert_eq!(rows.len(), 2);
+		assert!(matches!(rows[0].pick, Pick::MintQuick { draft: false, .. }));
+		assert!(matches!(rows[1].pick, Pick::MintQuick { draft: true, .. }));
+		assert_ne!(pick_key(&rows[0].pick), pick_key(&rows[1].pick));
+		let mut entries = [Connection {
+			name: "alice@host".into(),
+			host: "HOST".into(),
+			port: 22,
+			user: "bob".into(),
+			fingerprint: "pinned".into(),
+			..Connection::default()
+		}];
+		let rows = mint_rows(&entries, &[], None, "alice@host");
+		assert_eq!(rows.len(), 1);
+		assert!(
+			matches!(&rows[0].pick, Pick::MintQuick {draft:true, entry} if entry.user == "alice" && entry.fingerprint == "pinned")
+		);
+		assert!(mint_rows(&entries, &[], Some(Kind::Tcp), "alice@host").is_empty());
+		assert!(mint_rows(&entries, &[], None, "alice:pass@host").is_empty());
+		entries[0].user = "alice".into();
+		let rows = mint_rows(&entries, &[], None, "ssh://alice@host:22");
+		assert_eq!(rows[0].pick, Pick::MintConnection(0));
+		assert!(
+			!rows
+				.iter()
+				.any(|row| matches!(row.pick, Pick::MintQuick { draft: false, .. }))
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn mint_history_orders_saved_ids_once_and_note_search_preserves_source_indices() {
+		use super::mint_rows;
+		use crate::mint_store::{Connection, Kind};
+		let mut entries = ["a", "b", "c", "d"].map(|name| Connection {
+			id: name.into(),
+			name: name.into(),
+			group: "Lab".into(),
+			..Connection::default()
+		});
+		entries[2].favorite = true;
+		entries[1].note = "backup route".into();
+		let recent = ["deleted", "d", "c", "b"].map(str::to_owned);
+		let rows = mint_rows(&entries, &recent, None, "");
+		let ids: Vec<_> = rows
+			.iter()
+			.filter_map(|row| match row.pick {
+				Pick::MintConnection(i) => Some(i),
+				_ => None,
+			})
+			.collect();
+		assert_eq!(ids, [2, 3, 1, 0]);
+		assert_eq!(rows.last().unwrap().pick, Pick::MintClearRecent);
+		let rows = mint_rows(&entries, &recent, None, "LAB backup");
+		assert_eq!(rows.len(), 1);
+		assert_eq!(rows[0].pick, Pick::MintConnection(1));
+		assert!(mint_rows(&entries, &recent, Some(Kind::Web), "backup").is_empty());
 	}
 
 	#[test]
