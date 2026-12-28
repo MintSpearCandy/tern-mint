@@ -16,6 +16,8 @@ use std::{
 	time::{Duration, Instant, SystemTime},
 };
 
+mod observe;
+
 use serde::Serialize;
 use stencil_term::{CaptureFormat, Mods, MouseAction, MouseButton};
 
@@ -32,7 +34,7 @@ use crate::{
 };
 
 /// The commands, as `tern <command>` (`crate::completion` completes each).
-pub(crate) const COMMANDS: [&str; 35] = [
+pub(crate) const COMMANDS: [&str; 36] = [
 	"ls",
 	"inspect",
 	"new",
@@ -54,6 +56,7 @@ pub(crate) const COMMANDS: [&str; 35] = [
 	"keep-awake",
 	"send",
 	"capture",
+	"observe",
 	"process",
 	"agents",
 	"events",
@@ -73,7 +76,7 @@ pub(crate) const COMMANDS: [&str; 35] = [
 /// Every command's syntax, a line each (some take two), as `tern <command>
 /// --help` and a wrong call show them (`crate::completion` completes every
 /// flag they name).
-pub(crate) const SYNTAX: [(&str, &str); 53] = [
+pub(crate) const SYNTAX: [(&str, &str); 54] = [
 	("ls", "tern ls [--json]                          "),
 	("inspect", "tern inspect [--json]                     "),
 	("new", "tern new session NAME [LAUNCH]            "),
@@ -131,6 +134,7 @@ pub(crate) const SYNTAX: [(&str, &str); 53] = [
 	("upload", "tern upload [DIR]                         "),
 	("record", "tern record [DIR]                         "),
 	("record", "tern record stop                          "),
+	("observe", "tern observe ID [--contains TEXT] [--replay] [--json]  "),
 ];
 
 /// Descriptions paired with the syntax entries, separate from completion words.
@@ -188,6 +192,7 @@ const SYNTAX_DESCRIPTIONS: [Option<&str>; SYNTAX.len()] = [
 	Some("daemon.cli.upload_summary"),
 	Some("daemon.cli.record_summary"),
 	Some("daemon.cli.record_summary_2"),
+	Some("daemon.cli.observe_summary"),
 ];
 
 /// Which window's sessions a command works on.
@@ -206,13 +211,14 @@ fn block_note() -> std::borrow::Cow<'static, str> {
 }
 
 /// Details of the commands that have more to say than their syntax.
-const DETAILS: [(&str, &str); 19] = [
+const DETAILS: [(&str, &str); 20] = [
 	("record", "daemon.cli.record_details"),
 	("move", "daemon.cli.move_details"),
 	("download", "daemon.cli.download_details"),
 	("upload", "daemon.cli.upload_details"),
 	("copy", "daemon.cli.copy_details"),
 	("capture", "daemon.cli.capture_details"),
+	("observe", "daemon.cli.observe_details"),
 	("quick", "daemon.cli.quick_details"),
 	("wait", "daemon.cli.wait_details"),
 	("agents", "daemon.cli.agents_details"),
@@ -284,7 +290,8 @@ fn usage(name: &str) -> String {
 }
 
 /// Flags that take a value.
-const VALUED: [&str; 16] = [
+const VALUED: [&str; 17] = [
+	"--contains",
 	"--window",
 	"--cwd",
 	"--until",
@@ -1074,6 +1081,7 @@ fn run(name: &str, args: &Args) -> Result<ExitCode, Fail> {
 			}
 			Ok(ExitCode::SUCCESS)
 		},
+		("observe", [block]) => observe::run(args, block),
 		("capture", [block]) => {
 			args.allow(&["--html", "--ansi", "--scrollback", "--surfaces"])?;
 			let format = match (args.has("--html"), args.has("--ansi")) {

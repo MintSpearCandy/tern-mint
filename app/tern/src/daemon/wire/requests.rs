@@ -28,6 +28,17 @@ impl std::error::Error for DecodeError {}
 /// carries coordinates as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+	/// Open or advance this local CLI's single read-only PTY cursor.
+	Observe {
+		/// Correlates the request with its answer.
+		id:     u64,
+		/// A live program in the caller's window.
+		pane:   u64,
+		/// Register once. Further pulls never reopen the cursor.
+		start:  bool,
+		/// Include retained history on registration.
+		replay: bool,
+	},
 	/// The first message: the window's protocol level.
 	Hello {
 		/// [`VERSION`] as the window knows it.

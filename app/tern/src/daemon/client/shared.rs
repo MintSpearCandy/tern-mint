@@ -1235,6 +1235,7 @@ impl Shared {
 			Reply::Inspect { id, .. }
 			| Reply::Process { id, .. }
 			| Reply::Put { id, .. }
+			| Reply::Observed { id, .. }
 			| Reply::Capture { id, .. }
 			| Reply::PaneSaved { id, .. }
 			| Reply::Waited { id, .. }

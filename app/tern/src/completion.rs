@@ -412,6 +412,17 @@ const COMMANDS: &[Cmd] = &[
 		args: &[Arg::Block],
 		..cmd("capture", "a block's screen as text")
 	},
+	Cmd {
+		flags: &[
+			JSON,
+			WINDOW,
+			flag("--replay", "include output retained by active observers"),
+			valued("--contains", "match this literal text", Arg::Text),
+		],
+		// Require an explicit numeric id. Do not suggest @focused.
+		args: &[Arg::Text],
+		..cmd("observe", "follow a local terminal's output by id")
+	},
 	Cmd { flags: SCRIPT, args: &[Arg::Block], ..cmd("process", "a block's processes") },
 	Cmd {
 		flags: SCRIPT,

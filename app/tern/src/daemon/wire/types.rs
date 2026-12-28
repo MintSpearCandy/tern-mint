@@ -3,6 +3,26 @@
 
 use super::*;
 
+/// A local CLI cursor's page. Positions count PTY bytes since the first
+/// observer of this generation. Terminal screen sequence numbers are unrelated.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observation {
+	/// A new identifier on every fresh subscription group in this daemon.
+	pub generation: u64,
+	/// First byte requested. Bytes before `offset` were overwritten.
+	pub cursor:     u64,
+	/// First byte delivered.
+	pub offset:     u64,
+	/// First live byte at registration. Pages do not straddle this boundary.
+	pub live:       u64,
+	/// One past the newest available byte at this pull.
+	pub tail:       u64,
+	/// A bounded copy which cannot pin the source ring.
+	pub data:       Bytes,
+	/// The program or observation ended and this is the final page.
+	pub ended:      bool,
+}
+
 /// A host a machine saved and shares ([`Reply::SharedHosts`]): where it is
 /// and what the machine calls it. No key or secret goes with it: a device
 /// connecting to it pins its key and logs in on its own.

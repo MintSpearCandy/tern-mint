@@ -401,6 +401,15 @@ message Request {
     CAPTURE_FORMAT_HTML = 2;
     CAPTURE_FORMAT_ANSI = 3;
   }
+  // Local CLI only. One cursor per connection. Each pull consumes at most
+  // one page. An ended cursor never follows a new program with the same ID.
+  message Observe {
+    uint64 id = 1;
+    uint64 pane = 2;
+    bool start = 3;
+    bool replay = 4;
+  }
+
   // A pane's screen as the daemon has it; answered by `Reply.Capture`.
   message Capture {
     uint64 id = 1;
@@ -1021,6 +1030,7 @@ message Request {
     Inspect inspect = 15;
     Process process = 16;
     Capture capture = 17;
+    Observe observe = 5001;
     Key key = 18;
     Mouse mouse = 19;
     Paste paste = 20;
@@ -1592,6 +1602,17 @@ message Reply {
     // at its prompt.
     Proc foreground = 5;
   }
+  message Observed {
+    uint64 id = 1;
+    uint64 generation = 2;
+    uint64 cursor = 3;
+    uint64 offset = 4;
+    uint64 live = 5;
+    uint64 tail = 6;
+    bytes data = 7;
+    bool ended = 8;
+  }
+
   // The answer to `Request.Capture`.
   message Capture {
     uint64 id = 1;
@@ -2062,6 +2083,7 @@ message Reply {
     Inspect inspect = 11;
     Process process = 12;
     Capture capture = 13;
+    Observed observed = 5001;
     Waited waited = 14;
     Error error = 15;
     Event event = 16;

@@ -522,6 +522,18 @@ pub struct Script {
 }
 
 impl Script {
+	pub(super) fn observe(
+		&self,
+		pane: u64,
+		start: bool,
+		replay: bool,
+	) -> io::Result<super::wire::Observation> {
+		if pane_here(&self.socket) == Some(pane) {
+			return Err(io::Error::other(stencil_i18n::tr!("daemon.cli.observe_self").into_owned()));
+		}
+		self.client.observe(pane, start, replay)
+	}
+
 	/// Connects to the daemon [`socket`] names for window key `window` and
 	/// loads what runs in that window.
 	///
