@@ -47102,6 +47102,151 @@ en = "SQLite database (read-only)"
 zh-Hans = "SQLite 数据库（只读）"
 zh-Hant = "SQLite 資料庫（唯讀）"
 
+[mint_keep.menu]
+en = "Live terminals"
+zh-Hans = "运行中的终端"
+zh-Hant = "執行中的終端機"
+
+[mint_keep.keep]
+en = "Keep terminal running"
+zh-Hans = "保留终端"
+zh-Hant = "保留終端機"
+
+[mint_keep.list]
+en = "Kept terminals"
+zh-Hans = "找回保留的终端"
+zh-Hant = "找回保留的終端機"
+
+[mint_keep.move_to]
+en = "Move terminal to session…"
+zh-Hans = "移动终端到会话…"
+zh-Hant = "移動終端機到工作階段…"
+
+[mint_keep.keywords]
+en = "keep terminal|retain terminal|detach"
+zh-Hans = "保留终端|继续运行|分离"
+zh-Hant = "保留終端機|繼續執行|分離"
+
+[mint_keep.move_words]
+en = "move terminal|transfer|session"
+zh-Hans = "移动终端|迁移|会话"
+zh-Hant = "移動終端機|移轉|工作階段"
+
+[mint_keep.list_words]
+en = "kept terminals|find terminal|retained|restore|reattach|PID"
+zh-Hans = "保留列表|找回|恢复终端|重新接入|PID"
+zh-Hant = "保留清單|找回|還原終端機|重新接入|PID"
+
+[mint_keep.done]
+en = "Kept PID {pid} in Mint-Kept. Open Kept terminals to bring it back."
+zh-Hans = "已将 PID {pid} 移至 Mint-Kept。用“找回保留的终端”取回。"
+zh-Hant = "已將 PID {pid} 移至 Mint-Kept。用「找回保留的終端機」取回。"
+
+[mint_keep.scope]
+en = "Mint-Kept holds live terminals on this PC. Stopping the local daemon ends them."
+zh-Hans = "Mint-Kept 保留本机运行中的终端。停止本机后台服务会结束这些进程。"
+zh-Hant = "Mint-Kept 保留本機執行中的終端機。停止本機背景服務會結束這些程序。"
+
+[mint_keep.empty]
+en = "No kept terminals. Shift+right-click a terminal and choose Live terminals → Keep terminal running."
+zh-Hans = "还没有保留的终端。按住 Shift 右键单击终端，选择“运行中的终端 → 保留终端”。"
+zh-Hant = "還沒有保留的終端機。按住 Shift 並以滑鼠右鍵按一下終端機，選擇「執行中的終端機 → 保留終端機」。"
+
+[mint_keep.search]
+en = "Filter by name, folder or ID"
+zh-Hans = "按名称、目录或编号筛选"
+zh-Hant = "依名稱、目錄或編號篩選"
+
+[mint_keep.bring]
+en = "Bring here"
+zh-Hans = "移到当前会话"
+zh-Hant = "移到目前工作階段"
+
+[mint_keep.choose]
+en = "Move…"
+zh-Hans = "移到…"
+zh-Hant = "移到…"
+
+[mint_keep.move]
+en = "Move here"
+zh-Hans = "移到此处"
+zh-Hant = "移到此處"
+
+[mint_keep.end]
+en = "End…"
+zh-Hans = "结束…"
+zh-Hant = "結束…"
+
+[mint_keep.tabs]
+en = "{count, plural, one {# tab} other {# tabs}}"
+zh-Hans = "{count} 个标签页"
+zh-Hant = "{count} 個分頁"
+
+[mint_keep.none]
+en = "No other unlocked local session. Create a session or unlock a destination first."
+zh-Hans = "没有其他未锁定的本机会话。请先新建会话或解锁目标会话。"
+zh-Hant = "沒有其他未鎖定的本機工作階段。請先建立工作階段或解除目標鎖定。"
+
+[mint_keep.no_match]
+en = "No matches"
+zh-Hans = "没有匹配项"
+zh-Hant = "沒有符合的項目"
+
+[mint_keep.impact]
+en = "Closing affects {count} blocks in Mint-Kept ({examples}). Their running processes may end and unsaved work may be lost."
+zh-Hans = "关闭会影响保留区中的 {count} 个块（{examples}）。运行中的进程可能结束，未保存的工作可能丢失。"
+zh-Hant = "關閉會影響保留區中的 {count} 個區塊（{examples}）。執行中的程序可能結束，未儲存的工作可能遺失。"
+
+[mint_keep.unavailable]
+en = "Unavailable or changed terminals skipped: {count}. Nothing will be restarted."
+zh-Hans = "已跳过 {count} 个不可用或已变化的终端。不会重新启动进程。"
+zh-Hant = "已略過 {count} 個無法使用或已變更的終端機。不會重新啟動程序。"
+
+[mint_keep.invalid]
+en = "Cannot verify the holding session or terminal. Check the original session."
+zh-Hans = "无法核实保留区或终端身份。请检查原会话。"
+zh-Hant = "無法核實保留區或終端機身分。請檢查原工作階段。"
+
+[mint_keep.collision]
+en = "Mint-Kept was renamed or a different session uses its name. Check session names before trying again."
+zh-Hans = "保留区已被改名，或有其他会话名为 Mint-Kept。请检查会话名称后重试。"
+zh-Hant = "保留區已重新命名，或有其他工作階段名為 Mint-Kept。請檢查名稱後重試。"
+
+[mint_keep.local]
+en = "Use the main local window once the daemon is connected."
+zh-Hans = "请在本机后台服务连接后，从本地主窗口操作。"
+zh-Hant = "請在本機背景服務連線後，從本機主視窗操作。"
+
+[mint_keep.locked]
+en = "Unlock the session first."
+zh-Hans = "请先解锁会话。"
+zh-Hant = "請先解除工作階段鎖定。"
+
+[mint_keep.dependents]
+en = "Choose a standalone terminal without linked blocks or automatic session shutdown."
+zh-Hans = "请选择没有附属块、不会自动结束会话的独立终端。"
+zh-Hant = "請選擇沒有附屬區塊、不會自動結束工作階段的獨立終端機。"
+
+[mint_keep.live]
+en = "Only a verified running terminal on the local daemon can move."
+zh-Hans = "只能移动本机后台服务中可核实的运行中终端。"
+zh-Hant = "只能移動本機背景服務中可核實且執行中的終端機。"
+
+[mint_keep.stale]
+en = "The terminal or session changed. Review it and try again."
+zh-Hans = "终端或会话已变化，请核对后重试。"
+zh-Hant = "終端機或工作階段已變更，請核對後重試。"
+
+[mint_keep.already]
+en = "This terminal is already in a holding session."
+zh-Hans = "终端已在保留区内。"
+zh-Hant = "終端機已在保留區內。"
+
+[mint_keep.cleanup]
+en = "The terminal moved but the holding list could not be updated. Check the destination."
+zh-Hans = "终端已移动，但保留列表更新失败。请检查目标会话。"
+zh-Hant = "終端機已移動，但保留清單更新失敗。請檢查目標工作階段。"
+
 [mint_import.open]
 en = "Import"
 zh-Hans = "导入"

@@ -153,7 +153,7 @@ fn require(ok: bool, message: &str) -> Result<(), String> {
 	if ok { Ok(()) } else { Err(message.to_owned()) }
 }
 
-fn profile() -> Result<PathBuf, String> {
+pub(crate) fn profile() -> Result<PathBuf, String> {
 	let sid = User::current()
 		.and_then(|u| u.sid_string())
 		.map_err(|_| PROFILE)?;
@@ -259,7 +259,7 @@ fn open_local(path: &Path) -> Result<Option<File>, String> {
 	Ok(Some(file))
 }
 
-fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
 	let Some(file) = open_local(path)? else {
 		return Ok(None);
 	};
@@ -272,7 +272,7 @@ fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
 	Ok(Some(bytes))
 }
 
-fn write(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 	require(data.len() <= LIMIT, "连接列表过大 / Connection list too large")?;
 	local(path)?;
 	let mut temp = NamedTempFile::new_in(path.parent().ok_or(IO)?).map_err(|_| IO)?;

@@ -129,6 +129,8 @@ pub(crate) mod mint;
 #[cfg(windows)]
 mod mint_blocks;
 #[cfg(windows)]
+mod mint_keep;
+#[cfg(windows)]
 mod mint_tool;
 pub mod monochrome;
 #[cfg(native)]
