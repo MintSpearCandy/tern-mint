@@ -1,5 +1,29 @@
 # Retain and move live terminals
 
+## Bring a script-retained terminal into the Windows app
+
+In the main local Mint window for the same profile and running daemon, open
+**Kept terminals** from the command palette. Filter by `Mint-Retained`
+to see the legacy rows. Opening the list leaves all terminals in place.
+
+1. Choose **Migrate…** beside one terminal. Check its session and block IDs,
+   PID and working directory. The old script recorded the holding session
+   and marker, so check which live process you actually want to keep.
+2. Choose **Migrate** to move just that running terminal into `Mint-Kept`
+   with its history. The old marker tab and `retained-session.json` stay
+   in place. Cancel to leave the terminal where it is.
+3. Choose **Bring here** from an ordinary session or **Move…** to select
+   another session. Migration alone does not send input or restart a process.
+
+If verification fails, check the original profile, marker tab and session
+name. Keep the original successful, exited marker intact. Unlock the session
+and leave each running terminal in its own tab with no floating dependents.
+Pinned SFTP browsers stay in their original session. A missing marker, duplicate
+session name or changed process cannot be resolved by matching names. Inspect
+the original session manually. Never edit the IDs to force a match.
+
+## PowerShell commands
+
 Run the following commands from the checkout root with Windows PowerShell 5.1
 or PowerShell 7. Use the same profile as the running Mint window. Select a
 current block ID from the list, replacing 42 with that ID.

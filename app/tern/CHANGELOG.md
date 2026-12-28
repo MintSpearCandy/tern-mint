@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Kept terminals** on Windows can migrate a running terminal from the old Mint-Retained session after you verify its process and folder. Its history is preserved.
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
 - **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.
 - **Mint SSH routes** support separate password prompts for jump hosts, SOCKS5 username and password authentication, and HTTP CONNECT Basic authentication.
