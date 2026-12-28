@@ -72,6 +72,8 @@ mod hosts;
 mod keyboard;
 mod keywords;
 mod lenses;
+#[cfg(windows)]
+mod mint_settings;
 mod notebooks;
 mod pages;
 mod phone;
@@ -200,13 +202,17 @@ pub enum Page {
 	/// Remote hosts and their keys.
 	#[op("hosts")]
 	Hosts,
+	/// Local SSH connections, only in a Mint profile.
+	#[cfg(windows)]
+	#[op("mint")]
+	Mint,
 	/// Files and one-time offers.
 	#[op("advanced")]
 	Advanced,
 }
 
 impl Page {
-	/// Every page in nav order.
+	/// Default pages in nav order. Mint adds its page at runtime.
 	pub const ALL: [Self; 16] = [
 		Self::General,
 		Self::Agents,
@@ -247,6 +253,8 @@ impl kit::Page for Page {
 			Self::Plugins => stencil_i18n::tr!("prefs.pages.plugins_title"),
 			Self::Sessions => stencil_i18n::tr!("prefs.pages.sessions_title"),
 			Self::Hosts => stencil_i18n::tr!("prefs.pages.hosts_title"),
+			#[cfg(windows)]
+			Self::Mint => tr!("mint_settings.title"),
 			Self::Advanced => stencil_i18n::tr!("prefs.pages.advanced_title"),
 		}
 	}
@@ -268,6 +276,8 @@ impl kit::Page for Page {
 			Self::Plugins => Icon::Puzzle,
 			Self::Sessions => Icon::Layers,
 			Self::Hosts => Icon::Server,
+			#[cfg(windows)]
+			Self::Mint => Icon::Key,
 			Self::Advanced => Icon::Gauge,
 		}
 	}
@@ -290,6 +300,8 @@ impl kit::Page for Page {
 			Self::Plugins => stencil_i18n::tr!("prefs.pages.plugins_headline"),
 			Self::Sessions => stencil_i18n::tr!("prefs.pages.sessions_headline"),
 			Self::Hosts => stencil_i18n::tr!("prefs.pages.hosts_headline"),
+			#[cfg(windows)]
+			Self::Mint => tr!("mint_settings.headline"),
 			Self::Advanced => stencil_i18n::tr!("prefs.pages.advanced_headline"),
 		}
 	}
@@ -340,6 +352,8 @@ impl kit::Page for Page {
 			Self::Hosts => {
 				stencil_i18n::tr!("prefs.pages.hosts_lead")
 			},
+			#[cfg(windows)]
+			Self::Mint => tr!("mint_settings.lead"),
 			Self::Advanced => {
 				stencil_i18n::tr!("prefs.pages.advanced_lead")
 			},
@@ -414,6 +428,8 @@ struct ModelRef(Rc<RefCell<TernPrefsModel>>);
 /// Pure-Document model backing [`stencil_kit::prefs::Prefs`].
 #[derive(Default)]
 pub struct TernPrefsModel {
+	#[cfg(windows)]
+	mint: mint_settings::State,
 	/// The kit page that owns this model's controls.
 	kit: kit::Prefs,
 	/// Client settings mirrored from `app.session.settings`.
@@ -977,13 +993,20 @@ impl PrefsModel for TernPrefsModel {
 			return phone::groups();
 		}
 		const SYSTEM: [Page; 3] = [Page::Sessions, Page::Hosts, Page::Advanced];
+		let system = SYSTEM.to_vec();
+		#[cfg(windows)]
+		let system = if mint_settings::enabled() {
+			vec![Page::Sessions, Page::Mint, Page::Hosts, Page::Advanced]
+		} else {
+			system
+		};
 		let app = Page::ALL
 			.into_iter()
 			.filter(|p| !SYSTEM.contains(p))
 			.collect();
 		vec![
 			Group::new(stencil_i18n::tr!("prefs.mod.app"), app),
-			Group::new(stencil_i18n::tr!("prefs.mod.system"), SYSTEM.to_vec()),
+			Group::new(stencil_i18n::tr!("prefs.mod.system"), system),
 		]
 	}
 
@@ -1005,6 +1028,8 @@ impl PrefsModel for TernPrefsModel {
 			Page::Sessions => pages::sessions(doc, prefs, self),
 			Page::Hosts if self.phone => host::build(doc, prefs, self),
 			Page::Hosts => hosts::build(doc, prefs, self),
+			#[cfg(windows)]
+			Page::Mint => mint_settings::build(doc, prefs, &mut self.mint),
 			Page::Advanced => pages::advanced(doc, prefs, self),
 		}
 		// The phone's host list and pages hold machines, not settings.
@@ -1016,6 +1041,13 @@ impl PrefsModel for TernPrefsModel {
 
 	fn showing(&mut self, doc: &mut Document, page: Page) {
 		self.host = None;
+		#[cfg(windows)]
+		{
+			self.mint = mint_settings::State::default();
+			if page == Page::Mint {
+				kit::refresh(doc, self.kit);
+			}
+		}
 		if page == Page::Appearance {
 			// Each visit starts on the wanted appearance's looks.
 			self.theme_slot = None;
@@ -1061,6 +1093,10 @@ impl PrefsModel for TernPrefsModel {
 	}
 
 	fn closed(&mut self, doc: &mut Document) {
+		#[cfg(windows)]
+		{
+			self.mint = mint_settings::State::default();
+		}
 		self.peek = Peek::default();
 		sync_look_values(doc, self.prefs(), self.phone, false, false);
 		self.host = None;
@@ -1308,6 +1344,10 @@ pub fn has_focus(app: &Tern) -> bool {
 /// and the search field waits for a tap (focusing it would raise the software
 /// keyboard).
 pub fn open(app: &mut Tern, page: Option<Page>) {
+	#[cfg(windows)]
+	if page == Some(Page::Mint) && !mint_settings::enabled() {
+		return;
+	}
 	menus::close(app);
 	palette::close(app);
 	let kit = app.prefs.kit;
@@ -1360,6 +1400,18 @@ pub fn open(app: &mut Tern, page: Option<Page>) {
 	app.ui.blur();
 	kit::show(&mut app.ui, kit, page);
 	kit::focus_search(&mut app.ui, kit);
+}
+
+/// Open the local Mint connection list or a fresh editor, without connecting.
+#[cfg(windows)]
+pub(super) fn open_mint(app: &mut Tern, create: bool) {
+	if !mint_settings::enabled() {
+		return;
+	}
+	open(app, Some(Page::Mint));
+	if create {
+		mint_settings::create(&mut app.ui, app.prefs.kit);
+	}
 }
 
 /// Opens host `id`'s page.
@@ -1440,6 +1492,10 @@ pub const fn root(app: &Tern) -> NodeId {
 
 /// Esc: clears the search, else closes the page; `false` while closed.
 pub fn escape(app: &mut Tern) -> bool {
+	#[cfg(windows)]
+	if mint_settings::back(&mut app.ui, app.prefs.kit) {
+		return true;
+	}
 	let handled = kit::escape(&mut app.ui, app.prefs.kit);
 	app.drain_deferred();
 	handled

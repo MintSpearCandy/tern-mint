@@ -17,6 +17,21 @@
 }
 
 @scope (.pf) {
+	/* Local SSH targets. Keep long addresses and key paths in their rows. */
+	.tn-mint-entry .pf-lbl .h {
+		overflow-wrap: anywhere;
+	}
+	.tn-mint-field > .tn-mint-identity {
+		flex: 1 1 150px;
+	}
+	.tn-mint-field > .tn-mint-fingerprint {
+		width: 100%;
+	}
+	.tn-mint-error .pf-lbl .t,
+	.pf-ctl .tn-mint-confirm {
+		color: var(--bad-ink);
+	}
+
 	/* ---------- a remote tab: under each row's label, the machine it applies at (a tag), or for a setting
    each machine keeps, a choice of the two; a host row waits, dimmed and inert, for the host's settings */
 	.pf-lbl .tn-at {

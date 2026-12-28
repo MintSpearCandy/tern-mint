@@ -46031,3 +46031,158 @@ ur = "ایجنٹ انسپیکٹر چھپائیں"
 vi = "Ẩn Trình kiểm tra tác nhân"
 zh-Hans = "隐藏智能体检查器"
 zh-Hant = "隱藏智慧代理檢閱器"
+
+[mint_settings.title]
+en = "Connections"
+zh-Hans = "连接"
+zh-Hant = "連線"
+
+[mint_settings.headline]
+en = "SSH connections"
+zh-Hans = "SSH 连接"
+zh-Hant = "SSH 連線"
+
+[mint_settings.lead]
+en = "Manage SSH targets for this Mint profile. Use the connection picker to open a terminal."
+zh-Hans = "管理当前 Mint 配置的 SSH 目标。可从连接选择器打开终端。"
+zh-Hant = "管理目前 Mint 設定檔的 SSH 目標。可從連線選擇器開啟終端機。"
+
+[mint_settings.saved]
+en = "Saved connections"
+zh-Hans = "已保存的连接"
+zh-Hant = "已儲存的連線"
+
+[mint_settings.add]
+en = "New connection"
+zh-Hans = "新建连接"
+zh-Hant = "新增連線"
+
+[mint_settings.edit]
+en = "Edit"
+zh-Hans = "编辑"
+zh-Hant = "編輯"
+
+[mint_settings.remove]
+en = "Delete"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[mint_settings.reload]
+en = "Reload"
+zh-Hans = "重新载入"
+zh-Hant = "重新載入"
+
+[mint_settings.save]
+en = "Save"
+zh-Hans = "保存"
+zh-Hant = "儲存"
+
+[mint_settings.cancel]
+en = "Cancel"
+zh-Hans = "取消"
+zh-Hant = "取消"
+
+[mint_settings.confirm]
+en = "Confirm deletion"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
+
+[mint_settings.edit_title]
+en = "Edit connection"
+zh-Hans = "编辑连接"
+zh-Hant = "編輯連線"
+
+[mint_settings.delete_title]
+en = "Delete this connection?"
+zh-Hans = "要删除此连接吗？"
+zh-Hant = "要刪除此連線嗎？"
+
+[mint_settings.delete_hint]
+en = "The private key and any open terminals are kept."
+zh-Hans = "仅删除连接记录，保留私钥和已打开的终端。"
+zh-Hant = "僅刪除連線記錄，保留私鑰和已開啟的終端機。"
+
+[mint_settings.name]
+en = "Name"
+zh-Hans = "名称"
+zh-Hant = "名稱"
+
+[mint_settings.group]
+en = "Group"
+zh-Hans = "分组"
+zh-Hant = "群組"
+
+[mint_settings.group_hint]
+en = "Optional. Use / between levels."
+zh-Hans = "可留空，用 / 分隔多级分组。"
+zh-Hant = "可留空，用 / 分隔多層群組。"
+
+[mint_settings.host]
+en = "Host"
+zh-Hans = "主机"
+zh-Hant = "主機"
+
+[mint_settings.user]
+en = "User"
+zh-Hans = "用户名"
+zh-Hant = "使用者名稱"
+
+[mint_settings.port]
+en = "Port"
+zh-Hans = "端口"
+zh-Hant = "連接埠"
+
+[mint_settings.port_hint]
+en = "Enter a port from 1 to 65535."
+zh-Hans = "请输入 1 至 65535 之间的端口号。"
+zh-Hant = "請輸入 1 至 65535 之間的連接埠號碼。"
+
+[mint_settings.identity]
+en = "Ed25519 private key"
+zh-Hans = "Ed25519 私钥文件"
+zh-Hant = "Ed25519 私鑰檔案"
+
+[mint_settings.browse]
+en = "Choose…"
+zh-Hans = "选择…"
+zh-Hant = "選擇⋯"
+
+[mint_settings.prompt]
+en = "Prompt for key passphrase"
+zh-Hans = "连接时提示输入私钥口令"
+zh-Hant = "連線時提示輸入私鑰密碼"
+
+[mint_settings.prompt_hint]
+en = "Enter the passphrase in the new terminal."
+zh-Hans = "口令在新终端输入，不会保存。"
+zh-Hant = "密碼請在新終端機輸入，不會儲存。"
+
+[mint_settings.fingerprint]
+en = "Host fingerprint (SHA256)"
+zh-Hans = "主机指纹（SHA256）"
+zh-Hant = "主機指紋（SHA256）"
+
+[mint_settings.verify]
+en = "Verify this OpenSSH fingerprint with the administrator over a trusted channel."
+zh-Hans = "请通过可信渠道向管理员核对 OpenSSH 主机指纹。"
+zh-Hant = "請透過可信管道向管理員核對 OpenSSH 主機指紋。"
+
+[mint_settings.security]
+en = "Authentication"
+zh-Hans = "身份验证"
+zh-Hant = "身分驗證"
+
+[mint_settings.search]
+en = "Manage connections"
+zh-Hans = "管理连接"
+zh-Hant = "管理連線"
+
+[mint_settings.empty]
+en = "No saved connections"
+zh-Hans = "还没有保存的连接"
+zh-Hant = "還沒有儲存的連線"
+
+[mint_settings.error]
+en = "Check the connection details"
+zh-Hans = "请检查连接信息"
+zh-Hant = "請檢查連線資訊"
