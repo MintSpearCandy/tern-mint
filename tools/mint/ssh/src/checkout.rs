@@ -38,7 +38,30 @@ async fn cancel() {
 	}
 }
 
+// A runner frame ends at an arbitrary pipe read. Retain only a partial
+// UTF-8 suffix for that descriptor, independent of the other descriptor.
+// Invalid bytes in the middle still go through display's replacement policy.
+fn printable_len(bytes: &[u8]) -> usize {
+	let mut pos = bytes.len();
+	while pos > 0 && bytes.len() - pos < 3 {
+		pos -= 1;
+		match bytes[pos] {
+			0x80..=0xbf => continue,
+			0xc2..=0xf4
+				if std::str::from_utf8(&bytes[pos..]).is_err_and(|e| e.error_len().is_none()) =>
+			{
+				return pos;
+			},
+			_ => break,
+		}
+	}
+	bytes.len()
+}
+
 async fn display(kind: u8, bytes: &[u8]) -> Result<()> {
+	if bytes.is_empty() {
+		return Ok(());
+	}
 	let mut line = String::from_utf8_lossy(bytes)
 		.chars()
 		.filter(|c| {
@@ -102,6 +125,7 @@ impl Batch {
 		.await
 		.map_err(|_| Error::Message(INTERRUPTED))??;
 		let mut frames = Vec::new();
+		let mut streams = [Vec::new(), Vec::new()];
 		let mut sent = false;
 		let mut started = false;
 		let mut failed = false;
@@ -130,7 +154,13 @@ impl Batch {
 						let payload = &frames[pos + 5..pos + 5 + len];
 						match kind {
 							b'M' => display(kind, payload).await?,
-							b'O' | b'E' if started => display(kind, payload).await?,
+							b'O' | b'E' if started && !failed => {
+								let buf = &mut streams[usize::from(kind == b'E')];
+								buf.extend_from_slice(payload);
+								let n = printable_len(buf);
+								display(kind, &buf[..n]).await?;
+								buf.drain(..n);
+							},
 							b'X' => {
 								failed = true;
 								display(kind, payload).await?;
@@ -155,6 +185,9 @@ impl Batch {
 								ch.data(&b"RUN\n"[..]).await?;
 							},
 							b'D' if len == 1 && (started || failed) && (!failed || payload[0] != 0) => {
+								for (descriptor, pending) in [b'O', b'E'].into_iter().zip(&streams) {
+									display(descriptor, pending).await?;
+								}
 								done = Some(payload[0])
 							},
 							_ => return Err(Error::Message(BAD)),
@@ -181,5 +214,27 @@ impl Batch {
 		}
 		require(frames.is_empty() && done.is_some() && done == status, INTERRUPTED)?;
 		Ok(done.unwrap())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::printable_len;
+
+	#[test]
+	fn pipe_boundaries_do_not_lose_utf8_or_delay_invalid_bytes() {
+		for ch in ["a", "é", "测", "🧭"] {
+			let mut bytes = b"abc".to_vec();
+			for (i, b) in ch.bytes().enumerate() {
+				bytes.push(b);
+				assert_eq!(printable_len(&bytes), if i + 1 == ch.len() { bytes.len() } else { 3 });
+			}
+			bytes.extend_from_slice(b"\r\n");
+			assert_eq!(printable_len(&bytes), bytes.len());
+		}
+		for invalid in [&b"\xff"[..], b"\xed\xa0", b"\xf0\x84", b"\xe4\x80t", b"\x81\x80"] {
+			assert_eq!(printable_len(invalid), invalid.len());
+		}
+		assert_eq!(printable_len(b"\xff\xe4\x80"), 1);
 	}
 }

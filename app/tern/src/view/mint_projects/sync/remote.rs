@@ -1,8 +1,16 @@
 //! The local package and remote build use the exact same selection.
 //! Selecting a host only opens the form. Run is a separate, final action.
 use projects::sync::remote::{Options, Review, Target};
+use stencil_ui::ScrollBlock;
 
 use super::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Section {
+	Command,
+	Repos,
+	Changes,
+}
 
 fn endpoint(doc: &mut Document, body: NodeId, target: &Target, full: bool) {
 	let e = &target.endpoint;
@@ -101,6 +109,7 @@ impl Entries {
 			h.set_error(doc, None);
 			let input = next.append(doc, "");
 			doc.focus(input);
+			doc.scroll_into_view(input, ScrollBlock::Nearest);
 		});
 		list
 	}
@@ -118,7 +127,7 @@ impl Entries {
 impl Builder {
 	fn choose(&self, doc: &mut Document, draft: Options) {
 		let ui = &self.browser.ui;
-		ui.page(doc, &tr!("mint_build.host"), |doc, body| {
+		ui.sync_page(doc, &tr!("mint_build.host"), |doc, body| {
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			let back = self.clone();
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
@@ -128,7 +137,7 @@ impl Builder {
 			let search = field(doc, bar, "pj-search pj-find-host", &label, "");
 			doc.set_attr(search, "placeholder", label.into_owned());
 			text(doc, body, "pj-note", &tr!("mint_build.requires"));
-			let list = node(doc, body, Tag::Div, "pj-list");
+			let list = node(doc, body, Tag::Div, "pj-list pj-scroll");
 			let mut rows = Vec::new();
 			if self.targets.is_empty() {
 				text(doc, list, "pj-note", &tr!("mint_build.no_hosts"));
@@ -173,22 +182,23 @@ impl Builder {
 
 	fn form(&self, doc: &mut Document, index: usize, options: &Options) {
 		let ui = &self.browser.ui;
-		ui.page(doc, &tr!("mint_build.title"), |doc, body| {
+		ui.sync_page(doc, &tr!("mint_build.title"), |doc, body| {
 			let h = ui.h;
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			let info = node(doc, bar, Tag::Div, "pj-info");
 			endpoint(doc, info, &self.targets[index], false);
-			let base = edit::labeled(doc, body, "pj-base", &tr!("mint_build.base"), &options.base);
+			let fields = node(doc, body, Tag::Div, "pj-list pj-scroll pj-form-fields");
+			let base = edit::labeled(doc, fields, "pj-base", &tr!("mint_build.base"), &options.base);
 			doc.set_attr(base, "placeholder", "/srv/projects/firmware");
 			let (exe, rest) = options
 				.argv
 				.split_first()
 				.map_or(("", &[][..]), |(first, rest)| (first.as_str(), rest));
-			let program = edit::labeled(doc, body, "pj-executable", &tr!("mint_build.program"), exe);
+			let program = edit::labeled(doc, fields, "pj-executable", &tr!("mint_build.program"), exe);
 			doc.set_attr(program, "placeholder", "ninja");
-			let args = Entries::new(doc, body, h, false, rest);
-			let files = Entries::new(doc, body, h, true, &options.artifacts);
-			text(doc, body, "pj-note", &tr!("mint_build.hint"));
+			let args = Entries::new(doc, fields, h, false, rest);
+			let files = Entries::new(doc, fields, h, true, &options.artifacts);
+			text(doc, fields, "pj-note", &tr!("mint_build.hint"));
 			let read = move |doc: &Document| {
 				let mut argv = vec![doc.input_value(program).to_owned()];
 				argv.extend(args.read(doc));
@@ -198,7 +208,7 @@ impl Builder {
 			button(doc, bar, "pj-other-host ghost", &tr!("mint_build.choose"), move |doc| {
 				other.choose(doc, restore(doc));
 			});
-			let foot = node(doc, body, Tag::Div, "pj-bar");
+			let foot = node(doc, body, Tag::Div, "pj-bar pj-commit");
 			let back = self.clone();
 			button(doc, foot, "pj-back ghost", &tr!("projects.back"), move |doc| {
 				back.browser.review(doc, back.package.clone());
@@ -206,7 +216,7 @@ impl Builder {
 			let builder = self.clone();
 			button(doc, foot, "pj-build-review accent", &tr!("mint_build.review"), move |doc| {
 				match Review::new(&builder.package, &builder.targets[index], read(doc)) {
-					Ok(review) => builder.confirm(doc, index, review),
+					Ok(review) => builder.confirm(doc, index, review, Section::Command),
 					Err(message) => h.set_error(doc, Some(&message)),
 				}
 			});
@@ -214,58 +224,84 @@ impl Builder {
 		});
 	}
 
-	fn confirm(&self, doc: &mut Document, index: usize, review: Review) {
+	fn confirm(&self, doc: &mut Document, index: usize, review: Review, section: Section) {
 		let ui = &self.browser.ui;
 		let p = &self.browser.preview;
-		ui.page(doc, &tr!("mint_build.review"), |doc, body| {
+		ui.sync_page(doc, &tr!("mint_build.review"), |doc, body| {
 			let exec = node(doc, body, Tag::Div, "pj-control");
 			endpoint(doc, exec, &review.target, true);
-			let list = node(doc, body, Tag::Div, "pj-list pj-snapshot pj-build-summary");
+			let tabs = node(doc, body, Tag::Div, "pj-bar");
+			let count = self.browser.chosen.borrow().len();
+			for (page, class, label) in [
+				(Section::Command, "pj-show-command", tr!("mint_build.command").into_owned()),
+				(
+					Section::Repos,
+					"pj-show-repos",
+					format!("{} · {}", tr!("mint_sync.repositories"), p.repos.len()),
+				),
+				(Section::Changes, "pj-show-files", format!("{} · {count}", tr!("mint_sync.changes"))),
+			] {
+				let ui = self.clone();
+				let plan = review.clone();
+				let b = button(doc, tabs, class, &label, move |doc| {
+					ui.confirm(doc, index, plan.clone(), page)
+				});
+				doc.add_class(b, "pj-target");
+				doc.toggle_class(b, "on", page == section);
+				doc.set_attr(b, "aria-pressed", (page == section).to_string());
+			}
+			let list = node(doc, body, Tag::Div, "pj-list pj-scroll pj-build-summary");
 			let o = &review.options;
-			let src = format!("~/mint-build-{}/src", review.run_id);
 			let pair = |doc: &mut Document, key: &str, value: &str| {
 				let line = node(doc, list, Tag::Div, "pj-pair");
 				text(doc, line, "pj-key", key);
 				text(doc, line, "pj-value", value);
 			};
-			pair(doc, &tr!("mint_build.base"), &o.base);
-			pair(doc, &tr!("mint_build.work"), &src);
-			pair(doc, &tr!("mint_build.local"), &p.destination.display().to_string());
-			for (i, arg) in o.argv.iter().enumerate() {
-				// Delimit literal argument boundaries, including empty strings.
-				let key = if i == 0 {
-					tr!("mint_build.program").into_owned()
-				} else {
-					format!("{} {i}", tr!("mint_build.argument"))
-				};
-				pair(doc, &key, &format!("{arg:?}"));
+			match section {
+				Section::Command => {
+					let src = format!("~/mint-build-{}/src", review.run_id);
+					pair(doc, &tr!("mint_build.base"), &o.base);
+					pair(doc, &tr!("mint_build.work"), &src);
+					pair(doc, &tr!("mint_build.local"), &p.destination.display().to_string());
+					for (i, arg) in o.argv.iter().enumerate() {
+						// Delimit literal argument boundaries, including empty
+						// strings.
+						let key = if i == 0 {
+							tr!("mint_build.program").into_owned()
+						} else {
+							format!("{} {i}", tr!("mint_build.argument"))
+						};
+						pair(doc, &key, &format!("{arg:?}"));
+					}
+					for output in &o.artifacts {
+						pair(doc, &tr!("mint_build.output"), output);
+					}
+					pair(doc, "SHA-256", &review.manifest);
+				},
+				Section::Repos => {
+					for repo in &p.repos {
+						pair(doc, &repo.path, repo.head.as_deref().unwrap_or("—"));
+					}
+				},
+				Section::Changes => {
+					for &i in self.browser.chosen.borrow().iter() {
+						let line = node(doc, list, Tag::Div, "pj-row");
+						row(doc, line, &p.changes[i], true);
+					}
+				},
 			}
-			for output in &o.artifacts {
-				pair(doc, &tr!("mint_build.output"), output);
-			}
-			pair(doc, "SHA-256", &review.manifest);
-			for repo in &p.repos {
-				pair(doc, &repo.path, repo.head.as_deref().unwrap_or("—"));
-			}
+			let status = node(doc, body, Tag::Div, "pj-bar");
 			text(
 				doc,
-				list,
+				status,
 				"pj-label",
-				&tr!(
-					"mint_sync.size",
-					n = self.browser.chosen.borrow().len(),
-					bytes = self.package.size
-				),
+				&tr!("mint_sync.size", n = count, bytes = self.package.size),
 			);
-			for &i in self.browser.chosen.borrow().iter() {
-				let line = node(doc, list, Tag::Div, "pj-row");
-				row(doc, line, &p.changes[i], false);
-			}
 			if !p.skipped.is_empty() {
-				text(doc, list, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
+				text(doc, status, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
 			}
 			text(doc, body, "pj-note", &tr!("mint_build.warning"));
-			let bar = node(doc, body, Tag::Div, "pj-bar");
+			let bar = node(doc, body, Tag::Div, "pj-bar pj-commit");
 			let (back, values) = (self.clone(), o.clone());
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
 				back.form(doc, index, &values)

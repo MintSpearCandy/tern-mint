@@ -74,8 +74,35 @@
 	.pj-lines:empty {
 		display: none;
 	}
-	.pj-build-summary {
-		gap: 4px;
+	/* Keep primary actions and input positions stable while page contents change.
+	   The outer body still scrolls for very small window heights or long paths. */
+	.mdl.pj-sync {
+		height: 568px;
+	}
+	.mdl.pj-sync .mdl-body {
+		flex: 1 1 0;
+	}
+	.pj-sync .pj-scroll {
+		flex: 1 1 0;
+		min-height: 90px;
+		max-height: none;
+		gap: 6px;
+		padding-right: 4px;
+	}
+	.pj-sync .pj-snapshot {
+		gap: 0;
+	}
+	.pj-sync .pj-build-summary {
+		gap: 6px;
+	}
+	.pj-sync .pj-form-fields {
+		gap: 10px;
+	}
+	.pj-sync .pj-commit {
+		justify-content: flex-end;
+	}
+	.pj-select-page {
+		margin-left: auto;
 	}
 	.pj-bar .pj-input {
 		flex: 1 1 140px;

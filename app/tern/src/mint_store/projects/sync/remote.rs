@@ -53,6 +53,12 @@ pub(crate) struct Options {
 	pub(crate) artifacts: Vec<String>,
 }
 
+// Reject invisible direction/format controls before a literal argument
+// appears on the confirmation screen. The helper repeats these checks.
+fn visible(s: &str) -> bool {
+	!s.chars().any(|c|c.is_control() || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+
 fn clean_path(path: &str, absolute: bool) -> bool {
 	let relative = if absolute {
 		let Some(path) = path.strip_prefix('/') else {
@@ -62,12 +68,14 @@ fn clean_path(path: &str, absolute: bool) -> bool {
 	} else {
 		path
 	};
-	safe(relative)
+	visible(relative)
 		&& path.trim() == path
 		&& !relative.contains(['\\', ':'])
-		&& relative
-			.split('/')
-			.all(|part| !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git"))
+		&& relative.split('/').all(|part| {
+			part.len() <= 255 && !matches!(part, "" | "." | "..") && !part.eq_ignore_ascii_case(".git")
+		})
+		&& (absolute
+			|| (relative.split('/').count() <= 16 && relative.split('/').all(scan::portable)))
 }
 
 impl Options {
@@ -80,16 +88,15 @@ impl Options {
 			(1..=64).contains(&self.argv.len())
 				&& !self.argv[0].trim().is_empty()
 				&& self.argv[0] == self.argv[0].trim()
-				&& self.argv.iter().all(|a| a.len() <= 4096 && safe(a)),
+				&& self.argv.iter().all(|a| a.len() <= 4096 && visible(a)),
 			&tr!("mint_build.bad_args"),
 		)?;
 		let mut seen = BTreeSet::new();
 		require(
 			self.artifacts.len() <= 16
-				&& self
-					.artifacts
-					.iter()
-					.all(|p| p.len() <= 512 && clean_path(p, false) && seen.insert(p)),
+				&& self.artifacts.iter().all(|p| {
+					p.len() <= 512 && clean_path(p, false) && seen.insert(p.to_ascii_lowercase())
+				}),
 			&tr!("mint_build.bad_files"),
 		)
 	}
@@ -149,7 +156,12 @@ impl Review {
 		let e = &self.target.endpoint;
 		let mut args = store.catalog(e, exe, host, "build-checkout")?;
 		let program = args.remove(0);
-		args.push(dunce::simplified(&path).to_str().ok_or_else(err)?.to_owned());
+		args.push(
+			dunce::simplified(&path)
+				.to_str()
+				.ok_or_else(err)?
+				.to_owned(),
+		);
 		args.push(digest(&self.plan));
 		Launch::prepare(&p.project.root, &Task { name: "build".into(), program, args })?.encode()
 	}
@@ -187,7 +199,7 @@ mod tests {
 			options.artifacts = vec![part.into()];
 			assert!(options.validate().is_err(), "{part}");
 		}
-		options.artifacts = vec!["out".into(), "out".into()];
+		options.artifacts = vec!["out".into(), "OUT".into()];
 		assert!(options.validate().is_err());
 		options.artifacts.clear();
 		for argv in [vec![], vec!["".into()], vec!["a".into(), "x\ny".into()], vec!["a".into(); 65]] {

@@ -50296,3 +50296,18 @@ zh-Hant = "請填寫不同的相對路徑，不含 . 或 ..。最多 16 項，�
 en = "Use 1–32 repositories with a commit in each. The manifest must fit in 1 MiB."
 zh-Hans = "请选择 1 至 32 个已有提交的仓库。清单不得超过 1 MiB。"
 zh-Hant = "請選取 1 至 32 個已有提交的存放庫。清單不得超過 1 MiB。"
+
+[mint_sync.select_page]
+en = "Select page"
+zh-Hans = "选择本页"
+zh-Hant = "選取本頁"
+
+[mint_sync.clear_page]
+en = "Clear page"
+zh-Hans = "清除本页"
+zh-Hant = "清除本頁"
+
+[mint_build.command]
+en = "Command"
+zh-Hans = "构建命令"
+zh-Hant = "建置命令"
