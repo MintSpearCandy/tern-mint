@@ -7,8 +7,9 @@ tree. Review any local executable, script and configuration before use.
 ## Start with a terminal
 
 On Windows x64, double-click **TernMint.exe** at the root of a desktop kit.
-The first launch opens a local terminal. Neither Python nor a workbench
-configuration is needed for the terminal and saved SSH connections.
+The first launch opens a local terminal. The terminal and saved SSH
+connections work without Python or a catalog. If you still see the old
+dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
 
 - Select the link icon beside **+**, use **Ctrl+Shift+U**, or search the
   command palette for connections. Search by name, group, note, user or host.
@@ -25,8 +26,8 @@ configuration is needed for the terminal and saved SSH connections.
   Narrow views keep both controls visible.
   **New → New connection** opens a searchable template list.
   Choose a protocol or copy an existing profile with ↑/↓ and Enter.
-  Copies start without a name, host fingerprint, forwarding rules or login
-  script. Check any inherited key path and route before connecting.
+  Copies start without a name, host fingerprint, saved password, forwarding
+  rules or login script. Check any inherited key path and route before connecting.
   Use **New → New group** to keep an empty folder and its + button to
   preselect the destination. Only empty folders can be removed.
   The editor keeps the controls in place while you switch tabs. Change
@@ -45,8 +46,12 @@ configuration is needed for the terminal and saved SSH connections.
   first. Opening a serial port can change hardware control lines.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
-  A blank response cancels. The profile contains the authentication mode
-  only. To use an OpenSSH Ed25519 private key instead, select **Private key**
+  A blank response cancels. Enable **Remember password** to save it in
+  Windows Credential Manager after successful authentication. The first
+  login still requires host verification and a password. To remove a saved
+  password, choose **Forget password** in the profile and save the edit.
+  Temporary connections and duplicates never inherit the saved password.
+  To use an OpenSSH Ed25519 private key, select **Private key**
   and enable the passphrase prompt for an encrypted key. For servers that
   use keyboard-interactive prompts (such as a one-time code), select the
   interactive login method. Answers are hidden. This does not automatically
@@ -57,8 +62,10 @@ configuration is needed for the terminal and saved SSH connections.
   HTTP CONNECT. First contact, subsequent logins and SFTP take the same
   route. The jump host authenticates with its own key during a probe.
 - **Forwarding** creates local or remote loopback listeners for the
-  lifetime of that shell. **Login** waits for literal output and sends
-  single lines. These lines are stored as plain text. Never use secrets.
+  lifetime of that shell. **Login** sends up to eight single lines in order.
+  Leave the prompt empty to send immediately or wait for literal text or
+  a regular expression. Set a timeout for each step. An optional step skips
+  ahead on timeout. Typing in the terminal cancels the remaining steps. These lines are stored as plain text. Never use secrets.
   Duplicating a profile clears forwarding and login steps.
 - Press **Ctrl+]** in a connected SSH terminal to open an SFTP prompt on
   the same connection. Type `help` for commands and `exit` to return.
@@ -74,15 +81,33 @@ configuration is needed for the terminal and saved SSH connections.
   leaves running terminals and the private key intact.
 
 The native list belongs to the local Mint profile. It is independent of
-older workbench catalogs and project files. Existing native SSH profiles
+older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v5.json`. Older versions continue
+in the profile's `mint-connections/entries-v6.json`. Explicit groups use
+`groups-v6.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run
 `./tools/mint/Start-MintPanel.ps1 -View Tools -Profile desktop -Config C:/Private/workbench.json`
 in a kit with Surface support.
+
+### Upgrading from the dashboard
+
+1. Check your shortcut's target. The 0.1.0 portable kit's
+   `Start-TernMint.ps1` opens its own dashboard by default. Keep that kit
+   for rollback. Extract the new desktop kit into an empty directory and
+   point your shortcut at **TernMint.exe** in the new directory.
+2. If a previous tab is still live, save your work before closing that tab.
+   Two kits using the same profile can share a running session. To check the
+   new kit independently, run `.\TernMint.exe --profile check-new` from its
+   root with an unused profile name. This profile starts empty. Your old
+   settings and sessions stay in their original profile.
+3. On a cold start, a recognized old dashboard tab becomes a terminal.
+   Its scrollback remains readable. For existing catalogs, use a Surface kit
+   and [select an individual panel](panels.md). Opening a panel does not
+   import its contents into Settings → Connections. Leave the JSON and its
+   referenced files together.
 
 ### Create a block
 

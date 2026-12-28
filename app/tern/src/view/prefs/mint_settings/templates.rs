@@ -257,7 +257,7 @@ mod tests {
 			name: "Board".into(),
 			fingerprint: "pin".into(),
 			port: 22,
-			login: vec![LoginStep { expect: String::new(), send: "pwd".into() }],
+			login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
 			forwards: vec![Forward::default()],
 			..Connection::default()
 		}];
@@ -288,7 +288,7 @@ mod tests {
 			host: "example.org".into(),
 			identity: "private-path".into(),
 			fingerprint: "private-pin".into(),
-			login: vec![LoginStep { expect: String::new(), send: "private-command".into() }],
+			login: vec![LoginStep { send: "private-command".into(), ..Default::default() }],
 			..Connection::default()
 		};
 		assert!(saved_row(&entry, "lab ssh build example").is_some());

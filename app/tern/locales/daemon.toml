@@ -32625,6 +32625,11 @@ vi = "không có thư mục cache"
 zh-Hans = "没有缓存文件夹"
 zh-Hant = "沒有快取資料夾"
 
+[daemon.server_persist.mint_panel_retired]
+en = "The old Mint panel is now a terminal. Use Settings → Connections or open your existing JSON with Start-MintPanel.ps1 -View Tools -Config <file> in a Surface kit."
+zh-Hans = "旧版 Mint 工作台已恢复为终端。请在「设置 → 连接」管理连接，或在含 Surface 的版本中用 Start-MintPanel.ps1 -View Tools -Config <文件> 打开原清单。"
+zh-Hant = "舊版 Mint 工作台已還原為終端機。請在「設定 → 連線」管理連線，或在含 Surface 的版本中用 Start-MintPanel.ps1 -View Tools -Config <檔案> 開啟原清單。"
+
 [daemon.server_persist.waiting_for_folder]
 en = "{folder} isn't available. This pane's program starts there again once it's back; run a command to keep this shell instead."
 ar = "‏{folder} غير متاح. سيبدأ برنامج هذا الجزء هناك من جديد عند عودته؛ نفّذ أمرًا للإبقاء على هذه الصدفة بدلًا من ذلك."

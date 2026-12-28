@@ -14,8 +14,15 @@ the terminal list. Escape closes the view and leaves running services active.
 
 ## Existing configurations
 
-The aggregate workbench has been retired. Use the same private JSON with
-`-Config` and select one view with `-View`. No files are converted. A missing
+Replace old dashboard shortcuts with one command per view. For example,
+to open your existing catalog in the same profile as the desktop launcher:
+
+```powershell
+./tools/mint/Start-MintPanel.ps1 -View Connections -Profile desktop -Config C:\Private\workbench.json
+```
+
+Use the same private JSON with `-Config` and select one view with `-View`.
+No files are converted. A missing
 definition in another section does not block the selected view. Use the
 native connection settings for new profiles. The Connections view below
 only reads the separate legacy catalog.

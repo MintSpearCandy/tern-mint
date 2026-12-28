@@ -23,6 +23,10 @@ if (-not $PSBoundParameters.ContainsKey('Directory')) { $Directory = Join-Path $
 $root = (Resolve-Path -LiteralPath $Directory).ProviderPath
 $manifest = 'mint-package.json'
 $data = Get-Content -LiteralPath (Join-Path $root $manifest) -Encoding UTF8 -Raw | ConvertFrom-Json
+if ($data.profile -eq 'release' -and $data.version -eq '0.1.0' -and
+        $data.files.PSObject.Properties['tools/mint/Start-MintWorkbench.ps1']) {
+    throw 'This is the 0.1.0 kit. Keep it for rollback. Extract the current kit into a new folder and launch TernMint.exe. Use Start-MintPanel.ps1 -View Tools -Config <file> with Surface for existing catalogs.'
+}
 if ($data.format -ne 1 -or $data.profile -ne 'dev' -or $data.target -ne 'x86_64-pc-windows-msvc' -or
     $data.commit -notmatch '\A[0-9a-f]{40}\z' -or $data.tree -notmatch '\A[0-9a-f]{40}\z') {
     throw 'Invalid Mint development package manifest.'
@@ -40,6 +44,10 @@ function Test-MintFiles([string] $Prefix) {
     foreach ($item in Get-ChildItem -Force -LiteralPath (Join-Path $root $Prefix)) {
         $path = $Prefix + $item.Name
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link at $path." }
+        if (($path -eq 'Start-TernMint.ps1' -and !$remaining.ContainsKey($path)) -or
+                $path -in 'tools/mint/Start-MintWorkbench.ps1', 'tools/mint/blocks/workbench.py', 'tools/mint/workbench.md') {
+            throw "Retired Mint file at $path. Extract the current kit into an empty folder. Keep existing catalogs and open one view with Start-MintPanel.ps1 -View Tools -Config <file> in a Surface kit."
+        }
         if ($item.PSIsContainer) {
             Test-MintFiles "$path/"
         } elseif ($path -ne $manifest) {

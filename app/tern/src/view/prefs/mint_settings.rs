@@ -226,6 +226,13 @@ impl Network {
 			});
 		}
 		for (i, step) in value.login.iter().enumerate() {
+			if !step.valid_pattern() {
+				return Err(Issue {
+					message: tr!("mint_settings.invalid_pattern").into_owned(),
+					tab:     Tab::Login,
+					focus:   format!("tn-mint-login-expect-{i}"),
+				});
+			}
 			let field = if step.expect.len() > 256 || step.expect.chars().any(char::is_control) {
 				"expect"
 			} else if step.send.trim().is_empty()
@@ -359,6 +366,9 @@ impl Target {
 			value.keepalive = 0;
 			value.timeout = 0;
 		}
+		if !value.password || value.interactive || value.kind != Kind::Ssh {
+			value.remember = false;
+		}
 		if value.password {
 			value.identity.clear();
 			value.prompt = false;
@@ -383,6 +393,7 @@ impl Draft {
 			value.name.clear();
 			// A duplicate may point to an entirely different server.
 			value.fingerprint.clear();
+			value.remember = false;
 			value.forwards.clear();
 			value.login.clear();
 			None
@@ -481,35 +492,83 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 }
 
 fn submit(doc: &mut Document, prefs: Prefs) {
-	let Some((handle, result)) = with_model(doc, prefs, |model| {
+	let Some((handle, previous, result)) = with_model(doc, prefs, |model| {
 		let Screen::Edit(draft) = &mut model.mint.screen else {
 			return None;
 		};
 		let handle = model.mint.dialog?;
-		let result = draft
-			.current
-			.edited()
-			.and_then(|v| mint_store::save(draft.previous.as_ref(), v).map_err(Issue::from));
+		let result = draft.current.edited();
 		if let Err(issue) = &result {
 			draft.current.network.tab = issue.tab;
 		}
-		Some((handle, result))
+		Some((handle, draft.previous.clone(), result))
 	}) else {
 		return;
 	};
-	match result {
-		Ok(saved) => {
-			with_model(doc, prefs, |model| {
-				model.mint.dialog = None;
-				model.mint.browser.reveal(&saved.group);
-			});
-			handle.close(doc);
-			show(doc, prefs, Screen::List);
-		},
+	if doc.attr(handle.card, "inert").is_some() {
+		return;
+	}
+	let value = match result {
+		Ok(value) => value,
 		Err(issue) => {
 			rebuild(doc, prefs, &issue.focus);
 			handle.set_error(doc, Some(&issue.message));
+			return;
 		},
+	};
+	let needs_helper = previous.as_ref().is_some_and(Connection::has_vault_scope);
+	let save = move || mint_store::save(previous.as_ref(), value);
+	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
+		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
+			return;
+		}
+		match result {
+			Ok(saved) => {
+				with_model(doc, prefs, |model| {
+					model.mint.dialog = None;
+					model.mint.browser.reveal(&saved.group);
+				});
+				handle.close(doc);
+				show(doc, prefs, Screen::List);
+			},
+			Err(message) => {
+				handle.set_error(doc, Some(&message));
+			},
+		}
+	};
+	if needs_helper {
+		background(doc, handle.card, save, finish);
+	} else {
+		finish(doc, save());
+	}
+}
+
+// A helper invocation must not block input or paint. Tie the completion to
+// the originating UI, so a late reply cannot affect a newly opened profile.
+fn background<T: Send + 'static>(
+	doc: &mut Document,
+	owner: NodeId,
+	job: impl FnOnce() -> Result<T, String> + Send + 'static,
+	mut finish: impl FnMut(&mut Document, Result<T, String>) + 'static,
+) {
+	if doc.attr(owner, "inert").is_some() {
+		return;
+	}
+	doc.set_attr(owner, "inert", true);
+	let (tx, rx) = flume::bounded(1);
+	let wake = doc.receive(owner, rx, move |doc, result| {
+		doc.remove_attr(owner, "inert");
+		finish(doc, result);
+	});
+	let fail = tx.clone();
+	let fallback = wake.clone();
+	if let Err(err) = stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		if tx.send(job()).is_ok() {
+			wake.wake();
+		}
+	}) {
+		let _ = fail.send(Err(err.to_string()));
+		fallback.wake();
 	}
 }
 
@@ -659,11 +718,20 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 			cancel(doc, ctl, prefs);
 			let previous = previous.clone();
 			button(doc, ctl, "tn-mint-confirm", &tr!("mint_settings.confirm"), move |doc| {
-				let next = match mint_store::delete(&previous) {
-					Ok(()) => Screen::List,
-					Err(message) => Screen::Delete(previous.clone(), message),
+				let old = previous.clone();
+				let finish = move |doc: &mut Document, result| {
+					let next = match result {
+						Ok(()) => Screen::List,
+						Err(message) => Screen::Delete(old.clone(), message),
+					};
+					show(doc, prefs, next);
 				};
-				show(doc, prefs, next);
+				if previous.has_vault_scope() {
+					let record = previous.clone();
+					background(doc, ctl, move || mint_store::delete(&record), finish);
+				} else {
+					finish(doc, mint_store::delete(&previous));
+				}
 			});
 		},
 	}
@@ -1599,6 +1667,9 @@ impl Form<'_> {
 		let prefs = self.prefs;
 		let doc = &mut *self.doc;
 		let input = text_input(doc, ctl, class, label, value(self.target, index));
+		if class == "tn-mint-login-expect" {
+			doc.set_attr(input, "placeholder", tr!("mint_settings.immediate").into_owned());
+		}
 		doc.add_class(input, &format!("{class}-{index}"));
 		if matches!(class, "tn-mint-forward-listen" | "tn-mint-forward-port") {
 			doc.add_class(doc.parent(ctl).unwrap(), "tn-mint-tunnel-port");
@@ -1638,6 +1709,9 @@ impl Form<'_> {
 		for index in 0..count {
 			let head = part(self.doc, self.sec, "tn-mint-rule-head");
 			caption(self.doc, head, "tn-mint-label", &format!("{title} {}", index + 1));
+			if !forwarding {
+				self.step_options(head, index, count);
+			}
 			let remove = icon(
 				self.doc,
 				head,
@@ -1852,6 +1926,177 @@ impl Form<'_> {
 		}
 	}
 
+	fn password_memory(&mut self) {
+		let prefs = self.prefs;
+		let doc = &mut *self.doc;
+		let enabled = self.target.value.remember;
+		let original = with_model(doc, prefs, |m| match &m.mint.screen {
+			Screen::Edit(draft) => draft
+				.previous
+				.as_ref()
+				.filter(|v| v.has_vault_scope())
+				.cloned(),
+			_ => None,
+		});
+		let row = part(doc, self.sec, "tn-mint-toggle");
+		let text = part(doc, row, "tn-mint-switch-text");
+		caption(doc, text, "tn-mint-label", &tr!("mint_settings.remember"));
+		let help = part(doc, text, "tn-mint-help");
+		let pending = original.is_some() && !enabled;
+		let hint = if pending {
+			tr!("mint_settings.forgetting")
+		} else if !enabled {
+			tr!("mint_settings.ask_each_time")
+		} else {
+			tr!("mint_settings.remember_hint")
+		};
+		let message = doc.append_text(help, &hint);
+		let switch = kit::switch_frame(doc, row, enabled, &tr!("mint_settings.remember"));
+		doc.add_class(switch, "tn-mint-remember");
+		let change = move |doc: &mut Document| {
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					draft.current.value.remember = !enabled;
+				}
+			});
+			rebuild(doc, prefs, "tn-mint-remember");
+		};
+		doc.on_event(switch, EventKind::Click, move |doc, _| change(doc));
+		if let Some(entry) = original
+			&& enabled
+		{
+			let checking = tr!("mint_settings.vault_check");
+			doc.set_text(message, &checking);
+			background(
+				doc,
+				help,
+				move || mint_store::credential_saved(&entry),
+				move |doc, saved| {
+					let hint = match saved {
+						Ok(true) => {
+							let forget =
+								button(doc, row, "tn-mint-forget", &tr!("mint_settings.forget"), change);
+							doc.add_class(forget, "quiet");
+							doc.insert_before(row, forget, Some(switch));
+							tr!("mint_settings.vault_saved")
+						},
+						Ok(false) => tr!("mint_settings.remember_hint"),
+						Err(_) => tr!("mint_settings.vault_unavailable"),
+					};
+					doc.set_text(message, &hint);
+				},
+			);
+		}
+	}
+
+	fn step_options(&mut self, head: NodeId, index: usize, count: usize) {
+		let prefs = self.prefs;
+		let doc = &mut *self.doc;
+		doc.add_class(head, "tn-mint-step");
+		let step = &self.target.value.login[index];
+		let settings = part(doc, head, "tn-mint-step-settings");
+		for (class, label, active, is_regex) in [
+			("regex", tr!("mint_settings.regex"), step.regex, true),
+			("optional", tr!("mint_settings.optional"), step.optional, false),
+		] {
+			let class = format!("tn-mint-login-{class}-{index}");
+			let focus = class.clone();
+			let toggle = button(doc, settings, &class, &label, move |doc| {
+				with_model(doc, prefs, |m| {
+					if let Screen::Edit(draft) = &mut m.mint.screen
+						&& let Some(step) = draft.current.value.login.get_mut(index)
+					{
+						let flag = if is_regex {
+							&mut step.regex
+						} else {
+							&mut step.optional
+						};
+						*flag = !*flag;
+					}
+				});
+				rebuild(doc, prefs, &focus);
+			});
+			doc.add_class(toggle, "quiet");
+			doc.set_attr(toggle, "aria-pressed", active.to_string());
+		}
+		let timeout = match step.timeout {
+			0 => 15,
+			other => other,
+		};
+		let seconds = tr!("mint_settings.seconds_unit").into_owned();
+		let class = format!("tn-mint-login-timeout-{index}");
+		let anchor = doc.create(Tag::Button);
+		for style in ["btn", "sm", "quiet", &class] {
+			doc.add_class(anchor, style);
+		}
+		doc.set_attr(anchor, "aria-haspopup", "menu");
+		doc.set_attr(
+			anchor,
+			"aria-label",
+			format!("{} · {timeout} {seconds}", tr!("mint_settings.wait_timeout")),
+		);
+		doc.append_text(anchor, &format!("{timeout} {seconds}"));
+		stencil_kit::decorative_icon(doc, Icon::Chev, anchor);
+		doc.append(settings, anchor);
+		doc.on_event(anchor, EventKind::Click, move |doc, _| {
+			let mut menu = Menu::default()
+				.class("tn-mint-options")
+				.label(tr!("mint_settings.wait_timeout").into_owned());
+			for limit in [3, 5, 10, 15, 30, 60, 120] {
+				let focus = class.clone();
+				menu = menu.item(
+					MenuItem::new(format!("{limit} {seconds}"))
+						.checked(limit == timeout)
+						.on_click(move |doc| {
+							if !doc.contains(anchor) {
+								return;
+							}
+							with_model(doc, prefs, |m| {
+								if let Screen::Edit(draft) = &mut m.mint.screen
+									&& let Some(step) = draft.current.value.login.get_mut(index)
+								{
+									step.timeout = limit;
+								}
+							});
+							rebuild(doc, prefs, &focus);
+						}),
+				);
+			}
+			menu.open_below(doc, anchor);
+		});
+		if count < 2 {
+			return;
+		}
+		for (name, label, glyph, other) in [
+			("up", tr!("mint_settings.move_up"), Icon::ArrowUp, index.checked_sub(1)),
+			(
+				"down",
+				tr!("mint_settings.move_down"),
+				Icon::ArrowDown,
+				(index + 1 < count).then_some(index + 1),
+			),
+		] {
+			let node =
+				icon(doc, head, &format!("tn-mint-login-{name}-{index}"), glyph, &label, move |doc| {
+					let Some(other) = other else {
+						return;
+					};
+					with_model(doc, prefs, |m| {
+						if let Screen::Edit(draft) = &mut m.mint.screen {
+							let steps = &mut draft.current.value.login;
+							if other < steps.len() && index < steps.len() {
+								steps.swap(index, other);
+							}
+						}
+					});
+					rebuild(doc, prefs, &format!("tn-mint-login-expect-{other}"));
+				});
+			if other.is_none() {
+				doc.set_attr(node, "disabled", true);
+			}
+		}
+	}
+
 	fn authentication(&mut self) {
 		let ssh = self.target.value.kind == Kind::Ssh;
 		if ssh {
@@ -1885,6 +2130,9 @@ impl Form<'_> {
 				let glyph = stencil_kit::decorative_icon(self.doc, icon, option);
 				self.doc.insert_before(option, glyph, first);
 			}
+		}
+		if ssh && self.target.value.password && !self.target.value.interactive {
+			self.password_memory();
 		}
 		if !ssh || !self.target.value.password {
 			let hint = if ssh {
@@ -2126,20 +2374,27 @@ mod tests {
 		target.value.login.push(LoginStep::default());
 		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-login-send-0");
 		target.value.login[0].send = "pwd".into();
+		target.value.remember = true;
+		target.value.login[0].regex = true;
+		target.value.login[0].expect = "[".into();
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-login-expect-0");
+		target.value.login[0].expect = "ready[$#]".into();
+		target.value.login[0].optional = true;
+		target.value.login[0].timeout = 30;
 		let saved = target.edited().unwrap();
 		let Screen::Edit(mut draft) = Draft::existing(saved.clone(), false, &[]) else {
 			unreachable!()
 		};
 		draft.switch(Kind::Sftp);
 		let sftp = draft.current.edited().unwrap();
-		assert!(sftp.forwards.is_empty() && sftp.login.is_empty());
+		assert!(sftp.forwards.is_empty() && sftp.login.is_empty() && !sftp.remember);
 		draft.switch(Kind::Ssh);
 		assert_eq!(draft.current.edited().unwrap(), saved);
 		let Screen::Edit(copy) = Draft::existing(saved, true, &[]) else {
 			unreachable!()
 		};
 		let duplicate = copy.current.edited().unwrap();
-		assert!(duplicate.forwards.is_empty() && duplicate.login.is_empty());
+		assert!(duplicate.forwards.is_empty() && duplicate.login.is_empty() && !duplicate.remember);
 	}
 
 	#[test]
