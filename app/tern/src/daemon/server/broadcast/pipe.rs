@@ -33,11 +33,15 @@ pub(super) struct Peer {
 
 impl Peer {
 	pub(super) fn open(id: &str, expected: u32) -> Option<Self> {
+		Self::open_service("sync", id, expected)
+	}
+
+	fn open_service(service: &str, id: &str, expected: u32) -> Option<Self> {
 		let file = OpenOptions::new()
 			.read(true)
 			.write(true)
 			.security_qos_flags(SECURITY_IDENTIFICATION)
-			.open(format!(r"\\.\pipe\tern-mint-sync-{id}"))
+			.open(format!(r"\\.\pipe\tern-mint-{service}-{id}"))
 			.ok()?;
 		let mut pid = 0;
 		let handle = file.as_raw_handle();
@@ -52,6 +56,19 @@ impl Peer {
 			}
 		}
 		Some(Self { file, outstanding: 0, last: Instant::now() })
+	}
+
+	pub(super) fn grant(id: &str, expected: u32, reader: u32) -> Option<String> {
+		let mut ticket = [0; 16];
+		getrandom::fill(&mut ticket).ok()?;
+		let issued = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.ok()?
+			.as_millis() as u64;
+		let packet = [&issued.to_le_bytes()[..], &reader.to_le_bytes(), &ticket].concat();
+		let mut peer = (0..4).find_map(|n| Self::open_service(&format!("rx{n}"), id, expected))?;
+		(peer.file.write(&packet).ok() == Some(packet.len()))
+			.then(|| stencil_encoding::hex::encode(&ticket))
 	}
 
 	pub(super) fn live(&mut self) -> bool {

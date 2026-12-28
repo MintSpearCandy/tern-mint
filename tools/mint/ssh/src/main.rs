@@ -3,10 +3,13 @@ mod browse;
 #[cfg(windows)]
 mod channel;
 #[cfg(windows)]
-use channel::sync_input;
+use channel::{raw_stream, sync_input};
 mod forward;
 mod interactive;
 mod prompt;
+#[cfg(not(windows))]
+#[path = "../../raw_stream.rs"]
+mod raw_stream;
 mod route;
 #[cfg(not(windows))]
 #[path = "../../sync_input.rs"]

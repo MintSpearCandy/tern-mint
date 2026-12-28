@@ -28,6 +28,13 @@ impl std::error::Error for DecodeError {}
 /// carries coordinates as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+	/// Explicit read-only access to the current helper's future RX.
+	RawObserve {
+		/// Correlation id.
+		id:   u64,
+		/// Numeric local pane.
+		pane: u64,
+	},
 	/// A local window's explicit set of simultaneous input recipients.
 	Broadcast {
 		/// Unique per activation on this connection.

@@ -536,19 +536,24 @@ pub(super) async fn run(
 	let mut acks = 0;
 	let mut reported = 0;
 	let mut waiting = 0;
+	let mut raw = crate::raw_stream::Feed::default();
 	let mut sync = crate::sync_input::Receiver::default();
 	let mut ended = false;
 	loop {
-		sync.online(
-			input
-				&& console.is_some()
-				&& !ended
-				&& status.is_none()
-				&& acks == 2
-				&& script.steps.is_empty()
-				&& send.is_empty()
-				&& reported == script.total,
-		);
+		let online = input
+			&& console.is_some()
+			&& !ended
+			&& status.is_none()
+			&& acks == 2
+			&& script.steps.is_empty()
+			&& send.is_empty()
+			&& reported == script.total;
+		sync.online(online);
+		if online {
+			raw.open();
+		} else {
+			raw.close().await;
+		}
 		if acks == 2 && !script.steps.is_empty() && send.is_empty() {
 			let next = script.total - script.steps.len() + 1;
 			if next != waiting {
@@ -571,6 +576,7 @@ pub(super) async fn run(
 			Event::Copy(bytes) => channel.data(bytes.as_slice()).await?,
 			Event::Input(0) => {
 				sync.online(false);
+				raw.close().await;
 				send.clear();
 				channel.eof().await?;
 				input = false;
@@ -586,6 +592,7 @@ pub(super) async fn run(
 				}
 				if console.is_some() && buf[..n] == [FILE_KEY] {
 					sync.online(false);
+					raw.close().await;
 					if !file_mode(session, &mut channel, &mut stdin, &mut cwd, &mut status).await? {
 						break;
 					}
@@ -648,6 +655,7 @@ pub(super) async fn run(
 				) {
 					ended = true;
 					sync.online(false);
+					raw.close().await;
 				}
 				if ended && !script.steps.is_empty() {
 					progress(&mut err, script.total - script.steps.len() + 1, script.total, "stopped")
@@ -667,6 +675,7 @@ pub(super) async fn run(
 						}
 					},
 					Some(ChannelMsg::Data { data }) => {
+						raw.publish(1, &data);
 						out.write_all(&data).await?;
 						out.flush().await?;
 						if acks == 2 {
@@ -676,6 +685,7 @@ pub(super) async fn run(
 						}
 					},
 					Some(ChannelMsg::ExtendedData { data, .. }) => {
+						raw.publish(2, &data);
 						err.write_all(&data).await?;
 						err.flush().await?;
 						continue;

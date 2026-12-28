@@ -223,7 +223,10 @@ use super::*;
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 101;
+pub const VERSION: u32 = 102;
+
+/// Local raw RX subscriptions on a bundled, online Windows helper.
+pub const RAW_LEVEL: u32 = 102;
 
 /// Local windows can pin a fixed set of live input recipients.
 pub const BROADCAST_LEVEL: u32 = 101;

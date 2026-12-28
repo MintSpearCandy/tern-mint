@@ -153,7 +153,7 @@ impl<'a> Launch<'a> {
 		self.create("sync")
 	}
 
-	fn create(self, service: &str) -> Result<Pipe> {
+	pub(super) fn create(self, service: &str) -> Result<Pipe> {
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
 		let sddl = format!("D:P(A;;GA;;;{}){label}\0", me.sid)
