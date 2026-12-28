@@ -8,6 +8,12 @@ in the block. Closing the view leaves a running service intact. Reopen
 **Local services** to inspect it, stop it or restart it. After a reboot
 check the definition and start the service again.
 
+Select **Both**, **Output** or **Errors** to read a stream. The two streams
+are grouped by source. They do not share a timestamp. **Pause** freezes the
+displayed text while the worker keeps writing and the status keeps updating.
+**Resume** shows the latest tail. During a long pause older output can
+rotate away.
+
 Use an ordinary terminal for interactive programs. The service worker closes
 stdin on launch. It drains stdout and stderr independently, including partial
 lines as soon as the program flushes them. Programs may buffer their own
