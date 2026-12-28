@@ -1,10 +1,12 @@
 //! Both placements use the same compact toolbar, panes and transfer strip.
 //! A progress event only changes the status line. It never rebuilds a listing.
+use std::{cell::Cell, rc::Rc};
+
 use stencil_i18n::tr;
 use stencil_ui::EventKind;
 use tern_icons::Icon;
 
-use super::{Action, Browser, Document, Job, NodeId, Side, Tag, defer, model, update};
+use super::{Action, Browser, Document, Job, NodeId, Outcome, Side, Tag, defer, model, update};
 
 /// Keep the final path components in view, with the full path in the tooltip.
 fn compact(path: &str, width: usize) -> String {
@@ -122,7 +124,14 @@ fn disable(doc: &mut Document, id: NodeId, off: bool) {
 	}
 }
 
+#[derive(Default)]
+pub(super) struct Scroll {
+	pub local:  Rc<Cell<f32>>,
+	pub remote: Rc<Cell<f32>>,
+}
+
 struct Column {
+	panel:    NodeId,
 	side:     Side,
 	title:    NodeId,
 	path:     NodeId,
@@ -137,7 +146,8 @@ struct Column {
 }
 
 impl Column {
-	fn new(doc: &mut Document, pair: NodeId, side: Side, key: &str) -> Self {
+	fn new(doc: &mut Document, pair: NodeId, side: Side, b: &Browser) -> Self {
+		let key = &b.key;
 		let panel = part(doc, pair, "mf-side");
 		let local = side == Side::Local;
 		doc.add_class(panel, if local { "mf-local" } else { "mf-remote" });
@@ -160,6 +170,14 @@ impl Column {
 		doc.add_class(reload, "mf-reload");
 		let path = words(doc, panel, "mf-path", " ");
 		let list = part(doc, panel, "mf-list");
+		let offset = if local {
+			b.scroll.local.clone()
+		} else {
+			b.scroll.remote.clone()
+		};
+		doc.on_event(list, EventKind::Scroll, move |doc, _| {
+			offset.set(doc.node(list).scroll.y);
+		});
 		let bottom = part(doc, panel, "mf-range");
 		let range = words(doc, bottom, "mf-total", " ");
 		let prev = tool(
@@ -180,7 +198,20 @@ impl Column {
 			Action::Page(side, true),
 		);
 		doc.add_class(next, "mf-next");
-		Self { side, title, path, list, up, bar, prev, next, range, revision: None, selected: None }
+		Self {
+			panel,
+			side,
+			title,
+			path,
+			list,
+			up,
+			bar,
+			prev,
+			next,
+			range,
+			revision: None,
+			selected: None,
+		}
 	}
 
 	fn mark_source(&mut self, doc: &mut Document, b: &Browser) {
@@ -189,6 +220,12 @@ impl Column {
 			_ => None,
 		});
 		let selected = source.filter(|p| p.source == self.side).and_then(|p| {
+			if match self.side {
+				Side::Local => p.local.parent() != b.local.as_deref(),
+				Side::Remote => model::parent(&p.remote) != Some(b.remote.as_str()),
+			} {
+				return None;
+			}
 			let index = b
 				.selected(self.side)
 				.entries
@@ -275,7 +312,15 @@ impl Column {
 		for n in doc.children(self.list).to_vec() {
 			doc.remove(n);
 		}
-		doc.set_scroll(self.list, 0., 0.);
+		doc.set_scroll(
+			self.list,
+			0.,
+			if local {
+				b.scroll.local.get()
+			} else {
+				b.scroll.remote.get()
+			},
+		);
 		if page.entries.is_empty() && page.revision != 0 {
 			words(doc, self.list, "mf-empty", &tr!("mint_files.empty"));
 		}
@@ -299,6 +344,9 @@ impl Column {
 				doc.add_class(row, "mf-directory");
 			} else {
 				doc.add_class(row, "mf-file");
+				if local && e.enabled() {
+					super::drop::arm(doc, row, &b.key, idx, page.revision);
+				}
 			}
 			words(doc, row, "mf-name", &e.name);
 			if !e.enabled() {
@@ -320,23 +368,37 @@ pub(super) struct Position {
 }
 
 pub(super) struct View {
-	pub root: NodeId,
-	local:    Column,
-	remote:   Column,
-	status:   NodeId,
-	mode:     Option<(u8, u64)>,
-	line:     Option<NodeId>,
-	name:     Option<NodeId>,
+	pub root:    NodeId,
+	local:       Column,
+	remote:      Column,
+	status:      NodeId,
+	mode:        Option<(u8, u64)>,
+	line:        Option<NodeId>,
+	name:        Option<NodeId>,
+	history:     NodeId,
+	history_tag: Option<(u64, bool, bool)>,
 }
 
 impl View {
 	pub fn new(doc: &mut Document, parent: NodeId, b: &Browser) -> Self {
 		let root = part(doc, parent, "tn-sftp");
 		let pair = part(doc, root, "mf-columns");
-		let local = Column::new(doc, pair, Side::Local, &b.key);
-		let remote = Column::new(doc, pair, Side::Remote, &b.key);
+		let local = Column::new(doc, pair, Side::Local, b);
+		let remote = Column::new(doc, pair, Side::Remote, b);
+		super::drop::attach(doc, root, remote.panel, &b.key);
+		let history = part(doc, root, "mf-history");
 		let status = part(doc, root, "mf-strip");
-		Self { root, local, remote, status, mode: None, line: None, name: None }
+		Self {
+			root,
+			local,
+			remote,
+			status,
+			mode: None,
+			line: None,
+			name: None,
+			history,
+			history_tag: None,
+		}
 	}
 
 	pub fn position(&self, doc: &Document, b: &Browser) -> Position {
@@ -350,6 +412,8 @@ impl View {
 	}
 
 	pub fn draw(&mut self, doc: &mut Document, b: &Browser, position: Option<Position>) {
+		self.history(doc, b);
+		super::drop::sync(doc, self.remote.panel, b);
 		let mode = match (&b.job, &b.preview) {
 			(Some(Job::Copy(_)), _) => {
 				if b.cancelling {
@@ -403,22 +467,19 @@ impl View {
 		self.name = None;
 		if let Some(preview) = &b.preview {
 			let (src, dst) = preview.paths();
-			let directory = if preview.source == Side::Local {
-				b.remote.clone()
-			} else {
-				b.local
-					.as_ref()
-					.map(|p| p.display().to_string())
-					.unwrap_or_default()
-			};
+			let (directory, target) = preview.destination();
 			words(
 				doc,
 				details,
 				"mf-lead",
 				&format!("{} · {}", model::bytes(preview.size), compact(&src, 46)),
 			);
-			words(doc, details, "mf-hint", &format!("→ {}", compact(&directory, 46)));
-			doc.set_attr(details, "title", format!("{src}\n→ {dst}"));
+			words(doc, details, "mf-hint", &format!("→ {}", compact(directory, 46)));
+			doc.set_attr(
+				details,
+				"title",
+				format!("{}\n{src}\n→ {dst}\n{}", b.host, tr!("mint_files.hint")),
+			);
 			let input = node(doc, self.status, "mf-filename", Tag::Input);
 			doc.set_attr(input, "aria-label", tr!("mint_files.save_as").into_owned());
 			doc.set_attr(input, "placeholder", tr!("mint_files.save_as").into_owned());
@@ -429,7 +490,7 @@ impl View {
 			let draft = position
 				.and_then(|p| p.draft)
 				.filter(|(ticket, _)| *ticket == b.ticket);
-			let name = draft.as_ref().map_or(&preview.name, |(_, name)| name);
+			let name = draft.as_ref().map_or(target, |(_, name)| name.as_str());
 			doc.set_input_value(input, name);
 			let label = if preview.source == Side::Local {
 				tr!("mint_files.upload")
@@ -465,7 +526,14 @@ impl View {
 		} else if let Some(job) = &b.job {
 			match job {
 				Job::Copy(t) => {
-					words(doc, details, "mf-lead", &t.name);
+					let label = if t.source == Side::Local {
+						tr!("mint_files.upload")
+					} else {
+						tr!("mint_files.download")
+					};
+					let (src, dst) = t.paths();
+					words(doc, details, "mf-lead", &format!("{label} · {}", t.destination().1));
+					doc.set_attr(details, "title", format!("{src}\n→ {dst}"));
 					self.line = Some(words(doc, details, "mf-hint", " "));
 					self.progress(doc, b);
 				},
@@ -513,6 +581,70 @@ impl View {
 				line,
 				&format!("{} / {} · {percent}%", model::bytes(b.progress), model::bytes(t.size)),
 			);
+		}
+	}
+
+	fn history(&mut self, doc: &mut Document, b: &Browser) {
+		let disabled = b.loading || b.job.is_some() || b.client.is_none();
+		let tag = (b.recent.front().map_or(0, |r| r.id), b.expanded, disabled);
+		if self.history_tag == Some(tag) {
+			return;
+		}
+		self.history_tag = Some(tag);
+		let root = self.history;
+		for child in doc.children(root).to_vec() {
+			doc.remove(child);
+		}
+		if b.recent.is_empty() {
+			return;
+		}
+		let heading = tr!("mint_files.recent", count = b.recent.len());
+		let toggle = button(doc, root, &b.key, "mf-history-toggle", &heading, Action::History);
+		doc.set_attr(toggle, "aria-expanded", if b.expanded { "true" } else { "false" });
+		stencil_kit::decorative_icon(doc, if b.expanded { Icon::Chev } else { Icon::ChevR }, toggle);
+		doc.append_text(toggle, &heading);
+		if !b.expanded {
+			return;
+		}
+		let list = part(doc, root, "mf-transfers");
+		for item in &b.recent {
+			let row = part(doc, list, "mf-transfer");
+			let p = &item.preview;
+			let (src, dst) = p.paths();
+			let direction = if p.source == Side::Local {
+				tr!("mint_files.upload")
+			} else {
+				tr!("mint_files.download")
+			};
+			let state = match &item.outcome {
+				Outcome::Done => tr!("mint_files.done").into_owned(),
+				Outcome::Cancelled => tr!("mint_files.cancelled").into_owned(),
+				Outcome::Failed(reason) => {
+					doc.add_class(row, "mf-failed");
+					reason.clone()
+				},
+			};
+			let details = part(doc, row, "mf-details");
+			let label = format!("{direction} · {}", p.destination().1);
+			words(doc, details, "mf-lead", &label);
+			let size = if matches!(item.outcome, Outcome::Done) {
+				model::bytes(p.size)
+			} else {
+				format!("{} / {}", model::bytes(item.bytes), model::bytes(p.size))
+			};
+			words(doc, details, "mf-hint", &format!("{size} · {state}"));
+			doc.set_attr(row, "title", format!("{src}\n→ {dst}\n{state}"));
+			if !matches!(item.outcome, Outcome::Done) {
+				let retry = control(
+					doc,
+					row,
+					&b.key,
+					"mf-review-again",
+					&tr!("mint_files.review_again"),
+					Action::Retry(item.id),
+				);
+				disable(doc, retry, disabled);
+			}
 		}
 	}
 }

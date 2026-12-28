@@ -47593,9 +47593,24 @@ zh-Hans = "取消"
 zh-Hant = "取消"
 
 [mint_files.hint]
-en = "Select a file to review the transfer. Existing files are kept."
-zh-Hans = "选中文件后确认传输，已有文件不会被覆盖。"
-zh-Hant = "選取檔案後確認傳輸，已有檔案不會被覆蓋。"
+en = "Select a file or drag one to the remote pane to review. Existing files are kept."
+zh-Hans = "点选文件或拖到远端预览，已有文件不会被覆盖。"
+zh-Hant = "點選檔案或拖到遠端預覽，已有檔案不會被覆蓋。"
+
+[mint_files.recent]
+en = "Recent transfers ({count})"
+zh-Hans = "最近传输（{count}）"
+zh-Hant = "最近傳輸（{count}）"
+
+[mint_files.review_again]
+en = "Review retry…"
+zh-Hans = "重试预览…"
+zh-Hant = "重試預覽…"
+
+[mint_files.drop_invalid]
+en = "Drop a single local file. Folders and links aren’t supported."
+zh-Hans = "请拖入一个本机文件，不支持文件夹或链接。"
+zh-Hant = "請拖入一個本機檔案，不支援資料夾或連結。"
 
 [mint_files.cannot_read]
 en = "Unable to read this local folder."

@@ -1,11 +1,15 @@
 //! The foreground browser and pinned split present one per-launch file channel.
 //! No password, alias lookup or shell input is involved in attaching a view.
+mod drop;
 mod model;
 mod surface;
 
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+	collections::{BTreeMap, VecDeque},
+	path::PathBuf,
+};
 
-use model::{Page, Preview, Side};
+use model::{Outcome, Page, Preview, Side, Transfer};
 use serde_json::{Value, json};
 use stencil_i18n::tr;
 use stencil_kit::{Dialog, DialogHandle};
@@ -47,6 +51,9 @@ struct Browser {
 	cancelling:  bool,
 	notice:      String,
 	failed:      bool,
+	recent:      VecDeque<Transfer>,
+	expanded:    bool,
+	scroll:      surface::Scroll,
 }
 
 enum Job {
@@ -68,6 +75,8 @@ enum Action {
 	Cancel,
 	Dismiss,
 	Reconnect,
+	History,
+	Retry(u64),
 }
 
 impl Browser {
@@ -96,6 +105,9 @@ impl Browser {
 			cancelling: false,
 			notice: String::new(),
 			failed: false,
+			recent: VecDeque::new(),
+			expanded: false,
+			scroll: surface::Scroll::default(),
 		}
 	}
 
@@ -117,6 +129,41 @@ impl Browser {
 
 	fn copying(&self) -> bool {
 		matches!(self.job, Some(Job::Copy(_)))
+	}
+
+	fn active(&self, app: &Tern) -> bool {
+		app.session.window_focused
+			&& app.ui.window_focused()
+			&& app.session.focus_id() == Some(self.block.unwrap_or(self.terminal))
+			&& app.session.pane(self.terminal).is_some_and(|pane| {
+				pane.error.is_none()
+					&& pane.exited.is_none()
+					&& pane
+						.mint_channel
+						.as_ref()
+						.is_some_and(|launch| launch.kind == "files" && launch.id == self.key)
+			})
+			&& self.view.as_ref().is_some_and(|v| {
+				app.ui.contains(v.root) && app.ui.visible(v.root) && app.ui.layer_allows(v.root)
+			})
+			&& self.dialog.is_none_or(|d| d.is_open(&app.ui))
+	}
+
+	fn record(&mut self, outcome: Outcome) {
+		let Some(Job::Copy(t)) = &self.job else {
+			return;
+		};
+		self.recent.truncate(23);
+		self.recent.push_front(Transfer {
+			id: self.serial,
+			preview: t.clone(),
+			bytes: if matches!(outcome, Outcome::Done) {
+				t.size
+			} else {
+				self.progress
+			},
+			outcome,
+		});
 	}
 
 	fn refresh(&mut self, app: &mut Tern) {
@@ -154,6 +201,7 @@ impl Browser {
 	}
 
 	fn ended(&mut self, message: String) {
+		self.record(Outcome::Failed(message.clone()));
 		self.auto = false;
 		self.client = None;
 		self.job = None;
@@ -203,6 +251,9 @@ impl Browser {
 					b.loading = false;
 					match result {
 						Ok((path, mut page)) => {
+							if b.local.as_ref() != Some(&path) || b.local_page.offset != page.offset {
+								b.scroll.local.set(0.);
+							}
 							page.revision = serial;
 							b.local = Some(path);
 							b.local_page = page;
@@ -276,6 +327,19 @@ impl Browser {
 			}
 			return;
 		}
+		if let Some(Job::Copy(t)) = &self.job {
+			match event {
+				"done" if msg["bytes"].as_u64() == Some(t.size) => self.record(Outcome::Done),
+				"cancelled" => self.record(Outcome::Cancelled),
+				"error" => {
+					self.record(Outcome::Failed(msg["message"].as_str().unwrap_or_default().to_owned()))
+				},
+				_ => {
+					self.ended(tr!("mint_files.expired").into_owned());
+					return;
+				},
+			}
+		}
 		let Some(job) = self.job.take() else {
 			return;
 		};
@@ -293,18 +357,36 @@ impl Browser {
 				page.offset = offset;
 				page.revision = self.serial;
 				page.sort();
+				if self.remote != path || self.remote_page.offset != offset {
+					self.scroll.remote.set(0.);
+				}
 				self.remote_page = page;
 				self.remote = path;
 			},
 			("done", Job::Copy(t)) if msg["bytes"].as_u64() == Some(t.size) => {
 				self.message(
-					format!("{} · {} · {}", tr!("mint_files.done"), t.name, model::bytes(t.size)),
+					format!(
+						"{} · {} · {}",
+						tr!("mint_files.done"),
+						t.destination().1,
+						model::bytes(t.size)
+					),
 					false,
 				);
 				if self.visible() {
-					match t.source {
-						Side::Remote => self.scan(app, self.local.clone(), 0),
-						Side::Local => self.list(self.remote.clone(), 0),
+					let target = if t.source == Side::Local {
+						Side::Remote
+					} else {
+						Side::Local
+					};
+					// Retrying may write to a directory other than the one now
+					// shown. Avoid replacing that unrelated list or its scroll.
+					let shown = match target {
+						Side::Local => self.local.as_deref() == t.local.parent(),
+						Side::Remote => model::parent(&t.remote) == Some(self.remote.as_str()),
+					};
+					if shown {
+						self.navigate(app, target, self.selected(target).offset);
 					}
 				} else {
 					stencil_kit::toast(&mut app.ui, &self.host, &self.notice);
@@ -359,7 +441,6 @@ impl Browser {
 			&& !self.host.is_empty()
 		{
 			self.preview = Preview::new(local, &self.remote, side, entry);
-			self.ticket += 1;
 		}
 	}
 
@@ -388,6 +469,10 @@ impl Browser {
 	}
 
 	fn act(&mut self, app: &mut Tern, action: Action) {
+		if matches!(action, Action::History) {
+			self.expanded = !self.expanded;
+			return;
+		}
 		if matches!(action, Action::Cancel) {
 			if matches!(self.job, Some(Job::List { .. } | Job::Copy(_))) && !self.cancelling {
 				match self.send(json!({"op":"cancel","id":self.serial})) {
@@ -400,6 +485,12 @@ impl Browser {
 		if self.job.is_some() || self.loading || !self.visible() {
 			return;
 		}
+		if matches!(action, Action::Confirm(..) | Action::Retry(_)) && !self.active(app) {
+			self.preview = None;
+			self.message(tr!("core.commands.mint_target_changed"), true);
+			return;
+		}
+		self.ticket += u64::from(!matches!(action, Action::Confirm(..)));
 		self.message("", false);
 		if !matches!(action, Action::Confirm(..)) {
 			self.preview = None;
@@ -430,6 +521,16 @@ impl Browser {
 			},
 			Action::Choose => self.choose(app),
 			Action::Row(side, index, version) => self.pick(app, side, index, version),
+			Action::Retry(id) if self.client.is_some() => {
+				if let Some(record) = self
+					.recent
+					.iter()
+					.find(|r| r.id == id && !matches!(r.outcome, Outcome::Done))
+				{
+					self.preview = Some(record.preview.clone());
+					self.expanded = false;
+				}
+			},
 			Action::Confirm(serial, input) if serial == self.ticket => {
 				if !app.ui.contains(input) {
 					return;
@@ -443,12 +544,11 @@ impl Browser {
 						return;
 					}
 					self.serial += 1;
-					match self.send(t.request(self.serial)) {
-						Ok(()) => {
-							self.progress = 0;
-							self.job = Some(Job::Copy(t));
-						},
-						Err(e) => self.ended(e),
+					let request = t.request(self.serial);
+					self.progress = 0;
+					self.job = Some(Job::Copy(t));
+					if let Err(e) = self.send(request) {
+						self.ended(e);
 					}
 				}
 			},
@@ -667,5 +767,37 @@ fn sync(app: &mut Tern, pane: u64) {
 		// A restored pane is a placeholder, never permission to log in.
 		app.ui.add_class(root, "mf-expired");
 		app.ui.append_text(root, &tr!("mint_files.expired"));
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn history_only_retains_recent_transfers_on_its_own_launch() {
+		let mut first = Browser::new("first", 1);
+		let second = Browser::new("second", 2);
+		let file = model::Entry { name: "a.txt".into(), kind: "file".into(), size: Some(7) };
+		let p = Preview::new(std::path::Path::new(r"D:\out"), "/sub", Side::Remote, &file).unwrap();
+		first.progress = 4;
+		for i in 1..=25 {
+			first.serial = i;
+			first.job = Some(Job::Copy(p.clone()));
+			first.record(if i == 24 {
+				Outcome::Done
+			} else {
+				Outcome::Cancelled
+			});
+		}
+		assert_eq!(first.recent.len(), 24);
+		assert_eq!(first.recent[0].bytes, 4);
+		assert_eq!(first.recent[1].bytes, 7);
+		assert_eq!(first.recent.back().unwrap().id, 2);
+		first.serial += 1;
+		first.ended("closed".into());
+		assert!(matches!(&first.recent[0].outcome, Outcome::Failed(e) if e == "closed"));
+		assert_eq!(first.recent[0].preview.remote, "/sub/a.txt");
+		assert!(second.recent.is_empty());
 	}
 }
