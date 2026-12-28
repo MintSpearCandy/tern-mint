@@ -1,6 +1,7 @@
 """Run mint-device on Windows ConPTY against a private loopback listener."""
 
 import argparse
+import hashlib
 from contextlib import ExitStack, contextmanager
 import ctypes as c
 import msvcrt
@@ -12,6 +13,7 @@ import select
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -256,6 +258,182 @@ def cancel(binary):
     print("PASS: blank serial, baud and TCP prompts cancel")
 
 
+def debug(binary, listener, port):
+    # The control channel is keyboard-only. Include the hotkeys in actual
+    # payloads and in the remote stream, which must not act as local input.
+    toggle = b"\x1c"
+    raw = bytes(range(256))
+    with tempfile.TemporaryDirectory() as root, console(binary, "tcp", LOOPBACK, port) as term:
+        src = Path(root) / "数据 tx.bin"
+        dest = Path(root) / "rx.bin"
+        src.write_bytes(raw * 129 + b"\x00")
+
+        def command(line, marker):
+            term.key((line + "\r").encode())
+            term.expect(marker)
+
+        def preview(line):
+            command(line, "输入 go 确认")
+            assert not select.select([peer], [], [], 0.05)[0], "bytes escaped before confirmation"
+
+        with connected(listener, term) as peer:
+            term.key(toggle)
+            term.expect("调试>")
+            command("hex", "显示 HEX")
+            command("time abs", "接收时间 UTC")
+            command(f"record {src}", "无法新建录制文件")
+            assert src.read_bytes() == raw * 129 + b"\x00"
+            command(f"record {dest}", "开始录制 RX")
+            peer.sendall(raw[:1])
+            term.expect("Z] RX")
+            term.expect("00000000  00")
+            command("time rel", "接收批次间隔")
+            peer.sendall(raw[1:])
+            term.expect("ms] RX")
+            term.expect("FF")
+            command("stop", "录制写入完成")
+            assert dest.read_bytes() == raw
+            preview("send 12 34")
+            command("send 01 2", "整条未发送")
+            command("send 00 zz", "整条未发送")
+            command("go", "请先预览")
+            preview("send " + raw.hex())
+            command("go", "发送完成")
+            received(peer, raw)
+            preview(f"file {src}")
+            command("go", "发送完成")
+            buf = bytearray()
+            while len(buf) < src.stat().st_size:
+                chunk = peer.recv(src.stat().st_size - len(buf))
+                assert chunk
+                buf.extend(chunk)
+            assert hashlib.sha256(buf).digest() == hashlib.sha256(src.read_bytes()).digest()
+
+            command("save ping crlf PING", "已保存 ping")
+            command("save raw send 1C 1D", "已保存 raw")
+            preview("run ping 3 50")
+            command("go", "开始发送")
+            received(peer, b"PING\r\n" * 3)
+            term.expect("发送完成")
+            preview("run raw 1000 60000")
+            command("go", "开始发送")
+            received(peer, toggle + b"\x1d")
+            term.key(toggle)
+            term.expect("发送期间保持本地")
+            term.key(b"\x03")
+            term.expect("发送停止")
+            command("text", "显示文本")
+            term.key(toggle)
+            term.expect("返回终端")
+            peer.sendall(b"BACK")
+            term.expect("BACK")
+            term.key(b"\x03")
+            received(peer, b"\x03")
+            term.key(toggle)
+            term.expect("调试>")
+            preview("run raw 1000 60000")
+            command("go", "开始发送")
+            received(peer, toggle + b"\x1d")
+            peer.shutdown(socket.SHUT_WR)
+            term.expect("发送停止")
+            disconnected(listener, term, peer)
+        term.key(b"\r")
+        with connected(listener, term) as peer:
+            term.key(toggle)
+            term.expect("调试>")
+            command("run raw", "找不到快捷项")
+            command("go", "请先预览")
+            term.key(b"\x1d")
+            disconnected(listener, term, peer)
+        term.key(b"\x1b")
+        term.exited()
+    with console(binary, "tcp", LOOPBACK, port, "--no-debug") as term:
+        with connected(listener, term) as peer:
+            term.key(toggle)
+            received(peer, toggle)
+            term.key(b"\x1d")
+            disconnected(listener, term, peer)
+        term.key(b"\x1b")
+        term.exited()
+    print("PASS: raw RX/TX, local commands, timestamps, file digest, repeat/cancel and no replay")
+
+
+def slow_reader(binary, listener, port):
+    """Cancel an in-flight file with a stalled peer and finish RX on EOF."""
+    with tempfile.TemporaryDirectory() as root, console(binary, "tcp", LOOPBACK, port) as term:
+        src = Path(root) / "large.bin"
+        dest = Path(root) / "captured.bin"
+        with src.open("wb") as output:
+            output.truncate(64 << 20)
+        with connected(listener, term) as peer:
+            term.key(b"\x1c")
+            term.expect("调试>")
+            term.key(f"record {dest}\r".encode())
+            term.expect("开始录制 RX")
+            term.key(f"file {src}\r".encode())
+            term.expect("输入 go 确认")
+            term.key(b"go\r")
+            term.expect("开始发送")
+            received(peer, b"\x00")
+            peer.sendall(b"STILL-RECEIVING")
+            term.expect("STILL-RECEIVING")
+            term.key(b"cancel\r")
+            term.expect("发送停止")
+            term.expect("无法撤回")
+            term.key(b"\x1c")
+            term.expect("返回终端")
+            term.key(b"X")
+            size = 1
+            end = time.monotonic() + TIMEOUT
+            while True:
+                assert time.monotonic() < end
+                part = peer.recv(65536)
+                assert part
+                if part.endswith(b"X"):
+                    assert not part[:-1].strip(b"\0")
+                    size += len(part) - 1
+                    break
+                assert not part.strip(b"\0")
+                size += len(part)
+            assert 0 < size < src.stat().st_size
+            peer.shutdown(socket.SHUT_WR)
+            term.expect("录制写入完成")
+            disconnected(listener, term, peer)
+            assert dest.read_bytes() == b"STILL-RECEIVING"
+        term.key(b"\x1b")
+        term.exited()
+    print("PASS: blocked file cancellation, concurrent RX and recording flush on EOF")
+
+
+def redirected(binary, listener, port):
+    """A non-interactive pipe must preserve raw output, even under pressure."""
+    data = bytes(range(256)) * 4096
+    with subprocess.Popen([binary, "tcp", LOOPBACK, port], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        try:
+            peer, _ = listener.accept()
+            with peer:
+                peer.settimeout(TIMEOUT)
+                proc.stdin.write(b"\x1c")
+                proc.stdin.flush()
+                received(peer, b"\x1c")
+                result = []
+                reader = threading.Thread(target=lambda: result.append(proc.stdout.read(len(data))), daemon=True)
+                reader.start()
+                peer.sendall(data)
+                peer.shutdown(socket.SHUT_WR)
+                reader.join(timeout=TIMEOUT)
+                assert result == [data]
+                assert peer.recv(1) == b""
+                proc.stdin.write(b"\x1b")
+                proc.stdin.flush()
+                assert proc.wait(timeout=TIMEOUT) == 0
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    print("PASS: redirected byte stream and transparent Ctrl+backslash")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run the checks without Python optimization")
@@ -271,4 +449,7 @@ if __name__ == "__main__":
         stream(binary, listener, port)
         interactive(binary, listener, port)
         mappings(binary, listener, port)
+        debug(binary, listener, port)
+        slow_reader(binary, listener, port)
+        redirected(binary, listener, port)
         cancel(binary)
