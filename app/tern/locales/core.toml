@@ -2080,6 +2080,41 @@ en = "Edit and save as a connection…"
 zh-Hans = "编辑并保存为连接…"
 zh-Hant = "編輯並儲存為連線…"
 
+[mint_quick.save]
+en = "Save as a connection…"
+zh-Hans = "另存为连接…"
+zh-Hant = "另存為連線…"
+
+[mint_quick.review]
+en = "Review the connection details below. Temporary credentials and session state are excluded."
+zh-Hans = "请核对连接参数。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對連線參數。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.pin]
+en = "Check the saved fingerprint for this host. Temporary credentials and session state are excluded."
+zh-Hans = "请核对此主机已有的指纹。不会带入临时凭据或会话状态。"
+zh-Hant = "請核對此主機已有的指紋。不會帶入臨時憑證或工作階段狀態。"
+
+[mint_quick.web]
+en = "Only the site origin is copied. Paths, link parameters and sign-in state are excluded."
+zh-Hans = "仅带入站点地址，已去除路径、链接参数和登录状态。"
+zh-Hant = "僅帶入站台位址，已移除路徑、連結參數和登入狀態。"
+
+[mint_quick.dependents]
+en = "Connections using this jump host"
+zh-Hans = "使用此跳板机的连接"
+zh-Hant = "使用此跳板機的連線"
+
+[mint_quick.references]
+en = "Choose another jump host or a direct route for these connections before deleting."
+zh-Hans = "删除前，请先为以下连接选择其他跳板机或改为直连。"
+zh-Hant = "刪除前，請先為以下連線選擇其他跳板機或改為直連。"
+
+[mint_quick.forget]
+en = "Removes this connection from the library and recents and forgets its saved Windows password. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除，并忘记为此连接保存的 Windows 凭据。文件和当前会话保留。"
+zh-Hant = "從連線庫和最近使用中移除，並忘記為此連線儲存的 Windows 認證。檔案和目前工作階段保留。"
+
 [core.mint.favorites]
 en = "Favorites"
 zh-Hans = "收藏"
@@ -46748,9 +46783,9 @@ zh-Hans = "要删除此连接吗？"
 zh-Hant = "要刪除此連線嗎？"
 
 [mint_settings.delete_hint]
-en = "Only the saved connection will be removed. Files and open sessions are kept."
-zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
-zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
+en = "Removes this connection from the library and recents. Files and open sessions remain."
+zh-Hans = "从连接库和最近使用中移除。保留文件和已打开的会话。"
+zh-Hant = "從連線庫和最近使用中移除。保留檔案和已開啟的工作階段。"
 
 [mint_defaults.team]
 en = "Team defaults · revision {revision}"

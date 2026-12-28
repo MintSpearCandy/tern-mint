@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Save a temporary address as a connection.** Edit a quick address from the picker, or save it later from a running SSH, serial or TCP terminal. Web addresses retain only the site origin. Review which connections depend on a jump host before removing it.
 - **Check delivery by terminal.** Expand a batch receipt to see each completed step. Review untouched targets again with a fresh confirmation. SSH and device writes stay with the current live connection and stop on disconnect.
 - **Keep one tool open across layouts.** Move the same tool between a side panel, a quick overlay and its own tab without running the launch action again. Return to the original terminal with its back button.
 - **Separate web sign-ins on Windows.** Pick a named site profile or a temporary InPrivate view in the account menu. Open DevTools there when needed. Mint uses a new browser data folder, so sign in again after upgrading. Automation uses separate profiles. A private view can still leave a saved address or downloaded files.
