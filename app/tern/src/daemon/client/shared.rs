@@ -1180,6 +1180,7 @@ impl Shared {
 			Reply::SurfaceSearch { id, pane, snapshot, hits } => {
 				self.push(Update::SurfaceSearch { id, pane, snapshot, hits });
 			},
+			Reply::Broadcast { token, active } => self.push(Update::Broadcast { token, active }),
 			Reply::SleepAnswer { id, pane, error, input } => {
 				if !input
 					&& id != 0

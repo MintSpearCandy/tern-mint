@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Choose the receivers for synchronized input on Windows.** Select live panes in the current tab from Broadcast input. Local shells and connected Mint SSH, serial or TCP terminals can receive manual typing. Losing focus or a connection stops the group. Stop before entering any secret.
+- **Transfer preferences** in Terminal settings lets you export selected font size and scrollback choices, compare them before import and undo the last import in this window.
 - **Local change package** in Projects and tasks lets you select saved changes from several Git repositories, review the result and keep a copy for a build. Files stay on this machine.
 - **Reviewed terminal batches** in Mint for Windows reserve selected terminals while writing. Take over from the focused terminal to stop a batch. JSON scripts can pause once per step across all targets.
 - **Local shell, WSL and custom CLI** templates in Mint for Windows let you review a one-time launch, save a profile and edit each argument separately.

@@ -49836,3 +49836,208 @@ zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案�
 en = "Use a relative path within the source folder."
 zh-Hans = "文件应位于来源目录下，请使用相对路径。"
 zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"
+
+[mint_prefs.title]
+en = "Personal settings"
+zh-Hans = "个人设置"
+zh-Hant = "個人設定"
+
+[mint_prefs.description]
+en = "Transfer the font size and scrollback limit."
+zh-Hans = "迁移字号和历史行数上限。"
+zh-Hant = "移轉字級和歷程行數上限。"
+
+[mint_prefs.export]
+en = "Export…"
+zh-Hans = "导出…"
+zh-Hant = "匯出…"
+
+[mint_prefs.import]
+en = "Import…"
+zh-Hans = "导入…"
+zh-Hant = "匯入…"
+
+[mint_prefs.undo]
+en = "Undo import…"
+zh-Hans = "撤回导入…"
+zh-Hant = "復原匯入…"
+
+[mint_prefs.write]
+en = "Export selected"
+zh-Hans = "导出所选项"
+zh-Hant = "匯出所選項目"
+
+[mint_prefs.apply]
+en = "Import selected"
+zh-Hans = "导入所选项"
+zh-Hant = "匯入所選項目"
+
+[mint_prefs.restore]
+en = "Restore selected"
+zh-Hans = "恢复所选项"
+zh-Hant = "還原所選項目"
+
+[mint_prefs.path]
+en = "Local JSON file"
+zh-Hans = "本地 JSON 文件"
+zh-Hant = "本機 JSON 檔案"
+
+[mint_prefs.export_hint]
+en = "Choose a new file and the settings to share. Following exports the policy only, without team values or terminal history."
+zh-Hans = "请选择新文件和要分享的设置。跟随项只导出跟随方式，不包含团队数值或终端历史。"
+zh-Hant = "請選擇新檔案和要分享的設定。跟隨項目僅匯出跟隨方式，不包含團隊數值或終端歷程。"
+
+[mint_prefs.import_hint]
+en = "Preview a personal settings file exported by Tern Mint. Nothing changes until you confirm."
+zh-Hans = "选择由 Tern Mint 导出的个人设置文件。预览不会更改设置。"
+zh-Hant = "選擇由 Tern Mint 匯出的個人設定檔案。預覽不會更改設定。"
+
+[mint_prefs.choose]
+en = "Current → after import. Choose each change. Following uses this device’s defaults."
+zh-Hans = "当前 → 导入后。请逐项勾选。跟随项使用本机的默认值。"
+zh-Hant = "目前 → 匯入後。請逐項勾選。跟隨項目使用本機的預設值。"
+
+[mint_prefs.undo_hint]
+en = "Current → before the last import in this window. Settings edited since then are skipped."
+zh-Hans = "当前 → 本窗口上次导入前。导入后另行修改的项目会跳过。"
+zh-Hant = "目前 → 本視窗上次匯入前。匯入後另行修改的項目會略過。"
+
+[mint_prefs.font]
+en = "Terminal font size (px)"
+zh-Hans = "终端字号（像素）"
+zh-Hant = "終端字級（像素）"
+
+[mint_prefs.lines]
+en = "Scrollback limit (lines)"
+zh-Hans = "滚动历史上限（行）"
+zh-Hant = "捲動歷程上限（行）"
+
+[mint_prefs.history]
+en = "Reducing the limit can discard older output. Restoring the limit cannot recover it."
+zh-Hans = "降低行数上限可能丢弃较早的输出，恢复设置无法找回这些内容。"
+zh-Hant = "降低行數上限可能捨棄較早的輸出，還原設定無法找回這些內容。"
+
+[mint_prefs.fallback]
+en = "Follow (built-in)"
+zh-Hans = "跟随（内置）"
+zh-Hant = "跟隨（內建）"
+
+[mint_prefs.personal]
+en = "Personal"
+zh-Hans = "个人"
+zh-Hant = "個人"
+
+[mint_prefs.pinned]
+en = "Fixed built-in"
+zh-Hans = "固定内置"
+zh-Hant = "固定內建"
+
+[mint_prefs.revision]
+en = "Follow team v{revision}"
+zh-Hans = "跟随团队 v{revision}"
+zh-Hant = "跟隨團隊 v{revision}"
+
+[mint_prefs.conflict]
+en = "Changed since import. Kept as is."
+zh-Hans = "导入后已修改，保留现状。"
+zh-Hant = "匯入後已修改，保留現況。"
+
+[mint_prefs.same]
+en = "Already matches"
+zh-Hans = "已相同"
+zh-Hant = "已相同"
+
+[mint_prefs.exported]
+en = "Selected settings exported"
+zh-Hans = "已导出所选设置"
+zh-Hant = "已匯出所選設定"
+
+[mint_prefs.applied]
+en = "Settings imported. Use Undo import in this window to revert."
+zh-Hans = "已导入，可在本窗口撤回导入。"
+zh-Hant = "已匯入，可在本視窗復原匯入。"
+
+[mint_prefs.restored]
+en = "Selected settings restored"
+zh-Hans = "已恢复所选设置"
+zh-Hant = "已還原所選設定"
+
+[mint_prefs.invalid]
+en = "Choose a valid Tern Mint settings file. Font size must be 8–32 and scrollback 1,000–10,000,000 lines."
+zh-Hans = "请选择有效的 Tern Mint 个人设置文件。字号须为 8–32，历史行数须为 1,000–10,000,000。"
+zh-Hant = "請選擇有效的 Tern Mint 個人設定檔案。字級須為 8–32，歷程行數須為 1,000–10,000,000。"
+
+[mint_prefs.destination]
+en = "Choose a new local .json file outside the Mint profile folders."
+zh-Hans = "请选择 Mint 配置目录以外的新本地 .json 文件。"
+zh-Hant = "請選擇 Mint 設定目錄以外的新本機 .json 檔案。"
+
+[mint_prefs.malformed]
+en = "Invalid or unsupported field at line {line}, column {column}. Use a Tern Mint personal settings file."
+zh-Hans = "第 {line} 行第 {column} 列的字段无效或不受支持。请使用 Tern Mint 个人设置文件。"
+zh-Hant = "第 {line} 行第 {column} 欄的欄位無效或不支援。請使用 Tern Mint 個人設定檔案。"
+
+[mint_prefs.read_only]
+en = "Your personal settings file is not writable."
+zh-Hans = "无法写入个人设置文件。"
+zh-Hant = "無法寫入個人設定檔案。"
+
+[mint_prefs.stale]
+en = "The file or your settings changed. Reload settings and review again."
+zh-Hans = "文件或设置已变更，请重新加载设置并再次预览。"
+zh-Hant = "檔案或設定已變更，請重新載入設定並再次預覽。"
+
+[sync_input.source]
+en = "Source"
+zh-Hans = "输入源"
+zh-Hant = "輸入來源"
+
+[sync_input.peer]
+en = "Recipient"
+zh-Hans = "接收端"
+zh-Hant = "接收端"
+
+[sync_input.paused]
+en = "Input copying stopped"
+zh-Hans = "已停止同步输入"
+zh-Hant = "已停止同步輸入"
+
+[sync_input.local]
+en = "Keys still follow the focused terminal. Check all panes before continuing."
+zh-Hans = "按键仍按当前焦点处理。继续前请核对各终端。"
+zh-Hant = "按鍵仍依目前焦點處理。繼續前請核對各終端。"
+
+[sync_input.start]
+en = "Start copying"
+zh-Hans = "开始同步"
+zh-Hant = "開始同步"
+
+[sync_input.changed]
+en = "Targets changed or are unavailable. Reopen to select again."
+zh-Hans = "目标已变化或暂不可用。请重新打开并选择。"
+zh-Hant = "目標已變更或暫時無法使用。請重新開啟並選擇。"
+
+[sync_input.unavailable]
+en = "Focus a local terminal and show at least two ready terminals in this tab."
+zh-Hans = "请聚焦本机终端，当前标签页需同时显示至少两个就绪的本机终端。"
+zh-Hant = "請聚焦本機終端，目前分頁需同時顯示至少兩個就緒的本機終端。"
+
+[sync_input.update]
+en = "Update the local daemon before copying input."
+zh-Hans = "请先更新本机守护进程，再同步输入。"
+zh-Hant = "請先更新本機背景服務，再同步輸入。"
+
+[sync_input.hint]
+en = "Select recipients for typing, Ctrl+C and short single-line pastes. Click a broadcast mark to stop before authentication. Some password prompts cannot be detected."
+zh-Hans = "勾选接收按键、Ctrl+C 和单行短粘贴的终端。认证前请点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "勾選接收按鍵、Ctrl+C 和單行短貼上的終端。驗證前請點選同步標記停止，部分密碼提示無法辨識。"
+
+[sync_input.helper]
+en = "Select live terminals for keys, Ctrl+C and short single-line pastes. Click a mark to stop before authentication. Password prompts may go undetected."
+zh-Hans = "仅在线时同步按键、Ctrl+C 和单行短粘贴。认证前点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "僅連線時同步按鍵、Ctrl+C 和單行短貼上。驗證前點選同步標記停止，部分密碼提示無法辨識。"
+
+[sync_input.limit]
+en = "Select up to 15 recipients."
+zh-Hans = "最多勾选 15 个接收端。"
+zh-Hant = "最多勾選 15 個接收端。"

@@ -47,6 +47,15 @@ also disconnects with a warning. If a connection fails or ends, the
 terminal retains previous output. Press Enter to connect again or Esc to
 exit. Unsent bytes are discarded and never replayed.
 
+### Windows desktop input copying
+
+Keep `../sync_input.rs` with the source tree. The local daemon can request
+a private pipe for manual input copies. Only connected interactive sessions
+accept them. Opening local byte tools, initiating a send in the desktop
+debug panel or disconnecting ends the selection. Reconnecting needs a new
+selection. Copies use each endpoint's Enter and Backspace settings. Stop
+before entering credentials, since device prompts can be ambiguous.
+
 ## Local byte tools
 
 Press **Ctrl+\\** in a connected terminal to enter the local command line.

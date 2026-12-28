@@ -170,6 +170,20 @@ impl Panel {
 		Ok(())
 	}
 
+	pub fn can_copy(&self) -> bool {
+		!self.local && self.active.is_none() && self.gui.is_none() && self.pending.is_none()
+	}
+
+	// Copied keys never reach the local command parser.
+	pub fn copy(&mut self, input: &[u8], keys: &Keys) -> io::Result<()> {
+		let mut echo = Vec::new();
+		translate(keys, input, &mut self.after_cr, &mut self.out, &mut echo);
+		if !echo.is_empty() {
+			self.echo.show(&echo)?;
+		}
+		Ok(())
+	}
+
 	pub async fn keys(
 		&mut self,
 		mut input: &[u8],
