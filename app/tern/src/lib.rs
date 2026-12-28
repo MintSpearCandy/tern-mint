@@ -105,6 +105,8 @@ pub mod live_audio;
 pub mod managed;
 #[cfg(desktop)]
 pub mod manual;
+#[cfg(windows)]
+pub(crate) mod mint_store;
 pub mod needs;
 pub mod notebook;
 #[cfg(desktop)]
