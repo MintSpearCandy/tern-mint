@@ -141,6 +141,8 @@ pub(crate) mod mint_snippets;
 #[cfg(windows)]
 pub(crate) mod mint_projects;
 #[cfg(windows)]
+pub(crate) mod mint_services;
+#[cfg(windows)]
 mod mint_tool;
 #[cfg(windows)]
 mod mint_trust;

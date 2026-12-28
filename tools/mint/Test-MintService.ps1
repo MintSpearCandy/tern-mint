@@ -120,6 +120,9 @@ Start-Sleep -Seconds 120
     Assert-Refused { & $manager @recovery -Action Restart } 'require -Service'
     Assert-Refused { & $manager -Name '../demo' -Profile $options.Profile -Action Stop } 'Invalid service name'
     $current = Join-Path $root 'services/svc-demo/current.json'
+    $reviewed = (Get-FileHash -LiteralPath $current).Hash
+    Assert-Refused { & $manager @recovery -Action Stop -ExpectedRecordSha256 'absent' } 'instance changed'
+    Assert-Refused { & $manager @options -Action Restart -ExpectedRecordSha256 ('0'*64) } 'Definition changed'
     $original = [IO.File]::ReadAllText($current)
     try {
         $fake = $original | ConvertFrom-Json
@@ -141,7 +144,8 @@ Start-Sleep -Seconds 120
         Assert-Refused { & $manager @recovery -Action Stop } 'Stale'
     } finally { [IO.File]::WriteAllText($started, $originalStart) }
     if ((Wait-Listener).ProcessId -ne $first.ProcessId) { throw 'Rejected stop changed the running service.' }
-    $next = & $manager @options -Action Restart
+    $next = & $manager @options -Action Restart -ExpectedRecordSha256 $reviewed
+    Assert-Refused { & $manager @recovery -Action Stop -ExpectedRecordSha256 $reviewed } 'Definition changed'
     $ready = Wait-Listener
     if ($next.ProcessId -eq $first.ProcessId -or $ready.Stdout -eq $first.Stdout -or
         !$descendant.WaitForExit(5000)) { throw 'Restart did not replace the service tree.' }
@@ -160,6 +164,15 @@ Start-Sleep -Seconds 120
     }
     $descendant.Dispose()
     if ((& $manager @recovery -Action Logs -Tail 1).Stdout -notcontains 'ready') { throw 'Missing retained output.' }
+    Set-Content -LiteralPath $program -Encoding Ascii -Value 'Start-Sleep -Milliseconds 1500; exit 7'
+    $spec | ConvertTo-Json | Set-Content -LiteralPath $service -Encoding UTF8
+    $null = & $manager @options -Action Start
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        Start-Sleep -Milliseconds 300
+        $status = & $manager @options -Action Status
+    } until ($status.State -eq 'Exited' -or [DateTime]::UtcNow -gt $deadline)
+    if ($status.State -ne 'Exited' -or $status.ExitCode -ne 7) { throw 'Lost native process exit code.' }
 } finally {
     $listener.Stop()
     if (Test-Path -LiteralPath (Join-Path $root 'services/svc-demo/current.json')) {

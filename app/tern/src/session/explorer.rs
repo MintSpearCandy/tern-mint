@@ -165,6 +165,10 @@ pub struct ExplorerBlock {
 	#[cfg(windows)]
 	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
 	pub(crate) mint_sftp: bool,
+	/// Only the view is restored. A service action is never serialized.
+	#[cfg(windows)]
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	mint_services:        bool,
 	/// Current directory shown in the block (absolute on its host).
 	pub dir:              PathBuf,
 	/// Back history stack, most recent last.
@@ -213,6 +217,8 @@ impl ExplorerBlock {
 	/// Creates a new Files block rooted at `dir`.
 	pub fn new(dir: PathBuf) -> Self {
 		Self {
+			#[cfg(windows)]
+			mint_services: false,
 			dir,
 			#[cfg(windows)]
 			mint_sftp: false,
@@ -237,6 +243,14 @@ impl ExplorerBlock {
 		#[cfg(windows)]
 		if self.mint_sftp {
 			return "SFTP";
+		}
+		#[cfg(windows)]
+		if self.mint_services {
+			if let std::borrow::Cow::Borrowed(label) = stencil_i18n::tr!("core.commands.mint_services")
+			{
+				return label;
+			}
+			return "Services";
 		}
 		self
 			.dir
@@ -329,7 +343,7 @@ impl Pane {
 	pub fn explorer(&self) -> Option<&ExplorerBlock> {
 		match &self.body {
 			#[cfg(windows)]
-			Body::Explorer(block) if block.mint_sftp => None,
+			Body::Explorer(block) if block.mint_sftp || block.mint_services => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
@@ -339,7 +353,7 @@ impl Pane {
 	pub fn explorer_mut(&mut self) -> Option<&mut ExplorerBlock> {
 		match &mut self.body {
 			#[cfg(windows)]
-			Body::Explorer(block) if block.mint_sftp => None,
+			Body::Explorer(block) if block.mint_sftp || block.mint_services => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
@@ -350,10 +364,15 @@ impl Pane {
 		matches!(&self.body, Body::Explorer(block) if block.mint_sftp)
 	}
 
+	#[cfg(windows)]
+	pub(crate) const fn is_mint_services(&self) -> bool {
+		matches!(&self.body, Body::Explorer(block) if block.mint_services && !block.mint_sftp)
+	}
+
 	/// Whether this pane is a Files (Explorer) block.
 	pub const fn is_explorer(&self) -> bool {
 		#[cfg(windows)]
-		if self.is_mint_sftp() {
+		if self.is_mint_sftp() || self.is_mint_services() {
 			return false;
 		}
 		matches!(self.body, Body::Explorer(_))
@@ -370,6 +389,18 @@ impl Session {
 		block.mint_sftp = true;
 		self.push_pane(Pane::explorer_block(id, dir, block));
 		self.put(focus, id, how);
+		id
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn new_mint_services(&mut self) -> u64 {
+		let id = self.id_on(hosts::LOCAL);
+		let focus = self.focus_id();
+		let dir = super::home_dir();
+		let mut block = ExplorerBlock::new(dir.clone());
+		block.mint_services = true;
+		self.push_pane(Pane::explorer_block(id, dir, block));
+		self.open_split(focus, id, None);
 		id
 	}
 
