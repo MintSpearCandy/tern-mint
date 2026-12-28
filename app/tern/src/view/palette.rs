@@ -348,6 +348,8 @@ enum Action {
 	Run(Command),
 	#[cfg(windows)]
 	MintConnections,
+	#[cfg(windows)]
+	MintSnippets,
 	/// Run git row `n` of [`Palette::git`].
 	Git(usize),
 	/// Run a SQLite block action in the focused block.
@@ -1914,6 +1916,15 @@ fn command_items(app: &Tern, query: &str) -> Vec<Item> {
 			keys:   super::keymap::shown_caps(&super::keymap::Action::MintConnections),
 			danger: false,
 		});
+		out.push(Item {
+			action: Action::MintSnippets,
+			group:  "Commands".into(),
+			icon:   Icon::Terminal.any(),
+			label:  stencil_i18n::tr!("snips.title").into_owned(),
+			sub:    "Mint".into(),
+			keys:   Vec::new(),
+			danger: false,
+		});
 	}
 	for command in Command::ALL.into_iter().filter(|c| c.available(app)) {
 		let sub = match command {
@@ -2260,6 +2271,11 @@ fn ranked(app: &Tern, query: &str) -> Vec<(Item, Vec<usize>, f64, usize)> {
 			}
 			if let Some(m) = fuzzy(query, &item.label) {
 				return Some((item, m.hits, m.score, i));
+			}
+			#[cfg(windows)]
+			if item.action == Action::MintSnippets {
+				let m = fuzzy(query, "Mint Snippets Terminal Workbench")?;
+				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			#[cfg(windows)]
 			if item.action == Action::MintConnections {
@@ -2863,6 +2879,8 @@ fn choose_action(app: &mut Tern, action: Action, how: Option<Where>) {
 		Action::Run(command) => command.run(app),
 		#[cfg(windows)]
 		Action::MintConnections => super::mint::open(app),
+		#[cfg(windows)]
+		Action::MintSnippets => super::mint_snippets::open(app),
 		Action::Sqlite(chord) => super::sqlite::run_chord(app, chord),
 		Action::Notebook(chord) => super::notebook::run_chord(app, chord),
 		Action::Board(chord) => super::board::run_chord(app, chord),
