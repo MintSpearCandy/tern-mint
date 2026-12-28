@@ -136,6 +136,8 @@ const FACTORIES: &[&Factory] = &[
 	&super::workplane::FACTORY,
 	&super::profiler::FACTORY,
 	&super::disasm::FACTORY,
+	#[cfg(windows)]
+	&super::mint_files::FACTORY,
 	&super::explorer::FACTORY,
 	&super::git::FACTORY,
 	&super::github::FACTORY,

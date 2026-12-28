@@ -64,7 +64,7 @@ pub(super) fn local_name(name: &str) -> bool {
 		})
 }
 
-pub(super) fn destination(path: &str) -> Result<PathBuf> {
+pub(super) fn local_path(path: &str) -> Result<PathBuf> {
 	let target = Path::new(path);
 	require(
 		!path.ends_with(['/', '\\']) && !path.chars().any(char::is_control),
@@ -100,6 +100,11 @@ pub(super) fn destination(path: &str) -> Result<PathBuf> {
 	{
 		tree::plain(parent, true)?;
 	}
+	Ok(target)
+}
+
+pub(super) fn destination(path: &str) -> Result<PathBuf> {
+	let target = local_path(path)?;
 	match target.symlink_metadata() {
 		Err(e) if e.kind() == ErrorKind::NotFound => Ok(target),
 		Err(e) => Err(e.into()),
@@ -134,7 +139,7 @@ pub(super) fn parse<'a>(host: &Host, args: &'a [String]) -> Result<Request<'a>> 
 	}
 }
 
-fn parents(path: &str) -> impl Iterator<Item = &str> {
+pub(super) fn parents(path: &str) -> impl Iterator<Item = &str> {
 	path
 		.match_indices('/')
 		.filter(|(n, _)| *n > 0)
@@ -157,11 +162,15 @@ impl Request<'_> {
 				Self::List(path) => {
 					let sftp = RawSftpSession::new(channel.into_stream());
 					sftp.init().await?;
-					list(&sftp, path).await
+					let (mut list, skipped) = page(&sftp, path, 0).await?;
+					if skipped {
+						list["truncated"] = json!(true);
+					}
+					Ok(Reply::Listing(list))
 				},
 				Self::Get { source, target, limit } => {
 					let sftp = SftpSession::new(channel.into_stream()).await?;
-					download(&sftp, source, target, limit.unwrap_or(u64::MAX)).await
+					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, |_, _| {}).await
 				},
 			}
 		};
@@ -175,7 +184,12 @@ impl Request<'_> {
 	}
 }
 
-async fn list(sftp: &RawSftpSession, path: &str) -> Result<Reply> {
+pub(super) async fn page(
+	sftp: &RawSftpSession,
+	path: &str,
+	offset: usize,
+) -> Result<(serde_json::Value, bool)> {
+	require(offset <= 100_000, "Directory offset is too large")?;
 	for prefix in parents(path).chain([path]) {
 		require(
 			sftp.lstat(prefix).await?.attrs.file_type().is_dir(),
@@ -185,29 +199,27 @@ async fn list(sftp: &RawSftpSession, path: &str) -> Result<Reply> {
 	let handle = sftp.opendir(path).await?.handle;
 	let mut entries = Vec::new();
 	let mut truncated = false;
+	let mut skipped = false;
+	let mut remaining = offset;
 	// The high-level read_dir eagerly collects every response, even with take().
 	// Bound both the number of requests and retained entries.
-	'pages: for page in 0..=MAX_ENTRIES + 2 {
+	'pages: for page in 0..=offset + MAX_ENTRIES + 2 {
 		let batch = match sftp.readdir(handle.clone()).await {
 			Ok(batch) => batch,
 			Err(SftpError::Status(status)) if status.status_code == StatusCode::Eof => break,
 			Err(e) => return Err(e.into()),
 		};
-		if page == MAX_ENTRIES + 2 || batch.files.is_empty() {
-			truncated = true;
+		if page == offset + MAX_ENTRIES + 2 || batch.files.is_empty() {
+			skipped = true;
 			break;
 		}
 		for file in batch.files {
 			let Ok(name) = std::str::from_utf8(file.filename.as_bytes()) else {
-				truncated = true;
+				skipped = true;
 				continue;
 			};
 			if matches!(name, "." | "..") {
 				continue;
-			}
-			if entries.len() == MAX_ENTRIES {
-				truncated = true;
-				break 'pages;
 			}
 			// Printable POSIX names may be displayable but unsuitable as local
 			// names.
@@ -216,8 +228,16 @@ async fn list(sftp: &RawSftpSession, path: &str) -> Result<Reply> {
 				|| name.contains('/')
 				|| name.chars().any(char::is_control)
 			{
-				truncated = true;
+				skipped = true;
 				continue;
+			}
+			if remaining > 0 {
+				remaining -= 1;
+				continue;
+			}
+			if entries.len() == MAX_ENTRIES {
+				truncated = true;
+				break 'pages;
 			}
 			let kind = match file.attrs.file_type() {
 				FileType::File => "file",
@@ -230,10 +250,37 @@ async fn list(sftp: &RawSftpSession, path: &str) -> Result<Reply> {
 	}
 	sftp.close(handle).await?;
 	sftp.close_session()?;
-	Ok(Reply::Listing(json!({"entries":entries,"truncated":truncated})))
+	Ok((json!({"entries":entries,"truncated":truncated}), skipped))
 }
 
-async fn download(sftp: &SftpSession, source: &str, target: PathBuf, limit: u64) -> Result<Reply> {
+pub(super) async fn copy_exact(
+	input: &mut (impl tokio::io::AsyncRead + Unpin),
+	output: &mut (impl tokio::io::AsyncWrite + Unpin),
+	size: u64,
+	mut report: impl FnMut(u64, u64),
+) -> Result<()> {
+	let mut bytes = 0;
+	let mut buf = vec![0; 64 * 1024];
+	report(0, size);
+	while bytes < size {
+		let max = (size - bytes).min(buf.len() as u64) as usize;
+		let n = input.read(&mut buf[..max]).await?;
+		require(n != 0, "Source size mismatch")?;
+		output.write_all(&buf[..n]).await?;
+		bytes += n as u64;
+		report(bytes, size);
+	}
+	require(input.read(&mut [0]).await? == 0, "Source size mismatch")
+}
+
+pub(super) async fn download(
+	sftp: &SftpSession,
+	source: &str,
+	target: PathBuf,
+	limit: u64,
+	expected: Option<u64>,
+	report: impl FnMut(u64, u64),
+) -> Result<Reply> {
 	for prefix in parents(source) {
 		require(
 			sftp.symlink_metadata(prefix).await?.file_type().is_dir(),
@@ -244,6 +291,7 @@ async fn download(sftp: &SftpSession, source: &str, target: PathBuf, limit: u64)
 	require(attrs.file_type().is_file(), "Expected a regular file without links")?;
 	let size = attrs.size.ok_or(Error::Message("Missing file size"))?;
 	require(size <= limit, "Download exceeds byte limit")?;
+	require(expected.is_none_or(|n| n == size), "Remote source changed")?;
 	let mut input = sftp.open(source).await?;
 	let opened = input.metadata().await?;
 	require(opened.file_type().is_file() && opened.size == Some(size), "Remote source changed")?;
@@ -257,19 +305,14 @@ async fn download(sftp: &SftpSession, source: &str, target: PathBuf, limit: u64)
 		)?
 		.into_parts();
 	let mut output = tokio::fs::File::from_std(file);
-	let bytes = tokio::io::copy(&mut (&mut input).take(size), &mut output).await?;
-	require(
-		bytes == size
-			&& input.read(&mut [0]).await? == 0
-			&& input.metadata().await?.size == Some(size),
-		"Remote size mismatch",
-	)?;
+	copy_exact(&mut input, &mut output, size, report).await?;
+	require(input.metadata().await?.size == Some(size), "Remote size mismatch")?;
 	input.close().await?;
 	sftp.close().await?;
 	output.flush().await?;
 	output.sync_all().await?;
 	drop(output);
-	Ok(Reply::Download { staged, target, bytes })
+	Ok(Reply::Download { staged, target, bytes: size })
 }
 
 impl Reply {

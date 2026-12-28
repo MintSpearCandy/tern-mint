@@ -84,7 +84,12 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 			let session = open(&endpoint).await.unwrap();
 			let (mut peer, _) = listener.accept().await.unwrap();
 			keyboard.write_all(typed).await.unwrap();
-			assert!(bridge(session, &mut input, &keys).await.unwrap().is_some());
+			assert!(
+				bridge(session, &mut input, &keys, &endpoint, &mut None)
+					.await
+					.unwrap()
+					.is_some()
+			);
 			let mut received = vec![];
 			peer.read_to_end(&mut received).await.unwrap();
 			assert_eq!(received, expected);
@@ -92,7 +97,12 @@ async fn loopback_disconnect_drops_tail_and_releases_socket() {
 		let session = open(&endpoint).await.unwrap();
 		let (mut peer, _) = listener.accept().await.unwrap();
 		peer.shutdown().await.unwrap();
-		assert!(bridge(session, &mut input, &keys).await.unwrap().is_some());
+		assert!(
+			bridge(session, &mut input, &keys, &endpoint, &mut None)
+				.await
+				.unwrap()
+				.is_some()
+		);
 		assert_eq!(peer.read(&mut [0; 1]).await.unwrap(), 0);
 	};
 	timeout(Duration::from_secs(5), test).await.unwrap();

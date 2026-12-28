@@ -48,7 +48,7 @@ impl Target {
 		}
 	}
 
-	fn matches(self, app: &Tern) -> bool {
+	pub(super) fn matches(self, app: &Tern) -> bool {
 		let s = &app.session;
 		super::mint::enabled()
 			&& s.current_host() == hosts::LOCAL
@@ -61,8 +61,12 @@ impl Target {
 			Landing::Beside => Landing::Tab,
 			other => other,
 		};
+		let dedicated = argv.last().is_some_and(|arg| arg == "files");
 		if self.matches(app) && app.session.open_mint_terminal(argv, landing, title) {
 			app.render();
+			if dedicated {
+				super::mint_files::after_login(app);
+			}
 		} else {
 			error(app, &tr!("core.commands.mint_target_changed"));
 		}
@@ -137,31 +141,22 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 }
 
 fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
-	let (mut argv, interactive) = mint_store::prepare(entry)?;
+	let (mut argv, _) = mint_store::prepare(entry)?;
 	if !files {
 		return Ok(argv);
 	}
 	if argv.pop().as_deref() != Some("shell") {
 		return Err("Invalid SSH launch arguments".into());
 	}
-	if interactive {
-		argv.push("files".into());
-		return Ok(argv);
-	}
-	let downloads = mint_store::downloads()?;
-	let mut args = vec![
-		"--downloads".into(),
-		downloads
-			.to_str()
-			.ok_or("Invalid download path")?
-			.to_owned(),
-	];
-	args.extend(argv);
-	surface("mint_files.py", args)
+	// Dedicated SFTP does not run startup scripts or forward ports. The
+	// terminal remains available for authentication and as a CLI fallback.
+	argv.push("files".into());
+	Ok(argv)
 }
 
 enum Prepared {
 	Verify(Connection, String),
+	First(Box<mint_store::FirstRoute>),
 	Launch(Vec<String>, String),
 	Web(String),
 	Database(String),
@@ -228,11 +223,14 @@ fn prepare(
 	};
 	match entry.kind {
 		Kind::Ssh | Kind::Sftp => {
+			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
 			if entry.fingerprint.is_empty() {
+				if let Some(route) = mint_store::FirstRoute::start(&entry, files)? {
+					return Ok(Prepared::First(Box::new(route)));
+				}
 				let pin = fingerprint(&entry)?;
 				return Ok(Prepared::Verify(entry, pin));
 			}
-			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
 			let argv = connection(&entry, files)?;
 			mint_store::remember(&entry);
 			let title = if files {
@@ -258,38 +256,50 @@ fn prepare(
 	}
 }
 
+pub(super) fn question(
+	entry: &Connection,
+	pin: &str,
+	route: bool,
+) -> stencil_window::system::MessageBox {
+	use stencil_window::system::{MessageBox, MessageKind};
+	MessageBox {
+		kind: MessageKind::Question,
+		title: Some(tr!("core.mint.verify_title").into_owned()),
+		message: if entry.id.is_empty() {
+			tr!("core.mint.quick_verify")
+		} else if route {
+			tr!("core.mint.verify_route")
+		} else {
+			tr!("core.mint.verify_detail")
+		}
+		.into_owned(),
+		detail: Some(format!("{}\n{pin}", entry.summary())),
+		buttons: vec![
+			tr!("stage.ask.cancel").into_owned(),
+			if entry.id.is_empty() {
+				tr!("core.mint.trust_once")
+			} else {
+				tr!("core.mint.trust")
+			}
+			.into_owned(),
+		],
+		default: 0,
+		cancel: Some(0),
+		..MessageBox::default()
+	}
+}
+
 fn present(app: &mut Tern, target: Target, prepared: Prepared) {
-	use stencil_window::system::{DialogResult, MessageBox, MessageKind};
+	use stencil_window::system::DialogResult;
 	if !target.matches(app) {
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;
 	}
 	match prepared {
 		Prepared::Launch(argv, title) => target.launch(app, argv, title),
+		Prepared::First(route) => super::mint_trust::open(app, target, *route),
 		Prepared::Verify(entry, pin) => {
-			let question = MessageBox {
-				kind: MessageKind::Question,
-				title: Some(tr!("core.mint.verify_title").into_owned()),
-				message: if entry.id.is_empty() {
-					tr!("core.mint.quick_verify")
-				} else {
-					tr!("core.mint.verify_detail")
-				}
-				.into_owned(),
-				detail: Some(format!("{}\n{pin}", entry.summary())),
-				buttons: vec![
-					tr!("stage.ask.cancel").into_owned(),
-					if entry.id.is_empty() {
-						tr!("core.mint.trust_once")
-					} else {
-						tr!("core.mint.trust")
-					}
-					.into_owned(),
-				],
-				default: 0,
-				cancel: Some(0),
-				..MessageBox::default()
-			};
+			let question = question(&entry, &pin, false);
 			super::ask::drawn(app, question, move |app, answer| {
 				if matches!(answer, DialogResult::Message { button: 1, .. }) {
 					start(app, entry, target, Some(pin));

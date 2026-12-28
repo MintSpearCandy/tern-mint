@@ -302,6 +302,8 @@ enum Pick {
 	#[cfg(windows)]
 	MintConnection(usize),
 	#[cfg(windows)]
+	MintLiveFiles(String),
+	#[cfg(windows)]
 	MintQuick { draft: bool, entry: Rc<crate::mint_store::Connection> },
 	#[cfg(windows)]
 	MintClearRecent,
@@ -2121,7 +2123,25 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 		Some(Mode::SendTo(_)) => agent_rows(app, query),
 		Some(Mode::Snippets(_, defs)) => snippet_rows(defs, query),
 		#[cfg(windows)]
-		Some(Mode::Mint(entries, recent, target)) => mint_rows(entries, recent, target.kind, query),
+		Some(Mode::Mint(entries, recent, target)) => {
+			let mut rows = mint_rows(entries, recent, target.kind, query);
+			if target.kind == Some(crate::mint_store::Kind::Sftp)
+				&& query.is_empty()
+				&& target.matches(app)
+				&& let Some(launch) = super::mint_channels::focused(app, "files")
+			{
+				rows.insert(
+					0,
+					mint_action(
+						Pick::MintLiveFiles(launch),
+						Icon::FolderGo,
+						tr!("mint_files.reuse"),
+						tr!("mint_files.reuse_note").into_owned(),
+					),
+				);
+			}
+			rows
+		},
 		#[cfg(windows)]
 		Some(Mode::MintTool(items, _)) => item_rows(items, query),
 		Some(Mode::Items(items)) => item_rows(items, query),
@@ -2723,6 +2743,8 @@ fn pick_key(pick: &Pick) -> Option<u64> {
 		#[cfg(native)]
 		Pick::HostWindow(key) => return Some(stencil_hash::hash((7u8, key))),
 		#[cfg(windows)]
+		Pick::MintLiveFiles(id) => return Some(stencil_hash::hash((13u8, id))),
+		#[cfg(windows)]
 		Pick::MintConnection(i) => (8, *i as u64),
 		#[cfg(windows)]
 		Pick::MintQuick { draft, entry } => {
@@ -2930,6 +2952,15 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 			super::mint_tool::select(app, target, i);
 		},
 		(Mode::Items(_), Pick::Item(i)) => answer(app, Answer::Item(i)),
+		#[cfg(windows)]
+		(Mode::Mint(_, _, target), Pick::MintLiveFiles(launch)) => {
+			dismiss(app);
+			if target.matches(app) {
+				super::mint_files::reuse(app, &launch);
+			} else {
+				super::mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
+			}
+		},
 		#[cfg(windows)]
 		(Mode::Mint(entries, _, target), Pick::MintConnection(i)) => {
 			if let Some(entry) = entries.get(i).cloned() {

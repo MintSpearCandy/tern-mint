@@ -10,6 +10,8 @@ use super::{Error, Result, require};
 pub(super) enum Mode {
 	Terminal,
 	Desktop,
+	#[cfg(windows)]
+	FirstRoute,
 }
 
 fn terminal() -> bool {
@@ -32,7 +34,7 @@ impl Mode {
 		select(desktop, needs_password, terminal())
 	}
 
-	pub(super) fn ask(
+	pub(super) async fn ask(
 		self,
 		role: &str,
 		user: &str,
@@ -55,10 +57,62 @@ impl Mode {
 				.map_err(|_| Error::Message("无法从终端读取路由密码"))?
 			},
 			Self::Desktop => desktop(user, &message)?,
+			#[cfg(windows)]
+			Self::FirstRoute => first_route(&message).await?,
 		};
 		require(!secret.is_empty(), "已取消路由验证")?;
 		Ok(secret)
 	}
+}
+
+// Keep the trust-pipe reader runnable while the user is typing. A dropped
+// confirmation cancels this read and exits the helper, without authenticating.
+#[cfg(windows)]
+async fn first_route(message: &str) -> Result<Zeroizing<String>> {
+	use std::io::Write;
+
+	use tokio::io::AsyncReadExt;
+	use windows_sys::Win32::{
+		Foundation::HANDLE,
+		System::Console::{
+			ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE,
+			SetConsoleMode,
+		},
+	};
+
+	struct Restore(HANDLE, u32);
+	impl Drop for Restore {
+		fn drop(&mut self) {
+			// SAFETY: the process owns this standard handle for the whole prompt.
+			unsafe { SetConsoleMode(self.0, self.1) };
+		}
+	}
+
+	require(terminal(), "路由密码需要交互式终端")?;
+	let mut mode = 0;
+	// SAFETY: GetConsoleMode verifies the process standard input handle
+	// and fills mode. Nothing is printed until echo has been disabled.
+	let _restore = unsafe {
+		let handle = GetStdHandle(STD_INPUT_HANDLE);
+		require(
+			GetConsoleMode(handle, &mut mode) != 0
+				&& SetConsoleMode(handle, (mode | ENABLE_LINE_INPUT) & !ENABLE_ECHO_INPUT) != 0,
+			"无法关闭终端回显",
+		)?;
+		Restore(handle, mode)
+	};
+	print!("{message} 的密码（输入时不显示，留空取消）：");
+	std::io::stdout().flush()?;
+	let mut line = Zeroizing::new([0u8; 8192]);
+	let n = tokio::io::stdin().read(&mut line[..]).await?;
+	println!();
+	let text = std::str::from_utf8(&line[..n])
+		.ok()
+		.and_then(|s| s.strip_suffix('\n'))
+		.ok_or(Error::Message("无法读取完整路由密码"))?;
+	let text = text.strip_suffix('\r').unwrap_or(text);
+	require(!text.chars().any(char::is_control), "无效的路由密码")?;
+	Ok(Zeroizing::new(text.to_owned()))
 }
 
 fn select(desktop: bool, needs_password: bool, tty: bool) -> Result<Mode> {

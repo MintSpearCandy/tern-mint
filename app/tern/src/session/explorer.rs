@@ -160,48 +160,53 @@ fn default_strip_rows() -> u8 {
 /// Persistent state of a Files (Explorer) block.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExplorerBlock {
+	/// A native SFTP view. No path, credentials or transport identifier
+	/// for the remote host are written to the session snapshot.
+	#[cfg(windows)]
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub(crate) mint_sftp: bool,
 	/// Current directory shown in the block (absolute on its host).
-	pub dir:           PathBuf,
+	pub dir:              PathBuf,
 	/// Back history stack, most recent last.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub back:          Vec<PathBuf>,
+	pub back:             Vec<PathBuf>,
 	/// Forward history stack, most recent last.
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
-	pub forward:       Vec<PathBuf>,
+	pub forward:          Vec<PathBuf>,
 	/// Active view layout.
 	#[serde(default)]
-	pub mode:          ViewMode,
+	pub mode:             ViewMode,
 	/// Active sort column.
 	#[serde(default)]
-	pub sort:          SortKey,
+	pub sort:             SortKey,
 	/// Reverse sort direction.
 	#[serde(default)]
-	pub descending:    bool,
+	pub descending:       bool,
 	/// Optional grouping mode.
 	#[serde(default)]
-	pub group:         GroupBy,
+	pub group:            GroupBy,
 	/// Keep folders above files in sorted views.
 	#[serde(default = "default_true")]
-	pub folders_first: bool,
+	pub folders_first:    bool,
 	/// Show dotfiles (`.*`).
 	#[serde(default)]
-	pub show_hidden:   bool,
+	pub show_hidden:      bool,
 	/// Show git-ignored entries (dimmed when shown).
 	#[serde(default = "default_true")]
-	pub show_ignored:  bool,
+	pub show_ignored:     bool,
 	/// Whether the right Preview / Inspector pane is open (List & Grid modes).
 	#[serde(default)]
-	pub preview_open:  bool,
+	pub preview_open:     bool,
 	/// Preview / Inspector width in CSS px.
 	#[serde(default = "default_preview_width")]
-	pub preview_width: u16,
+	pub preview_width:    u16,
 	/// Grid view tile width in CSS px.
 	#[serde(default = "default_grid_size")]
-	pub grid_size:     u16,
+	pub grid_size:        u16,
 	/// Rows of the Gallery strip under the preview (1 to [`MAX_STRIP_ROWS`]):
 	/// one is a filmstrip, more wrap the entries into rows.
 	#[serde(default = "default_strip_rows")]
-	pub strip_rows:    u8,
+	pub strip_rows:       u8,
 }
 
 impl ExplorerBlock {
@@ -209,6 +214,8 @@ impl ExplorerBlock {
 	pub fn new(dir: PathBuf) -> Self {
 		Self {
 			dir,
+			#[cfg(windows)]
+			mint_sftp: false,
 			back: Vec::new(),
 			forward: Vec::new(),
 			mode: ViewMode::Grid,
@@ -227,6 +234,10 @@ impl ExplorerBlock {
 
 	/// Display name of the current folder (used in tab titles and headers).
 	pub fn name(&self) -> &str {
+		#[cfg(windows)]
+		if self.mint_sftp {
+			return "SFTP";
+		}
 		self
 			.dir
 			.file_name()
@@ -317,6 +328,8 @@ impl Pane {
 	/// An Explorer block's state.
 	pub fn explorer(&self) -> Option<&ExplorerBlock> {
 		match &self.body {
+			#[cfg(windows)]
+			Body::Explorer(block) if block.mint_sftp => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
@@ -325,18 +338,41 @@ impl Pane {
 	/// An Explorer block's state, mutably.
 	pub fn explorer_mut(&mut self) -> Option<&mut ExplorerBlock> {
 		match &mut self.body {
+			#[cfg(windows)]
+			Body::Explorer(block) if block.mint_sftp => None,
 			Body::Explorer(block) => Some(block),
 			_ => None,
 		}
 	}
 
+	#[cfg(windows)]
+	pub(crate) const fn is_mint_sftp(&self) -> bool {
+		matches!(&self.body, Body::Explorer(block) if block.mint_sftp)
+	}
+
 	/// Whether this pane is a Files (Explorer) block.
 	pub const fn is_explorer(&self) -> bool {
+		#[cfg(windows)]
+		if self.is_mint_sftp() {
+			return false;
+		}
 		matches!(self.body, Body::Explorer(_))
 	}
 }
 
 impl Session {
+	#[cfg(windows)]
+	pub(crate) fn new_mint_sftp(&mut self, how: Where) -> u64 {
+		let id = self.id_on(hosts::LOCAL);
+		let focus = self.focus_id();
+		let dir = super::home_dir();
+		let mut block = ExplorerBlock::new(dir.clone());
+		block.mint_sftp = true;
+		self.push_pane(Pane::explorer_block(id, dir, block));
+		self.put(focus, id, how);
+		id
+	}
+
 	/// Opens a Files (Explorer) block at `dir` on `host` using `how` placement.
 	pub fn new_explorer(&mut self, host: hosts::HostId, dir: PathBuf, how: Where) -> u64 {
 		let dir = crate::pathlink::tree_dir(host, dir);

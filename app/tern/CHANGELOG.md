@@ -25,7 +25,9 @@ versions (`src/changelog.rs`).
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.
 - **Mint SSH** can remember a verified host's password in Windows Credential Manager. Login steps support prompt patterns, individual timeouts and optional prompts. Typing cancels the remaining steps.
 - **Mint SSH** on Windows offers passwords, keys and interactive login prompts, server verification, keepalives and connection timeouts.
-- **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.
+- **Mint SFTP** opens a two-pane file browser in a connected SSH terminal. Review uploads or downloads, rename a destination, cancel a transfer or move the browser into a split without logging in again.
+- **Device inspector** on Windows shows raw serial and TCP bytes with timestamps. Preview and send text or HEX and manage named shortcuts from the terminal.
+- **First SSH connection** reuses the authenticated jump host or proxy after you approve the destination key. Cancelling the prompt leaves the destination untrusted.
 - **Mint panels** on Windows open projects, services, connections, endpoints, tools, snippets and terminals in separate tabs from your existing catalog. Restoring a retired dashboard tab starts a terminal and keeps its scrollback.
 - **Windows projects** let you reopen a local folder in its Mint session and run a named task in a new tab with `Open-MintProject.ps1`.
 - **Local services** on Windows can be started, stopped and restarted with `Manage-MintService.ps1`, which also shows logs and listening ports.

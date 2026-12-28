@@ -1810,6 +1810,11 @@ en = "Verify the server before connecting"
 zh-Hans = "首次连接，核对服务器指纹"
 zh-Hant = "首次連線，核對伺服器指紋"
 
+[core.mint.verify_route]
+en = "Check the destination fingerprint against a trusted source. Save only if it matches. This connection will continue through the same route."
+zh-Hans = "请通过可信渠道核对目标主机指纹。确认一致后再保存，当前连接将沿用已验证的路由。"
+zh-Hant = "請透過可信管道核對目標主機指紋。確認相符後再儲存，目前的連線將沿用已驗證的路由。"
+
 [core.mint.verify_detail]
 en = "Compare this SHA256 fingerprint with one from a trusted source. Save only if they match. A different key will block future connections."
 zh-Hans = "请通过可信渠道核对下方 SHA256 指纹。确认一致后再保存。以后该主机的密钥变化时，连接会被阻止。"
@@ -47047,6 +47052,161 @@ en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
 
+[mint_debug.title]
+en = "Device inspector"
+zh-Hans = "设备调试"
+zh-Hant = "裝置偵錯"
+
+[mint_debug.connecting]
+en = "Connecting to terminal…"
+zh-Hans = "正在连接当前终端…"
+zh-Hant = "正在連線至目前終端機…"
+
+[mint_debug.waiting]
+en = "Waiting for incoming bytes"
+zh-Hans = "等待接收数据"
+zh-Hant = "等待接收資料"
+
+[mint_debug.text]
+en = "Text"
+zh-Hans = "文本"
+zh-Hant = "文字"
+
+[mint_debug.pause]
+en = "Pause"
+zh-Hans = "暂停"
+zh-Hant = "暫停"
+
+[mint_debug.resume]
+en = "Resume"
+zh-Hans = "继续"
+zh-Hant = "繼續"
+
+[mint_debug.clear]
+en = "Clear"
+zh-Hans = "清空"
+zh-Hant = "清除"
+
+[mint_debug.lost]
+en = "Skipped data"
+zh-Hans = "显示有缺口"
+zh-Hant = "顯示有缺口"
+
+[mint_debug.recent]
+en = "Last 512 bytes"
+zh-Hans = "最近 512 字节"
+zh-Hant = "最近 512 位元組"
+
+[mint_debug.draft]
+en = "Quick send"
+zh-Hans = "快捷发送"
+zh-Hant = "快速傳送"
+
+[mint_debug.hex]
+en = "Hex bytes, e.g. 00 1B FF"
+zh-Hans = "HEX 字节，如 00 1B FF"
+zh-Hant = "HEX 位元組，如 00 1B FF"
+
+[mint_debug.input]
+en = "UTF-8 text"
+zh-Hans = "UTF-8 文本"
+zh-Hant = "UTF-8 文字"
+
+[mint_debug.count]
+en = "Copies"
+zh-Hans = "次数"
+zh-Hant = "次數"
+
+[mint_debug.delay]
+en = "Gap (ms)"
+zh-Hans = "间隔 (ms)"
+zh-Hant = "間隔 (ms)"
+
+[mint_debug.name]
+en = "Shortcut name"
+zh-Hans = "快捷项名称"
+zh-Hant = "快速項目名稱"
+
+[mint_debug.save]
+en = "Save locally"
+zh-Hans = "保存到本机"
+zh-Hant = "儲存至本機"
+
+[mint_debug.storage_note]
+en = "Saved as plain text for all devices in this profile. Avoid secrets."
+zh-Hans = "此配置内跨设备共享。明文保存，勿存密码。"
+zh-Hant = "在此設定檔內跨裝置共用。明文儲存，勿存密碼。"
+
+[mint_debug.storage_error]
+en = "Shortcuts unavailable or changed. Reopen this panel."
+zh-Hans = "快捷项无法访问或已更改，请重新打开面板。"
+zh-Hant = "快速項目無法存取或已變更，請重新開啟面板。"
+
+[mint_debug.confirm_remove]
+en = "Confirm removal"
+zh-Hans = "确认删除"
+zh-Hant = "確認刪除"
+
+[mint_debug.remove]
+en = "Remove"
+zh-Hans = "删除"
+zh-Hant = "刪除"
+
+[mint_debug.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[mint_debug.send]
+en = "Send"
+zh-Hans = "发送"
+zh-Hant = "傳送"
+
+[mint_debug.stop]
+en = "Stop"
+zh-Hans = "停止"
+zh-Hant = "停止"
+
+[mint_debug.sent]
+en = "Sent"
+zh-Hans = "已发送"
+zh-Hant = "已傳送"
+
+[mint_debug.cancelled]
+en = "Stopped. Bytes already submitted cannot be recalled."
+zh-Hans = "已停止。已提交的字节无法撤回。"
+zh-Hant = "已停止。已提交的位元組無法撤回。"
+
+[mint_debug.busy]
+en = "Return to the terminal or wait for the current send to finish."
+zh-Hans = "请退出终端调试命令行，或等待当前发送结束。"
+zh-Hant = "請退出終端機偵錯命令列，或等待目前傳送結束。"
+
+[mint_debug.invalid]
+en = "Check the payload, copies (1–1000) and gap (50–60000 ms)."
+zh-Hans = "请检查内容、次数（1–1000）和间隔（50–60000 ms）。"
+zh-Hant = "請檢查內容、次數（1–1000）與間隔（50–60000 ms）。"
+
+[mint_debug.name_error]
+en = "Use a unique name. Up to 8 shortcuts per panel."
+zh-Hans = "请使用不同名称，每个面板最多 8 项。"
+zh-Hant = "請使用不同名稱，每個面板最多 8 項。"
+
+[mint_debug.closed]
+en = "Disconnected. Reopen from the active terminal."
+zh-Hans = "已断开，请从当前终端重新打开。"
+zh-Hant = "已中斷連線，請從目前終端機重新開啟。"
+
+[mint_debug.changed]
+en = "The active terminal changed. Nothing was sent."
+zh-Hans = "当前终端已切换，未发送。"
+zh-Hant = "目前終端機已切換，未傳送。"
+
+[mint_debug.invalid_hex]
+en = "Enter complete pairs of hex digits."
+zh-Hans = "请输入成对的十六进制数字。"
+zh-Hant = "請輸入成對的十六進位數字。"
+
 [mint_templates.title]
 en = "New connection"
 zh-Hans = "新建连接"
@@ -47101,6 +47261,146 @@ zh-Hant = "Web 瀏覽器"
 en = "SQLite database (read-only)"
 zh-Hans = "SQLite 数据库（只读）"
 zh-Hant = "SQLite 資料庫（唯讀）"
+
+[mint_files.title]
+en = "SFTP files"
+zh-Hans = "SFTP 文件"
+zh-Hant = "SFTP 檔案"
+
+[mint_files.back]
+en = "Back to terminal"
+zh-Hans = "返回终端"
+zh-Hant = "回到終端機"
+
+[mint_files.pin]
+en = "Open in split"
+zh-Hans = "固定为文件块"
+zh-Hant = "固定為檔案區塊"
+
+[mint_files.choose]
+en = "Choose local folder"
+zh-Hans = "选择本机目录"
+zh-Hant = "選擇本機目錄"
+
+[mint_files.local]
+en = "Local"
+zh-Hans = "本机"
+zh-Hant = "本機"
+
+[mint_files.remote]
+en = "Remote"
+zh-Hans = "远端"
+zh-Hant = "遠端"
+
+[mint_files.reload]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[mint_files.home]
+en = "Starting folder"
+zh-Hans = "起始目录"
+zh-Hant = "起始目錄"
+
+[mint_files.root]
+en = "Remote root"
+zh-Hans = "远端根目录"
+zh-Hant = "遠端根目錄"
+
+[mint_files.up]
+en = "Parent folder"
+zh-Hans = "上一级"
+zh-Hant = "上一層"
+
+[mint_files.prev]
+en = "Previous page"
+zh-Hans = "上一页"
+zh-Hant = "上一頁"
+
+[mint_files.next]
+en = "Next page"
+zh-Hans = "下一页"
+zh-Hant = "下一頁"
+
+[mint_files.skipped]
+en = "Some entries omitted"
+zh-Hans = "已略过部分条目"
+zh-Hant = "已略過部分項目"
+
+[mint_files.empty]
+en = "Empty folder"
+zh-Hans = "空目录"
+zh-Hant = "空目錄"
+
+[mint_files.unsupported]
+en = "Unavailable for transfer"
+zh-Hans = "此类型不支持传输"
+zh-Hant = "此類型不支援傳輸"
+
+[mint_files.upload]
+en = "Upload"
+zh-Hans = "上传"
+zh-Hant = "上傳"
+
+[mint_files.download]
+en = "Download"
+zh-Hans = "下载"
+zh-Hant = "下載"
+
+[mint_files.cancel]
+en = "Cancel"
+zh-Hans = "取消"
+zh-Hant = "取消"
+
+[mint_files.hint]
+en = "Select a file to review the transfer. Existing files are kept."
+zh-Hans = "选中文件后确认传输，已有文件不会被覆盖。"
+zh-Hant = "選取檔案後確認傳輸，已有檔案不會被覆蓋。"
+
+[mint_files.cannot_read]
+en = "Unable to read this local folder."
+zh-Hans = "无法读取本机目录。"
+zh-Hant = "無法讀取本機目錄。"
+
+[mint_files.reading]
+en = "Reading folder…"
+zh-Hans = "正在读取目录…"
+zh-Hant = "正在讀取目錄…"
+
+[mint_files.connecting]
+en = "Opening SFTP on this connection…"
+zh-Hans = "正在通过当前连接打开 SFTP…"
+zh-Hant = "正在透過目前連線開啟 SFTP…"
+
+[mint_files.stopping]
+en = "Cancelling…"
+zh-Hans = "正在取消…"
+zh-Hant = "正在取消…"
+
+[mint_files.retry]
+en = "Retry"
+zh-Hans = "重试"
+zh-Hant = "重試"
+
+[mint_files.done]
+en = "Transfer complete"
+zh-Hans = "传输完成"
+zh-Hant = "傳輸完成"
+
+[mint_files.cancelled]
+en = "Transfer cancelled."
+zh-Hans = "传输已取消。"
+zh-Hant = "傳輸已取消。"
+
+[mint_files.background]
+en = "The transfer continues in this SSH session."
+zh-Hans = "文件将在本次 SSH 连接中继续传输。"
+zh-Hant = "檔案將在本次 SSH 連線中繼續傳輸。"
+
+[mint_files.expired]
+en = "This SSH session ended. Open SFTP from a connected terminal."
+zh-Hans = "此 SSH 会话已结束，请从已连接的终端重新打开 SFTP。"
+zh-Hant = "此 SSH 工作階段已結束，請從已連線的終端機重新開啟 SFTP。"
 
 [mint_keep.menu]
 en = "Live terminals"
@@ -47406,3 +47706,23 @@ zh-Hant = "找不到連線記錄。"
 en = "The source or local connections changed. Preview again before importing."
 zh-Hans = "来源或本地连接已变更，请重新预览。"
 zh-Hant = "來源或本機連線已變更，請重新預覽。"
+
+[mint_files.reuse]
+en = "Use the current SSH connection"
+zh-Hans = "使用当前 SSH 连接"
+zh-Hant = "使用目前 SSH 連線"
+
+[mint_files.reuse_note]
+en = "Open a file block without signing in again"
+zh-Hans = "新建文件块，无需重新登录"
+zh-Hant = "新增檔案區塊，無須再次登入"
+
+[mint_files.count]
+en = "Items · {count}"
+zh-Hans = "{count} 项"
+zh-Hant = "{count} 個項目"
+
+[mint_files.save_as]
+en = "Destination file name"
+zh-Hans = "目标文件名"
+zh-Hant = "目標檔名"

@@ -1,0 +1,282 @@
+//! Listings and transfer previews are values, independent of a dialog or split.
+//! Only the helper performs transfers and rechecks both ends at commit time.
+use std::{
+	fs,
+	os::windows::fs::MetadataExt,
+	path::{Path, PathBuf},
+};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use stencil_i18n::tr;
+
+use crate::mint_store;
+
+pub(super) const PAGE: usize = 200;
+pub(super) const MAX_OFFSET: usize = 100_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Side {
+	Local,
+	Remote,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(super) struct Entry {
+	pub name: String,
+	pub kind: String,
+	pub size: Option<u64>,
+}
+
+impl Entry {
+	pub fn enabled(&self) -> bool {
+		safe(&self.name) && (self.kind == "dir" || (self.kind == "file" && self.size.is_some()))
+	}
+
+	pub fn dir(&self) -> bool {
+		self.kind == "dir"
+	}
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct Page {
+	pub entries:   Vec<Entry>,
+	pub skipped:   bool,
+	pub truncated: bool,
+	#[serde(skip)]
+	pub offset:    usize,
+	#[serde(skip)]
+	pub revision:  u64,
+}
+
+impl Page {
+	pub fn sort(&mut self) {
+		self
+			.entries
+			.sort_by_cached_key(|e| (!e.dir(), e.name.to_lowercase()));
+	}
+}
+
+pub(super) fn safe(name: &str) -> bool {
+	!matches!(name, "" | "." | "..")
+		&& name.len() <= 255
+		&& !name.contains(['/', '\\', ':'])
+		&& !name
+			.chars()
+			.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+pub(super) fn child(dir: &str, name: &str) -> Option<String> {
+	if !safe(name) {
+		return None;
+	}
+	Some(match dir {
+		"." => name.to_owned(),
+		"/" => format!("/{name}"),
+		_ => format!("{dir}/{name}"),
+	})
+}
+
+pub(super) fn parent(dir: &str) -> Option<&str> {
+	match dir {
+		"/" | "." => None,
+		_ => Some(match dir.rsplit_once('/') {
+			None => ".",
+			Some(("", _)) => "/",
+			Some((p, _)) => p,
+		}),
+	}
+}
+
+pub(super) fn bytes(n: u64) -> String {
+	let mut value = n as f64;
+	for unit in ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
+		if value < 1024.0 {
+			return if unit == "B" {
+				format!("{n} B")
+			} else {
+				format!("{value:.1} {unit}")
+			};
+		}
+		value /= 1024.0;
+	}
+	format!("{n} B")
+}
+
+pub(super) fn local(dir: Option<PathBuf>, offset: usize) -> Result<(PathBuf, Page), String> {
+	let dir = if let Some(dir) = dir {
+		dir
+	} else {
+		mint_store::downloads()?
+	};
+	mint_store::local(&dir)?;
+	let mut page = Page { offset, ..Page::default() };
+	let mut valid = 0;
+	for item in fs::read_dir(&dir).map_err(|_| tr!("mint_files.cannot_read").into_owned())? {
+		let Some((name, meta)) = item
+			.ok()
+			.and_then(|e| Some((e.file_name().into_string().ok()?, e.metadata().ok()?)))
+		else {
+			page.skipped = true;
+			continue;
+		};
+		if !safe(&name) {
+			page.skipped = true;
+			continue;
+		}
+		if valid < offset {
+			valid += 1;
+			continue;
+		}
+		if page.entries.len() == PAGE {
+			page.truncated = true;
+			break;
+		}
+		let kind = if meta.file_attributes() & 0x400 != 0 {
+			"link"
+		} else if meta.is_file() {
+			"file"
+		} else if meta.is_dir() {
+			"dir"
+		} else {
+			"other"
+		};
+		page.entries.push(Entry {
+			name,
+			kind: kind.to_owned(),
+			size: meta.is_file().then_some(meta.len()),
+		});
+	}
+	page.sort();
+	Ok((dir, page))
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Preview {
+	pub source: Side,
+	pub name:   String,
+	pub local:  PathBuf,
+	pub remote: String,
+	pub size:   u64,
+}
+
+impl Preview {
+	pub fn new(local: &Path, remote: &str, source: Side, entry: &Entry) -> Option<Self> {
+		if !entry.enabled() || entry.dir() || !local.is_absolute() {
+			return None;
+		}
+		Some(Self {
+			source,
+			name: entry.name.clone(),
+			local: local.join(&entry.name),
+			remote: child(remote, &entry.name)?,
+			size: entry.size?,
+		})
+	}
+
+	pub fn paths(&self) -> (String, String) {
+		let file = self.local.display().to_string();
+		if self.source == Side::Local {
+			(file, self.remote.clone())
+		} else {
+			(self.remote.clone(), file)
+		}
+	}
+
+	/// A name field never changes either parent or the reviewed source.
+	pub fn rename_to(&mut self, name: &str) -> bool {
+		if !safe(name) {
+			return false;
+		}
+		match self.source {
+			Side::Local => {
+				let prefix = self.remote.rsplit_once('/').map_or(0, |(p, _)| p.len() + 1);
+				self.remote.truncate(prefix);
+				self.remote.push_str(name);
+			},
+			Side::Remote => self.local.set_file_name(name),
+		}
+		true
+	}
+
+	pub fn request(&self, id: u64) -> Value {
+		let op = if self.source == Side::Local {
+			"put"
+		} else {
+			"get"
+		};
+		json!({"op":op,"id":id,"local":self.local,"remote":self.remote,"size":self.size})
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn independent_posix_roots_do_not_escape_or_convert_to_windows() {
+		assert_eq!(child(".", "a").as_deref(), Some("a"));
+		assert_eq!(child("/", "a").as_deref(), Some("/a"));
+		assert_eq!(parent("a"), Some("."));
+		assert_eq!(parent("/a"), Some("/"));
+		assert_eq!(parent("a/b"), Some("a"));
+		for path in ["/", "."] {
+			assert!(parent(path).is_none());
+		}
+		for n in ["", ".", "..", "../x", "a\\b", "a:b", "a\0b", "\u{202e}a"] {
+			assert!(child(".", n).is_none());
+		}
+	}
+
+	#[test]
+	fn preview_keeps_checked_paths_direction_and_exact_length() {
+		let dir = Path::new(r"D:\tmp");
+		let mut e = Entry { name: "板 1".into(), kind: "file".into(), size: Some(0) };
+		for (side, op) in [(Side::Remote, "get"), (Side::Local, "put")] {
+			let transfer = Preview::new(dir, "/out", side, &e).unwrap();
+			assert_eq!(
+				transfer.request(15),
+				json!({"id":15, "op":op,"remote":"/out/板 1","local":r"D:\tmp\板 1","size":0})
+			);
+			assert_eq!(transfer.paths().0 == "/out/板 1", side == Side::Remote);
+		}
+		for kind in ["dir", "link", "other"] {
+			e.kind = kind.into();
+			assert!(Preview::new(dir, ".", Side::Remote, &e).is_none());
+		}
+		e.kind = "file".into();
+		e.size = None;
+		assert!(Preview::new(dir, ".", Side::Remote, &e).is_none());
+	}
+
+	#[test]
+	fn save_as_changes_only_the_destination_leaf() {
+		let file = Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4) };
+		for (source, dst) in [(Side::Remote, r"D:\out\other.txt"), (Side::Local, "/sub/other.txt")] {
+			let mut p = Preview::new(Path::new(r"D:\out"), "/sub", source, &file).unwrap();
+			let before = p.paths();
+			for invalid in ["", "..", "./x", r"e:\out", r"..\run", "/another"] {
+				assert!(!p.rename_to(invalid));
+				assert_eq!(before, p.paths());
+			}
+			assert!(p.rename_to("other.txt"));
+			assert_eq!(p.paths(), (before.0, dst.into()));
+		}
+	}
+
+	#[test]
+	fn local_pages_preserve_directory_and_do_not_open_file_contents() {
+		let folder = tempfile::tempdir().unwrap();
+		for n in 0..=PAGE {
+			fs::write(folder.path().join(format!("unit{n}")), [0; 5]).unwrap();
+		}
+		let (path, first) = local(Some(folder.path().into()), 0).unwrap();
+		assert_eq!(first.entries.len(), PAGE);
+		assert!(first.truncated);
+		let (_, last) = local(Some(path), PAGE).unwrap();
+		assert_eq!(last.entries.len(), 1);
+		assert_eq!(last.entries[0].size, Some(5));
+		assert!(!last.truncated);
+		assert_eq!(bytes(1024), "1.0 KiB");
+	}
+}

@@ -78,16 +78,32 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   an unencrypted Ed25519 key. Leave the proxy username blank for anonymous
   access. Enter a username to use SOCKS5 password authentication or HTTP
   Basic. Both send credentials without encryption. Use only trusted networks.
-  Route passwords are requested separately for each connection. On first
-  contact the desktop asks for the route password to retrieve the target
-  fingerprint, then the terminal asks again to open the verified connection.
-  Password routes open interactive SFTP, including when the target uses a key.
+  A new window or terminal makes its own connection. On first contact
+  a password route prompts in the new terminal, then asks you to verify
+  the destination fingerprint. Confirming it continues the same connection.
+  The destination login has its own credentials. Cancelling the dialog or
+  changing either profile before approval stops the attempt.
 - **Forwarding** creates local or remote loopback listeners for the
   lifetime of that shell. **Login** sends up to eight single lines in order.
   Leave the prompt empty to send immediately or wait for literal text or
   a regular expression. Set a timeout for each step. An optional step skips
   ahead on timeout. Typing in the terminal cancels the remaining steps. These lines are stored as plain text. Never use secrets.
   Duplicating a profile clears forwarding and login steps.
+- Open **SFTP files** from the folder button or the command palette in a
+  connected SSH terminal. Browse the local and remote folders side by side.
+  Select a file, check its direction and size, optionally change the destination
+  name, then choose **Upload** or **Download**. The default local folder is
+  Downloads inside the current Mint profile. Use the local folder button
+  to choose another location. Existing files are kept.
+- **Back to terminal** or Esc hides the file page. A transfer in progress
+  can finish in the background. **Cancel** stops the transfer. **Open in split**
+  keeps the same login and folders in a separate block. After a normal shell
+  exit, an attached file view keeps its transport until the last view closes.
+  Force-closing the transport or ending its process also disconnects the file view.
+- **Device inspector** appears on a serial or TCP terminal. Review received
+  bytes with timestamps, preview a HEX or text message and send it explicitly.
+  Up to eight named messages are shared across devices in the same local
+  profile. They are stored as plain text. Never save credentials there.
 - Press **Ctrl+]** in a connected SSH terminal to open an SFTP prompt on
   the same connection. Type `help` for commands and `exit` to return.
   See [SSH options and file locations](ssh/README.md).
@@ -98,7 +114,7 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   the change independently before updating the saved fingerprint.
 - To choose placement, right-click **+** and select the SSH terminal.
   With **Ask every time** enabled, choose SSH when opening a split.
-  Every launch starts a separate local SSH client. Removing a saved entry
+  Every new SSH login starts a separate local client. Removing a saved entry
   leaves running terminals and the private key intact.
 
 The native list belongs to the local Mint profile. It is independent of
@@ -147,7 +163,7 @@ uv on PATH and an installed Python 3.11 or later.
 
 | Block | First action | Scope |
 | --- | --- | --- |
-| SFTP files | Pick an SFTP or SSH profile. | A key without a passphrase opens the graphical browser with confirmed downloads up to 64 MiB each to the profile's Downloads folder. Other SSH profiles open an interactive SFTP terminal with a fresh login. |
+| SFTP files | Reuse the active SSH connection or pick an SFTP or SSH profile. | Reuse opens a split on that connection. Selecting a saved profile starts a new file-only terminal and opens the native browser after login. Esc returns to its SFTP prompt. No shell login steps or port forwarding run. |
 | Serial terminal | Select a profile or enter a COM port and baud rate. | Interactive console, including TTL, with selectable framing and flow control. |
 | TCP terminal | Select a profile or enter an IP address and port. | Continuous plain TCP client for text protocols. No Telnet negotiation or TLS. |
 | Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
@@ -156,8 +172,11 @@ Device terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
 to disconnect, then Enter to reconnect or Esc to exit the client.
 Switching tabs keeps the session open. Use the connection editor to choose
 CR, LF or CRLF, BS or DEL and local echo. Echo starts off. The defaults are
-CR for Enter, BS for serial Backspace and DEL for TCP Backspace. Use only
-trusted text endpoints. For one-off HEX or file transfers, use the
+CR for Enter, BS for serial Backspace and DEL for TCP Backspace.
+The inspector reads the original bytes before text decoding. Press
+**Ctrl+\\** to use the [local device prompt](device/README.md) for
+binary file sends and raw recording. Press **Ctrl+\\** again to leave the prompt.
+For one-off transfers outside the terminal, see the
 [device script](README-MintDevice.md).
 
 ### Build from a Windows checkout

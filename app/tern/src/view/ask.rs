@@ -959,6 +959,15 @@ pub(super) fn drawn(
 	message: MessageBox,
 	then: impl FnOnce(&mut Tern, DialogResult) + 'static,
 ) {
+	drawn_handle(app, message, then);
+}
+
+/// Let the owner dismiss an unanswered prompt when its request expires.
+pub(super) fn drawn_handle(
+	app: &mut Tern,
+	message: MessageBox,
+	then: impl FnOnce(&mut Tern, DialogResult) + 'static,
+) -> DialogHandle {
 	let MessageBox { kind, title, message, detail, buttons, default, cancel, checkbox } = message;
 	// `&` marks a Windows access key.
 	let mut labels: Vec<String> = buttons
@@ -1031,6 +1040,7 @@ pub(super) fn drawn(
 	});
 	let handle = dialog.open(&mut app.ui, app.regions.panel);
 	state.handle.set(Some(handle));
+	handle
 }
 
 /// The message box asking `ask` answered `result`.

@@ -1,0 +1,173 @@
+/* A right-hand monitor, with the source terminal visible behind it. */
+@scope (.tn-mint-debug) {
+	:scope {
+		position: fixed;
+		padding: 12px;
+		align-items: center;
+		justify-content: flex-end;
+		background: transparent;
+		backdrop-filter: none;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 440px;
+		height: 644px;
+		max-height: 100%;
+		container-type: inline-size;
+		container-name: device;
+	}
+	.mdl-head {
+		flex: none;
+		padding: 14px 12px 12px 16px;
+		border-bottom: 1px solid var(--l1);
+	}
+	.mdl-foot {
+		display: none;
+	}
+	.mdl-body {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		min-height: 0;
+		gap: 8px;
+		padding: 12px 16px 16px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.md-row {
+		display: flex;
+		flex: none;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px;
+		min-width: 0;
+	}
+	.md-row .btn {
+		flex: none;
+		padding-inline: 8px;
+		justify-content: center;
+	}
+	.md-row .ghost {
+		background: transparent;
+		box-shadow: none;
+	}
+	.md-row .ghost:hover {
+		background: var(--fill-2);
+	}
+	.md-row .btn[aria-pressed="true"] {
+		background: var(--row-cur);
+		color: var(--t1);
+	}
+	.md-row .md-pause, .md-row .md-action {
+		margin-left: auto;
+	}
+	.md-row .md-action {
+		min-width: 68px;
+		min-height: 28px;
+	}
+	.md-title {
+		font-size: 13px;
+		font-weight: 550;
+		color: var(--t1);
+		margin-right: auto;
+	}
+	.md-stats, .md-meta, .md-clock, .md-notice {
+		color: var(--t2);
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		flex: none;
+	}
+	.md-stream {
+		flex: 1 1 180px;
+		min-height: 110px;
+		white-space: pre;
+		font-size: 12px;
+		line-height: 1.5;
+		font-family: var(--mono);
+		padding: 10px 16px;
+		margin-inline: -16px;
+		background: var(--bg-1);
+		color: var(--t1);
+		overflow: auto;
+		scrollbar-width: thin;
+	}
+	.md-stream.plain {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.md-stream.empty {
+		font-family: var(--sans);
+		color: var(--t3);
+	}
+	.md-clock, .md-notice {
+		min-height: 16px;
+	}
+	.mdl-body .pf-in {
+		min-width: 0;
+		min-height: 30px;
+		padding: 4px 8px;
+		background: var(--bg-1);
+		color: var(--t1);
+		border: 1px solid var(--l2);
+		border-radius: var(--r-ctl);
+		font-size: 13px;
+	}
+	.mdl-body .pf-in:focus {
+		border-color: var(--accent);
+	}
+	.mdl-body .pf-in::placeholder {
+		color: var(--t3);
+	}
+	.md-payload {
+		flex: none;
+		width: 100%;
+	}
+	.md-count, .md-delay {
+		flex: 0 1 60px;
+		width: 60px;
+	}
+	.md-name, .md-row .md-load {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.md-row .md-load {
+		justify-content: flex-start;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.md-shortcuts {
+		flex: none;
+		max-height: 84px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	@container device (max-width: 380px) {
+		.md-title {
+			width: 100%;
+		}
+		.md-row {
+			gap: 4px;
+		}
+		.md-row .btn {
+			padding-inline: 6px;
+		}
+		.md-stream {
+			font-size: 11px;
+		}
+	}
+	@container device (max-width: 320px) {
+		.md-stream {
+			padding-inline: 6px;
+			font-size: 10.5px;
+		}
+		.md-count, .md-delay {
+			flex-basis: 48px;
+			width: 48px;
+			padding-inline: 4px;
+		}
+		.md-row .md-action {
+			min-width: 56px;
+		}
+	}
+}

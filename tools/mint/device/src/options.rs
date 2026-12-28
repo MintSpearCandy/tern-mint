@@ -6,7 +6,7 @@ use std::{
 
 pub const USAGE: &str = "mint-device tcp IP PORT | serial COMn BAUD [--frame 8N1] [--flow \
                          rtscts|xonxoff]\n通用选项 [--enter cr|lf|crlf] [--backspace bs|del] \
-                         [--echo]";
+                         [--echo] [--no-debug]";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Flow {
@@ -54,6 +54,7 @@ pub struct Keys {
 	pub enter:     &'static [u8],
 	pub backspace: u8,
 	pub echo:      bool,
+	pub debug:     bool,
 }
 
 fn invalid(msg: &'static str) -> io::Error {
@@ -68,9 +69,15 @@ pub fn parse(args: &[String]) -> io::Result<(Endpoint, Keys)> {
 	let mut enter = None;
 	let mut backspace = None;
 	let mut echo = false;
+	let mut debug = true;
 	let mut frame = None;
 	let mut flow = None;
 	while let [flag, tail @ ..] = rest {
+		if flag == "--no-debug" && debug {
+			debug = false;
+			rest = tail;
+			continue;
+		}
 		if flag == "--echo" && !echo {
 			echo = true;
 			rest = tail;
@@ -148,7 +155,7 @@ pub fn parse(args: &[String]) -> io::Result<(Endpoint, Keys)> {
 		None | Some("del") => 127,
 		_ => return Err(invalid(USAGE)),
 	};
-	Ok((endpoint, Keys { enter, backspace, echo }))
+	Ok((endpoint, Keys { enter, backspace, echo, debug }))
 }
 
 pub fn ask(args: &mut Vec<String>) -> io::Result<bool> {

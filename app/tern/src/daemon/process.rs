@@ -388,7 +388,18 @@ fn children(pid: u32) -> Vec<u32> {
 /// Its executable's file name (`QueryFullProcessImageNameW`).
 #[cfg(windows)]
 pub(super) fn name(pid: u32) -> Option<String> {
-	use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+	image_path(pid)?
+		.file_name()
+		.map(|s| s.to_string_lossy().into_owned())
+}
+
+/// The complete executable path of a local process, without lossy conversions.
+#[cfg(windows)]
+pub(super) fn image_path(pid: u32) -> Option<std::path::PathBuf> {
+	use std::os::windows::{
+		ffi::OsStringExt as _,
+		io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
+	};
 
 	use windows_sys::Win32::System::Threading::{
 		OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -416,8 +427,7 @@ pub(super) fn name(pid: u32) -> Option<String> {
 	if ok == 0 {
 		return None;
 	}
-	let path = String::from_utf16_lossy(&buf[..len as usize]);
-	Some(path.rsplit('\\').next().unwrap_or_default().to_owned())
+	Some(std::ffi::OsString::from_wide(&buf[..len as usize]).into())
 }
 
 /// Elsewhere only whether it exists is known.

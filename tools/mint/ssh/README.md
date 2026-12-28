@@ -72,12 +72,12 @@ profile can also select a route.
   The proxy or jump host resolves the target. A failed route stops the
   operation. There is no fallback to a direct connection.
 - For routes needing passwords, use an interactive shell or files terminal.
-  The desktop first-contact probe uses a one-time Windows credential dialog.
-  Verify the displayed role, account and host before entering a password.
-  The probe never logs into the destination. The terminal makes a new
-  connection and asks for the route password again. Enter a known target
-  fingerprint in advance to skip the probe. Background tasks and automated
-  file transfers require a route without password prompts.
+  On the first interactive connection, verify the displayed role, account
+  and host before entering the route password. The helper waits for the
+  original desktop to confirm the target key. It checks the current profiles
+  and continues on the same transport. Losing the confirmation window, an
+  expired request, a changed profile or a rejected key cancels authentication.
+  Background tasks and automated transfers require a route without password prompts.
 - **Forwarding** supports up to eight TCP rules per shell. Local example
   `127.0.0.1:18080 → localhost:8080` reaches port 8080 on the SSH server.
   Remote reverses those roles. Only request remote forwards on trusted
@@ -195,6 +195,58 @@ exact trusted command. Neither task arguments nor secrets are substituted.
 Transfers require a new destination. If interrupted, check for a partial
 upload before retrying. A lost connection does not guarantee a remote task
 stopped. There is no automatic command replay.
+
+## Share a shell login with the Windows file view
+
+The desktop can prepend `--files-channel <id>:<pid>` to a digest-checked
+`shell` or `--quick-shell` invocation. Use a fresh random 32-character
+lowercase hexadecimal ID and the GUI process ID in decimal for each launch.
+Never restore or persist this address. The helper holds a handle to that
+process before authentication, checks its user SID and elevation, and
+creates `\\.\pipe\tern-mint-files-<id>` only after authentication. The
+pipe is local, first-instance-only, restricted to that account, and
+accepts only the specified live process. An unavailable pipe leaves
+the terminal usable. The client should open at identification level
+and verify the server PID and trusted executable before sending paths.
+
+The byte stream carries UTF-8 JSON Lines. Requests are at most 32 KiB
+and replies 256 KiB, including the newline. Check the first message
+`{"event":"ready","version":1,"host":"…","port":22,"user":"…"}`
+against the selected running shell. Send one operation at a time with
+a fresh positive integer ID. Only a cancellation may overlap it.
+
+```jsonl
+{"op":"list","id":1,"remote":".","offset":0}
+{"op":"get","id":2,"remote":"images/board.bin","local":"C:\\Temp\\board.bin","size":8192}
+{"op":"put","id":3,"remote":"build/notes.txt","local":"C:\\Temp\\notes.txt"}
+{"op":"cancel","id":3}
+```
+
+Replies echo the request ID. A `listing` has up to 200 entries with
+`name`, `kind` and nullable `size`. When `truncated` is true, increase
+the optional offset by the number returned, up to 100,000. Each page
+rereads the directory, so a changing directory can reorder entries.
+`skipped` indicates invalid names or a directory response limit.
+`progress` and `done` report `bytes` and `total`. `error` and `cancelled` carry
+a message. After progress, wait for a terminal reply before sending another
+operation. Unknown fields, malformed frames or overlapping operations
+close the file connection. No operations are replayed.
+
+Transfers require a local absolute disk path and a remote path without
+traversal or links. Optional `size` checks the selected source length.
+Downloads stage beside the destination and publish without replacement.
+Uploads create an exclusive temporary file, check the size, then use
+standard non-replacing SFTP v3 rename. Cancellation before publication
+discards the staged file. A rename already sent may finish. Forced
+termination or link loss can leave a `.mint-*.part` file or an uncertain
+result. Refresh before retrying.
+
+Closing the pipe cancels its active request. The GUI can reconnect while
+the shell runs. After natural shell exit, an already attached view keeps
+the authenticated transport until that pipe or the SSH session closes.
+Killing the PTY process ends both. The pipe never injects input into
+the shell. Ctrl+] remains available independently. Run the isolated
+Windows check with `uv run --python 3.14 check_channel.py target/debug/mint-ssh.exe`.
 
 ## Browse and download
 

@@ -159,6 +159,9 @@ impl Body {
 /// a file (a file block), the processes (a task-manager block) or another
 /// block kind (git, SQLite, notebook, board): its [`Body`].
 pub struct Pane {
+	/// Optional local helper channel for this launch in its originating window.
+	#[cfg(windows)]
+	pub(crate) mint_channel:  Option<crate::mint_channel::Launch>,
 	/// Stable id (the view's grid key).
 	pub id:                   u64,
 	/// The program, `None` before it starts, after it exits or when it
@@ -634,6 +637,10 @@ impl Pane {
 
 	/// Retire the previous job only once the daemon has replaced it.
 	pub(super) fn reset_for_restart(&mut self) {
+		#[cfg(windows)]
+		{
+			self.mint_channel = None;
+		}
 		self.wake_error = None;
 		if self.restarting
 			&& let Some(queue) = &self.wake_input
@@ -1134,6 +1141,8 @@ impl Pane {
 	pub(super) fn new(id: u64, cwd: PathBuf, command: Option<String>) -> Self {
 		Self {
 			id,
+			#[cfg(windows)]
+			mint_channel: None,
 			agent: AgentTurn {
 				command,
 				pending: false,
