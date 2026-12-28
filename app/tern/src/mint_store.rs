@@ -1197,7 +1197,7 @@ fn client(exe: &Path) -> Result<PathBuf, String> {
 	bundled(exe, "ssh", "mint-ssh.exe")
 }
 
-fn bundled(exe: &Path, component: &str, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn bundled(exe: &Path, component: &str, name: &str) -> Result<PathBuf, String> {
 	let bin = dunce::simplified(exe).parent().ok_or(LOCAL)?;
 	let mut candidates = Vec::new();
 	if let Some(target) = bin.parent()

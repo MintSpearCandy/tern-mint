@@ -4324,6 +4324,8 @@ impl Daemon {
 		};
 		self.dress(term.screen_mut());
 		term.screen_mut().set_tmux_control(true);
+		#[cfg(windows)]
+		let args = crate::mint_channel::forget(&program, args);
 		Ok(Spawned { term, program, args, cwd })
 	}
 }

@@ -2020,7 +2020,8 @@ impl Session {
 			.and_then(|_| self.tab_limits(self.nav.active));
 		let id = self.id_on(hosts::LOCAL);
 		let cwd = self.start_dir();
-		self.push_pane(Pane { title, ..Pane::new(id, cwd, None) });
+		let mint_channel = crate::mint_channel::Launch::attach(&mut argv);
+		self.push_pane(Pane { title, mint_channel, ..Pane::new(id, cwd, None) });
 		let program = argv.remove(0);
 		self.start_process(id, limits, false, Some((program, argv)));
 		let restore = std::mem::replace(&mut self.nav.landing, landing);
