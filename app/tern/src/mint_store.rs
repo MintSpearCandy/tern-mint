@@ -225,7 +225,7 @@ fn disk_letter(path: &Path) -> Result<u8, String> {
 
 // Walk from the drive root so even an intermediate junction is rejected
 // before another path component is accessed.
-fn local(path: &Path) -> Result<(), String> {
+pub(crate) fn local(path: &Path) -> Result<(), String> {
 	let letter = disk_letter(path)?;
 	let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
 	// SAFETY: root contains a NUL-terminated UTF-16 drive root.

@@ -148,21 +148,29 @@ impl Client {
 		let wake = Arc::new(OnceLock::new());
 		let mailbox = Mailbox { inbox, signal: notify, wake: wake.clone() };
 		let first_login = kind == "trust";
-		stencil_thread::blocking::run(Qos::User, move || {
-			let opened: Result<_, String> = (|| {
-				let exe = env::current_exe().map_err(|_| INVALID)?;
-				let expected = crate::mint_store::bundled(&exe, component, file)?;
-				let deadline = Instant::now() + Duration::from_secs(if first_login { 15 } else { 1 });
-				loop {
-					if mailbox.inbox.is_disconnected() {
-						return Err(ENDED.into());
-					}
-					match crate::daemon::connect_helper(&path, &expected) {
-						Ok(pipe) => return Ok(pipe),
+		// Retrying a not-yet-ready helper must not monopolize a blocking
+		// worker. Cancelling a tab also cancels the next attempt immediately.
+		stencil_os::io(Qos::User).spawn(async move {
+			let work = async {
+				let deadline = Instant::now() + Duration::from_secs(if first_login { 15 } else { 2 });
+				let pipe = loop {
+					let (send, receive) = oneshot::channel();
+					let path = path.clone();
+					stencil_thread::blocking::run(Qos::User, move || {
+						let opened = (|| {
+							let exe = env::current_exe().map_err(|_| INVALID)?;
+							let expected = crate::mint_store::bundled(&exe, component, file)?;
+							Ok::<_, String>(crate::daemon::connect_helper(&path, &expected))
+						})();
+						let _ = send.send(opened);
+					})
+					.map_err(|_| BUSY)?;
+					match receive.await.map_err(|_| ENDED)?? {
+						Ok(pipe) => break pipe,
 						Err(err)
 							if err.kind() == io::ErrorKind::NotFound && Instant::now() < deadline =>
 						{
-							std::thread::sleep(Duration::from_millis(60));
+							tokio::time::sleep(Duration::from_millis(80)).await;
 						},
 						Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
 							return Err("无法验证本地连接进程 / Cannot verify helper".into());
@@ -171,20 +179,14 @@ impl Client {
 							return Err("连接尚未就绪，请完成登录后重试 / Connection not ready".into());
 						},
 					}
-				}
-			})();
-			stencil_os::io(Qos::User).spawn(async move {
-				let work = async {
-					let pipe = opened?;
-					pump(pipe, rx, &mailbox).await
 				};
-				tokio::select! {
-					_ = dropped=>{},
-					result = work=>{let _=mailbox.post(Err(result.err().unwrap_or_else(||ENDED.into()))).await;},
-				}
-			});
-		})
-		.map_err(|_| BUSY)?;
+				pump(pipe, rx, &mailbox).await
+			};
+			tokio::select! {
+				_ = dropped=>{},
+				result = work=>{let _=mailbox.post(Err(result.err().unwrap_or_else(||ENDED.into()))).await;},
+			}
+		});
 		Ok(Self { request: tx, events, signal, wake, _close: close })
 	}
 
