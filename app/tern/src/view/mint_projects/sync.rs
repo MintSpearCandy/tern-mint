@@ -5,6 +5,8 @@ use projects::sync::{Change, Package, Preview};
 
 use super::*;
 
+mod remote;
+
 const PAGE: usize = 24;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -245,6 +247,11 @@ impl Browser {
 			let back = self.clone();
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
 				back.show(doc, Tab::Changes, 0)
+			});
+			let other = self.clone();
+			let copy = package.clone();
+			button(doc, bar, "pj-remote", &tr!("mint_build.title"), move |doc| {
+				other.remote(doc, copy.clone())
 			});
 			let next = self.clone();
 			button(doc, bar, "pj-export accent", &tr!("mint_sync.export"), move |doc| {
