@@ -279,6 +279,15 @@ fn same_target(a: &Connection, b: &Connection) -> bool {
 		&& a.port == b.port
 		&& a.user == b.user
 		&& match a.kind {
+			Kind::Ssh | Kind::Sftp => {
+				a.host.eq_ignore_ascii_case(&b.host)
+					&& a.fingerprint == b.fingerprint
+					&& a.password == b.password
+					&& a.interactive == b.interactive
+					&& a.prompt == b.prompt
+					&& a.route == b.route
+					&& path_key(Path::new(&a.identity)) == path_key(Path::new(&b.identity))
+			},
 			Kind::Web => url::Url::parse(&a.host).ok() == url::Url::parse(&b.host).ok(),
 			Kind::Sqlite => path_key(Path::new(&a.host)) == path_key(Path::new(&b.host)),
 			Kind::Serial => {

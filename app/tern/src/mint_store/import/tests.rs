@@ -233,6 +233,30 @@ fn host_arrays_preserve_authentication_and_refuse_conflicting_pins() {
 }
 
 #[test]
+fn different_logins_for_one_host_remain_separate() {
+	let tmp = tempfile::tempdir().unwrap();
+	let dir = tmp.path().join("profile");
+	let hosts = tmp.path().join("hosts.json");
+	let entry = |id: &str, auth: &str| {
+		json!({"id":id,"group":"Hosts","user":"tester","host":"same.test",
+		"port":22,"auth":auth,"fingerprint":format!("SHA256:{}", "A".repeat(43))})
+	};
+	fixture(
+		&hosts,
+		json!([
+			entry("first", "interactive"),
+			entry("second", "password"),
+			entry("same", "password")
+		]),
+	);
+	let plan = Plan::preview(dir.clone(), hosts.clone()).unwrap();
+	assert_eq!(actions(&plan), [Action::Add, Action::Add, Action::Skip]);
+	plan.apply([0, 1].into()).unwrap();
+	let plan = Plan::preview(dir, hosts).unwrap();
+	assert_eq!(actions(&plan), [Action::Skip, Action::Skip, Action::Skip]);
+}
+
+#[test]
 fn catalog_references_cannot_escape_the_selected_folder() {
 	let tmp = tempfile::tempdir().unwrap();
 	let root = tmp.path().join("root.json");
