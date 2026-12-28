@@ -865,6 +865,44 @@ fn failed_atomic_restart_keeps_the_original_mirror_and_its_editable_draft() {
 }
 
 #[test]
+#[cfg(native)]
+fn input_offer_tracks_one_foreground_lease() {
+	let Asleep { mut app, pane, client, .. } = asleep();
+	wakes(&mut app, &client, pane);
+	woke(&mut app, &client, pane);
+	let refuse = |app: &mut Tern, grant: u64| {
+		client.replay(wire::Reply::SleepAnswer {
+			id:    0,
+			pane:  crate::session::hosts::native(pane),
+			error: Some(format!("{}{grant}", wire::INPUT_CONFLICT)),
+			input: true,
+		});
+		app.session.poll();
+		app.render();
+	};
+	let buttons = |app: &Tern| app.ui.query_all(".tn-input-offer .toast-act").unwrap();
+	refuse(&mut app, 47);
+	let first = buttons(&app);
+	assert_eq!(first.len(), 1);
+	refuse(&mut app, 47);
+	assert_eq!(buttons(&app), first, "key repeat keeps the same action");
+	assert!(app.ui.query_all(".alert").unwrap().is_empty(), "no automatic modal");
+	refuse(&mut app, 48);
+	let next = buttons(&app);
+	assert_eq!(next.len(), 1);
+	assert_ne!(next, first, "the old button cannot act on a newer batch");
+	app.session.set_window_focused(false);
+	refuse(&mut app, 48);
+	assert!(buttons(&app).is_empty());
+	app.session.set_window_focused(true);
+	refuse(&mut app, 48);
+	assert_eq!(buttons(&app).len(), 1, "a new refusal can offer again");
+	app.session.select_tab(1);
+	refuse(&mut app, 48);
+	assert!(buttons(&app).is_empty(), "late refusals cannot follow tab switches");
+}
+
+#[test]
 fn failed_wake_recovers_forwarded_paste_and_return_as_editable_text() {
 	use super::super::composer;
 	let Asleep { mut app, pane, client, .. } = asleep();

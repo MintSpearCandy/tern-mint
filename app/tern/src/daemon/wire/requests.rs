@@ -28,6 +28,21 @@ impl std::error::Error for DecodeError {}
 /// carries coordinates as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
+	/// A local window's explicit set of simultaneous input recipients.
+	Broadcast {
+		/// Unique per activation on this connection.
+		token:  u64,
+		/// Selection, copy or stop.
+		action: Broadcast,
+	},
+	/// Coordinate local script input, using a nonzero id for acknowledged
+	/// operations.
+	InputLease {
+		/// Correlation id.
+		id:     u64,
+		/// Operation.
+		action: InputAction,
+	},
 	/// Open or advance this local CLI's single read-only PTY cursor.
 	Observe {
 		/// Correlates the request with its answer.

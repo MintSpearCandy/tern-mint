@@ -149,6 +149,10 @@ impl<'a> Launch<'a> {
 		self.create("trust")
 	}
 
+	pub(super) fn sync(self) -> Result<Pipe> {
+		self.create("sync")
+	}
+
 	fn create(self, service: &str) -> Result<Pipe> {
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
@@ -163,6 +167,12 @@ impl<'a> Launch<'a> {
 			.reject_remote_clients(true)
 			.in_buffer_size(65536)
 			.out_buffer_size(65536);
+		if service == "sync" {
+			options
+				.pipe_mode(tokio::net::windows::named_pipe::PipeMode::Message)
+				.in_buffer_size(4096)
+				.out_buffer_size(4096);
+		}
 		let path = format!(r"\\.\pipe\tern-mint-{service}-{name}");
 		// SAFETY: the SDDL is NUL terminated. Its resulting descriptor
 		// remains live until CreateNamedPipe has copied the security data.

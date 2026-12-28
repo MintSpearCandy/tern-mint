@@ -344,6 +344,8 @@ impl Daemon {
 		self.cc_end(pane);
 		// Its recording ends with it, its windows told while it is still here.
 		self.cast_ended(pane);
+		self.groups.end(pane, &self.clients);
+		self.leases.end(pane);
 		self.streams.end(pane);
 		// Its calls' media stops.
 		self.live_dropped(pane);

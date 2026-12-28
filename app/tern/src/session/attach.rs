@@ -82,6 +82,34 @@ use crate::{
 /// as long as the daemon keeps the structure.
 pub const MIN_WINDOW: (u32, u32) = (720, 440);
 
+/// A rejected input attempt, tied to this attachment and PTY generation.
+/// Keep only the authorization identity, not the rejected input.
+#[cfg(native)]
+pub(crate) struct InputConflict {
+	pub pane:   u64,
+	pub grant:  u64,
+	pub client: Client,
+	space:      u64,
+	instance:   u64,
+}
+
+#[cfg(native)]
+impl InputConflict {
+	pub fn current(&self, session: &Session) -> bool {
+		session.window_focused
+			&& session.window_shown
+			&& self.space == session.space
+			&& session.pane_space(self.pane) == Some(self.space)
+			&& session.focus_id() == Some(self.pane)
+			&& session.pane(self.pane).is_some_and(|p| {
+				p.instance == self.instance && p.alive() && p.body.is_program() && !p.hibernated
+			})
+			&& session
+				.client_of(self.pane)
+				.is_some_and(|client| self.client.same(client))
+	}
+}
+
 /// The first wait before redialling this machine's lost daemon.
 #[cfg(native)]
 const REDIAL_FIRST: Duration = Duration::from_millis(250);
@@ -2913,6 +2941,7 @@ impl Session {
 					Update::SurfaceChunk { .. } => "surface_chunk",
 					Update::SurfaceSearch { .. } => "surface_search",
 					Update::SleepState { .. } => "sleep_state",
+					Update::Broadcast { .. } => "broadcast",
 					Update::SleepAnswer { .. } => "sleep_answer",
 				},
 				"daemon message received"
@@ -3008,6 +3037,16 @@ impl Session {
 					});
 				},
 				Update::Resync { pane } => {
+					#[cfg(windows)]
+					if host == LOCAL
+						&& self
+							.nav
+							.sync_input
+							.as_ref()
+							.is_some_and(|group| group.targets.iter().any(|t| t.0 == pane))
+					{
+						self.end_sync(true);
+					}
 					// The link came back: the daemon re-sent the screen, and
 					// the scrollback that waits went with the old one.
 					self.attached.histories.retain(|(id, ..)| *id != tag(pane));
@@ -3029,6 +3068,10 @@ impl Session {
 					}
 				},
 				Update::Link(link) => {
+					#[cfg(windows)]
+					if host == LOCAL {
+						self.end_sync(true);
+					}
 					// A new connection's daemon knows none of the calls the
 					// last one's hosted.
 					#[cfg(desktop)]
@@ -3046,6 +3089,10 @@ impl Session {
 					}
 				},
 				Update::Lost => {
+					#[cfg(windows)]
+					if host == LOCAL {
+						self.end_sync(true);
+					}
 					#[cfg(desktop)]
 					self.live.reconnected(host, None);
 					self.lose_host(host);
@@ -3151,10 +3198,44 @@ impl Session {
 				Update::SleepState { pane, can_sleep, keep_awake } => {
 					self.hear_sleep_state(host, pane, can_sleep, keep_awake);
 				},
+				Update::Broadcast { token, active } => {
+					#[cfg(windows)]
+					if host == LOCAL
+						&& let Some(group) = &mut self.nav.sync_input
+						&& group.token == token
+					{
+						if active {
+							group.active = true;
+						} else {
+							self.end_sync(true);
+						}
+						changed = true;
+					}
+					#[cfg(not(windows))]
+					let _ = (token, active);
+				},
 				// Only the daemon's SleepState changes the checkmark, including
 				// when another window or a script was the requester.
 				Update::SleepAnswer { pane, error, input } => {
 					if let Some(error) = error {
+						#[cfg(native)]
+						if input && let Some(grant) = crate::daemon::client::input_lease_conflict(&error)
+						{
+							let pane = tag(pane);
+							if let Some(p) = self.pane(pane) {
+								let conflict = InputConflict {
+									pane,
+									grant,
+									client: daemon.clone(),
+									space: self.space,
+									instance: p.instance,
+								};
+								if conflict.current(self) {
+									self.out.input_conflict = Some(conflict);
+								}
+							}
+							continue;
+						}
 						if !input && let Some(p) = self.pane_mut(tag(pane)).filter(|p| p.waking) {
 							p.wake_failed(error);
 						} else {
@@ -4123,7 +4204,7 @@ fn saved_label(saved: &SavedPane) -> String {
 
 impl Session {
 	/// Host `id`'s daemon client, for pane `id` (tagged).
-	pub(super) fn client_of(&self, id: u64) -> Option<&Client> {
+	pub(crate) fn client_of(&self, id: u64) -> Option<&Client> {
 		self.host(host_of(id)).and_then(|h| h.link.client())
 	}
 

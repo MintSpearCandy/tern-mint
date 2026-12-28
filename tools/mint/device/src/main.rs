@@ -122,6 +122,11 @@ fn translate(
 	false
 }
 
+enum Input {
+	Local(io::Result<usize>),
+	Copy(Vec<u8>),
+}
+
 async fn bridge(
 	mut session: Session,
 	input: &mut (impl AsyncRead + Unpin),
@@ -144,7 +149,9 @@ async fn bridge(
 		let (mut reader, mut writer) = tokio::io::split(session.stream());
 		let mut rx = [0; 16384];
 		let mut typed = [0; 4096];
+		let mut sync = channel::sync_input::Receiver::default();
 		loop {
+			sync.online(panel.can_copy());
 			tokio::select! {
 				_ = &mut service, if serving => serving = false,
 				Some(job) = jobs.recv(), if serving => panel.submit(job),
@@ -171,8 +178,25 @@ async fn bridge(
 					// Offset gaps report drops, including any trailing gap at close.
 					let _ = view_tx.try_send(batch);
 				},
-				read = input.read(&mut typed) => {
-					let count = read?;
+				key = async {
+					// Manual disconnects take priority over simultaneously ready
+					// copies, without starving ordinary device reads or writes.
+					tokio::select! {
+						biased;
+						n = input.read(&mut typed) => Input::Local(n),
+						bytes = sync.read(), if panel.out.is_empty() => Input::Copy(bytes),
+					}
+				} => {
+					let count = match key {
+						Input::Local(n) => n?,
+						Input::Copy(bytes) => {
+							panel.copy(&bytes, keys)?;
+							continue;
+						}
+					};
+					if typed[..count].contains(&0x1d) || (keys.debug && typed[..count].contains(&command::KEY)) {
+						sync.online(false);
+					}
 					let disconnect = panel.keys(&typed[..count], keys, target).await?;
 					if disconnect || count == 0 {
 						// Only flush earlier ordinary keys, never a cancelled transfer.

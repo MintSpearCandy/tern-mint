@@ -3,6 +3,164 @@
 
 use super::*;
 
+/// Manual input copies. Only a local window can select recipients.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Broadcast {
+	/// Ordered (pane, child PID) pairs. First is the source.
+	Start(Vec<(u64, u32)>),
+	/// Forget this selection.
+	Stop,
+	/// Text typed directly into the source terminal.
+	Text(String),
+	/// Key name and modifiers. Each recipient uses its own keyboard mode.
+	Key(String, Mods),
+	/// Plain single-line text without clipboard flavors.
+	Paste(String),
+}
+
+impl std::fmt::Debug for Broadcast {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str("Broadcast([redacted])")
+	}
+}
+
+impl Broadcast {
+	/// Recognizable credential or disconnected-session prompts.
+	pub(crate) const PROMPTS: &[&str] = &[
+		"password",
+		"passphrase",
+		"passcode",
+		"verification code",
+		"one-time",
+		"otp:",
+		"pin:",
+		"pin：",
+		"token",
+		"secret",
+		"api_key",
+		"api-key",
+		"bearer",
+		"enter pin",
+		"login:",
+		"username:",
+		"security code",
+		"authentication code",
+		"身份验证",
+		"兩步驗證",
+		"private key",
+		"密码",
+		"密碼",
+		"口令",
+		"验证码",
+		"驗證碼",
+		"令牌",
+		"密钥",
+		"金鑰",
+		"認證碼",
+		"認証コード",
+		"パスワード",
+		"重新连接",
+		"重新連線",
+		"已断开",
+		"已中断",
+		"连接失败",
+		"connection closed",
+		"connection lost",
+		"disconnected",
+		"reconnect",
+	];
+
+	pub(crate) fn sensitive(text: &str) -> bool {
+		let lower = text.to_lowercase();
+		Self::PROMPTS.iter().any(|word| lower.contains(word))
+	}
+
+	/// Fail closed outside a small cursor neighborhood, never scan scrollback.
+	pub(crate) fn ready(term: &stencil_term::Terminal) -> bool {
+		let screen = term.screen();
+		if !term.accepts_script_input()
+			|| screen.cols() > 1024
+			|| screen.alt_screen()
+			|| screen.paste_events()
+			|| screen.surfaces().live().is_some()
+		{
+			return false;
+		}
+		let row = screen.cursor_cell_range().0;
+		let mut sample = String::new();
+		for n in row - 1..=row {
+			for run in screen.runs_at_range(n) {
+				if sample.len() + run.text.len() > 8192 {
+					return false;
+				}
+				sample.push_str(&run.text);
+			}
+			sample.truncate(sample.trim_end().len());
+		}
+		!Self::sensitive(&sample)
+	}
+
+	/// Direct text and short, plain pastes may contain spaces, never controls.
+	pub(crate) fn printable(s: &str) -> bool {
+		!s.is_empty()
+			&& s.len() <= 1024
+			&& (s.chars().all(|c| c == ' ') || valid_input_line(s))
+			&& !Self::sensitive(s)
+	}
+}
+
+/// Text identifying a rejected, never queued input event. Followed by a decimal
+/// grant id.
+pub(crate) const INPUT_CONFLICT: &str = "Terminal input is reserved. Lease #";
+
+/// Only printable snippet lines. Submission is a separate explicit flag.
+pub(crate) fn valid_input_line(s: &str) -> bool {
+	s.len()<=4096 && !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+
+/// Coordination on an authenticated local daemon connection.
+#[derive(Clone, PartialEq, Eq)]
+pub enum InputAction {
+	/// Atomically reserve (pane id, child PID) pairs.
+	Claim(Vec<(u64, u32)>),
+	/// Submit one line to a reserved PTY.
+	Write {
+		/// Target pane.
+		pane:     u64,
+		/// Immutable lease identifier.
+		grant:    u64,
+		/// One-based step number, across all targets.
+		sequence: u64,
+		/// Printable text only.
+		text:     String,
+		/// Append carriage return.
+		enter:    bool,
+	},
+	/// End a grant on its owning connection.
+	Release(u64),
+	/// Query the current grant for a pane.
+	Inspect(u64),
+	/// Revoke the selected grant only.
+	Takeover {
+		/// Target pane.
+		pane:  u64,
+		/// Previously observed id.
+		grant: u64,
+	},
+}
+
+impl std::fmt::Debug for InputAction {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str(match self {
+			Self::Claim(_) => "Claim",
+			Self::Write { .. } => "Write([redacted])",
+			Self::Release(_) => "Release",
+			Self::Inspect(_) => "Inspect",
+			Self::Takeover { .. } => "Takeover",
+		})
+	}
+}
+
 /// A local CLI cursor's page. Positions count PTY bytes since the first
 /// observer of this generation. Terminal screen sequence numbers are unrelated.
 #[derive(Clone, Debug, PartialEq, Eq)]

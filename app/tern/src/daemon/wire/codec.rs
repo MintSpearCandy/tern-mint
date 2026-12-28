@@ -96,6 +96,51 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
+			Request::Broadcast { token, action } => {
+				use request::{
+					broadcast::{Action, Start},
+					input_lease::Target,
+				};
+				let action = match action {
+					Broadcast::Start(pairs) => Action::Start(Start {
+						targets: pairs
+							.iter()
+							.map(|&(pane, pid)| Target { pane, pid })
+							.collect(),
+					}),
+					Broadcast::Stop => Action::Stop(true),
+					Broadcast::Text(s) => Action::Text(s.clone()),
+					Broadcast::Paste(s) => Action::Paste(s.clone()),
+					Broadcast::Key(key, mods) => Action::Key(request::Key {
+						pane: 0,
+						key:  key.clone(),
+						mods: u32::from(mods.bits()),
+					}),
+				};
+				Kind::Broadcast(request::Broadcast { token: *token, action: Some(action) })
+			},
+			Request::InputLease { id, action } => {
+				use request::input_lease::{Action, Claim, Takeover, Target, Write};
+				let action = match action {
+					InputAction::Claim(targets) => Action::Claim(Claim {
+						targets: targets
+							.iter()
+							.map(|&(pane, pid)| Target { pane, pid })
+							.collect(),
+					}),
+					InputAction::Write { pane, grant, sequence, text, enter } => Action::Write(Write {
+						pane:     *pane,
+						grant:    *grant,
+						sequence: *sequence,
+						text:     text.clone(),
+						enter:    *enter,
+					}),
+					&InputAction::Release(grant) => Action::Release(grant),
+					&InputAction::Inspect(pane) => Action::Inspect(pane),
+					&InputAction::Takeover { pane, grant } => Action::Takeover(Takeover { pane, grant }),
+				};
+				Kind::InputLease(request::InputLease { id: *id, action: Some(action) })
+			},
 			&Request::Observe { id, pane, start, replay, sink } => {
 				Kind::Observe(request::Observe { id, pane, start, replay, sink })
 			},
@@ -431,6 +476,38 @@ impl TryFrom<pb::Request> for Request {
 				bytes:  m.bytes,
 				done:   m.done,
 				mode:   m.mode,
+			},
+			Kind::Broadcast(m) => {
+				use request::broadcast::Action;
+				let action = match m.action.ok_or(DecodeError::Unknown)? {
+					Action::Start(s) => {
+						Broadcast::Start(s.targets.into_iter().map(|t| (t.pane, t.pid)).collect())
+					},
+					Action::Stop(_) => Broadcast::Stop,
+					Action::Text(s) => Broadcast::Text(s),
+					Action::Paste(s) => Broadcast::Paste(s),
+					Action::Key(k) => Broadcast::Key(k.key, mods_of(k.mods)?),
+				};
+				Self::Broadcast { token: m.token, action }
+			},
+			Kind::InputLease(m) => {
+				use request::input_lease::Action;
+				let action = match m.action.ok_or(DecodeError::Unknown)? {
+					Action::Claim(m) => {
+						InputAction::Claim(m.targets.into_iter().map(|t| (t.pane, t.pid)).collect())
+					},
+					Action::Write(m) => InputAction::Write {
+						pane:     m.pane,
+						grant:    m.grant,
+						sequence: m.sequence,
+						text:     m.text,
+						enter:    m.enter,
+					},
+					Action::Release(grant) => InputAction::Release(grant),
+					Action::Inspect(pane) => InputAction::Inspect(pane),
+					Action::Takeover(m) => InputAction::Takeover { pane: m.pane, grant: m.grant },
+				};
+				Self::InputLease { id: m.id, action }
 			},
 			Kind::Observe(m) => Self::Observe {
 				id:     m.id,
@@ -796,6 +873,12 @@ impl From<&Reply> for pb::Reply {
 			},
 			Reply::Process { id, process } => Kind::Process(reply::Process::from((*id, process))),
 			&Reply::Put { id } => Kind::Put(reply::Put { id }),
+			Reply::Broadcast { token, active } => {
+				Kind::Broadcast(reply::Broadcast { token: *token, active: *active })
+			},
+			Reply::InputLease { id, grant } => {
+				Kind::InputLease(reply::InputLease { id: *id, grant: *grant })
+			},
 			Reply::Observed { id, page } => Kind::Observed(reply::Observed {
 				id:         *id,
 				generation: page.generation,
@@ -1131,6 +1214,8 @@ impl TryFrom<pb::Reply> for Reply {
 				Self::Process { id, process }
 			},
 			Kind::Put(m) => Self::Put { id: m.id },
+			Kind::Broadcast(m) => Self::Broadcast { token: m.token, active: m.active },
+			Kind::InputLease(m) => Self::InputLease { id: m.id, grant: m.grant },
 			Kind::Observed(m) => Self::Observed {
 				id:   m.id,
 				page: Observation {

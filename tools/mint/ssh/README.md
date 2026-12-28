@@ -50,6 +50,16 @@ empty to cancel. The client allows eight rounds, four questions per round
 and twelve questions in total. Each response may contain up to 1024 UTF-8
 bytes. Unsafe control characters and oversized challenges abort login.
 
+### Windows desktop input copying
+
+Keep `../sync_input.rs` with the source tree. The local daemon can request a
+private pipe for a new desktop shell. This pipe accepts selected manual
+input only after authentication, PTY and shell setup, and completed login
+steps. Cancelling a login script or a required step timing out leaves this
+shell unavailable for copying. Entering the local SFTP prompt ends an
+active selection. Review each prompt before typing and stop before entering
+credentials. The client cannot reliably detect a remote password prompt.
+
 ## Saved connection options
 
 Use **Settings → Connections → SSH**. Older native profiles start with

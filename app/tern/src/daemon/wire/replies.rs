@@ -6,6 +6,20 @@ use super::*;
 /// timings as floats).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
+	/// Broadcast preflight succeeded or the selection became invalid.
+	Broadcast {
+		/// The activation being updated.
+		token:  u64,
+		/// False requires a new explicit selection.
+		active: bool,
+	},
+	/// A successful input lease transaction.
+	InputLease {
+		/// Correlation id.
+		id:    u64,
+		/// Current grant, or zero when free.
+		grant: u64,
+	},
 	/// The next bounded page of PTY output.
 	Observed {
 		/// The request.

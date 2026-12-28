@@ -131,6 +131,7 @@ const fn surfaces_of(settings: &Settings) -> SurfaceEnv {
 }
 
 mod attention;
+mod broadcast;
 mod bundled;
 mod carly;
 mod cast;
@@ -142,6 +143,7 @@ mod fork;
 mod handoff;
 mod hibernate;
 mod host_settings;
+mod input_lease;
 mod live;
 mod notebooks;
 mod observe;
@@ -510,6 +512,8 @@ struct Daemon {
 	recordings:   recordings::Recordings,
 	/// The panes recorded as clips ([`Request::Record`]).
 	casts:        cast::Casts,
+	groups:       broadcast::Groups,
+	leases:       input_lease::Leases,
 	/// Short-lived, read-only local PTY observations.
 	streams:      observe::Streams,
 	/// The tmux sessions panes' tmux clients show, and their mirrors.
@@ -1186,6 +1190,8 @@ impl Daemon {
 			sqlites: sqlite::Feeds::default(),
 			recordings: recordings::Recordings::default(),
 			casts: cast::Casts::default(),
+			groups: broadcast::Groups::default(),
+			leases: input_lease::Leases::default(),
 			streams: observe::Streams::default(),
 			watch: watch::Watch::default(),
 			epoch: epoch(),
@@ -1448,6 +1454,8 @@ impl Daemon {
 			return;
 		}
 		if on {
+			self.groups.end(id, &self.clients);
+			self.leases.end(id);
 			self.streams.end(id);
 		}
 		pane.password = Some(on);
@@ -1563,6 +1571,7 @@ impl Daemon {
 			self.reap();
 			self.poll_sleepers();
 			if capabilities.elapsed() >= Duration::from_secs(10) {
+				self.leases.expire(Instant::now());
 				self.streams.expire(Instant::now());
 				if self
 					.clients
@@ -1579,6 +1588,14 @@ impl Daemon {
 			}
 			if followed.elapsed() >= FOLLOW_EVERY {
 				self.follow_dirs();
+				#[cfg(windows)]
+				{
+					self
+						.groups
+						.launches
+						.retain(|id, _| self.panes.contains_key(id));
+					self.groups.check_links(&self.clients);
+				}
 				followed = Instant::now();
 			}
 			#[cfg(hosts)]
@@ -1758,6 +1775,8 @@ impl Daemon {
 			&& pane.term.output_closed()
 		{
 			tracing::debug!(id, "pane pty output ended");
+			self.groups.end(id, &self.clients);
+			self.leases.end(id);
 			self.streams.end(id);
 			pane.open = false;
 		}
@@ -1807,9 +1826,15 @@ impl Daemon {
 		// resuming takes what it missed from it ([`Pane::sent`]).
 		tee.imageless.get_or_insert_default();
 		pane.term.set_surface_clock(clock);
+
 		pane.term.pump_tee(&mut tee);
+		if self.groups.includes(id) && !wire::Broadcast::ready(&pane.term) {
+			self.groups.end(id, &self.clients);
+		}
 		if observed_output {
 			if pane.password_input() {
+				self.groups.end(id, &self.clients);
+				self.leases.end(id);
 				self.streams.end(id);
 			} else if let Some(raw) = &tee.raw {
 				self.streams.publish(id, raw);
@@ -2300,6 +2325,8 @@ impl Daemon {
 		self.check_resumes();
 		self.saves.dirty = true;
 		for (pane, status) in exits {
+			self.groups.end(pane, &self.clients);
+			self.leases.end(pane);
 			self.prompts.close(pane);
 			// A recording ends with its program, what that wrote last in it.
 			if self.casts.records(pane) || self.streams.watches(pane) {
@@ -2335,6 +2362,8 @@ impl Daemon {
 				}
 				let mut window_left = false;
 				let mut legacy_left = false;
+				self.groups.leave(id);
+				self.leases.leave(id);
 				self.streams.leave(id);
 				if let Some(mut client) = self.clients.remove(&id) {
 					window_left = client.conn.ready && client.conn.kind.is_window();
@@ -2527,6 +2556,10 @@ impl Daemon {
 		if !greeted && !matches!(request, Request::Hello { .. } | Request::Whoami { .. }) {
 			tracing::warn!(id = from, "daemon request before hello");
 			self.note(Note::Gone(from));
+			return;
+		}
+		self.groups.check_writer(from, &request, &self.clients);
+		if self.reject_reserved_input(from, &request) {
 			return;
 		}
 		// What the user types into a pane answers the notice it waited
@@ -2934,6 +2967,8 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
+			Request::Broadcast { token, action } => self.copy_input(from, token, action),
+			Request::InputLease { id, action } => self.input_lease(from, id, action),
 			Request::Observe { id, pane, start, replay, sink } => {
 				self.observe(from, id, pane, start, replay, sink)
 			},
@@ -3128,6 +3163,10 @@ impl Daemon {
 
 	/// Delivers previously accepted input, including after its sender left.
 	fn deliver_input(&mut self, from: u64, request: Request) {
+		self.groups.check_writer(from, &request, &self.clients);
+		if self.reject_reserved_input(from, &request) {
+			return;
+		}
 		match request {
 			Request::Input { pane, bytes } => self.input(from, pane, &bytes),
 			Request::Key { pane, .. } | Request::Mouse { pane, .. } | Request::Paste { pane, .. }
@@ -3378,6 +3417,8 @@ impl Daemon {
 	) {
 		// A new hello must not inherit an observation from the previous key or
 		// role.
+		self.groups.leave(id);
+		self.leases.leave(id);
 		self.streams.leave(id);
 		// Only the network service says who connects; a local connection
 		// cannot pass for a remote one.
@@ -4313,6 +4354,8 @@ impl Daemon {
 		env.extend_from_slice(extra_env);
 		self.filter_spawn(&mut program, &mut args, &mut cwd, &mut env);
 		#[cfg(windows)]
+		let sync_id = broadcast::prepare(&program, &args, &mut env);
+		#[cfg(windows)]
 		if project_task {
 			let plan = crate::mint_store::projects::Launch::unpack(&cwd, &spawn.args)?;
 			if Path::new(&program) != plan.exe || args != plan.args {
@@ -4389,6 +4432,12 @@ impl Daemon {
 		}
 		#[cfg(windows)]
 		let args = crate::mint_channel::forget(&program, args);
+		#[cfg(windows)]
+		if let Some(id) = sync_id {
+			self.groups.launches.insert(pane, id);
+		} else {
+			self.groups.launches.remove(&pane);
+		}
 		Ok(Spawned { term, program, args, cwd })
 	}
 }
@@ -4438,6 +4487,8 @@ const fn request_kind(request: &Request) -> &'static str {
 		Request::Inspect { .. } => "inspect",
 		Request::Process { .. } => "process",
 		Request::Put { .. } => "put",
+		Request::Broadcast { .. } => "broadcast",
+		Request::InputLease { .. } => "input_lease",
 		Request::Observe { .. } => "observe",
 		Request::Capture { .. } => "capture",
 		Request::PaneSave { .. } => "pane_save",

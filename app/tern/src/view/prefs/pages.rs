@@ -1664,4 +1664,7 @@ fn team_defaults(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsMod
 			Field::Lines => "tn-mint-default-lines",
 		});
 	}
+	if model.remote_host.is_none() {
+		super::mint_transfer::buttons(doc, prefs, sec, model.undo_import.is_some());
+	}
 }

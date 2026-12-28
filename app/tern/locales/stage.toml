@@ -59563,3 +59563,48 @@ ur = "ٹیپ"
 vi = "Băng ghi"
 zh-Hans = "时间线"
 zh-Hant = "時間軸"
+
+[stage.input.busy]
+en = "A script is typing"
+zh-Hans = "脚本正在输入"
+zh-Hant = "指令碼正在輸入"
+
+[stage.input.dropped]
+en = "Your input was discarded."
+zh-Hans = "本次输入已丢弃。"
+zh-Hant = "本次輸入已捨棄。"
+
+[stage.input.review]
+en = "Take over…"
+zh-Hans = "接管输入…"
+zh-Hant = "接管輸入…"
+
+[stage.input.confirm]
+en = "Take over input in terminal #{pane}?"
+zh-Hans = "接管终端 #{pane} 的输入？"
+zh-Hant = "接管終端 #{pane} 的輸入？"
+
+[stage.input.effect]
+en = "This stops the rest of this script batch. Commands already sent may keep running. Type again after taking over."
+zh-Hans = "接管会停止这批脚本的后续输入。已发送的命令可能继续运行。接管后请重新输入。"
+zh-Hant = "接管會停止這批指令碼的後續輸入。已傳送的命令可能繼續執行。接管後請重新輸入。"
+
+[stage.input.take]
+en = "Take over input"
+zh-Hans = "接管输入"
+zh-Hant = "接管輸入"
+
+[stage.input.taken]
+en = "Input taken over. Type again."
+zh-Hans = "已接管，请重新输入。"
+zh-Hant = "已接管，請重新輸入。"
+
+[stage.input.changed]
+en = "The script ended or changed. Input was not taken over."
+zh-Hans = "脚本已结束或变更，未接管输入。"
+zh-Hant = "指令碼已結束或變更，未接管輸入。"
+
+[stage.input.failed]
+en = "Could not confirm control of input. Check the terminal."
+zh-Hans = "无法确认输入权限，请检查终端状态。"
+zh-Hant = "無法確認輸入權限，請檢查終端狀態。"

@@ -18,6 +18,10 @@ pub struct Clip {
 
 /// What the session queued for the view to take, oldest first.
 pub struct Outbox {
+	/// Only the foreground pane can offer to interrupt a batch. Repeated
+	/// rejected keys in this poll share the same offer, never a key buffer.
+	#[cfg(native)]
+	pub(crate) input_conflict: Option<super::attach::InputConflict>,
 	/// Toasts to show, oldest first ([`Self::take_toasts`]).
 	pub(super) toasts:         Vec<Toast>,
 	/// Commit metadata keyed by the toast's position in `toasts`.
