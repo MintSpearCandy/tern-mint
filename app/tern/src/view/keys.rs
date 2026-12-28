@@ -5,9 +5,9 @@
 //! chords, all at once, under the preset of `settings.json`'s `keymap` and
 //! its `keybinds`. [`advance`] picks the first of a key's actions that
 //! applies where focus is. A key that starts a sequence (tmux's prefix)
-//! waits for the next ([`Sequence`]); while one is under way every key but
-//! a modifier belongs to it. A focused grid hands every key that resolves
-//! to a Tern action or a sequence to the app ([`grid_keeps`], through
+//! waits for the next ([`Sequence`]) at the same input destination. Losing
+//! focus discards the pending shortcut. A focused grid hands every key that
+//! resolves to a Tern action or a sequence to the app ([`grid_keeps`], through
 //! `TermPolicy::keeps`); everything else goes to the program. A file
 //! view does the same ([`kept_in_file`], through `CodePolicy::keeps`) and
 //! runs the editor chords the key resolves to ([`code_chord`],
@@ -276,20 +276,78 @@ struct Sequence {
 	repeat_until: Option<f64>,
 }
 
+/// A sequence is owned by one input destination. Check document focus
+/// synchronously, even before the next app turn publishes its pane.
+struct Pending {
+	sequence: Sequence,
+	pane:     Option<u64>,
+	focus:    Option<NodeId>,
+	layer:    Option<NodeId>,
+}
+
+impl Pending {
+	fn matches(&self, doc: &Document) -> bool {
+		self.focus == doc.focused() && self.layer == doc.top_layer()
+	}
+}
+
 impl Sequence {
 	/// The window and the editor's synchronous policy read the same prefix.
 	fn current(doc: &Document) -> Option<&Self> {
-		doc.state::<Self>(doc.root())
+		let pending = doc.state::<Pending>(doc.root())?;
+		(pending.matches(doc)
+			&& pending
+				.sequence
+				.repeat_until
+				.is_none_or(|until| doc.now <= until))
+		.then_some(&pending.sequence)
 	}
 
-	fn store(self, doc: &mut Document) {
+	fn store(self, app: &mut Tern) {
+		let doc = &mut app.ui;
 		let owner = doc.root();
 		if self.keys.is_empty() {
-			let _ = doc.take_state::<Self>(owner);
+			let _ = doc.take_state::<Pending>(owner);
 		} else {
-			doc.set_state(owner, self);
+			doc.set_state(owner, Pending {
+				sequence: self,
+				pane:     app.session.focus_id(),
+				focus:    doc.focused(),
+				layer:    doc.top_layer(),
+			});
 		}
 	}
+}
+
+/// Focus can leave without another key (a menu, tab switch, or web page).
+/// Drop the binding before either the grid or the native browser asks who
+/// owns the next input. Report only interrupted custom prefixes, never the
+/// shortcut, action or text. A repeat window has already run its command.
+fn check_destination(app: &mut Tern) {
+	let doc = &app.ui;
+	let Some(pending) = doc.state::<Pending>(doc.root()) else {
+		return;
+	};
+	if pending.pane == app.session.focus_id() && pending.matches(doc) {
+		return;
+	}
+	let notify = pending.sequence.repeat_until.is_none()
+		&& doc.window_focused()
+		&& keymap::current().custom_prefix(&pending.sequence.keys);
+	Sequence::default().store(app);
+	if notify {
+		stencil_kit::toast_level(
+			&mut app.ui,
+			stencil_kit::ToastLevel::Info,
+			&stencil_i18n::tr!("core.keys.sequence_cancelled"),
+			&stencil_i18n::tr!("core.keys.sequence_destination"),
+		);
+	}
+}
+
+pub(super) fn window_blurred(app: &mut Tern) {
+	app.input.taps = Taps::default();
+	Sequence::default().store(app);
 }
 
 /// Whether a key sequence is under way (`ctrl+b>h` after `ctrl+b`): its next
@@ -1247,6 +1305,7 @@ pub(super) fn refresh(app: &mut Tern) {
 /// Publishes the app's [`KeyContext`] on its document: at the end of every
 /// turn ([`refresh`]), and before app code dispatches input itself.
 pub(super) fn publish(app: &mut Tern) {
+	check_destination(app);
 	let keymap = keymap::current();
 	let here = Here::new(app);
 	// Sized as last time: the set grows without rehashing as it fills.
@@ -1493,7 +1552,7 @@ pub(in crate::view) fn code_keys(_: &Document, chord: CodeChord) -> String {
 /// shows them; `keybinds` entries that do not parse or were left out raise
 /// an error toast.
 pub fn apply(app: &mut Tern) {
-	Sequence::default().store(&mut app.ui);
+	Sequence::default().store(app);
 	let errors = keymap::apply(&app.session.settings, app.plugins.keys());
 	app.bar.set_bar(super::window::menu_bar(app));
 	refresh_editor_keys(app);
@@ -1811,15 +1870,23 @@ fn keydown_acts(app: &mut Tern, press: &KeyPress, mods: Modifiers, time: f64) ->
 	app.input.taps.arm(press, time);
 	let (resolved, after) = advance(app, press);
 	prefs::key(app, &key, mods) || {
-		after.store(&mut app.ui);
+		// An intentional focus move repeats at its new destination. Every
+		// other prefix stays with the pane and field where it began.
 		match resolved {
 			Some(Resolved::Sequence(action)) => {
 				if let Some(action) = action {
+					Sequence::default().store(app);
 					pressed(app, action);
+					if after.repeat_until.is_some() {
+						after.store(app);
+					}
+				} else {
+					after.store(app);
 				}
 				true
 			},
 			resolved => {
+				after.store(app);
 				super::transcript::key(app, press)
 					|| super::composer::key(app, press)
 					|| match resolved {
@@ -1862,7 +1929,7 @@ pub(super) fn keyup_app(app: &mut Tern, mods: Modifiers, time: f64, up: Option<&
 	let (ran, after) = release(&keymap, &app.input.taps, up, time, |a| applies(app, a));
 	app.input.taps = after;
 	if let Some(action) = ran {
-		Sequence::default().store(&mut app.ui);
+		Sequence::default().store(app);
 		pressed(app, action);
 		app.edited();
 	}
@@ -2310,6 +2377,121 @@ mod tests {
 		// key once the window has passed.
 		assert!(next(&map, &again, 1100.0, &press(Key::Char('c'), false), all).is_none());
 		assert!(next(&map, &again, 1000.0 + 3.0 * REPEAT_MS, &right, all).is_none());
+	}
+
+	fn prefix_window() -> (tempfile::TempDir, Tern) {
+		use crate::settings::{Binding, Settings};
+		let dir = tempfile::tempdir().unwrap();
+		let settings = Settings {
+			keybinds: [
+				("f9>x".into(), Binding::One("new_tab".into())),
+				("f9>left".into(), Binding::One("focus_pane:left".into())),
+				("f9>right".into(), Binding::One("focus_pane:right".into())),
+			]
+			.into(),
+			..Default::default()
+		};
+		let mut app =
+			Tern::new(crate::session::Session::new(settings, dir.path().to_path_buf(), true));
+		app.ui.set_viewport(1100., 720., 1.);
+		apply(&mut app);
+		app.render();
+		(dir, app)
+	}
+
+	fn begin_prefix(app: &mut Tern) {
+		type_key(app, &press(Key::F(9), false));
+		assert!(sequence_under_way(&app.ui));
+	}
+
+	#[test]
+	fn sequence_focus_keeps_only_an_intentional_move_repeat() {
+		let (_dir, mut app) = prefix_window();
+		let left = app.session.focus_id();
+		app.session.split(crate::layout::Axis::Row);
+		let right = app.session.focus_id();
+		app.render();
+		begin_prefix(&mut app);
+		type_key(&mut app, &press(Key::Left, false));
+		assert_eq!(app.session.focus_id(), left);
+		type_key(&mut app, &press(Key::Right, false));
+		assert_eq!(app.session.focus_id(), right);
+		app.ui.now += REPEAT_MS + 1.;
+		assert!(!sequence_under_way(&app.ui));
+		begin_prefix(&mut app);
+		app.session.focus(left.unwrap());
+		publish(&mut app);
+		assert!(!sequence_under_way(&app.ui));
+		assert!(resolve(&app, &press(Key::Char('x'), false)).is_none());
+	}
+
+	#[test]
+	fn sequence_focus_releases_editing_keys_as_soon_as_a_field_is_focused() {
+		let (_dir, mut app) = prefix_window();
+		begin_prefix(&mut app);
+		let body = app.ui.body();
+		let field = app.ui.create(Tag::Input);
+		app.ui.append(body, field);
+		app.ui.focus(field);
+		let text = press(Key::Char('x'), false);
+		// Synchronous editor/grid policies run before deferred app work.
+		assert!(!claims(&app.ui, &text));
+		assert_eq!(resolve(&app, &text), None);
+		publish(&mut app);
+		app.ui.blur();
+		assert!(!sequence_under_way(&app.ui));
+	}
+
+	#[test]
+	fn sequence_focus_does_not_return_when_a_palette_is_dismissed() {
+		let (_dir, mut app) = prefix_window();
+		let terminal = app.session.focus_id();
+		begin_prefix(&mut app);
+		palette::toggle_scope(&mut app, palette::Scope::All);
+		app.render();
+		publish(&mut app);
+		assert!(dismiss_chrome(&mut app));
+		app.drain_deferred();
+		app.render();
+		assert_eq!(app.session.focus_id(), terminal);
+		assert!(!local_keys(&app));
+		assert!(!sequence_under_way(&app.ui));
+	}
+
+	#[test]
+	fn sequence_focus_discards_partial_shortcuts_on_window_blur() {
+		let (_dir, mut app) = prefix_window();
+		begin_prefix(&mut app);
+		window_blurred(&mut app);
+		assert!(!sequence_under_way(&app.ui));
+	}
+
+	#[test]
+	fn sequence_focus_releases_the_browser_after_a_switch() {
+		let (_dir, mut app) = prefix_window();
+		begin_prefix(&mut app);
+		let web = app
+			.session
+			.new_browser("about:blank", crate::session::file::Where::Beside);
+		app.render();
+		publish(&mut app);
+		crate::view::browser::sync(&mut app);
+		assert_eq!(app.session.focus_id(), Some(web));
+		assert!(!sequence_under_way(&app.ui));
+		assert!(!claims(&app.ui, &press(Key::Char('x'), false)));
+	}
+
+	#[test]
+	fn sequence_focus_diagnostic_only_identifies_custom_prefixes() {
+		let map = tmux();
+		let (_, preset) = first(&map, &press(Key::Char('b'), true), |_| true);
+		assert!(!preset.keys.is_empty());
+		assert!(!map.custom_prefix(&preset.keys));
+		let (_dir, mut app) = prefix_window();
+		begin_prefix(&mut app);
+		let custom = Sequence::current(&app.ui).unwrap();
+		assert!(keymap::current().custom_prefix(&custom.keys));
+		assert!(resolve(&app, &press(Key::Char('x'), false)).is_some());
 	}
 
 	/// The left ⌘ key (a PC's Ctrl, by role).
@@ -3135,6 +3317,9 @@ mod tests {
 
 	#[test]
 	fn top_layer_gates_and_dismisses_open_layers() {
+		// Opening Settings checks Windows associations even in an isolated test.
+		#[cfg(windows)]
+		stencil_platform::set_app_identity(<Tern as stencil_window::App>::identity());
 		let dir = tempfile::tempdir().expect("tmp");
 		let settings =
 			crate::settings::Settings { shell: String::from("/bin/sh"), ..Default::default() };

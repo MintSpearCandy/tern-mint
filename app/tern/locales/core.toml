@@ -34703,6 +34703,16 @@ vi = "Nhập bàn phím an toàn đang bật: ứng dụng khác không thể đ
 zh-Hans = "安全键盘输入已开启：其他应用无法读取你键入的内容"
 zh-Hant = "安全鍵盤輸入已開啟：其他應用程式無法讀取你鍵入的內容"
 
+[core.keys.sequence_cancelled]
+en = "Shortcut cancelled"
+zh-Hans = "已取消未完成的快捷键"
+zh-Hant = "已取消未完成的快捷鍵"
+
+[core.keys.sequence_destination]
+en = "Focus changed. Start the shortcut again here."
+zh-Hans = "焦点已切换。如需使用，请在此处重新输入组合键。"
+zh-Hant = "焦點已切換。如需使用，請在此重新輸入組合鍵。"
+
 [core.keys.some_keybinds_were_left_out]
 en = "Some keybinds were left out"
 ar = "لم تُدرَج بعض اختصارات لوحة المفاتيح"
