@@ -15,6 +15,7 @@ use crate::session::{
 
 mod checkouts;
 mod rollback;
+pub(crate) mod sync;
 pub(crate) use checkouts::MapNotes;
 mod launch;
 pub(crate) use launch::{Launch, TASK_PROGRAM};

@@ -246,7 +246,7 @@ impl Picker {
 		});
 	}
 
-	fn valid(&self, app: &Tern) -> bool {
+	pub(super) fn valid(&self, app: &Tern) -> bool {
 		app.session.project_ready() && Identity::capture(&app.session).as_ref() == Some(&self.current)
 	}
 

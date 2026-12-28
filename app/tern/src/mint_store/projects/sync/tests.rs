@@ -1,0 +1,86 @@
+use super::*;
+
+// Minimal unborn, independent repositories. No Git process, home directory,
+// credentials, system configuration or real checkout required.
+fn fixture() -> (tempfile::TempDir, Project, PathBuf) {
+	let tmp = tempfile::tempdir().unwrap();
+	let home = tmp.path().join("profile");
+	let root = tmp.path().join("checkout");
+	fs::create_dir(&home).unwrap();
+	for name in ["Libs/core", "Components/core"] {
+		let dir = root.join(name);
+		let git = dir.join(".git");
+		fs::create_dir_all(git.join("refs/heads")).unwrap();
+		fs::create_dir_all(git.join("objects")).unwrap();
+		fs::create_dir_all(git.join("info")).unwrap();
+		fs::write(git.join("HEAD"), b"ref: refs/heads/main\n").unwrap();
+		fs::write(git.join("config"), b"[core]\nrepositoryformatversion = 0\nbare = false\n")
+			.unwrap();
+		fs::write(git.join("info/exclude"), b"cache/\n").unwrap();
+		fs::write(dir.join("a.c"), name).unwrap();
+		fs::write(dir.join(".gitignore"), b"*.o\n").unwrap();
+		fs::write(dir.join("a.o"), b"ignore").unwrap();
+		fs::write(dir.join("id_test"), b"dummy").unwrap();
+		fs::write(dir.join("example.pem.old"), b"dummy").unwrap();
+		fs::create_dir(dir.join("cache")).unwrap();
+		fs::write(dir.join("cache/ignore"), b"ignore").unwrap();
+	}
+	(tmp, Project::create(root), home)
+}
+
+#[test]
+fn mint_sync_same_name_repos_and_explicit_selection() {
+	let (_tmp, p, home) = fixture();
+	let view = Arc::new(Preview::scan(&p, "fixture", &home, "unique").unwrap());
+	assert_eq!(view.repos.len(), 2);
+	assert_eq!(view.changes.len(), 2);
+	assert_eq!(view.skipped.len(), 10);
+	assert!(view.changes.iter().all(|item| item.untracked));
+	assert!(view.plan(&BTreeSet::new()).is_err());
+	let package = view.plan(&BTreeSet::from([0])).unwrap();
+	assert!(!home.join(PACKAGES).exists());
+	package.export(&home, || Ok(())).unwrap();
+	let data = fs::read(view.destination.join("files/Components/core/a.c")).unwrap();
+	assert_eq!(data, b"Components/core");
+	assert!(!view.destination.join("files/Libs").exists());
+	let manifest = fs::read(view.destination.join("manifest.json")).unwrap();
+	assert_eq!(data.len() + manifest.len(), package.size);
+	assert_eq!(
+		serde_json::from_slice::<serde_json::Value>(&manifest).unwrap()["files"][0]["sha256"],
+		digest(&data)
+	);
+	assert!(package.export(&home, || Ok(())).is_err());
+	assert_eq!(manifest, fs::read(view.destination.join("manifest.json")).unwrap());
+}
+
+#[test]
+fn mint_sync_stale_bytes_links_and_incomplete_repositories_fail_closed() {
+	let (_tmp, p, home) = fixture();
+	let view = Arc::new(Preview::scan(&p, "fixture", &home, "unique").unwrap());
+	let package = view.plan(&BTreeSet::from([0])).unwrap();
+	let file = p.root.join("Components/core/a.c");
+	fs::write(&file, b"Components/edit").unwrap();
+	assert!(package.export(&home, || Ok(())).is_err());
+	assert!(!view.destination.exists());
+	let alias = p.root.join("Components/core/alias.c");
+	fs::hard_link(&file, &alias).unwrap();
+	assert!(Preview::scan(&p, "fixture", &home, "unique").is_err());
+	fs::remove_file(alias).unwrap();
+	fs::write(p.root.join("Libs/core/.git/index"), b"broken").unwrap();
+	assert!(Preview::scan(&p, "fixture", &home, "unique").is_err());
+	assert!(!home.join(PACKAGES).exists());
+}
+
+#[test]
+fn mint_sync_excludes_profiles_gitfiles_and_past_packages() {
+	let (_tmp, p, home) = fixture();
+	let nested = p.root.join("profile");
+	fs::create_dir(&nested).unwrap();
+	assert!(Preview::scan(&p, "fixture", &nested, "id").is_err());
+	assert!(separate(&nested, &p.root).is_err());
+	fs::write(nested.join(MARKER), b"").unwrap();
+	assert!(Preview::scan(&p, "fixture", &home, "id").is_err());
+	fs::remove_file(nested.join(MARKER)).unwrap();
+	fs::write(nested.join(".git"), b"gitdir: ../Libs/core/.git\n").unwrap();
+	assert!(Preview::scan(&p, "fixture", &home, "id").is_err());
+}
