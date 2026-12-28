@@ -6,10 +6,7 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use crate::mint_store::{self, Connection, Kind};
 
 pub(crate) fn accepts(kind: Option<Kind>, entry: &Connection) -> bool {
-	kind.is_none_or(|kind| {
-		entry.kind == kind
-			|| (kind == Kind::Sftp && entry.kind == Kind::Ssh && !entry.password && !entry.prompt)
-	})
+	kind.is_none_or(|kind| entry.kind == kind || (kind == Kind::Sftp && entry.kind == Kind::Ssh))
 }
 
 pub(crate) fn address(query: &str) -> bool {

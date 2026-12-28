@@ -31,7 +31,7 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v4.json";
+const ENTRIES: &str = "entries-v5.json";
 const RECENT: &str = "recent.json";
 const RECENT_COUNT: usize = 8;
 
@@ -45,6 +45,23 @@ pub(crate) enum Kind {
 	Tcp,
 	Web,
 	Sqlite,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Forward {
+	pub(crate) direction: String,
+	pub(crate) listen:    u16,
+	pub(crate) host:      String,
+	pub(crate) port:      u16,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LoginStep {
+	#[serde(default)]
+	pub(crate) expect: String,
+	pub(crate) send:   String,
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +103,18 @@ pub(crate) struct Connection {
 	pub(crate) note:        String,
 	#[serde(default)]
 	pub(crate) favorite:    bool,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) route:       String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) jump:        String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) proxy_host:  String,
+	#[serde(default)]
+	pub(crate) proxy_port:  u16,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub(crate) forwards:    Vec<Forward>,
+	#[serde(default, skip_serializing_if = "Vec::is_empty")]
+	pub(crate) login:       Vec<LoginStep>,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -221,7 +250,7 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 	Ok(())
 }
 
-fn valid_host(host: &str) -> bool {
+pub(crate) fn valid_host(host: &str) -> bool {
 	// Reject numeric spellings which the Windows resolver might reinterpret
 	// as an IPv4 address (for example 127.1 or a hexadecimal number).
 	let numeric = host.split('.').all(|s| {
@@ -316,6 +345,8 @@ impl Connection {
 			self.port = 0;
 		}
 		if self.kind != Kind::Ssh {
+			self.forwards.clear();
+			self.login.clear();
 			self.password = false;
 			self.interactive = false;
 			self.keepalive = 0;
@@ -323,6 +354,7 @@ impl Connection {
 			self.prompt = false;
 		}
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp) {
+			self.route.clear();
 			self.user.clear();
 			self.identity.clear();
 			self.fingerprint.clear();
@@ -335,9 +367,53 @@ impl Connection {
 				self.fingerprint.insert_str(0, "SHA256:");
 			}
 		}
+		if self.route != "jump" {
+			self.jump.clear();
+		}
+		if !matches!(self.route.as_str(), "socks5" | "http") {
+			self.proxy_host.clear();
+			self.proxy_port = 0;
+		}
+	}
+
+	fn validate_ssh_options(&self) -> Result<(), String> {
+		require(
+			match self.route.as_str() {
+				"" => true,
+				"jump" => !self.jump.is_empty() && self.jump != self.id,
+				"socks5" | "http" => valid_host(&self.proxy_host) && self.proxy_port != 0,
+				_ => false,
+			},
+			"请选择跳板机或检查代理地址与端口 / Check the jump host or proxy",
+		)?;
+		let mut bindings = std::collections::BTreeSet::new();
+		require(
+			self.forwards.len() <= 8
+				&& self.forwards.iter().all(|rule| {
+					matches!(rule.direction.as_str(), "local" | "remote")
+						&& rule.listen != 0
+						&& rule.port != 0
+						&& valid_host(&rule.host)
+						&& bindings.insert((&rule.direction, rule.listen))
+				}),
+			"请检查转发地址及端口，同方向监听端口不能重复 / Check forwarding addresses and unique \
+			 listener ports",
+		)?;
+		require(
+			self.login.len() <= 8
+				&& self.login.iter().all(|s| {
+					!s.send.trim().is_empty()
+						&& s.send.len() <= 1024
+						&& s.expect.len() <= 256
+						&& !s.send.chars().chain(s.expect.chars()).any(char::is_control)
+				}),
+			"登录步骤需单行，等待文本最多 256 字节，发送文本不能为空且最多 1024 字节 / Invalid login \
+			 step",
+		)
 	}
 
 	fn validate(&self) -> Result<(), String> {
+		self.validate_ssh_options()?;
 		let label = |s: &str| {
 			!s.is_empty()
 				&& s.trim() == s
@@ -477,6 +553,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
 		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v4.json"), LIMIT)? {
+		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v3.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v2.json"), LIMIT)? {
@@ -510,7 +588,51 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 			CORRUPT,
 		)?;
 	}
+	check_routes(&rows).map_err(|_| CORRUPT)?;
 	Ok(rows)
+}
+
+fn check_routes(rows: &[Connection]) -> Result<(), String> {
+	let eligible: std::collections::BTreeSet<_> = rows
+		.iter()
+		.filter(|row| {
+			row.kind == Kind::Ssh
+				&& row.route.is_empty()
+				&& !row.password
+				&& !row.prompt
+				&& !row.fingerprint.is_empty()
+		})
+		.map(|row| &row.id)
+		.collect();
+	require(
+		rows
+			.iter()
+			.all(|row| row.route != "jump" || eligible.contains(&row.jump)),
+		"跳板机必须是已确认指纹、使用无口令密钥的直连 SSH。删除前请先解除引用 / Select a pinned \
+		 direct SSH key profile or unlink dependents first",
+	)
+}
+
+fn transport(e: &Connection) -> serde_json::Value {
+	let mut host = serde_json::json!({
+	"id": e.id, "group": "manager", "host": e.host, "port": e.port,
+	"user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
+	});
+	if e.password {
+		host["auth"] = if e.interactive {
+			"interactive"
+		} else {
+			"password"
+		}
+		.into();
+	}
+	if e.kind == Kind::Ssh && e.keepalive != 30 {
+		host["keepalive"] = e.keepalive.into();
+	}
+	if e.timeout != 0 {
+		host["timeout"] = e.timeout.into();
+	}
+	host
 }
 
 struct Store {
@@ -547,6 +669,7 @@ impl Store {
 	}
 
 	fn commit(&self, changed: &str) -> Result<(), String> {
+		check_routes(&self.rows)?;
 		// Invalidate the derived catalog on edit/deletion. An already opened SSH
 		// process owns its transport and no longer needs this file.
 		let catalog = self.dir.join(format!("shell-{changed}.json"));
@@ -583,6 +706,16 @@ impl Store {
 		)?;
 		edited.check_resources()?;
 		if let Some(i) = index {
+			let old = &self.rows[i];
+			if self.rows.iter().any(|row| row.jump == old.id) {
+				require(
+					transport(old) == transport(&edited)
+						&& old.kind == edited.kind
+						&& old.route == edited.route,
+					"已有连接引用此跳板机，请先解除引用再修改登录参数 / Unlink dependent profiles \
+					 before changing jump transport",
+				)?;
+			}
 			self.rows[i] = edited.clone();
 		} else {
 			self.rows.push(edited.clone());
@@ -658,6 +791,9 @@ impl Store {
 
 	fn probe_args(&self, entry: &Connection, exe: &Path) -> Result<Vec<String>, String> {
 		self.unpinned(entry)?;
+		if !entry.route.is_empty() {
+			return self.launch(entry, exe, true);
+		}
 		probe_command(entry, exe)
 	}
 
@@ -674,26 +810,34 @@ impl Store {
 			"请先确认主机指纹 / Confirm the host fingerprint first",
 		)?;
 		e.check_resources()?;
+		self.launch(e, exe, false)
+	}
+
+	fn launch(&self, e: &Connection, exe: &Path, probe: bool) -> Result<Vec<String>, String> {
 		let client = client(exe)?;
 		let catalog = self.dir.join(format!("shell-{}.json", e.id));
-		// mint-ssh v1 accepts ASCII group labels and no display name.
-		let mut host = serde_json::json!({
-			 "id": e.id, "group": "manager", "host": e.host, "port": e.port,
-			 "user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
-		});
-		if e.password {
-			host["auth"] = if e.interactive {
-				"interactive"
-			} else {
-				"password"
+		let mut host = transport(e);
+		match e.route.as_str() {
+			"jump" => {
+				let jump = self.rows.iter().find(|row| row.id == e.jump).ok_or(STALE)?;
+				jump.check_resources()?;
+				// Never inherit the bastion's shell automation.
+				host["jump"] = transport(jump);
+			},
+			"http" | "socks5" => {
+				host["proxy"] =
+					serde_json::json!({"kind":e.route,"host":e.proxy_host,"port":e.proxy_port})
+			},
+			"" => {},
+			_ => return Err(CORRUPT.into()),
+		}
+		if !probe {
+			if !e.forwards.is_empty() {
+				host["forwards"] = serde_json::json!(&e.forwards);
 			}
-			.into();
-		}
-		if e.kind == Kind::Ssh && e.keepalive != 30 {
-			host["keepalive"] = e.keepalive.into();
-		}
-		if e.timeout != 0 {
-			host["timeout"] = e.timeout.into();
+			if !e.login.is_empty() {
+				host["login"] = serde_json::json!(&e.login);
+			}
 		}
 		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
@@ -705,7 +849,7 @@ impl Store {
 			stencil_encoding::hex::encode(&Sha256::digest(&data)),
 			catalog.to_str().ok_or(LOCAL)?.to_owned(),
 			e.id.clone(),
-			"shell".into(),
+			if probe { "probe" } else { "shell" }.into(),
 		])
 	}
 }
@@ -853,6 +997,9 @@ fn probe_command(entry: &Connection, exe: &Path) -> Result<Vec<String>, String> 
 pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 	require(
 		entry.id.is_empty()
+			&& entry.route.is_empty()
+			&& entry.login.is_empty()
+			&& entry.forwards.is_empty()
 			&& entry.fingerprint.is_empty()
 			&& match entry.kind {
 				Kind::Ssh => {
@@ -958,6 +1105,105 @@ mod tests {
 			fingerprint: key.public().fingerprint(),
 			..Connection::default()
 		}
+	}
+
+	#[test]
+	fn pinned_jump_survives_rename_and_is_bound_to_probe_and_launch() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		fs::create_dir_all(&dir).unwrap();
+		let open = || Store::open(dir.clone()).unwrap();
+		let base = Connection {
+			id: "b".repeat(32),
+			login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+			..fixture(root.path())
+		};
+		let old = dir.join("entries-v4.json");
+		let mut row = serde_json::json!(&base);
+		for k in ["login", "proxy_port"] {
+			row.as_object_mut().unwrap().remove(k);
+		}
+		let bytes = serde_json::to_vec(&[row]).unwrap();
+		fs::write(&old, &bytes).unwrap();
+		let old_row = open().rows.remove(0);
+		let jump = open().save(Some(&old_row), base).unwrap();
+		assert_eq!(fs::read(old).unwrap(), bytes);
+		let entry = open()
+			.save(None, Connection {
+				name: "via".into(),
+				route: "jump".into(),
+				jump: jump.id.clone(),
+				password: true,
+				fingerprint: String::new(),
+				port: 2022,
+				..jump.clone()
+			})
+			.unwrap();
+		assert!(open().delete(&jump).is_err());
+		assert!(
+			open()
+				.save(Some(&jump), Connection { port: 42, ..jump.clone() })
+				.is_err()
+		);
+		let jump = open()
+			.save(Some(&jump), Connection { name: "renamed".into(), ..jump.clone() })
+			.unwrap();
+		let exe = root.path().join("target/debug/tern.exe");
+		let client = root.path().join("tools/mint/ssh/target/debug/mint-ssh.exe");
+		fs::create_dir_all(exe.parent().unwrap()).unwrap();
+		fs::create_dir_all(client.parent().unwrap()).unwrap();
+		fs::write(client, []).unwrap();
+		let args = open().probe_args(&entry, &exe).unwrap();
+		assert_eq!(args[5], "probe");
+		let catalog = |args: &[String]| {
+			serde_json::from_slice::<serde_json::Value>(&fs::read(&args[3]).unwrap()).unwrap()[0]
+				.clone()
+		};
+		let probe = catalog(&args);
+		assert!(probe.get("login").is_none() && probe["jump"].get("login").is_none());
+		assert_eq!(probe["jump"]["id"], jump.id);
+		assert!(open().prepare(&entry, &exe).is_err());
+		let pinned = open().trust(&entry, jump.fingerprint.clone()).unwrap();
+		let launch = catalog(&open().prepare(&pinned, &exe).unwrap());
+		assert_eq!(launch["jump"], probe["jump"]);
+		assert_eq!(launch["login"][0]["send"], "pwd");
+		open().delete(&pinned).unwrap();
+		open().delete(&jump).unwrap();
+	}
+
+	#[test]
+	fn invalid_routes_duplicate_binds_and_multiline_steps_fail_closed() {
+		let root = tempfile::tempdir().unwrap();
+		let base = fixture(root.path());
+		let rule = Forward {
+			direction: "local".into(),
+			listen:    8022,
+			host:      "localhost".into(),
+			port:      22,
+		};
+		let mut row = Connection {
+			route: "http".into(),
+			proxy_host: "localhost".into(),
+			proxy_port: 8080,
+			forwards: vec![rule.clone()],
+			..base
+		};
+		assert!(row.validate().is_ok());
+		row.forwards.push(rule);
+		assert!(row.validate().is_err());
+		row.forwards[1].direction = "remote".into();
+		assert!(row.validate().is_ok());
+		row.login
+			.push(LoginStep { expect: "$".into(), send: "date\nexit".into() });
+		assert!(row.validate().is_err());
+		row.login.clear();
+		row.proxy_port = 0;
+		assert!(row.validate().is_err());
+		row.route = "invalid".into();
+		assert!(row.validate().is_err());
+		row.kind = Kind::Web;
+		row.normalize();
+		assert!(row.route.is_empty() && row.forwards.is_empty() && row.proxy_host.is_empty());
 	}
 
 	#[test]
