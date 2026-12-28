@@ -96,16 +96,72 @@ function Test-Instance([int] $Number, [long] $Ticks) {
     try { return !$p.HasExited -and $p.StartTime.ToUniversalTime().Ticks -eq $Ticks }
     finally { $p.Dispose() }
 }
+function Read-ServiceTail([string] $Path) {
+    # Bound bytes before decoding or splitting lines, even for old unbounded logs.
+    # Read from newest to oldest, then decode once across a segment boundary.
+    $buffer = [byte[]]::new(65536)
+    $start = $buffer.Length
+    foreach ($part in $Path, "$Path.1") {
+        if (!$start) { break }
+        Assert-Unlinked $part
+        try {
+            $stream = [IO.File]::Open($part, 'Open', 'Read', 'ReadWrite, Delete')
+        } catch [IO.FileNotFoundException] { continue }
+        try {
+            $length = $stream.Length
+            $count = [int][Math]::Min([long]$start, $length)
+            $stream.Position = $length - $count
+            $start -= $count
+            $at = $start
+            while ($count -gt 0) {
+                $n = $stream.Read($buffer, $at, $count)
+                if (!$n) { throw 'Service log changed while being read.' }
+                $at += $n
+                $count -= $n
+            }
+        } finally { $stream.Dispose() }
+    }
+    if ($start -eq $buffer.Length) { return }
+    $text = [Text.Encoding]::UTF8.GetString($buffer, $start, $buffer.Length - $start)
+    $lines = ($text -replace '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]', '') -split '\r\n|\n|\r'
+    $last = $lines.Length - 1
+    if ($lines[$last] -eq '') { $last-- }
+    for ($i = [Math]::Max(0, $last - $Tail + 1); $i -le $last; $i++) { $lines[$i] }
+}
+
+function Test-RunIdentity($Record, [string] $Directory) {
+    $started = Join-Path $Directory 'started.json'
+    Assert-Unlinked $started
+    if (![IO.File]::Exists($started) -or ([IO.FileInfo]::new($started)).Length -gt 4096) { return $false }
+    try { $instance = [IO.File]::ReadAllText($started) | ConvertFrom-Json }
+    catch { return $false }
+    foreach ($key in 'Worker', 'WorkerTime', 'ProcessId', 'ProcessTime') {
+        $a = $Record.$key
+        $b = $instance.$key
+        if (($a -isnot [int] -and $a -isnot [long]) -or ($b -isnot [int] -and $b -isnot [long]) -or
+            $a -le 0 -or $a -ne $b) { return $false }
+    }
+    return $Record.Worker -ne $Record.ProcessId
+}
 function Get-ServiceState($Record) {
-    if (!$Record -or !$Record.Worker) { return 'Stopped' }
+    if (!$Record) { return 'Stopped' }
     $dir = Join-Path $homeDir $Record.Run
-    if ([IO.File]::Exists((Join-Path $dir 'failure'))) { return 'Failed' }
-    if ([IO.File]::Exists((Join-Path $dir 'exit'))) { return 'Exited' }
+    if (!(Test-RunIdentity $Record $dir)) { return 'Stale' }
     $workerAlive = Test-Instance $Record.Worker $Record.WorkerTime
     $serviceAlive = Test-Instance $Record.ProcessId $Record.ProcessTime
-    if (!$workerAlive -and !$serviceAlive) { return 'Stopped' }
-    if (!$workerAlive -or !$serviceAlive) { return 'Stale' }
-    return 'Running'
+    $failure = Join-Path $dir 'failure'
+    $exitFile = Join-Path $dir 'exit'
+    $stop = Join-Path $dir 'stop'
+    foreach ($marker in $failure, $exitFile, $stop) { Assert-Unlinked $marker }
+    if ($workerAlive -or $serviceAlive) {
+        if (!$workerAlive -or !$serviceAlive -or [IO.File]::Exists($failure) -or
+            [IO.File]::Exists($exitFile) -or [IO.File]::Exists($stop)) { return 'Stale' }
+        return 'Running'
+    }
+    if ([IO.File]::Exists($failure)) { return 'Failed' }
+    if ([IO.File]::Exists($exitFile)) { return 'Exited' }
+    if ([IO.File]::Exists($stop)) { return 'Stopped' }
+    return 'Interrupted'
 }
 function Test-PortOccupied([int] $Port) {
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
@@ -165,12 +221,7 @@ function Start-LocalService($Request) {
 function Stop-LocalService($Record) {
     # Only this run's worker observes its stop file. Never reopen a PID for termination.
     $dir = Join-Path $homeDir $Record.Run
-    $started = Join-Path $dir 'started.json'
-    Assert-Unlinked $started
-    $instance = [IO.File]::ReadAllText($started) | ConvertFrom-Json
-    foreach ($key in 'Worker', 'WorkerTime', 'ProcessId', 'ProcessTime') {
-        if ($instance.$key -ne $Record.$key) { throw 'Stale service identity. No action taken.' }
-    }
+    if (!(Test-RunIdentity $Record $dir)) { throw 'Stale service identity. No action taken.' }
     $stop = Join-Path $dir 'stop'
     Assert-Unlinked $stop
     if (![IO.File]::Exists($stop)) { [IO.File]::Open($stop, 'CreateNew', 'Write', 'None').Dispose() }
@@ -202,6 +253,9 @@ Assert-Unlinked $lockPath
 $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     $record = $null
+    if ([IO.File]::Exists($current) -and ([IO.FileInfo]::new($current)).Length -gt 1MB) {
+        throw 'Invalid service record size.'
+    }
     # The desktop confirms a particular run, not whichever instance happens
     # to own the name once this controller acquires its exclusive lock.
     if ($ExpectedRecordSha256) {
@@ -241,18 +295,20 @@ try {
     if (!$record) {
         if ($Action -eq 'Logs') { throw 'No runs recorded.' }
         $record = New-ServiceRequest
-    }
-    $state = Get-ServiceState $record
+        $state = 'Stopped'
+    } else { $state = Get-ServiceState $record }
     $dir = Join-Path $homeDir $record.Run
     $stdout = Join-Path $dir "service-$($record.Log).out.log"
     $stderr = Join-Path $dir "service-$($record.Log).err.log"
     if ($Action -eq 'Logs') {
-        Assert-Unlinked $stdout
-        Assert-Unlinked $stderr
         return [pscustomobject]@{
-            Stdout = @(Get-Content -LiteralPath $stdout -Tail $Tail -Encoding UTF8)
-            Stderr = @(Get-Content -LiteralPath $stderr -Tail $Tail -Encoding UTF8)
+            Stdout = @(Read-ServiceTail $stdout)
+            Stderr = @(Read-ServiceTail $stderr)
+            Incomplete = [IO.File]::Exists((Join-Path $dir 'incomplete'))
         }
+    }
+    if ($state -eq 'Exited' -and ([IO.FileInfo]::new((Join-Path $dir 'exit'))).Length -gt 64) {
+        throw 'Invalid service exit record.'
     }
     $portState = 'Unspecified'
     if ($record.Port) {
@@ -275,6 +331,7 @@ try {
         Cwd = $record.Cwd
         Port = $record.Port
         PortState = $portState
+        Incomplete = [IO.File]::Exists((Join-Path $dir 'incomplete'))
         Stdout = $stdout
         Stderr = $stderr
     }

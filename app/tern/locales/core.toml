@@ -1865,6 +1865,51 @@ en = "Restart"
 zh-Hans = "重启"
 zh-Hant = "重新啟動"
 
+[mint_services.both]
+en = "Both"
+zh-Hans = "全部"
+zh-Hant = "全部"
+
+[mint_services.stdout]
+en = "Output"
+zh-Hans = "输出"
+zh-Hant = "輸出"
+
+[mint_services.stderr]
+en = "Errors"
+zh-Hans = "错误"
+zh-Hant = "錯誤"
+
+[mint_services.channels]
+en = "Log streams"
+zh-Hans = "日志来源"
+zh-Hant = "日誌來源"
+
+[mint_services.no_output]
+en = "No output yet"
+zh-Hans = "暂无输出"
+zh-Hant = "尚無輸出"
+
+[mint_services.freeze]
+en = "Pause"
+zh-Hans = "暂停"
+zh-Hant = "暫停"
+
+[mint_services.resume]
+en = "Resume"
+zh-Hans = "继续"
+zh-Hant = "繼續"
+
+[mint_services.freeze_hint]
+en = "Hold the displayed text while the service keeps running"
+zh-Hans = "暂停刷新文本，服务继续运行"
+zh-Hant = "暫停更新文字，服務繼續執行"
+
+[mint_services.resume_hint]
+en = "Show the latest output"
+zh-Hans = "跳到最新输出"
+zh-Hant = "跳到最新輸出"
+
 [mint_services.tail]
 en = "Output / errors · last 16 / 8 KiB"
 zh-Hans = "输出 / 错误 · 末尾 16 / 8 KiB"
@@ -1914,6 +1959,16 @@ zh-Hant = "請檢查服務名稱、本機程式、工作目錄與 JSON 欄位。
 en = "Use a TCP port from 1 to 65535."
 zh-Hans = "TCP 端口范围为 1 至 65535。"
 zh-Hant = "TCP 連接埠範圍為 1 到 65535。"
+
+[mint_services.interrupted]
+en = "Worker interrupted · no exit code"
+zh-Hans = "服务意外中断 · 无退出码"
+zh-Hant = "服務意外中斷 · 無結束代碼"
+
+[mint_services.incomplete]
+en = "Log may be incomplete"
+zh-Hans = "日志可能不完整"
+zh-Hant = "記錄可能不完整"
 
 [mint_services.stale]
 en = "The definition or process changed. Refresh before continuing."

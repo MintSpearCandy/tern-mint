@@ -1304,6 +1304,7 @@ fn list(doc: &mut Document, prefs: Prefs, browser: &Browser) {
 	};
 	let sec = section(doc, prefs, &tr!("mint_settings.saved"));
 	doc.add_class(sec, "tn-resource-list");
+	doc.add_class(sec, "pf-flat");
 	doc.add_class(doc.parent(sec).unwrap(), "tn-resource-section");
 	entries.sort_by_cached_key(|c| (!c.favorite, stencil_i18n::search_key(&c.name)));
 	let tree = Tree {

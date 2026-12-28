@@ -428,6 +428,7 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs) {
 		return;
 	}
 	doc.add_class(section, "tn-resource-list");
+	doc.add_class(section, "pf-flat");
 	doc.add_class(section, "tn-action-list");
 	doc.add_class(doc.parent(section).unwrap(), "tn-resource-section");
 	defer(doc, move |app| {
