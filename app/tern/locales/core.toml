@@ -47461,3 +47461,93 @@ zh-Hant = "片段庫已變更或忙碌中，請重新開啟核對。"
 en = "Reference only. Script missing or inaccessible"
 zh-Hans = "仅作引用。脚本缺失或无法访问"
 zh-Hant = "僅作參照。指令碼遺失或無法存取"
+
+[snips.unsupported]
+en = "Use a known plan and printable values up to 1024 bytes."
+zh-Hans = "仅支持已知步骤和不超过 1024 字节的可打印内容。"
+zh-Hant = "僅支援已知步驟和不超過 1024 位元組的可列印內容。"
+
+[snips.compile]
+en = "Cannot compile with the bundled Luau helper."
+zh-Hans = "配套 Luau 工具无法编译此文件。"
+zh-Hant = "配套 Luau 工具無法編譯此檔案。"
+
+[snips.compile_hint]
+en = "Only review trusted definitions. Luau runs in the bundled compiler to produce steps. Nothing is sent."
+zh-Hans = "仅预览可信定义。Luau 会在配套编译器中生成步骤，不会发送。"
+zh-Hant = "僅預覽可信定義。Luau 會在配套編譯器中產生步驟，不會傳送。"
+
+[snips.stopped]
+en = "Stopped. Check each terminal before continuing."
+zh-Hans = "已停止，请检查各终端后再继续。"
+zh-Hant = "已停止，請檢查各終端後再繼續。"
+
+[snips.busy]
+en = "Another automation client is writing."
+zh-Hans = "已有其他自动化工具正在写入。"
+zh-Hant = "已有其他自動化工具正在寫入。"
+
+[snips.uncertain]
+en = "No receipt. Input may have arrived. Check before retrying."
+zh-Hans = "未收到回执，输入可能已送达，请核对后再试。"
+zh-Hant = "未收到回執，輸入可能已送達，請核對後再試。"
+
+[snips.capture]
+en = "Capture screen (up to 8192 characters)"
+zh-Hans = "采集屏幕（最多 8192 字符）"
+zh-Hant = "擷取畫面（最多 8192 字元）"
+
+[snips.plan]
+en = "Review steps"
+zh-Hans = "查看步骤"
+zh-Hant = "檢視步驟"
+
+[snips.targets]
+en = "Choose terminals"
+zh-Hans = "选择终端"
+zh-Hant = "選擇終端"
+
+[snips.select]
+en = "Select 1–16 live terminals in this session, in delivery order."
+zh-Hans = "按派发顺序选择本会话的 1 到 16 个活动终端。"
+zh-Hant = "按傳送順序選擇本工作階段的 1 到 16 個使用中終端。"
+
+[snips.intent]
+en = "Choose the action to preview for the selected terminals. No input yet."
+zh-Hans = "选择要预览的批量动作，此处不会发送。"
+zh-Hant = "選擇要預覽的批次動作，此處不會傳送。"
+
+[snips.foreground]
+en = "Foreground"
+zh-Hans = "前台"
+zh-Hant = "前景"
+
+[snips.batch_warning]
+en = "Check each prompt. Steps run on every listed terminal in order. You can stop pending work only."
+zh-Hans = "请核对各终端。每一步依次作用于以上全部目标，只能停止未执行的操作。"
+zh-Hant = "請核對各終端。每一步依序作用於以上所有目標，只能停止尚未執行的操作。"
+
+[snips.confirm]
+en = "Confirm once"
+zh-Hans = "确认派发一次"
+zh-Hant = "確認傳送一次"
+
+[snips.stop]
+en = "Stop pending steps"
+zh-Hans = "停止后续步骤"
+zh-Hant = "停止後續步驟"
+
+[snips.progress]
+en = "Sending reviewed steps…"
+zh-Hans = "正在派发已核对步骤…"
+zh-Hant = "正在傳送已核對步驟…"
+
+[snips.sent]
+en = "Input acknowledged"
+zh-Hans = "输入已确认"
+zh-Hant = "輸入已確認"
+
+[snips.finished]
+en = "Dispatch complete. Check results in each terminal."
+zh-Hans = "派发完成，请在各终端核对结果。"
+zh-Hant = "傳送完成，請在各終端核對結果。"

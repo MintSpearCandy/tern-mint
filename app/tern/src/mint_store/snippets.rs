@@ -1,5 +1,7 @@
 //! Per-profile data, never executable files in a checkout. The full existing
 //! snapshot is checked under a file lock before an atomic replacement.
+pub(crate) mod plan;
+
 use std::collections::BTreeSet;
 
 use stencil_i18n::tr;
@@ -303,10 +305,10 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 			reference: true,
 		};
 		let mut detail = tr!("snips.readonly").into_owned();
-		if row.as_object().is_some_and(|o| {
-			o.keys()
-				.all(|k| matches!(k.as_str(), "name" | "session" | "steps"))
-		}) && let Some([step]) = row["steps"].as_array().map(Vec::as_slice)
+		if row
+			.as_object()
+			.is_some_and(|o| o.keys().all(|k| matches!(k.as_str(), "name" | "steps")))
+			&& let Some([step]) = row["steps"].as_array().map(Vec::as_slice)
 			&& let Ok(send) = serde_json::from_value::<Send>(step.clone())
 			&& send.op == "send"
 			&& valid(&send.text)
@@ -320,6 +322,9 @@ pub(crate) fn legacy(path: &Path, root: &str) -> Result<Vec<Candidate>> {
 				tr!("snips.fill")
 			}
 			.into_owned();
+		}
+		if plan::Plan::supported(&entry) {
+			detail = tr!("snips.plan").into_owned();
 		}
 		if let Some(raw) = row["luau"].as_str() {
 			// Report the exact reference without opening the program, following
