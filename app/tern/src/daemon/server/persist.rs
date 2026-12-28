@@ -681,6 +681,20 @@ impl Daemon {
 	/// ([`state::typed_reopen`]), or its restartable command run again
 	/// ([`state::rerun`], [`state::typed_rerun`]); else its login shell.
 	pub(super) fn plan_launch(&self, pane: &PaneState, running: bool) -> Launch {
+		#[cfg(windows)]
+		if pane.program == crate::mint_store::projects::TASK_PROGRAM {
+			// Retain the screen and history without replaying a task, a
+			// shell hook or a terminal-reported resume command.
+			return Launch {
+				program:     String::new(),
+				args:        vec![],
+				cwd:         pane.cwd.clone(),
+				relaunched:  false,
+				typed:       None,
+				resume_argv: None,
+				awaits:      None,
+			};
+		}
 		let resume_plan = (!stencil_os::user::is_elevated())
 			.then(stencil_os::user::current_id)
 			.flatten()
@@ -795,4 +809,23 @@ impl Daemon {
 			p.resize(pane.cols, pane.rows, pane.width, pane.height);
 		}
 	}
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn mint_projects_restore_keeps_the_screen_without_replaying_the_task() {
+	let (_channel, notes) = channel().unwrap();
+	let mut daemon = Daemon::new(Path::new("daemon.sock"), Store::new(None), notes);
+	super::tests::fed_pane(&mut daemon, 1, "");
+	super::tests::written(&mut daemon, 1, b"build output\r\n");
+	let mut pane = Daemon::snapshot_pane(1, &daemon.panes[&1], 4096);
+	pane.program = crate::mint_store::projects::TASK_PROGRAM.into();
+	pane.args = vec!["-c".into(), "synthetic".into()];
+	pane.command = Some("synthetic".into());
+	let launch = daemon.plan_launch(&pane, true);
+	assert!(!launch.resumes());
+	assert!(launch.program.is_empty() && launch.args.is_empty());
+	assert!(!pane.screen.is_empty());
+	pane.program = String::from("ordinary.exe");
+	assert_eq!(daemon.plan_launch(&pane, false).program, "ordinary.exe");
 }

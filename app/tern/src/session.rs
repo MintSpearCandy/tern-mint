@@ -2030,6 +2030,86 @@ impl Session {
 		true
 	}
 
+	/// Reserve a fresh identity before the project binding is persisted.
+	/// A failed write leaves no session or program behind.
+	#[cfg(windows)]
+	pub(crate) fn project_identity(
+		&mut self,
+		name: String,
+	) -> crate::mint_store::projects::Identity {
+		crate::mint_store::projects::Identity {
+			id: self.id_on(hosts::LOCAL),
+			key: webdata::space_key(),
+			name,
+			locked: false,
+		}
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn project_ready(&self) -> bool {
+		self.window_key().is_empty()
+			&& self.current_host() == hosts::LOCAL
+			&& self.local_settled()
+			&& !self.restarting_daemon()
+			&& self
+				.host(hosts::LOCAL)
+				.and_then(|h| h.link.client())
+				.is_some()
+	}
+
+	/// A project starts a regular local shell; a task always gets its own
+	/// keep-open terminal, even if a split chooser happens to be active.
+	#[cfg(windows)]
+	pub(crate) fn project_open(
+		&mut self,
+		target: &crate::mint_store::projects::Identity,
+		new: bool,
+		root: PathBuf,
+		task: Option<(String, Vec<String>)>,
+	) -> bool {
+		if !self.project_ready()
+			|| (target.locked && (new || task.is_some()))
+			|| hosts::host_of(target.id) != hosts::LOCAL
+		{
+			return false;
+		}
+		if new {
+			if self.space_of(target.id).is_some() || self.spaces.iter().any(|sp| sp.key == target.key)
+			{
+				return false;
+			}
+			self.spaces.push(Space {
+				id:        target.id,
+				name:      target.name.clone(),
+				key:       target.key.clone(),
+				locked:    false,
+				protected: vec![],
+				folded:    false,
+				note:      None,
+				park:      Park::default(),
+			});
+		} else if !target.matches(self) {
+			return false;
+		}
+		self.switch_space(target.id);
+		if let Some((title, args)) = task {
+			let id = self.id_on(hosts::LOCAL);
+			self.push_pane(Pane { title: title.clone(), ..Pane::new(id, root, None) });
+			self.start_process(
+				id,
+				None,
+				false,
+				Some((crate::mint_store::projects::TASK_PROGRAM.to_owned(), args)),
+			);
+			self.place_tab(target.id, id);
+			self.tabs[self.nav.active].name = Some(title);
+			self.touch();
+		} else if new {
+			self.open_tab_running(target.id, root, None);
+		}
+		true
+	}
+
 	/// Opens a tab in the current space with one pane running `launch` (in
 	/// [`Self::new_tab`]'s directory unless it names one), and makes it
 	/// active; returns the pane. `None` when `launch` names a block type its

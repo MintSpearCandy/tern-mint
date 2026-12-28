@@ -48081,3 +48081,363 @@ zh-Hant = "已在工具庫中"
 en = "Duplicate name, saved as a copy"
 zh-Hans = "存在同名工具，将另存为副本"
 zh-Hant = "存在同名工具，將另存為副本"
+
+[projects.title]
+en = "Projects and tasks"
+zh-Hans = "项目与任务"
+zh-Hant = "專案與工作"
+
+[projects.words]
+en = "open project|project tasks|run task|WSL|import projects"
+zh-Hans = "项目|任务|运行|项目导入|WSL"
+zh-Hant = "專案|工作|執行|匯入專案|WSL"
+
+[projects.loading]
+en = "Reading projects…"
+zh-Hans = "正在读取项目…"
+zh-Hant = "正在讀取專案…"
+
+[projects.search]
+en = "Find a project, folder or task"
+zh-Hans = "搜索项目、目录或任务"
+zh-Hant = "搜尋專案、目錄或工作"
+
+[projects.add]
+en = "New project"
+zh-Hans = "新建项目"
+zh-Hant = "新增專案"
+
+[projects.edit_project]
+en = "Edit project"
+zh-Hans = "编辑项目"
+zh-Hant = "編輯專案"
+
+[projects.name]
+en = "Project name"
+zh-Hans = "项目名称"
+zh-Hant = "專案名稱"
+
+[projects.project]
+en = "Project"
+zh-Hans = "项目"
+zh-Hant = "專案"
+
+[projects.current]
+en = "Current session"
+zh-Hans = "当前会话"
+zh-Hant = "目前工作階段"
+
+[projects.count]
+en = "{n, plural, one {# task} other {# tasks}}"
+zh-Hans = "{n} 个任务"
+zh-Hant = "{n} 項工作"
+
+[projects.empty]
+en = "Choose New project to link a local folder, or import a project JSON file."
+zh-Hans = "新建项目以选择本机目录，或导入项目 JSON 文件。"
+zh-Hant = "新增專案以選擇本機目錄，或匯入專案 JSON 檔案。"
+
+[projects.no_match]
+en = "No matching projects"
+zh-Hans = "没有匹配的项目"
+zh-Hant = "沒有符合的專案"
+
+[projects.cwd]
+en = "Working folder"
+zh-Hans = "工作目录"
+zh-Hant = "工作目錄"
+
+[projects.browse]
+en = "Browse…"
+zh-Hans = "浏览…"
+zh-Hant = "瀏覽…"
+
+[projects.back]
+en = "Back"
+zh-Hans = "返回"
+zh-Hant = "返回"
+
+[projects.save]
+en = "Save"
+zh-Hans = "保存"
+zh-Hant = "儲存"
+
+[projects.edit]
+en = "Edit"
+zh-Hans = "编辑"
+zh-Hant = "編輯"
+
+[projects.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[projects.delete]
+en = "Remove “{name}”?"
+zh-Hans = "移除“{name}”？"
+zh-Hant = "移除「{name}」？"
+
+[projects.detach]
+en = "Changing this folder will unlink {n} sessions. Their terminals will keep running."
+zh-Hans = "更换目录将解除与 {n} 个会话的绑定。原有终端会继续运行。"
+zh-Hant = "變更目錄會解除與 {n} 個工作階段的關聯。原有終端機會繼續執行。"
+
+[projects.project_remove]
+en = "Removes {tasks} task definitions and unlinks {sessions} sessions. Files and running terminals are unaffected."
+zh-Hans = "将移除 {tasks} 个任务定义，并解除 {sessions} 个会话的绑定。文件和运行中的终端不受影响。"
+zh-Hant = "將移除 {tasks} 項工作定義，並解除 {sessions} 個工作階段的關聯。檔案及執行中的終端機不受影響。"
+
+[projects.task_remove]
+en = "Only the saved task is removed. Running terminals and files are unaffected."
+zh-Hans = "仅移除任务定义。运行中的终端和文件不受影响。"
+zh-Hant = "僅移除工作定義。執行中的終端機和檔案不受影響。"
+
+[projects.open]
+en = "Open project"
+zh-Hans = "打开项目"
+zh-Hant = "開啟專案"
+
+[projects.new_session]
+en = "New session"
+zh-Hans = "新建会话"
+zh-Hant = "新增工作階段"
+
+[projects.switch]
+en = "Switch to session"
+zh-Hans = "切换到所选会话"
+zh-Hant = "切換到選取的工作階段"
+
+[projects.locked]
+en = "Unlock the selected session before running a task."
+zh-Hans = "请先解锁所选会话，再运行任务。"
+zh-Hant = "請先解除所選工作階段的鎖定，再執行工作。"
+
+[projects.session]
+en = "Session"
+zh-Hans = "会话"
+zh-Hant = "工作階段"
+
+[projects.new_target]
+en = "New session · {name}"
+zh-Hans = "新建会话 · {name}"
+zh-Hant = "新增工作階段 · {name}"
+
+[projects.add_task]
+en = "New task"
+zh-Hans = "新建任务"
+zh-Hant = "新增工作"
+
+[projects.edit_task]
+en = "Edit task"
+zh-Hans = "编辑任务"
+zh-Hant = "編輯工作"
+
+[projects.no_tasks]
+en = "Add a task to run a program in this folder. Opening the project only opens a terminal."
+zh-Hans = "新建任务可在项目目录中运行程序。打开项目只会打开终端。"
+zh-Hant = "新增工作可在專案目錄執行程式。開啟專案只會開啟終端機。"
+
+[projects.task_name]
+en = "Task name"
+zh-Hans = "任务名称"
+zh-Hant = "工作名稱"
+
+[projects.distro]
+en = "WSL distribution (optional)"
+zh-Hans = "WSL 发行版（可选）"
+zh-Hant = "WSL 發行版（選填）"
+
+[projects.distro_hint]
+en = "Leave empty for Windows, or enter Ubuntu"
+zh-Hans = "留空使用 Windows，或填写 Ubuntu 等发行版"
+zh-Hant = "留空使用 Windows，或填入 Ubuntu 等發行版"
+
+[projects.program]
+en = "Program"
+zh-Hans = "程序"
+zh-Hant = "程式"
+
+[projects.args]
+en = "Arguments (JSON array)"
+zh-Hans = "参数（JSON 数组）"
+zh-Hant = "引數（JSON 陣列）"
+
+[projects.args_hint]
+en = "Use one string per argument, such as [\"status\", \"--short\"]. Arguments are saved in plain text. Omit secrets."
+zh-Hans = "每项参数用一个字符串，例如 [\"status\", \"--short\"]。参数以明文保存，请勿填写凭据。"
+zh-Hant = "每個引數使用一個字串，例如 [\"status\", \"--short\"]。引數以明文儲存，請勿填入認證資訊。"
+
+[projects.exe_hint]
+en = "git.exe or /usr/bin/git in WSL"
+zh-Hans = "例如 git.exe，或 WSL 中的 /usr/bin/git"
+zh-Hant = "例如 git.exe，或 WSL 中的 /usr/bin/git"
+
+[projects.location]
+en = "Run on"
+zh-Hans = "运行位置"
+zh-Hant = "執行位置"
+
+[projects.local]
+en = "Windows"
+zh-Hans = "Windows"
+zh-Hant = "Windows"
+
+[projects.preview]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[projects.confirm]
+en = "Run “{name}”?"
+zh-Hans = "运行“{name}”？"
+zh-Hant = "執行「{name}」？"
+
+[projects.run]
+en = "Run task"
+zh-Hans = "运行任务"
+zh-Hant = "執行工作"
+
+[projects.warning]
+en = "Only run trusted programs. Shells can execute commands in the arguments. Output and exit status stay in a new tab."
+zh-Hans = "仅运行可信程序。Shell 会执行参数中的命令。输出和退出状态保留在新标签页。"
+zh-Hant = "僅執行可信的程式。Shell 會執行引數中的命令。輸出及結束狀態保留在新分頁。"
+
+[projects.native]
+en = "Saved in this Mint profile"
+zh-Hans = "当前 Mint 配置中的项目"
+zh-Hant = "目前 Mint 設定檔的專案"
+
+[projects.source]
+en = "Source"
+zh-Hans = "来源"
+zh-Hant = "來源"
+
+[projects.from]
+en = "Imported from {path}"
+zh-Hans = "导入自 {path}"
+zh-Hant = "匯入自 {path}"
+
+[projects.import]
+en = "Import projects"
+zh-Hans = "导入项目"
+zh-Hant = "匯入專案"
+
+[projects.import_hint]
+en = "Choose a local project JSON file or a manifest with a projects list."
+zh-Hans = "选择本机的项目 JSON 文件，或包含 projects 列表的旧清单。"
+zh-Hant = "選擇本機的專案 JSON 檔案，或包含 projects 清單的舊設定檔。"
+
+[projects.import_notice]
+en = "Select trusted definitions to copy. Arguments are stored in plain text. Files stay unchanged and nothing runs. Service definitions are separate."
+zh-Hans = "勾选要复制的可信项目。参数以明文保存。不会修改源文件、打开会话或执行任务。服务需单独导入。"
+zh-Hant = "勾選要複製的可信專案。引數以明文儲存。不會修改來源檔案、開啟工作階段或執行工作。服務需另外匯入。"
+
+[projects.import_selected]
+en = "Import selected"
+zh-Hans = "导入所选项目"
+zh-Hant = "匯入選取的專案"
+
+[projects.skip]
+en = "Skip"
+zh-Hans = "跳过"
+zh-Hant = "略過"
+
+[projects.pick]
+en = "Select at least one project."
+zh-Hans = "请至少选择一个项目。"
+zh-Hant = "請至少選擇一個專案。"
+
+[projects.repeated]
+en = "Already imported or listed twice."
+zh-Hans = "已导入或在清单中重复。"
+zh-Hant = "已匯入或在清單中重複。"
+
+[projects.conflict]
+en = "Source differs from “{name}”. Keeping the local copy."
+zh-Hans = "与已有项目“{name}”不同。将保留本地版本。"
+zh-Hant = "與現有專案「{name}」不同。將保留本機版本。"
+
+[projects.copy]
+en = "Name already used. Select to save under the new name shown."
+zh-Hans = "名称重复。选中后按显示的新名称另存。"
+zh-Hant = "名稱重複。選取後以顯示的新名稱另存。"
+
+[projects.secret]
+en = "Arguments may contain credentials. Remove them before importing."
+zh-Hans = "参数可能包含凭据。请先移除凭据再导入。"
+zh-Hant = "引數可能包含認證資訊。請先移除再匯入。"
+
+[projects.invalid]
+en = "Check the project JSON, its fields and access permissions."
+zh-Hans = "请检查项目 JSON、字段和访问权限。"
+zh-Hant = "請檢查專案 JSON、欄位及存取權限。"
+
+[projects.json]
+en = "Choose a local JSON file."
+zh-Hans = "请选择本机 JSON 文件。"
+zh-Hant = "請選擇本機 JSON 檔案。"
+
+[projects.missing_file]
+en = "The referenced file was not found."
+zh-Hans = "找不到引用的文件。"
+zh-Hant = "找不到參照的檔案。"
+
+[projects.manifest]
+en = "The manifest must list 1–32 project files."
+zh-Hans = "清单需列出 1 至 32 个项目文件。"
+zh-Hant = "清單需列出 1 至 32 個專案檔案。"
+
+[projects.name_required]
+en = "Choose a nonempty, nonreserved name up to 160 bytes."
+zh-Hans = "请填写不超过 160 字节的非保留名称。"
+zh-Hant = "請填入不超過 160 位元組的非保留名稱。"
+
+[projects.missing_root]
+en = "The working folder is missing or unavailable."
+zh-Hans = "工作目录不存在或不可访问。"
+zh-Hant = "工作目錄不存在或無法存取。"
+
+[projects.duplicate]
+en = "Choose another project name."
+zh-Hans = "已有同名项目，请更换名称。"
+zh-Hant = "已有同名專案，請變更名稱。"
+
+[projects.duplicate_task]
+en = "Choose another task name in this project."
+zh-Hans = "本项目中已有同名任务，请更换名称。"
+zh-Hant = "此專案已有同名工作，請變更名稱。"
+
+[projects.limit]
+en = "Up to 32 tasks per project and 1 MiB per catalog."
+zh-Hans = "每个项目最多 32 个任务，项目清单最大 1 MiB。"
+zh-Hant = "每個專案最多 32 項工作，專案清單最大 1 MiB。"
+
+[projects.exe]
+en = "Enter a local .exe path or a .exe filename on PATH."
+zh-Hans = "请输入本机 .exe 绝对路径或 PATH 中的 .exe 文件名。"
+zh-Hant = "請輸入本機 .exe 絕對路徑或 PATH 中的 .exe 檔名。"
+
+[projects.bad_args]
+en = "Use a JSON array of up to 256 strings without control characters."
+zh-Hans = "请使用不含控制字符的 JSON 字符串数组，最多 256 项。"
+zh-Hant = "請使用不含控制字元的 JSON 字串陣列，最多 256 項。"
+
+[projects.wsl_format]
+en = "WSL needs a distribution and a program, for example -d Ubuntu --exec /usr/bin/git."
+zh-Hans = "WSL 需指定发行版和程序，例如 -d Ubuntu --exec /usr/bin/git。"
+zh-Hant = "WSL 需指定發行版及程式，例如 -d Ubuntu --exec /usr/bin/git。"
+
+[projects.not_found]
+en = "Cannot find the local executable {program}."
+zh-Hans = "找不到本机程序 {program}。"
+zh-Hant = "找不到本機程式 {program}。"
+
+[projects.unavailable]
+en = "Reconnect the main Mint window to the local daemon and reopen Projects and tasks."
+zh-Hans = "请将 Mint 主窗口重新连接到本机后台服务，再打开“项目与任务”。"
+zh-Hant = "請將 Mint 主視窗重新連線至本機背景服務，再開啟「專案與工作」。"
+
+[projects.changed]
+en = "The project, session or program changed. Reopen the project and review it again."
+zh-Hans = "项目、会话或程序已变化，请重新打开项目并核对。"
+zh-Hant = "專案、工作階段或程式已變更，請重新開啟專案並核對。"

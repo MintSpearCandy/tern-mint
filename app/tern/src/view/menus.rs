@@ -1508,6 +1508,14 @@ pub fn session_menu(app: &mut Tern, space: u64, head: NodeId, x: f32, y: f32) {
 		if Command::KeptTerminals.available(app) {
 			items.insert(2, item(Command::KeptTerminals));
 		}
+		if Command::MintProjects.available(app) && host_of(space) == crate::session::hosts::LOCAL {
+			items.insert(
+				2,
+				row(Command::MintProjects).on_click(move |doc: &mut Document| {
+					super::defer(doc, move |app| super::mint_projects::for_session(app, space));
+				}),
+			);
+		}
 		items
 	};
 	open_at(app, x, y, items);

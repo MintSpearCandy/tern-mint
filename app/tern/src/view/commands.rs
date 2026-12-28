@@ -168,6 +168,9 @@ pub enum Command {
 	/// Open a shell block beside the focused one.
 	#[key(label = "core.commands.new_shell_block", icon = Icon::Terminal)]
 	NewShellBlock,
+	/// Select a Mint project, its sessions and explicit local tasks.
+	#[key(label = "projects.title", keywords = "projects.words", icon = Icon::FolderGo)]
+	MintProjects,
 	/// Pick a saved SSH connection and open a new terminal for it.
 	#[key(label = "core.commands.new_mint_ssh_block", icon = Icon::Link)]
 	NewMintSshBlock,
@@ -1682,6 +1685,18 @@ impl Command {
 					false
 				}
 			},
+			Self::MintProjects => {
+				#[cfg(windows)]
+				{
+					super::mint::enabled()
+						&& app.session.current_host() == crate::session::hosts::LOCAL
+						&& app.session.window_key().is_empty()
+				}
+				#[cfg(not(windows))]
+				{
+					false
+				}
+			},
 			Self::NewMintSshBlock
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
@@ -2150,6 +2165,12 @@ impl Command {
 				return;
 			},
 			Self::NewShellBlock => s.new_block(BlockKind::Shell),
+			Self::MintProjects => {
+				palette::close(app);
+				#[cfg(windows)]
+				super::mint_projects::open(app);
+				return;
+			},
 			cmd @ (Self::NewMintSshBlock
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
