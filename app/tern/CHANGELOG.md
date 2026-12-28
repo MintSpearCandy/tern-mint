@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **New tool** in Mint for Windows lets you build a form with choices and command buttons, review the arguments and save a local definition. Editing starts with a copy. Saving never runs the tool.
+- **SSH login** in Mint for Windows can copy commands from a named global snippet. Check each expanded line before saving. Restoring or restarting an old terminal skips these steps. Open the profile again to run them.
 - **Projects and tasks** in Mint on Windows can bind several local sessions to a project. Review the directory and arguments before running a task. Open project tools, terminal snippets and services from the bound session.
 - **Custom tool library** in Mint for Windows lets you preview a local definition, organize it by group or project and grant execution to a single block. Imported tools start read-only.
 - **Terminal snippets** in Mint for Windows group text and drafts by project and preview imported Luau or declarative steps for selected terminals.
