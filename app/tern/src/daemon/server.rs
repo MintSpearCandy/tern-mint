@@ -131,6 +131,7 @@ const fn surfaces_of(settings: &Settings) -> SurfaceEnv {
 }
 
 mod attention;
+mod broadcast;
 mod bundled;
 mod carly;
 mod cast;
@@ -511,6 +512,7 @@ struct Daemon {
 	recordings:   recordings::Recordings,
 	/// The panes recorded as clips ([`Request::Record`]).
 	casts:        cast::Casts,
+	groups:       broadcast::Groups,
 	leases:       input_lease::Leases,
 	/// Short-lived, read-only local PTY observations.
 	streams:      observe::Streams,
@@ -1188,6 +1190,7 @@ impl Daemon {
 			sqlites: sqlite::Feeds::default(),
 			recordings: recordings::Recordings::default(),
 			casts: cast::Casts::default(),
+			groups: broadcast::Groups::default(),
 			leases: input_lease::Leases::default(),
 			streams: observe::Streams::default(),
 			watch: watch::Watch::default(),
@@ -1451,6 +1454,7 @@ impl Daemon {
 			return;
 		}
 		if on {
+			self.groups.end(id, &self.clients);
 			self.leases.end(id);
 			self.streams.end(id);
 		}
@@ -1763,6 +1767,7 @@ impl Daemon {
 			&& pane.term.output_closed()
 		{
 			tracing::debug!(id, "pane pty output ended");
+			self.groups.end(id, &self.clients);
 			self.leases.end(id);
 			self.streams.end(id);
 			pane.open = false;
@@ -1813,9 +1818,14 @@ impl Daemon {
 		// resuming takes what it missed from it ([`Pane::sent`]).
 		tee.imageless.get_or_insert_default();
 		pane.term.set_surface_clock(clock);
+
 		pane.term.pump_tee(&mut tee);
+		if self.groups.includes(id) && !wire::Broadcast::ready(&pane.term) {
+			self.groups.end(id, &self.clients);
+		}
 		if observed_output {
 			if pane.password_input() {
+				self.groups.end(id, &self.clients);
 				self.leases.end(id);
 				self.streams.end(id);
 			} else if let Some(raw) = &tee.raw {
@@ -2307,6 +2317,7 @@ impl Daemon {
 		self.check_resumes();
 		self.saves.dirty = true;
 		for (pane, status) in exits {
+			self.groups.end(pane, &self.clients);
 			self.leases.end(pane);
 			self.prompts.close(pane);
 			// A recording ends with its program, what that wrote last in it.
@@ -2343,6 +2354,7 @@ impl Daemon {
 				}
 				let mut window_left = false;
 				let mut legacy_left = false;
+				self.groups.leave(id);
 				self.leases.leave(id);
 				self.streams.leave(id);
 				if let Some(mut client) = self.clients.remove(&id) {
@@ -2538,6 +2550,7 @@ impl Daemon {
 			self.note(Note::Gone(from));
 			return;
 		}
+		self.groups.check_writer(from, &request, &self.clients);
 		if self.reject_reserved_input(from, &request) {
 			return;
 		}
@@ -2946,6 +2959,7 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
+			Request::Broadcast { token, action } => self.copy_input(from, token, action),
 			Request::InputLease { id, action } => self.input_lease(from, id, action),
 			Request::Observe { id, pane, start, replay, sink } => {
 				self.observe(from, id, pane, start, replay, sink)
@@ -3141,6 +3155,7 @@ impl Daemon {
 
 	/// Delivers previously accepted input, including after its sender left.
 	fn deliver_input(&mut self, from: u64, request: Request) {
+		self.groups.check_writer(from, &request, &self.clients);
 		if self.reject_reserved_input(from, &request) {
 			return;
 		}
@@ -3394,6 +3409,7 @@ impl Daemon {
 	) {
 		// A new hello must not inherit an observation from the previous key or
 		// role.
+		self.groups.leave(id);
 		self.leases.leave(id);
 		self.streams.leave(id);
 		// Only the network service says who connects; a local connection
@@ -4455,6 +4471,7 @@ const fn request_kind(request: &Request) -> &'static str {
 		Request::Inspect { .. } => "inspect",
 		Request::Process { .. } => "process",
 		Request::Put { .. } => "put",
+		Request::Broadcast { .. } => "broadcast",
 		Request::InputLease { .. } => "input_lease",
 		Request::Observe { .. } => "observe",
 		Request::Capture { .. } => "capture",

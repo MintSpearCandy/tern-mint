@@ -296,51 +296,72 @@ pub struct ChatTags {
 	pub git:     Option<tern_surface::Checkout>,
 }
 
+#[cfg(windows)]
+pub(crate) struct SyncInput {
+	pub(crate) client:  crate::daemon::client::Client,
+	pub(crate) token:   u64,
+	pub(crate) targets: Vec<(u64, u32)>,
+	pub(crate) shown:   Vec<u64>,
+	pub(crate) tab:     u64,
+	pub(crate) active:  bool,
+}
+#[cfg(windows)]
+impl Drop for SyncInput {
+	fn drop(&mut self) {
+		self
+			.client
+			.broadcast(self.token, crate::daemon::wire::Broadcast::Stop);
+	}
+}
+
 /// Where the window is and where it was: the active tab, what each space
 /// and the user showed last, closed tabs to reopen, and where blocks land.
 pub struct Nav {
+	/// A Windows local window's confirmed or pending fixed selection.
+	#[cfg(windows)]
+	pub(crate) sync_input: Option<SyncInput>,
 	/// The active tab's index; [`Self::tab`] is `None` when it is out of
 	/// range or belongs to another space.
-	pub active:   usize,
+	pub active:            usize,
 	/// The tab each space showed last (space id → tab id).
-	recent:       HashMap<u64, u64>,
+	recent:                HashMap<u64, u64>,
 	/// The last terminal directory in each space, kept when its tabs close.
-	last_dirs:    HashMap<u64, PathBuf>,
+	last_dirs:             HashMap<u64, PathBuf>,
 	/// The spaces this window showed, least recently first, each once: the
 	/// window goes back to the last of them when the space it shows ends
 	/// ([`Self::came_from`]).
-	visited:      Vec<u64>,
+	visited:               Vec<u64>,
 	/// The tab shown at the last change (tab id), for
 	/// [`Self::show_previous_tab`].
-	shown_tab:    Option<u64>,
+	shown_tab:             Option<u64>,
 	/// Typing in the shown tab's focused terminal goes to its other shown
 	/// terminals too ([`Session::toggle_broadcast`]); showing another tab
 	/// ends it.
-	broadcast:    bool,
+	broadcast:             bool,
 	/// The tab shown before it (tab id).
-	previous_tab: Option<u64>,
+	previous_tab:          Option<u64>,
 	/// The panes focused, least recently first (the focused one last):
 	/// [`Self::focus_dir`] goes back to the one focus came from.
-	focused:      Vec<u64>,
+	focused:               Vec<u64>,
 	/// The tabs the user closed, oldest first, to reopen ([`closed`]).
-	closed:       Vec<ClosedTab>,
+	closed:                Vec<ClosedTab>,
 	/// Blocks opened over a pane ([`file::Where::Over`]), each with the
 	/// parked pane that goes back into its slot when it closes
 	/// ([`Self::open_over`]).
-	covers:       Vec<(u64, u64)>,
+	covers:                Vec<(u64, u64)>,
 	/// The glimpse a tab showed at the last [`Self::touch`], to end it
 	/// should its tab go without it ([`Self::settle_glimpse`]).
-	glimpsed:     Option<u64>,
+	glimpsed:              Option<u64>,
 	/// Where a new block that would split the focused pane, or a new tab,
 	/// lands instead: the New tab button and its block strip run a command
 	/// with it set (`view::addstrip::open_block`), for a tab of its own after
 	/// the last, a pane's side the block was dropped on or the sheet of a
 	/// Workplane it was dropped on. Blocks that open later (after a dialog
 	/// or a host's answer) still open beside.
-	pub landing:  Landing,
+	pub landing:           Landing,
 	/// The chooser block whose choice is opening: the next block placed
 	/// while it has focus takes its place ([`Self::take_choice`]).
-	choosing:     Option<u64>,
+	choosing:              Option<u64>,
 }
 
 /// This machine's daemon as the window knows it: starting, silent, stale,
@@ -678,19 +699,21 @@ impl Session {
 			space: 1,
 			tabs: Vec::new(),
 			nav: Nav {
-				active:       0,
-				recent:       HashMap::new(),
-				last_dirs:    HashMap::new(),
-				visited:      Vec::new(),
-				shown_tab:    None,
-				broadcast:    false,
-				previous_tab: None,
-				focused:      Vec::new(),
-				closed:       Vec::new(),
-				covers:       Vec::new(),
-				glimpsed:     None,
-				landing:      Landing::Beside,
-				choosing:     None,
+				active:                     0,
+				recent:                     HashMap::new(),
+				last_dirs:                  HashMap::new(),
+				visited:                    Vec::new(),
+				shown_tab:                  None,
+				#[cfg(windows)]
+				sync_input:                 None,
+				broadcast:                  false,
+				previous_tab:               None,
+				focused:                    Vec::new(),
+				closed:                     Vec::new(),
+				covers:                     Vec::new(),
+				glimpsed:                   None,
+				landing:                    Landing::Beside,
+				choosing:                   None,
 			},
 			panes: Vec::new(),
 			stage_size: stencil_math::Size::new(1.0, 1.0),
@@ -1085,6 +1108,10 @@ impl Session {
 		}
 		let shown = self.tab().map(|t| t.id);
 		if shown != self.nav.shown_tab {
+			#[cfg(windows)]
+			{
+				self.nav.sync_input = None;
+			}
 			self.nav.broadcast = false;
 			if self.nav.shown_tab.is_some() {
 				self.nav.previous_tab = self.nav.shown_tab;
@@ -2479,6 +2506,10 @@ impl Session {
 	/// slept), the remote links make sure their connections still answer
 	/// ([`crate::daemon::client::Client::check_link`]).
 	pub fn set_window_focused(&mut self, focused: bool) {
+		#[cfg(windows)]
+		if !focused {
+			self.end_sync(true);
+		}
 		let back = focused && !self.window_focused;
 		self.window_focused = focused;
 		for client in self.clients() {
@@ -2497,6 +2528,10 @@ impl Session {
 	/// shows nothing (`Request::Shown`) and tell their panes' programs
 	/// themselves, once no other window shows them either.
 	pub fn set_window_shown(&mut self, shown: bool) {
+		#[cfg(windows)]
+		if !shown {
+			self.end_sync(true);
+		}
 		if self.window_shown == shown {
 			return;
 		}
@@ -2950,6 +2985,15 @@ impl Session {
 	/// summoned one comes to the front of the stack instead, where it lives
 	/// and the tab shown left as they are.
 	pub fn focus(&mut self, id: u64) {
+		#[cfg(windows)]
+		if self
+			.nav
+			.sync_input
+			.as_ref()
+			.is_some_and(|s| s.targets[0].0 != id)
+		{
+			self.end_sync(true);
+		}
 		if self.raise_summoned(id) {
 			return;
 		}
@@ -3201,6 +3245,30 @@ impl Session {
 		moved
 	}
 
+	#[cfg(windows)]
+	pub(crate) fn end_sync(&mut self, notify: bool) {
+		if self.nav.sync_input.take().is_none() {
+			return;
+		}
+		self.nav.broadcast = false;
+		if notify {
+			self.out.toast(Toast {
+				level: stencil_kit::ToastLevel::Error,
+				text:  stencil_i18n::tr!("sync_input.paused").into_owned(),
+				sub:   stencil_i18n::tr!("sync_input.local").into_owned(),
+				pane:  None,
+			});
+		}
+		self.touch();
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn start_sync(&mut self, group: SyncInput) {
+		self.nav.broadcast = true;
+		self.nav.sync_input = Some(group);
+		self.touch();
+	}
+
 	/// Whether typing in the focused terminal goes to the shown tab's other
 	/// terminals too (`view::broadcast`).
 	pub const fn broadcasting(&self) -> bool {
@@ -3209,6 +3277,11 @@ impl Session {
 
 	/// Starts broadcasting input in the shown tab, or stops it.
 	pub fn toggle_broadcast(&mut self) {
+		#[cfg(windows)]
+		if self.nav.sync_input.is_some() {
+			self.end_sync(false);
+			return;
+		}
 		self.nav.broadcast = !self.nav.broadcast;
 		self.touch();
 	}

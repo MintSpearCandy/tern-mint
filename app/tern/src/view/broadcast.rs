@@ -1,3 +1,7 @@
+//! On Windows the native command uses explicit selection and daemon-side
+//! checks (selection.rs). Standalone grids and other platforms retain the
+//! original behavior below.
+//!
 //! Broadcast input: while the shown tab broadcasts
 //! ([`crate::session::Session::toggle_broadcast`], palette Broadcast
 //! input), what the user types or pastes into its focused terminal goes to
@@ -7,6 +11,10 @@
 //! sleeping panes and other blocks never take it; showing another tab ends
 //! it. Each terminal it reaches wears the `.tn-bcast` chip (stage.css).
 
+#[cfg(windows)]
+mod selection;
+#[cfg(windows)]
+pub(super) use selection::{check, paste, toggle};
 use stencil_termview::Sending;
 
 use super::Tern;
@@ -59,6 +67,14 @@ pub(super) fn available(app: &Tern) -> bool {
 /// The terminals input reaches while the tab broadcasts (none while it
 /// doesn't): those wearing the mark.
 pub(super) fn members(app: &Tern) -> Vec<u64> {
+	#[cfg(windows)]
+	if let Some(g) = &app.session.nav.sync_input {
+		return if g.active {
+			g.targets.iter().map(|t| t.0).collect()
+		} else {
+			Vec::new()
+		};
+	}
 	if app.session.broadcasting() {
 		terminals(app)
 	} else {
@@ -70,6 +86,10 @@ pub(super) fn members(app: &Tern) -> Vec<u64> {
 /// `source` is a broadcasting tab's focused terminal (a chat's typing, or
 /// input a pane that lost focus sent late, stays its own).
 pub(super) fn peers(app: &Tern, source: u64) -> Vec<u64> {
+	#[cfg(windows)]
+	if app.session.nav.sync_input.is_some() || app.session.attached() {
+		return Vec::new();
+	}
 	if !app.session.broadcasting() || app.session.focus_id() != Some(source) {
 		return Vec::new();
 	}
@@ -86,6 +106,11 @@ pub(super) fn peers(app: &Tern, source: u64) -> Vec<u64> {
 /// paste goes through the paste path instead ([`super::ask::paste`]), after
 /// the paste settings had their say.
 pub(super) fn typed(app: &mut Tern, source: u64, input: Sending<'_>) {
+	#[cfg(windows)]
+	if app.session.nav.sync_input.is_some() {
+		selection::typed(app, source, input);
+		return;
+	}
 	if matches!(input, Sending::Paste(_)) {
 		return;
 	}
@@ -110,6 +135,9 @@ pub(super) fn typed(app: &mut Tern, source: u64, input: Sending<'_>) {
 /// Sends `bytes` a keymap `text:` binding types into `source`, and into
 /// its peers while the tab broadcasts.
 pub(super) fn type_bytes(app: &mut Tern, source: u64, bytes: &[u8]) {
+	// Keymap text may contain macros or control sequences. Keep it local.
+	#[cfg(windows)]
+	app.session.end_sync(true);
 	for id in std::iter::once(source).chain(peers(app, source)) {
 		let Some(handle) = app.stage.grid_handle(id) else {
 			continue;
@@ -127,7 +155,7 @@ pub(super) fn type_bytes(app: &mut Tern, source: u64, bytes: &[u8]) {
 mod tests {
 	use stencil_ui::{InputEvent, Key, Modifiers};
 
-	use super::{super::commands::Command, *};
+	use super::*;
 	use crate::{
 		layout::Axis,
 		session::{Session, file::Where},
@@ -228,11 +256,48 @@ mod tests {
 		}
 	}
 
+	#[cfg(windows)]
+	#[test]
+	fn broadcast_window_blur_focus_change_and_tab_switch_discard_selection() {
+		use crate::daemon::{
+			client::recording,
+			wire::{self, Broadcast, Request},
+		};
+		for event in 0..4 {
+			let mut w = Window::new();
+			let (client, sent) = recording(wire::VERSION, None);
+			let tab = w.app.session.tab().unwrap().id;
+			let group = crate::session::SyncInput {
+				client,
+				token: 9,
+				targets: vec![(w.a, 1), (w.b, 2)],
+				shown: vec![w.a, w.b],
+				tab,
+				active: true,
+			};
+			w.app.session.start_sync(group);
+			assert_eq!(members(&w.app), [w.a, w.b]);
+			assert!(peers(&w.app, w.a).is_empty(), "local copies must never use the legacy peer path");
+			match event {
+				0 => w.app.session.set_window_focused(false),
+				1 => w.app.session.focus(w.b),
+				2 => w.app.session.select_tab(1),
+				_ => super::super::commands::Command::BroadcastInput.run(&mut w.app),
+			};
+			assert!(!w.app.session.broadcasting());
+			assert!(matches!(sent.lock().as_slice(), [Request::Broadcast {
+				token:  9,
+				action: Broadcast::Stop,
+			}]));
+			assert!(w.sent(w.b).is_empty());
+		}
+	}
+
 	#[test]
 	fn broadcast_reaches_the_shown_tabs_other_terminals_until_the_tab_changes() {
 		let mut w = Window::new();
 		assert!(peers(&w.app, w.a).is_empty(), "off until asked");
-		Command::BroadcastInput.run(&mut w.app);
+		w.app.session.toggle_broadcast();
 		assert_eq!(members(&w.app), [w.a, w.b], "no agent, page or other tab's shell");
 		assert_eq!(peers(&w.app, w.a), [w.b]);
 		assert!(peers(&w.app, w.b).is_empty(), "only the focused terminal broadcasts");
@@ -249,7 +314,7 @@ mod tests {
 	#[test]
 	fn typed_text_and_keys_reach_each_broadcast_terminal_once() {
 		let mut w = Window::new();
-		Command::BroadcastInput.run(&mut w.app);
+		w.app.session.toggle_broadcast();
 		w.deliver(InputEvent::Text(String::from("ls")));
 		w.deliver(InputEvent::KeyDown {
 			key:      Key::Enter,
@@ -261,7 +326,7 @@ mod tests {
 		assert_eq!(w.sent(w.b), "ls\r");
 		assert_eq!(w.sent(w.c), "", "the agent chat keeps its own input");
 		assert_eq!(w.sent(w.o), "", "another tab's shell hears nothing");
-		Command::BroadcastInput.run(&mut w.app);
+		w.app.session.toggle_broadcast();
 		w.deliver(InputEvent::Text(String::from("pwd")));
 		assert_eq!(w.sent(w.a), "pwd");
 		assert_eq!(w.sent(w.b), "", "turned off, the focused terminal types alone");
@@ -275,7 +340,7 @@ mod tests {
 		let mut bracketed = stencil_term::Screen::new(80, 24);
 		bracketed.feed(b"\x1b[?2004h");
 		w.run(w.a, bracketed);
-		Command::BroadcastInput.run(&mut w.app);
+		w.app.session.toggle_broadcast();
 		super::super::ask::paste(&mut w.app, w.a, "echo one", Vec::new());
 		assert!(w.sent(w.a).contains("echo one"));
 		assert!(w.sent(w.b).contains("echo one"));

@@ -2913,6 +2913,7 @@ impl Session {
 					Update::SurfaceChunk { .. } => "surface_chunk",
 					Update::SurfaceSearch { .. } => "surface_search",
 					Update::SleepState { .. } => "sleep_state",
+					Update::Broadcast { .. } => "broadcast",
 					Update::SleepAnswer { .. } => "sleep_answer",
 				},
 				"daemon message received"
@@ -3008,6 +3009,16 @@ impl Session {
 					});
 				},
 				Update::Resync { pane } => {
+					#[cfg(windows)]
+					if host == LOCAL
+						&& self
+							.nav
+							.sync_input
+							.as_ref()
+							.is_some_and(|group| group.targets.iter().any(|t| t.0 == pane))
+					{
+						self.end_sync(true);
+					}
 					// The link came back: the daemon re-sent the screen, and
 					// the scrollback that waits went with the old one.
 					self.attached.histories.retain(|(id, ..)| *id != tag(pane));
@@ -3029,6 +3040,10 @@ impl Session {
 					}
 				},
 				Update::Link(link) => {
+					#[cfg(windows)]
+					if host == LOCAL {
+						self.end_sync(true);
+					}
 					// A new connection's daemon knows none of the calls the
 					// last one's hosted.
 					#[cfg(desktop)]
@@ -3046,6 +3061,10 @@ impl Session {
 					}
 				},
 				Update::Lost => {
+					#[cfg(windows)]
+					if host == LOCAL {
+						self.end_sync(true);
+					}
 					#[cfg(desktop)]
 					self.live.reconnected(host, None);
 					self.lose_host(host);
@@ -3150,6 +3169,22 @@ impl Session {
 				Update::TmuxCc { .. } => {},
 				Update::SleepState { pane, can_sleep, keep_awake } => {
 					self.hear_sleep_state(host, pane, can_sleep, keep_awake);
+				},
+				Update::Broadcast { token, active } => {
+					#[cfg(windows)]
+					if host == LOCAL
+						&& let Some(group) = &mut self.nav.sync_input
+						&& group.token == token
+					{
+						if active {
+							group.active = true;
+						} else {
+							self.end_sync(true);
+						}
+						changed = true;
+					}
+					#[cfg(not(windows))]
+					let _ = (token, active);
 				},
 				// Only the daemon's SleepState changes the checkmark, including
 				// when another window or a script was the requester.
@@ -4123,7 +4158,7 @@ fn saved_label(saved: &SavedPane) -> String {
 
 impl Session {
 	/// Host `id`'s daemon client, for pane `id` (tagged).
-	pub(super) fn client_of(&self, id: u64) -> Option<&Client> {
+	pub(crate) fn client_of(&self, id: u64) -> Option<&Client> {
 		self.host(host_of(id)).and_then(|h| h.link.client())
 	}
 

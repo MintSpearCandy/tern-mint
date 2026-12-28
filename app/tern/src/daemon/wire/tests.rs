@@ -275,6 +275,11 @@ fn every_message_round_trips_through_a_frame() {
 		Request::InputLease { id: 0, action: InputAction::Release(4) },
 		Request::InputLease { id: 6, action: InputAction::Inspect(1) },
 		Request::InputLease { id: 7, action: InputAction::Takeover { pane: 1, grant: 4 } },
+		Request::Broadcast { token: 11, action: Broadcast::Start(vec![(5, 12), (6, 13)]) },
+		Request::Broadcast { token: 11, action: Broadcast::Text("hello".into()) },
+		Request::Broadcast { token: 11, action: Broadcast::Paste("hello".into()) },
+		Request::Broadcast { token: 11, action: Broadcast::Key("c".into(), Mods::CTRL) },
+		Request::Broadcast { token: 11, action: Broadcast::Stop },
 		Request::Observe { id: 1, pane: 2, start: true, replay: true, sink: 3 },
 		Request::Capture {
 			id:         3,
@@ -879,6 +884,7 @@ fn every_message_round_trips_through_a_frame() {
 			},
 		},
 		Reply::InputLease { id: 4, grant: 9 },
+		Reply::Broadcast { token: 11, active: false },
 		Reply::Observed {
 			id:   1,
 			page: Observation {

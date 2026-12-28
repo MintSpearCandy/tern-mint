@@ -70,7 +70,7 @@ impl Leases {
 		});
 	}
 
-	fn current(&mut self, pane: u64) -> Option<u64> {
+	pub(super) fn current(&mut self, pane: u64) -> Option<u64> {
 		let owner = *self.owners.get(&pane)?;
 		let batch = self.batches.get(&owner)?;
 		if Instant::now() >= batch.deadline {
@@ -152,7 +152,7 @@ impl Daemon {
 		}
 	}
 
-	fn ready_target(&self, from: u64, pane: u64, pid: u32) -> Result<u64, &'static str> {
+	pub(super) fn ready_target(&self, from: u64, pane: u64, pid: u32) -> Result<u64, &'static str> {
 		let p = self
 			.panes
 			.get(&pane)
@@ -213,7 +213,11 @@ impl Daemon {
 					}
 					targets.push(Target { pane, pid, instance: self.ready_target(from, pane, pid)? });
 				}
-				self.leases.reserve(from, targets)
+				let grant = self.leases.reserve(from, targets)?;
+				for target in &self.leases.owned(from, grant)?.targets {
+					self.groups.end(target.pane, &self.clients);
+				}
+				Ok(grant)
 			},
 			InputAction::Release(grant) => {
 				self.leases.owned(from, grant)?;

@@ -49331,3 +49331,58 @@ zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案�
 en = "Use a relative path within the source folder."
 zh-Hans = "文件应位于来源目录下，请使用相对路径。"
 zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"
+
+[sync_input.source]
+en = "Source"
+zh-Hans = "输入源"
+zh-Hant = "輸入來源"
+
+[sync_input.peer]
+en = "Recipient"
+zh-Hans = "接收端"
+zh-Hant = "接收端"
+
+[sync_input.paused]
+en = "Input copying stopped"
+zh-Hans = "已停止同步输入"
+zh-Hant = "已停止同步輸入"
+
+[sync_input.local]
+en = "Keys still follow the focused terminal. Check all panes before continuing."
+zh-Hans = "按键仍按当前焦点处理。继续前请核对各终端。"
+zh-Hant = "按鍵仍依目前焦點處理。繼續前請核對各終端。"
+
+[sync_input.start]
+en = "Start copying"
+zh-Hans = "开始同步"
+zh-Hant = "開始同步"
+
+[sync_input.changed]
+en = "Targets changed or are unavailable. Reopen to select again."
+zh-Hans = "目标已变化或暂不可用。请重新打开并选择。"
+zh-Hant = "目標已變更或暫時無法使用。請重新開啟並選擇。"
+
+[sync_input.unavailable]
+en = "Focus a local terminal and show at least two ready terminals in this tab."
+zh-Hans = "请聚焦本机终端，当前标签页需同时显示至少两个就绪的本机终端。"
+zh-Hant = "請聚焦本機終端，目前分頁需同時顯示至少兩個就緒的本機終端。"
+
+[sync_input.update]
+en = "Update the local daemon before copying input."
+zh-Hans = "请先更新本机守护进程，再同步输入。"
+zh-Hant = "請先更新本機背景服務，再同步輸入。"
+
+[sync_input.hint]
+en = "Select recipients for typing, Ctrl+C and short single-line pastes. Click a broadcast mark to stop before authentication. Some password prompts cannot be detected."
+zh-Hans = "勾选接收按键、Ctrl+C 和单行短粘贴的终端。认证前请点击同步标记停止，部分密码提示无法识别。"
+zh-Hant = "勾選接收按鍵、Ctrl+C 和單行短貼上的終端。驗證前請點選同步標記停止，部分密碼提示無法辨識。"
+
+[sync_input.helper]
+en = "This connection has no verified online input channel. Use a local shell."
+zh-Hans = "此连接缺少可验证的在线输入通道，请使用本机 Shell。"
+zh-Hant = "此連線缺少可驗證的線上輸入通道，請使用本機 Shell。"
+
+[sync_input.limit]
+en = "Select up to 15 recipients."
+zh-Hans = "最多勾选 15 个接收端。"
+zh-Hant = "最多勾選 15 個接收端。"
