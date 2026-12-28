@@ -333,6 +333,12 @@ fn label(s: &str) -> bool {
 	!s.is_empty() && s.trim() == s && s.chars().count() <= 128 && !s.chars().any(char::is_control)
 }
 
+pub(crate) fn valid_pin(fingerprint: &str) -> bool {
+	fingerprint.strip_prefix("SHA256:").is_some_and(|pin| {
+		pin.len() == 43 && STANDARD_NO_PAD.decode(pin).is_ok_and(|v| v.len() == 32)
+	})
+}
+
 fn validate_group(path: &str) -> Result<(), String> {
 	require(
 		label(path)
@@ -600,9 +606,8 @@ impl Connection {
 		if self.fingerprint.is_empty() {
 			return Ok(());
 		}
-		let pin = self.fingerprint.strip_prefix("SHA256:").unwrap_or_default();
 		require(
-			pin.len() == 43 && STANDARD_NO_PAD.decode(pin).is_ok_and(|v| v.len() == 32),
+			valid_pin(&self.fingerprint),
 			"请核对主机的 SHA256 指纹 / Check the SHA256 host fingerprint",
 		)
 	}
@@ -861,6 +866,14 @@ impl Store {
 
 	fn save(
 		mut self,
+		previous: Option<&Connection>,
+		edited: Connection,
+	) -> Result<Connection, String> {
+		self.save_locked(previous, edited)
+	}
+
+	fn save_locked(
+		&mut self,
 		previous: Option<&Connection>,
 		mut edited: Connection,
 	) -> Result<Connection, String> {
@@ -1133,6 +1146,16 @@ impl Store {
 
 	fn launch(&self, e: &Connection, exe: &Path, probe: bool) -> Result<Vec<String>, String> {
 		let client = client(exe)?;
+		let host = self.launch_host(e, probe)?;
+		let command = match (probe, self.interactive_route(e)) {
+			(true, true) => "probe-route",
+			(true, false) => "probe",
+			_ => "shell",
+		};
+		self.catalog(e, client, host, command)
+	}
+
+	fn launch_host(&self, e: &Connection, probe: bool) -> Result<serde_json::Value, String> {
 		let mut host = transport(e);
 		match e.route.as_str() {
 			"jump" => {
@@ -1164,12 +1187,7 @@ impl Store {
 				host["login"] = serde_json::json!(&e.login);
 			}
 		}
-		let command = match (probe, self.interactive_route(e)) {
-			(true, true) => "probe-route",
-			(true, false) => "probe",
-			_ => "shell",
-		};
-		self.catalog(e, client, host, command)
+		Ok(host)
 	}
 
 	fn catalog(
@@ -1192,6 +1210,88 @@ impl Store {
 			e.id.clone(),
 			command.into(),
 		])
+	}
+}
+
+/// One saved, unpinned route. A changed endpoint, jump profile or derived
+/// catalog invalidates the prompt, even when the display name is unchanged.
+pub(crate) struct FirstRoute {
+	pub(crate) entry: Connection,
+	pub(crate) argv:  Vec<String>,
+	jump:             Option<Connection>,
+}
+
+impl FirstRoute {
+	pub(crate) fn start(entry: &Connection, files: bool) -> Result<Option<Self>, String> {
+		if entry.id.is_empty() || entry.route.is_empty() {
+			return Ok(None);
+		}
+		let store = Store::open(profile()?)?;
+		if !store.interactive_route(entry) {
+			return Ok(None);
+		}
+		Self::launch(&store, entry, &env::current_exe().map_err(|_| IO)?, files).map(Some)
+	}
+
+	fn launch(store: &Store, entry: &Connection, exe: &Path, files: bool) -> Result<Self, String> {
+		store.unpinned(entry)?;
+		require(store.interactive_route(entry), STALE)?;
+		entry.check_resources()?;
+		let mut host = store.launch_host(entry, false)?;
+		// Only the fingerprint may differ when the helper reopens the catalog.
+		if entry.remember {
+			host["remember"] = true.into();
+		}
+		let command = if files { "files" } else { "shell" };
+		let mut argv = store.catalog(entry, client(exe)?, host, command)?;
+		argv.insert(1, "--first-route".into());
+		let jump = store.rows.iter().find(|row| row.id == entry.jump).cloned();
+		Ok(Self { entry: entry.clone(), argv, jump })
+	}
+
+	fn check(&self, store: &Store, exe: &Path) -> Result<(), String> {
+		store.unpinned(&self.entry)?;
+		let path = store.dir.join(format!("shell-{}.json", self.entry.id));
+		let [program, first, flag, hash, catalog, id, command] = self.argv.as_slice() else {
+			return Err(STALE.into());
+		};
+		require(
+			store.interactive_route(&self.entry)
+				&& store.rows.iter().find(|row| row.id == self.entry.jump) == self.jump.as_ref()
+				&& client(exe)? == Path::new(program)
+				&& first == "--first-route"
+				&& flag == "--expected-sha256"
+				&& path == Path::new(catalog)
+				&& id == &self.entry.id
+				&& matches!(command.as_str(), "shell" | "files")
+				&& digest(&read(&path, LIMIT)?.ok_or(STALE)?) == *hash,
+			STALE,
+		)
+	}
+
+	pub(crate) fn current(&self) -> Result<(), String> {
+		self.check(&Store::open(profile()?)?, &env::current_exe().map_err(|_| IO)?)
+	}
+
+	pub(crate) fn accept(&self, pin: String, live: impl FnOnce() -> bool) -> Result<String, String> {
+		let store = Store::open(profile()?)?;
+		self.commit(store, &env::current_exe().map_err(|_| IO)?, pin, live)
+	}
+
+	fn commit(
+		&self,
+		mut store: Store,
+		exe: &Path,
+		pin: String,
+		live: impl FnOnce() -> bool,
+	) -> Result<String, String> {
+		self.check(&store, exe)?;
+		require(valid_pin(&pin) && live(), STALE)?;
+		let edited = Connection { fingerprint: pin, ..self.entry.clone() };
+		let trusted = store.save_locked(Some(&self.entry), edited)?;
+		let argv = store.prepare(&trusted, exe)?;
+		let _ = store.record(&trusted.id);
+		Ok(argv[2].clone())
 	}
 }
 
@@ -1542,6 +1642,48 @@ mod tests {
 	}
 
 	#[test]
+	fn first_route_requires_the_original_catalog_and_live_confirmation() {
+		let root = tempfile::tempdir().unwrap();
+		let open = || Store::open(root.path().join("test profile")).unwrap();
+		let exe = root.path().join("tern.exe");
+		fs::write(exe.with_file_name("mint-ssh.exe"), []).unwrap();
+		let base = fixture(root.path());
+		let pin = base.fingerprint.clone();
+		let target = open()
+			.save(None, Connection {
+				fingerprint: String::new(),
+				route: "socks5".into(),
+				proxy_user: "relay".into(),
+				proxy_host: "127.0.0.1".into(),
+				proxy_port: 1080,
+				password: true,
+				remember: true,
+				login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+				..base
+			})
+			.unwrap();
+		let route = FirstRoute::launch(&open(), &target, &exe, true).unwrap();
+		assert_eq!(route.argv[1], "--first-route");
+		assert_eq!(route.argv[6], "files");
+		let catalog = &route.argv[4];
+		let bytes = fs::read(catalog).unwrap();
+		let mut original: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+		assert_eq!(original[0]["remember"], true);
+		assert_eq!(original[0]["login"][0]["send"], "pwd");
+		assert!(route.commit(open(), &exe, pin.clone(), || false).is_err());
+		fs::write(catalog, b"[]").unwrap();
+		assert!(route.commit(open(), &exe, pin.clone(), || true).is_err());
+		assert_eq!(open().rows, [target.clone()]);
+		fs::write(catalog, bytes).unwrap();
+		let digest = route.commit(open(), &exe, pin.clone(), || true).unwrap();
+		let saved = fs::read(catalog).unwrap();
+		assert_eq!(digest, stencil_encoding::hex::encode(&Sha256::digest(&saved)));
+		original[0]["fingerprint"] = pin.into();
+		assert_eq!(serde_json::from_slice::<serde_json::Value>(&saved).unwrap(), original);
+		assert!(route.check(&open(), &exe).is_err());
+	}
+
+	#[test]
 	fn interactive_routes_require_route_prompts_without_inheriting_secrets() {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().join("profile");
@@ -1579,6 +1721,12 @@ mod tests {
 			assert!(route["jump"].get(field).is_none());
 		}
 		assert!(open().interactive_route(&target));
+		let first = FirstRoute::launch(&open(), &target, &exe, false).unwrap();
+		assert_eq!(first.argv[6], "shell");
+		let mut renamed = gateway.clone();
+		renamed.name = "Renamed".into();
+		open().save(Some(&gateway), renamed).unwrap();
+		assert!(first.check(&open(), &exe).is_err());
 		let target = open().trust(&target, base.fingerprint.clone()).unwrap();
 		assert_eq!(catalog(&open().prepare(&target, &exe).unwrap())["jump"], route["jump"]);
 		let mut previous = target;

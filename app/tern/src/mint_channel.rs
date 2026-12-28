@@ -81,6 +81,18 @@ fn valid_id(id: &str) -> bool {
 /// The helper already received its launch parameters. Do not expose temporary
 /// IPC coordinates in snapshots, the inspection API or cold restore.
 pub(crate) fn forget(program: &str, mut args: Vec<String>) -> Vec<String> {
+	if file_name(program, "mint-ssh.exe") {
+		let launch = match args.as_slice() {
+			[flag, _, rest @ ..] if flag == "--files-channel" => rest,
+			other => other,
+		};
+		if matches!(launch, [first, flag, _, _, _, command]
+			if first == "--first-route" && flag == "--expected-sha256"
+			&& matches!(command.as_str(), "shell" | "files"))
+		{
+			return vec!["--mint-expired-route".into()];
+		}
+	}
 	let start = if file_name(program, "mint-ssh.exe")
 		&& args.first().is_some_and(|x| x == "--files-channel")
 	{

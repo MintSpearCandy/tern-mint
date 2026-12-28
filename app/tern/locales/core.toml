@@ -1810,6 +1810,11 @@ en = "Verify the server before connecting"
 zh-Hans = "首次连接，核对服务器指纹"
 zh-Hant = "首次連線，核對伺服器指紋"
 
+[core.mint.verify_route]
+en = "Check the destination fingerprint against a trusted source. Save only if it matches. This connection will continue through the same route."
+zh-Hans = "请通过可信渠道核对目标主机指纹。确认一致后再保存，当前连接将沿用已验证的路由。"
+zh-Hant = "請透過可信管道核對目標主機指紋。確認相符後再儲存，目前的連線將沿用已驗證的路由。"
+
 [core.mint.verify_detail]
 en = "Compare this SHA256 fingerprint with one from a trusted source. Save only if they match. A different key will block future connections."
 zh-Hans = "请通过可信渠道核对下方 SHA256 指纹。确认一致后再保存。以后该主机的密钥变化时，连接会被阻止。"

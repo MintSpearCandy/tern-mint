@@ -478,7 +478,8 @@ impl Daemon {
 			&& pane.acp_session.is_none()
 			&& pane.omp_session_file.is_none()
 			&& crate::view::mint::enabled()
-			&& mint::retired_panel(&self.socket, &pane.program, &pane.args);
+			&& (mint::retired_panel(&self.socket, &pane.program, &pane.args)
+				|| mint::expired_route(&pane.program, &pane.args));
 		#[cfg(not(windows))]
 		let retired = false;
 		let mut restart = if retired {

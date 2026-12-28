@@ -2,6 +2,17 @@
 
 use std::path::Path;
 
+/// The first-route handshake belongs to a live GUI. Its one-shot terminal
+/// has no restart command, even if its connection has since been saved.
+pub(super) fn expired_route(program: &str, args: &[String]) -> bool {
+	let exe = Path::new(program);
+	exe.is_absolute()
+		&& exe
+			.file_name()
+			.is_some_and(|s| s.eq_ignore_ascii_case("mint-ssh.exe"))
+		&& args == ["--mint-expired-route"]
+}
+
 /// Match only the direct command emitted by the old launcher in this
 /// profile. Never inspect command history, follow a path or read a catalog.
 pub(super) fn retired_panel(socket: &Path, program: &str, args: &[String]) -> bool {
@@ -59,6 +70,25 @@ pub(super) fn retired_panel(socket: &Path, program: &str, args: &[String]) -> bo
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn first_route_does_not_replay_after_restore() {
+		let program = r"C:\Tern Mint\mint-ssh.exe";
+		for action in ["shell", "files"] {
+			let mut argv =
+				[program, "--first-route", "--expected-sha256", "hash", "catalog", "id", action]
+					.map(str::to_owned)
+					.to_vec();
+			let without_ipc = crate::mint_channel::forget(program, argv[1..].to_vec());
+			assert!(expired_route(program, &without_ipc));
+			crate::mint_channel::Launch::attach(&mut argv).unwrap();
+			let args = crate::mint_channel::forget(program, argv[1..].to_vec());
+			assert!(expired_route(program, &args));
+			assert!(!expired_route(program, &[]));
+			assert!(!expired_route(r"C:\other.exe", &args));
+			assert!(!expired_route(program, &argv[1..]));
+		}
+	}
 
 	#[test]
 	fn retired_panel_only_matches_legacy_direct_launch_in_its_profile() {

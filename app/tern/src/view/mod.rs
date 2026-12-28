@@ -136,6 +136,8 @@ mod mint_debug;
 mod mint_files;
 #[cfg(windows)]
 mod mint_tool;
+#[cfg(windows)]
+mod mint_trust;
 pub mod monochrome;
 #[cfg(native)]
 pub mod navworld;
