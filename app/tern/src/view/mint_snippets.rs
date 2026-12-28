@@ -2,6 +2,7 @@
 //! Each confirmation is bound to one foreground local PTY and its prompt.
 mod batch;
 mod dispatch;
+mod history;
 mod receipts;
 
 use std::path::{Path, PathBuf};
@@ -311,6 +312,7 @@ impl Panel {
 				p.directory(doc, true);
 				Ok(())
 			});
+			history::button_in(doc, row, body);
 			if !self.library.root.is_empty() {
 				text(doc, body, "ms-meta", &self.scope());
 			}
@@ -752,6 +754,7 @@ impl Panel {
 							("ms-fill", tr!("snips.fill"))
 						};
 						button(doc, bar, body, class, &label, move |doc, p| {
+							let journal = history::Journal::for_library(doc, &p.library);
 							p.library.current()?;
 							if entry != p.entry || entry.expand(&args)? != output {
 								return Err(tr!("snips.changed").into_owned());
@@ -767,6 +770,7 @@ impl Panel {
 								}
 								app.stage.reclaim_terms(&mut app.session);
 								if Target::capture(app).as_ref() != Some(&target) {
+									journal.single(send, false);
 									app.ui.with_node_state::<Panel, _>(body, |doc, p| {
 										p.edit(doc);
 										dialog.set_error(doc, Some(&tr!("snips.blocked")));
@@ -781,7 +785,11 @@ impl Panel {
 									.and_then(|p| p.term.as_mut())
 								{
 									term.write(&bytes);
+									journal.single(send, true);
 									dialog.close(&mut app.ui);
+								} else {
+									journal.single(send, false);
+									dialog.set_error(&mut app.ui, Some(&tr!("snips.blocked")));
 								}
 							});
 							Ok(())

@@ -121,6 +121,8 @@ mod shortcuts;
 pub mod spelling;
 mod system;
 mod taskbar;
+#[cfg(feature = "webview")]
+pub(crate) mod trace;
 #[cfg(feature = "tray")]
 mod tray;
 #[cfg(feature = "webview-drive")]

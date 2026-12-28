@@ -10,7 +10,11 @@ use std::{
 	path::{Path, PathBuf},
 };
 
-pub(crate) use runtime::{Action, Snapshot, State, control, inspect};
+pub(crate) use runtime::{
+	Action, Snapshot, State, control,
+	input::{Input, InputState, submit},
+	inspect,
+};
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;
 
