@@ -482,7 +482,8 @@ async fn start() -> Result<ExitCode> {
 	let id = args.next();
 	let args = args.collect::<Vec<_>>();
 	require(
-		files_channel.is_none() || matches!(args.as_slice(), [op] if op == "shell") && id.is_some(),
+		files_channel.is_none()
+			|| matches!(args.as_slice(), [op] if op == "shell" || op == "files") && id.is_some(),
 		USAGE,
 	)?;
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
@@ -597,7 +598,12 @@ async fn dispatch(
 			shell.await
 		},
 		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
-		Action::Files => terminal::files(&session).await,
+		Action::Files => {
+			let prompt = terminal::files(&session);
+			#[cfg(windows)]
+			let prompt = channel::with_files(&session, h, files_channel, prompt);
+			prompt.await
+		},
 		Action::Transfer => transfer(&session, &args).await,
 		Action::Browse(request) => request.fetch(&session).await.map(|reply| {
 			pending = Some(reply);

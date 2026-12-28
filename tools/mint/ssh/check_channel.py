@@ -85,6 +85,7 @@ async def check(binary, root):
     gated_download = False
     after_exit = []
     authenticated, end_shell, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    dedicated, listing, resume = False, asyncio.Event(), asyncio.Event()
     secret = secrets.token_hex(18)
     key = asyncssh.generate_private_key("ssh-ed25519")
     nonce = secrets.token_hex(16)
@@ -99,6 +100,13 @@ async def check(binary, root):
             return passwords[-1]
 
     class Files(asyncssh.SFTPServer):
+        async def scandir(self, path):
+            if dedicated and not listing.is_set():
+                listing.set()
+                await asyncio.wait_for(resume.wait(), 5)
+            async for entry in super().scandir(path):
+                yield entry
+
         async def read(self, file_obj, offset, size):
             if offset == 0:
                 if gated_download:
@@ -235,8 +243,24 @@ async def check(binary, root):
         quick = (host["host"], str(host["port"]), host["user"], host["fingerprint"])
         await console(binary, None, [secret], True, files_channel=secrets.token_hex(16), quick=quick)
         assert passwords == [True] * 3 and shell_input == ["hello\n"] * 3
+        # Standalone files shares with the graphical view without opening a PTY
+        # on the server. Hold the first directory read until the second completes.
+        dedicated = True
+        nonce = secrets.token_hex(16)
+        name = rf"\\.\pipe\tern-mint-files-{nonce}"
+        pid.clear()
+        process = asyncio.create_task(console(binary, catalog, [secret], True, checked=True,
+                                               action="files", files_channel=nonce, started=pid.append,
+                                               steps=[(b"sftp>", b"ls\r"), (b"sftp>", b"exit\r")]))
+        await asyncio.wait_for(listing.wait(), 5)
+        async with attach(name, pid[0]) as (pipe, reader):
+            assert await read() == ready
+            await request("list", ".", "listing")
+            resume.set()
+        await asyncio.wait_for(process, 5)
+        assert passwords == [True] * 4 and shell_input == ["hello\n"] * 3
         print("PASS: verified local peer, reattach, one login, pagination, progress, no overwrite, "
-              "size guards, cancellation, both directions, shell exit and final release")
+              "size guards, cancellation, both directions, shell exit and standalone files")
 
 
 if __name__ == "__main__":
