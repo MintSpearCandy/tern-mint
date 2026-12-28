@@ -528,10 +528,11 @@ impl Script {
 		start: bool,
 		replay: bool,
 	) -> io::Result<super::wire::Observation> {
-		if pane_here(&self.socket) == Some(pane) {
+		let sink = pane_here(&self.socket).unwrap_or(0);
+		if sink == pane {
 			return Err(io::Error::other(stencil_i18n::tr!("daemon.cli.observe_self").into_owned()));
 		}
-		self.client.observe(pane, start, replay)
+		self.client.observe(pane, start, replay, sink)
 	}
 
 	/// Connects to the daemon [`socket`] names for window key `window` and

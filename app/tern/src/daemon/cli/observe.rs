@@ -266,7 +266,7 @@ mod tests {
 	fn observe_old_daemon_is_rejected_before_sending_anything() {
 		let (client, sent) =
 			crate::daemon::client::recording(crate::daemon::wire::OBSERVE_LEVEL - 1, None);
-		assert_eq!(client.observe(7, true, false).unwrap_err().kind(), io::ErrorKind::Unsupported);
+		assert_eq!(client.observe(7, true, false, 0).unwrap_err().kind(), io::ErrorKind::Unsupported);
 		assert!(sent.lock().is_empty());
 	}
 

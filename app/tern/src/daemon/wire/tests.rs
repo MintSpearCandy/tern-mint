@@ -261,7 +261,7 @@ fn every_message_round_trips_through_a_frame() {
 			done:   true,
 			mode:   Some(0o755),
 		},
-		Request::Observe { id: 1, pane: 2, start: true, replay: true },
+		Request::Observe { id: 1, pane: 2, start: true, replay: true, sink: 3 },
 		Request::Capture {
 			id:         3,
 			pane:       7,

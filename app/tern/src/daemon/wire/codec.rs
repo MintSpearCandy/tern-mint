@@ -96,8 +96,8 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
-			&Request::Observe { id, pane, start, replay } => {
-				Kind::Observe(request::Observe { id, pane, start, replay })
+			&Request::Observe { id, pane, start, replay, sink } => {
+				Kind::Observe(request::Observe { id, pane, start, replay, sink })
 			},
 			&Request::Capture { id, pane, format, scrollback, surfaces } => {
 				Kind::Capture(request::Capture {
@@ -432,8 +432,12 @@ impl TryFrom<pb::Request> for Request {
 				done:   m.done,
 				mode:   m.mode,
 			},
-			Kind::Observe(m) => {
-				Self::Observe { id: m.id, pane: m.pane, start: m.start, replay: m.replay }
+			Kind::Observe(m) => Self::Observe {
+				id:     m.id,
+				pane:   m.pane,
+				start:  m.start,
+				replay: m.replay,
+				sink:   m.sink,
 			},
 			Kind::Capture(m) => Self::Capture {
 				id:         m.id,

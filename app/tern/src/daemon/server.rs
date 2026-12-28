@@ -2934,8 +2934,8 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
-			Request::Observe { id, pane, start, replay } => {
-				self.observe(from, id, pane, start, replay)
+			Request::Observe { id, pane, start, replay, sink } => {
+				self.observe(from, id, pane, start, replay, sink)
 			},
 			Request::Capture { id, pane, format, scrollback, surfaces } => {
 				let what = stencil_term::Capture { scrollback, surfaces };

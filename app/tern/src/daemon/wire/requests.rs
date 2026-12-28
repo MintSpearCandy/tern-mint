@@ -38,6 +38,9 @@ pub enum Request {
 		start:  bool,
 		/// Include retained history on registration.
 		replay: bool,
+		/// Calling terminal in this daemon, or zero outside a local pane.
+		/// A cycle guard only. It never grants access to a pane.
+		sink:   u64,
 	},
 	/// The first message: the window's protocol level.
 	Hello {

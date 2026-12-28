@@ -41,6 +41,7 @@ struct Source {
 }
 
 struct Cursor {
+	sink:       u64,
 	last:       Instant,
 	pane:       u64,
 	generation: u64,
@@ -96,7 +97,43 @@ impl Streams {
 		}
 	}
 
-	fn start(&mut self, client: u64, pane: u64, replay: bool) -> Result<(), &'static str> {
+	// A follows B and B follows A would feed each CLI's output back
+	// forever. Check locally known edges only at registration. A claimed
+	// sink is never used for authorization or to address a terminal.
+	fn loops_back(&self, pane: u64, sink: u64) -> bool {
+		if sink == 0 {
+			return false;
+		}
+		let mut downstream = vec![sink];
+		let mut i = 0;
+		while let Some(&next) = downstream.get(i) {
+			if next == pane {
+				return true;
+			}
+			i += 1;
+			for c in self.readers.values() {
+				if c.pane == next
+					&& self.active.get(&next) == Some(&c.generation)
+					&& c.sink != 0
+					&& !downstream.contains(&c.sink)
+				{
+					downstream.push(c.sink);
+				}
+			}
+		}
+		false
+	}
+
+	fn start(
+		&mut self,
+		client: u64,
+		pane: u64,
+		replay: bool,
+		sink: u64,
+	) -> Result<(), &'static str> {
+		if self.loops_back(pane, sink) {
+			return Err("This observer would send output back to its source.");
+		}
 		if self.readers.contains_key(&client) {
 			return Err("Already observing a terminal.");
 		}
@@ -117,6 +154,7 @@ impl Streams {
 		source.users += 1;
 		let live = source.tail;
 		self.readers.insert(client, Cursor {
+			sink,
 			last: Instant::now(),
 			pane,
 			generation,
@@ -169,8 +207,16 @@ impl Streams {
 }
 
 impl Daemon {
-	pub(super) fn observe(&mut self, from: u64, id: u64, pane: u64, start: bool, replay: bool) {
-		let result = self.observe_page(from, pane, start, replay);
+	pub(super) fn observe(
+		&mut self,
+		from: u64,
+		id: u64,
+		pane: u64,
+		start: bool,
+		replay: bool,
+		sink: u64,
+	) {
+		let result = self.observe_page(from, pane, start, replay, sink);
 		let reply = match result {
 			Ok(page) => Reply::Observed { id, page },
 			Err(why) => Reply::Error { id, error: why.into() },
@@ -184,6 +230,7 @@ impl Daemon {
 		pane: u64,
 		start: bool,
 		replay: bool,
+		sink: u64,
 	) -> Result<Observation, &'static str> {
 		// The daemon stamps every network hello as Remote regardless of
 		// its claimed role. An observer has no window, focus or input lease.
@@ -212,7 +259,7 @@ impl Daemon {
 						&& !p.password_input()
 				})
 				.ok_or("Select a live local terminal outside password entry.")?;
-			self.streams.start(from, pane, replay)?;
+			self.streams.start(from, pane, replay, sink)?;
 		}
 		self.streams.pull(from, pane)
 	}
@@ -231,8 +278,8 @@ mod tests {
 		let mut s = Streams::default();
 		s.publish(5, b"not saved");
 		assert!(s.sources.is_empty());
-		s.start(1, 5, false).unwrap();
-		s.start(2, 5, false).unwrap();
+		s.start(1, 5, false, 0).unwrap();
+		s.start(2, 5, false, 0).unwrap();
 		let mut all = Vec::new();
 		for i in 0..21 {
 			let chunk = vec![i; PAGE - 17];
@@ -242,8 +289,8 @@ mod tests {
 			assert_eq!(page.cursor, page.offset);
 			assert_eq!(page.data, chunk);
 		}
-		s.start(3, 5, true).unwrap();
-		s.start(4, 5, false).unwrap();
+		s.start(3, 5, true, 0).unwrap();
+		s.start(4, 5, false, 0).unwrap();
 		let h = all.len();
 		s.publish(5, b"now");
 		assert_eq!(s.pull(4, 5).unwrap().data, &b"now"[..]);
@@ -276,12 +323,12 @@ mod tests {
 	#[test]
 	fn observe_final_gap_survives_replacement_and_drops_the_last_reference() {
 		let mut s = Streams::default();
-		s.start(20, 9, false).unwrap();
-		assert!(s.start(20, 8, false).is_err());
+		s.start(20, 9, false, 0).unwrap();
+		assert!(s.start(20, 8, false, 0).is_err());
 		assert!(s.pull(20, 8).is_err());
 		s.publish(9, &vec![b'a'; WINDOW * 4]);
 		s.end(9);
-		s.start(21, 9, true).unwrap();
+		s.start(21, 9, true, 0).unwrap();
 		s.publish(9, b"new");
 		let new = s.pull(21, 9).unwrap();
 		assert_eq!(new.data, &b"new"[..]);
@@ -305,7 +352,7 @@ mod tests {
 	#[test]
 	fn observe_idle_expiry_releases_an_ended_source_even_when_stdout_is_blocked() {
 		let mut s = Streams::default();
-		s.start(10, 7, false).unwrap();
+		s.start(10, 7, false, 0).unwrap();
 		s.publish(7, b"end");
 		s.end(7);
 		let now = Instant::now();
@@ -317,20 +364,37 @@ mod tests {
 	}
 
 	#[test]
+	fn observe_feedback_loops_are_rejected_before_allocating() {
+		let mut s = Streams::default();
+		assert!(s.start(1, 1, false, 1).is_err());
+		s.start(1, 1, false, 2).unwrap();
+		s.start(2, 2, true, 3).unwrap();
+		s.start(3, 1, false, 4).unwrap();
+		assert!(s.start(4, 2, false, 1).is_err());
+		assert!(s.start(4, 3, false, 1).is_err());
+		assert_eq!((s.sources.len(), s.readers.len()), (2, 3));
+		// The drained cursor for 2 no longer relays live bytes to 3.
+		s.end(2);
+		s.start(4, 3, false, 1).unwrap();
+		s.leave(1);
+		s.start(5, 2, false, 1).unwrap();
+	}
+
+	#[test]
 	fn observe_bounds_include_stalled_closed_readers() {
 		let mut s = Streams::default();
 		for i in 0..SOURCES as u64 {
-			s.start(i, 7, false).unwrap();
+			s.start(i, 7, false, 0).unwrap();
 			s.end(7);
 		}
-		assert_eq!(s.start(88, 7, false), Err(FULL));
+		assert_eq!(s.start(88, 7, false, 0), Err(FULL));
 		for i in 0..SOURCES as u64 {
 			s.leave(i);
 		}
 		for i in 0..READERS as u64 {
-			s.start(i, 7, false).unwrap();
+			s.start(i, 7, false, 0).unwrap();
 		}
-		assert_eq!(s.start(88, 7, false), Err(FULL));
+		assert_eq!(s.start(88, 7, false, 0), Err(FULL));
 		assert_eq!(s.sources.len(), 1);
 	}
 
@@ -357,7 +421,7 @@ mod tests {
 		let remote = connect(2, true, wire::VERSION);
 		let old = connect(3, false, wire::OBSERVE_LEVEL - 1);
 		let request = |daemon: &mut Daemon, id, pane, start| {
-			daemon.request(id, Request::Observe { id: 27, pane, start, replay: true });
+			daemon.request(id, Request::Observe { id: 27, pane, start, replay: true, sink: 0 });
 		};
 		for (id, pane, rx) in [(2, 7, &remote), (3, 7, &old), (1, 8, &client), (1, 42, &client)] {
 			request(&mut daemon, id, pane, true);

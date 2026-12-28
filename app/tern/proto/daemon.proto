@@ -408,6 +408,8 @@ message Request {
     uint64 pane = 2;
     bool start = 3;
     bool replay = 4;
+    // Local calling PTY when known. Only used to avoid observer feedback.
+    uint64 sink = 5;
   }
 
   // A pane's screen as the daemon has it; answered by `Reply.Capture`.
