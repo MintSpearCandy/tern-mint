@@ -15,9 +15,11 @@ versions (`src/changelog.rs`).
 
 ### Added
 
-- **Mint connections** on Windows can save SSH, SFTP, serial, TCP, web and read-only SQLite profiles. Choose password or key authentication for SSH. Verify an unfamiliar server before signing in and open profiles from the connection picker.
+- **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
+- **Quick connect** in the Mint picker opens a temporary SSH, serial, TCP or web block, or fills out a new profile for review.
+- **Mint serial** profiles let you set data bits, parity, stop bits and flow control.
 - **Mint blocks** on Windows can open an SFTP browser, a serial monitor, a TCP client or a custom tool directly from the New tab strip, block chooser and command palette. These optional tools use the local Python runtime.
-- **Mint SSH**: Open a terminal from the connection picker, the New tab strip or a split. Manage saved hosts in Settings › Connections on Windows.
+- **Mint SSH** on Windows offers passwords, keys and interactive login prompts, server verification, keepalives and connection timeouts.
 - **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.
 - **Mint workbench** on Windows groups connections, opens project tools, previews input across terminals and moves live terminals between sessions.
 - **Windows projects** let you reopen a local folder in its Mint session and run a named task in a new tab with `Open-MintProject.ps1`.

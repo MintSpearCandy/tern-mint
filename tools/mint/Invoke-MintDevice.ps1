@@ -17,6 +17,7 @@ param(
     [Parameter(ParameterSetName='Serial')][ValidateRange(5,8)][int] $DataBits = 8,
     [Parameter(ParameterSetName='Serial')][ValidateSet('None','Odd','Even','Mark','Space')][string] $Parity = 'None',
     [Parameter(ParameterSetName='Serial')][ValidateSet('One','Two')][string] $StopBits = 'One',
+    [Parameter(ParameterSetName='Serial')][ValidateSet('None','RequestToSend','XOnXOff')][string] $Handshake = 'None',
     [Parameter(Mandatory, ParameterSetName='TCP')][string] $TcpAddress,
     [Parameter(Mandatory, ParameterSetName='TCP')][ValidateRange(1,65535)][int] $TcpPort,
     [switch] $Send,
@@ -82,6 +83,7 @@ $complete = $false
 try {
     if ($serial) {
         $port = [IO.Ports.SerialPort]::new($SerialPort.ToUpperInvariant(), $BaudRate, $Parity, $DataBits, $StopBits)
+        $port.Handshake = $Handshake
         $port.ReadTimeout = $TimeoutMs
         $port.WriteTimeout = $TimeoutMs
         $endpoint = "$($port.PortName) $($port.BaudRate) $($port.DataBits) $($port.Parity) $($port.StopBits)"
@@ -95,6 +97,7 @@ try {
         return [pscustomobject]@{
             Transport = $PSCmdlet.ParameterSetName
             Endpoint = $endpoint
+            Handshake = if ($serial) { $port.Handshake.ToString() }
             TotalSendBytes = $payload.Length * $repeats
             Count = $repeats
             IntervalMs = $IntervalMs

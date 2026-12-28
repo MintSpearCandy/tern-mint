@@ -31,7 +31,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v2.json";
+const ENTRIES: &str = "entries-v3.json";
+const RECENT: &str = "recent.json";
+const RECENT_COUNT: usize = 8;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,9 +63,23 @@ pub(crate) struct Connection {
 	pub(crate) kind:        Kind,
 	#[serde(default)]
 	pub(crate) baud:        u32,
+	#[serde(default)]
+	pub(crate) frame:       String,
+	#[serde(default)]
+	pub(crate) flow:        String,
 	/// Authentication mode only. Never store a password.
 	#[serde(default)]
 	pub(crate) password:    bool,
+	#[serde(default)]
+	pub(crate) interactive: bool,
+	#[serde(default)]
+	pub(crate) keepalive:   u16,
+	#[serde(default)]
+	pub(crate) timeout:     u16,
+	#[serde(default)]
+	pub(crate) note:        String,
+	#[serde(default)]
+	pub(crate) favorite:    bool,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -240,6 +256,14 @@ fn valid_web(address: &str) -> bool {
 }
 
 impl Connection {
+	pub(crate) fn serial_frame(&self) -> &str {
+		if self.frame.is_empty() {
+			"8N1"
+		} else {
+			&self.frame
+		}
+	}
+
 	pub(crate) fn summary(&self) -> String {
 		let endpoint = || match self.host.parse::<IpAddr>() {
 			Ok(ip) => std::net::SocketAddr::new(ip, self.port).to_string(),
@@ -248,7 +272,17 @@ impl Connection {
 		match self.kind {
 			Kind::Ssh => format!("SSH · {}@{}", self.user, endpoint()),
 			Kind::Sftp => format!("SFTP · {}@{}", self.user, endpoint()),
-			Kind::Serial => format!("Serial · {} · {} baud", self.host, self.baud),
+			Kind::Serial => format!(
+				"Serial · {} · {} baud · {}{}",
+				self.host,
+				self.baud,
+				self.serial_frame(),
+				match self.flow.as_str() {
+					"rtscts" => " · RTS/CTS",
+					"xonxoff" => " · XON/XOFF",
+					_ => "",
+				}
+			),
 			Kind::Tcp => format!("TCP · {}", endpoint()),
 			Kind::Web => format!("Web · {}", self.host),
 			Kind::Sqlite => format!("SQLite · {}", self.host),
@@ -261,14 +295,20 @@ impl Connection {
 		}
 		if self.kind != Kind::Serial {
 			self.baud = 0;
+			self.frame.clear();
+			self.flow.clear();
 		} else {
 			self.host.make_ascii_uppercase();
+			self.frame.make_ascii_uppercase();
 		}
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
 			self.port = 0;
 		}
 		if self.kind != Kind::Ssh {
 			self.password = false;
+			self.interactive = false;
+			self.keepalive = 0;
+			self.timeout = 0;
 			self.prompt = false;
 		}
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp) {
@@ -293,6 +333,14 @@ impl Connection {
 				&& s.chars().count() <= 128
 				&& !s.chars().any(char::is_control)
 		};
+		require(
+			self.note.chars().count() <= 256 && !self.note.chars().any(char::is_control),
+			"备注限 256 字符，不支持换行 / Use a single-line note up to 256 characters",
+		)?;
+		require(
+			self.timeout <= 120 && self.keepalive <= 3600 && (!self.interactive || self.password),
+			"请检查认证和超时设置 / Check authentication and SSH timing settings",
+		)?;
 		require(label(&self.name), "请检查连接名称 / Check the connection name")?;
 		require(
 			label(&self.group)
@@ -309,6 +357,14 @@ impl Connection {
 		)?;
 		match self.kind {
 			Kind::Serial => {
+				require(
+					matches!(self.serial_frame().as_bytes(), [
+						b'5'..=b'8',
+						b'N' | b'O' | b'E' | b'M' | b'S',
+						b'1' | b'2'
+					]) && matches!(self.flow.as_str(), "" | "rtscts" | "xonxoff"),
+					"请检查串口格式和流控 / Check the serial frame and flow control",
+				)?;
 				return require(
 					self.host.strip_prefix("COM").is_some_and(|n| {
 						(1..=4).contains(&n.len())
@@ -403,14 +459,23 @@ impl Connection {
 fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
-	let data = match read(&dir.join(ENTRIES), LIMIT)? {
-		Some(data) => data,
-		None => match read(&dir.join("entries.json"), LIMIT)? {
-			Some(data) => data,
-			None => return Ok(Vec::new()),
-		},
+	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v2.json"), LIMIT)? {
+		(data, true)
+	} else if let Some(data) = read(&dir.join("entries.json"), LIMIT)? {
+		(data, true)
+	} else {
+		return Ok(Vec::new());
 	};
-	let rows: Vec<Connection> = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
+	let mut rows: Vec<Connection> = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
+	if legacy {
+		// Before configurable keepalives mint-ssh always used a 30-second
+		// interval.
+		for row in rows.iter_mut().filter(|row| row.kind == Kind::Ssh) {
+			row.keepalive = 30;
+		}
+	}
 	let mut ids = std::collections::BTreeSet::new();
 	for row in &rows {
 		let mut normalized = row.clone();
@@ -514,6 +579,56 @@ impl Store {
 		self.commit(&previous.id)
 	}
 
+	// Groups are paths derived from profiles. Rebase a complete subtree against
+	// its displayed snapshot, preserving identities and leaving active shells
+	// alone.
+	fn move_group(mut self, previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
+		let suffix = |path: &str, parent: &str| {
+			path == parent
+				|| path
+					.strip_prefix(parent)
+					.is_some_and(|tail| tail.starts_with('/'))
+		};
+		require(
+			!to.is_empty() && !suffix(to, from),
+			"请选择其他分组路径 / Choose a different path outside the group",
+		)?;
+		let displayed: std::collections::BTreeMap<_, _> = previous
+			.iter()
+			.filter(|item| suffix(&item.group, from))
+			.map(|item| (&item.id, item))
+			.collect();
+		let mut count = 0;
+		let mut names = std::collections::BTreeSet::new();
+		for item in &mut self.rows {
+			if suffix(&item.group, from) {
+				require(displayed.get(&item.id).is_some_and(|old| *old == item), STALE)?;
+				item.group.replace_range(..from.len(), to);
+				item.validate()?;
+				count += 1;
+			}
+			require(
+				names.insert((
+					item.kind as u8,
+					item.group.to_ascii_lowercase(),
+					item.name.to_ascii_lowercase(),
+				)),
+				"目标分组有同名连接 / A connection already uses this name in the target group",
+			)?;
+		}
+		require(count != 0 && count == displayed.len(), STALE)?;
+		// The derived SSH catalogs contain neither names nor group paths.
+		write(&self.dir.join(ENTRIES), &serde_json::to_vec(&self.rows).map_err(|_| IO)?)
+	}
+
+	fn record(&self, id: &str) -> Result<(), String> {
+		let mut ids = history(&self.dir);
+		ids.retain(|old| old != id && self.rows.iter().any(|e| &e.id == old));
+		ids.insert(0, id.into());
+		ids.truncate(RECENT_COUNT);
+		write(&self.dir.join(RECENT), &serde_json::to_vec(&ids).map_err(|_| IO)?)
+	}
+
 	fn ensure_current(&self, entry: &Connection) -> Result<(), String> {
 		self.rows[self.index(entry)?].check_resources()
 	}
@@ -525,12 +640,7 @@ impl Store {
 
 	fn probe_args(&self, entry: &Connection, exe: &Path) -> Result<Vec<String>, String> {
 		self.unpinned(entry)?;
-		Ok(vec![
-			client(exe)?.to_str().ok_or(LOCAL)?.to_owned(),
-			"--fingerprint".into(),
-			entry.host.clone(),
-			entry.port.to_string(),
-		])
+		probe_command(entry, exe)
 	}
 
 	fn trust(self, entry: &Connection, pin: String) -> Result<Connection, String> {
@@ -554,7 +664,18 @@ impl Store {
 			 "user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
 		});
 		if e.password {
-			host["auth"] = "password".into();
+			host["auth"] = if e.interactive {
+				"interactive"
+			} else {
+				"password"
+			}
+			.into();
+		}
+		if e.kind == Kind::Ssh && e.keepalive != 30 {
+			host["keepalive"] = e.keepalive.into();
+		}
+		if e.timeout != 0 {
+			host["timeout"] = e.timeout.into();
 		}
 		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
@@ -617,6 +738,120 @@ pub(crate) fn delete(previous: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.delete(previous)
 }
 
+pub(crate) fn move_group(previous: &[Connection], from: &str, to: &str) -> Result<(), String> {
+	Store::open(profile()?)?.move_group(previous, from, to)
+}
+
+fn history(dir: &Path) -> Vec<String> {
+	let Some(bytes) = read(&dir.join(RECENT), 4096).ok().flatten() else {
+		return Vec::new();
+	};
+	let mut ids: Vec<String> = serde_json::from_slice(&bytes).unwrap_or_default();
+	ids.retain(|id| id.len() == 32 && id.bytes().all(|ch| ch.is_ascii_hexdigit()));
+	ids.truncate(RECENT_COUNT);
+	ids
+}
+
+pub(crate) fn recent() -> Vec<String> {
+	profile().map_or_else(|_| Vec::new(), |dir| history(&dir))
+}
+
+pub(crate) fn clear_recent() -> Result<(), String> {
+	let store = Store::open(profile()?)?;
+	write(&store.dir.join(RECENT), b"[]")
+}
+
+/// Only remember selected saved profiles. A history write failure should
+/// neither block the connection nor replace an edited record.
+pub(crate) fn remember(entry: &Connection) {
+	if !entry.id.is_empty()
+		&& let Ok(store) = profile().and_then(Store::open)
+		&& store.index(entry).is_ok()
+	{
+		let _ = store.record(&entry.id);
+	}
+}
+
+fn probe_command(entry: &Connection, exe: &Path) -> Result<Vec<String>, String> {
+	let mut argv = vec![
+		client(exe)?.to_str().ok_or(LOCAL)?.to_owned(),
+		"--fingerprint".into(),
+		entry.host.clone(),
+		entry.port.to_string(),
+	];
+	if entry.timeout != 0 {
+		argv.push(entry.timeout.to_string());
+	}
+	Ok(argv)
+}
+
+/// Pure validation for picker keystrokes. A temporary SSH shell accepts no
+/// saved secrets or caller-provided trust and never creates a launch catalog.
+pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
+	require(
+		entry.id.is_empty()
+			&& entry.fingerprint.is_empty()
+			&& match entry.kind {
+				Kind::Ssh => {
+					entry.password
+						&& entry.user.len() <= 255
+						&& !entry.interactive
+						&& entry.identity.is_empty()
+						&& !entry
+							.user
+							.chars()
+							.any(|c| c.is_whitespace() || matches!(c, ':' | '@'))
+				},
+				Kind::Serial | Kind::Web | Kind::Tcp => true,
+				Kind::Sftp | Kind::Sqlite => false,
+			},
+		"请检查临时连接 / Check the temporary connection",
+	)?;
+	entry.normalize();
+	entry.validate()?;
+	Ok(entry)
+}
+
+fn check_quick_host(entry: &Connection, rows: &[Connection]) -> Result<(), String> {
+	let host = |h: &str| {
+		h.parse::<IpAddr>().map_or_else(
+			|_| h.trim_end_matches('.').to_ascii_lowercase(),
+			|ip| ip.to_canonical().to_string(),
+		)
+	};
+	let selected = host(&entry.host);
+	require(
+		!rows.iter().any(|old| {
+			matches!(old.kind, Kind::Ssh | Kind::Sftp)
+				&& old.port == entry.port
+				&& host(&old.host) == selected
+		}),
+		"该主机已有配置，请使用保存的连接 / Use the existing profile for this server",
+	)
+}
+
+pub(crate) fn quick_ssh(entry: &Connection, pin: Option<String>) -> Result<Vec<String>, String> {
+	let mut entry = quick(entry.clone())?;
+	require(entry.kind == Kind::Ssh, STALE)?;
+	let exe = env::current_exe().map_err(|_| IO)?;
+	let store = Store::open(profile()?)?;
+	check_quick_host(&entry, &store.rows)?;
+	let Some(pin) = pin else {
+		return probe_command(&entry, &exe);
+	};
+	require(!pin.is_empty(), STALE)?;
+	entry.fingerprint = pin;
+	entry.validate()?;
+	Ok(vec![
+		client(&exe)?.to_str().ok_or(LOCAL)?.to_owned(),
+		"--quick-shell".into(),
+		entry.host,
+		entry.port.to_string(),
+		entry.user,
+		entry.fingerprint,
+	])
+}
+
 pub(crate) fn downloads() -> Result<PathBuf, String> {
 	let root = profile()?;
 	let downloads = root.parent().ok_or(PROFILE)?.join("Downloads");
@@ -667,7 +902,7 @@ mod tests {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().to_owned();
 		let legacy = dir.join("entries.json");
-		let entry = Connection { id: "1".repeat(32), ..fixture(&dir) };
+		let entry = Connection { id: "1".repeat(32), keepalive: 30, ..fixture(&dir) };
 		let bytes = serde_json::to_vec(&serde_json::json!([{
 			"id": entry.id, "group": entry.group, "name": entry.name,
 			"host": entry.host, "port": entry.port, "user": entry.user,
@@ -725,6 +960,7 @@ mod tests {
 		let mut entry = fixture(root.path());
 		let pin = std::mem::take(&mut entry.fingerprint);
 		fs::remove_file(&entry.identity).unwrap();
+		entry.keepalive = 30;
 		entry.password = true;
 		entry.prompt = true;
 		let saved = open().save(None, entry).unwrap();
@@ -776,6 +1012,23 @@ mod tests {
 		}
 		let serial = save(Kind::Serial, "com9999", 22, 4_000_000).unwrap();
 		assert_eq!(serial.host, "COM9999");
+		assert_eq!(serial.serial_frame(), "8N1");
+		let mut framed = Connection { frame: "7e2".into(), flow: "rtscts".into(), ..serial.clone() };
+		framed.normalize();
+		framed.validate().unwrap();
+		assert!(framed.summary().contains("7E2 · RTS/CTS"));
+		for value in ["4E2", "8X1", "7N0", "8N1 extra"] {
+			assert!(
+				Connection { frame: value.into(), ..framed.clone() }
+					.validate()
+					.is_err()
+			);
+		}
+		assert!(
+			Connection { flow: "bad".into(), ..framed }
+				.validate()
+				.is_err()
+		);
 		assert_eq!(serial.port, 0);
 		assert_eq!(serial.baud, 4_000_000);
 		assert!(
@@ -803,6 +1056,122 @@ mod tests {
 		let web = save(Kind::Web, "https://example.org/a?q=2#home", 22, 9600).unwrap();
 		assert_eq!(web.port, 0);
 		assert_eq!(records(&dir).unwrap(), [serial, tcp, web]);
+	}
+
+	#[test]
+	fn moves_a_whole_subtree_or_nothing_even_with_concurrent_changes() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let add = |group: &str| {
+			open()
+				.save(None, Connection {
+					group: group.into(),
+					name: "board".into(),
+					kind: Kind::Serial,
+					host: "COM1".into(),
+					baud: 115_200,
+					..Connection::default()
+				})
+				.unwrap()
+		};
+		let first = add("Lab");
+		let nested = add("Lab/A");
+		let old = records(&dir).unwrap();
+		let other = add("Lab2");
+		let still = add("Lab/B");
+		let before = records(&dir).unwrap();
+		assert_eq!(open().move_group(&old, "Lab", "Devices").unwrap_err(), STALE);
+		assert!(open().move_group(&before, "Lab", "Lab/A").is_err());
+		assert!(open().move_group(&before, "Lab", "lab2").is_err());
+		assert!(open().move_group(&before, "Lab", "Bad//Path").is_err());
+		assert_eq!(before, records(&dir).unwrap());
+		open().move_group(&before, "Lab", "设备/试验").unwrap();
+		assert_eq!(records(&dir).unwrap(), [
+			Connection { group: "设备/试验".into(), ..first },
+			Connection { group: "设备/试验/A".into(), ..nested },
+			other,
+			Connection { group: "设备/试验/B".into(), ..still },
+		]);
+	}
+
+	#[test]
+	fn v2_profiles_keep_existing_ssh_defaults_and_recent_items_are_ids_only() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().to_owned();
+		let open = || Store::open(dir.clone()).unwrap();
+		let legacy = dir.join("entries-v2.json");
+		let bytes = serde_json::to_vec(&serde_json::json!([{
+			"id": "a".repeat(32), "group": "Lab", "name": "工作机", "kind":"ssh", "baud":0,
+			"host": "example.org", "port": 22, "user": "tester", "password":true,
+			"identity": "", "fingerprint": "", "prompt": false,
+		}]))
+		.unwrap();
+		fs::write(&legacy, &bytes).unwrap();
+		let old = records(&dir).unwrap().pop().unwrap();
+		assert_eq!(old.keepalive, 30);
+		assert!(old.password && !old.interactive && !old.favorite);
+		let exe = dir.join("tern.exe");
+		fs::write(dir.join("mint-ssh.exe"), []).unwrap();
+		let edited = open()
+			.save(Some(&old), Connection {
+				favorite: true,
+				interactive: true,
+				note: "设备间".into(),
+				timeout: 4,
+				keepalive: 0,
+				..old.clone()
+			})
+			.unwrap();
+		assert_eq!(open().probe_args(&edited, &exe).unwrap().last().unwrap(), "4");
+		let pinned = open().trust(&edited, fixture(&dir).fingerprint).unwrap();
+		let args = open().prepare(&pinned, &exe).unwrap();
+		let json: serde_json::Value = serde_json::from_slice(&fs::read(&args[3]).unwrap()).unwrap();
+		assert_eq!(json[0]["auth"], "interactive");
+		assert_eq!(json[0]["keepalive"], 0);
+		assert_eq!(json[0]["timeout"], 4);
+		assert!(json[0].get("note").is_none());
+		assert!(
+			open()
+				.save(Some(&pinned), Connection { timeout: 121, ..pinned.clone() })
+				.is_err()
+		);
+		assert!(
+			open()
+				.save(Some(&pinned), Connection { keepalive: 3601, ..pinned.clone() })
+				.is_err()
+		);
+		assert_eq!(fs::read(&legacy).unwrap(), bytes);
+		assert_eq!(records(&dir).unwrap(), [pinned.clone()]);
+		let second = open()
+			.save(None, Connection { name: "spare".into(), ..old.clone() })
+			.unwrap();
+		for entry in [&pinned, &second, &pinned] {
+			open().record(&entry.id).unwrap();
+		}
+		assert_eq!(history(&dir), [pinned.id.clone(), second.id]);
+		fs::write(dir.join(RECENT), b"[").unwrap();
+		assert!(history(&dir).is_empty());
+		assert_eq!(records(&dir).unwrap()[0], pinned);
+	}
+
+	#[test]
+	fn quick_shell_cannot_supply_a_pin_or_supersede_a_known_endpoint() {
+		let entry = Connection {
+			name: "test".into(),
+			host: "::ffff:127.0.0.1".into(),
+			port: 22,
+			user: "user".into(),
+			password: true,
+			..Connection::default()
+		};
+		assert!(quick(entry.clone()).is_ok());
+		assert!(quick(Connection { fingerprint: "x".into(), ..entry.clone() }).is_err());
+		assert!(quick(Connection { user: "user:secret".into(), ..entry.clone() }).is_err());
+		assert!(quick(Connection { kind: Kind::Sqlite, ..entry.clone() }).is_err());
+		let other = Connection { host: "127.0.0.1".into(), kind: Kind::Sftp, ..entry.clone() };
+		assert!(check_quick_host(&entry, &[other.clone()]).is_err());
+		assert!(check_quick_host(&entry, &[Connection { port: 2222, ..other }]).is_ok());
 	}
 
 	#[test]

@@ -26,6 +26,10 @@ try {
     if ($env:MINT_DEVICE_MODE -eq 'serial') {
         $options.SerialPort = $env:MINT_DEVICE_TARGET
         $options.BaudRate = [int]$env:MINT_DEVICE_NUMBER
+        $options.DataBits = [int]$env:MINT_DEVICE_BITS
+        $options.Parity = $env:MINT_DEVICE_PARITY
+        $options.StopBits = $env:MINT_DEVICE_STOP
+        $options.Handshake = $env:MINT_DEVICE_FLOW
     } else {
         $options.TcpAddress = $env:MINT_DEVICE_TARGET
         $options.TcpPort = [int]$env:MINT_DEVICE_NUMBER
@@ -43,6 +47,14 @@ try {
 LIMITS = {"target": 45, "number": 7, "data": 3072}
 MAX_BYTES = 1024
 DISPLAY_BYTES = 2048
+PARITY = {"N": "None", "O": "Odd", "E": "Even", "M": "Mark", "S": "Space"}
+FLOW = {"": "None", "rtscts": "RequestToSend", "xonxoff": "XOnXOff"}
+
+
+def framing(frame, flow):
+    if not re.fullmatch("[5-8][NOEMS][12]", frame) or flow not in FLOW:
+        raise ValueError("请检查串口帧格式和流控。")
+    return frame + {"": "", "rtscts": " · RTS/CTS", "xonxoff": " · XON/XOFF"}[flow]
 
 
 @dataclass(frozen=True)
@@ -51,11 +63,13 @@ class Request:
     target: str
     number: int
     payload: bytes
+    frame: str = "8N1"
+    flow: str = ""
 
     @property
     def endpoint(self):
         if self.mode == "serial":
-            return f"{self.target} · {self.number} baud · 8N1"
+            return f"{self.target} · {self.number} baud · {framing(self.frame, self.flow)}"
         host = f"[{self.target}]" if ":" in self.target else self.target
         return f"{host}:{self.number}"
 
@@ -67,11 +81,17 @@ class Request:
             shell=False, creationflags=subprocess.CREATE_NO_WINDOW,
             env={**os.environ, "MINT_DEVICE_SCRIPT": str(HERE.parent / "Invoke-MintDevice.ps1"),
                  "MINT_DEVICE_MODE": self.mode, "MINT_DEVICE_TARGET": self.target,
+                 "MINT_DEVICE_BITS": self.frame[0], "MINT_DEVICE_PARITY": PARITY[self.frame[1]],
+                 "MINT_DEVICE_STOP": "One" if self.frame[2] == "1" else "Two",
+                 "MINT_DEVICE_FLOW": FLOW[self.flow],
                  "MINT_DEVICE_NUMBER": str(self.number), "MINT_DEVICE_HEX": self.payload.hex()},
         )
 
 
-def request(mode, target, number, data="", hex_mode=False):
+def request(mode, target, number, data="", hex_mode=False, frame="8N1", flow=""):
+    framing(frame, flow)
+    if mode != "serial" and (frame != "8N1" or flow):
+        raise ValueError("串口参数不适用于 TCP。")
     if len(target) > LIMITS["target"] or not re.fullmatch("[0-9]{1,7}", number):
         raise ValueError("请检查目标与数字参数。")
     n = int(number)
@@ -103,7 +123,7 @@ def request(mode, target, number, data="", hex_mode=False):
         payload = data.encode("utf-8")
     if len(payload) > MAX_BYTES:
         raise ValueError(f"单次最多发送 {MAX_BYTES} 字节。")
-    return Request(mode, target, n, payload)
+    return Request(mode, target, n, payload, frame, flow)
 
 
 def capture(sink, code):
@@ -130,7 +150,8 @@ def units(text):
 
 
 class Panel:
-    def __init__(self, mode):
+    def __init__(self, mode, frame="8N1", flow=""):
+        self.frame, self.flow = frame, flow
         self.mode = mode
         self.serial = mode == "serial"
         self.values = {"target": "" if self.serial else "127.0.0.1",
@@ -223,7 +244,7 @@ class Panel:
             self.reply = b""
             self.message = ""
             req = request(self.mode, self.values["target"], self.values["number"],
-                          self.values["data"] if act == "preview" else "", self.hex_mode)
+                          self.values["data"] if act == "preview" else "", self.hex_mode, self.frame, self.flow)
             if act == "receive":
                 self.start(req)
             elif req.payload:
@@ -298,7 +319,7 @@ class Panel:
         else:
             main.extend([
                 field("target", "串口" if self.serial else "目标 IP", "COM3" if self.serial else "127.0.0.1"),
-                field("number", "波特率 · 8N1" if self.serial else "端口", "115200" if self.serial else "1–65535"),
+                field("number", "波特率 · " + framing(self.frame, self.flow) if self.serial else "端口", "115200" if self.serial else "1–65535"),
                 ui.row(button("文本 · UTF-8", "text", on=not self.hex_mode),
                        button("HEX", "hex", on=self.hex_mode), gap="sm", key="format"),
                 field("data", "发送", "41 0D 0A" if self.hex_mode else "可选，不附加换行"),
@@ -357,13 +378,17 @@ def main():
     parser.add_argument("--mode", choices=("serial", "tcp"), required=True)
     parser.add_argument("--target")
     parser.add_argument("--number")
+    parser.add_argument("--frame", default="8N1")
+    parser.add_argument("--flow", choices=tuple(FLOW), default="")
     args = parser.parse_args()
-    panel = Panel(args.mode)
+    if (args.frame != "8N1" or args.flow) and (args.mode != "serial" or not args.target):
+        parser.error("Serial settings require a serial target")
+    panel = Panel(args.mode, args.frame, args.flow)
     if args.target is not None or args.number is not None:
         if not args.target or not args.number:
             parser.error("Expected both target and number")
         try:
-            endpoint = request(args.mode, args.target, args.number)
+            endpoint = request(args.mode, args.target, args.number, frame=args.frame, flow=args.flow)
         except ValueError as error:
             parser.error(str(error))
         panel.values.update(target=endpoint.target, number=str(endpoint.number))

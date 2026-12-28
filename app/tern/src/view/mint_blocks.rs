@@ -100,6 +100,12 @@ fn device(kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String
 			entry.port.to_string()
 		};
 		args.extend(["--target".into(), entry.host.clone(), "--number".into(), number]);
+		if kind == Kind::Serial {
+			args.extend(["--frame".into(), entry.serial_frame().into()]);
+			if !entry.flow.is_empty() {
+				args.extend(["--flow".into(), entry.flow.clone()]);
+			}
+		}
 	}
 	surface("mint_device.py", args)
 }
@@ -190,7 +196,11 @@ fn fingerprint(entry: &Connection) -> Result<String, String> {
 	use std::{os::windows::process::CommandExt as _, process::Command};
 
 	use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-	let args = mint_store::probe_args(entry)?;
+	let args = if entry.id.is_empty() {
+		mint_store::quick_ssh(entry, None)?
+	} else {
+		mint_store::probe_args(entry)?
+	};
 	let (program, args) = args.split_first().ok_or("Missing SSH client")?;
 	let result = Command::new(program)
 		.args(args)
@@ -217,7 +227,14 @@ fn prepare(
 	target: Target,
 	confirmed: Option<String>,
 ) -> Result<Prepared, String> {
-	let entry = if let Some(pin) = confirmed {
+	let entry = if entry.id.is_empty() {
+		let entry = mint_store::quick(entry)?;
+		if entry.kind == Kind::Ssh && confirmed.is_some() {
+			let argv = mint_store::quick_ssh(&entry, confirmed)?;
+			return Ok(Prepared::Launch(argv, entry.name));
+		}
+		entry
+	} else if let Some(pin) = confirmed {
 		mint_store::trust(&entry, pin)?
 	} else {
 		mint_store::ensure_current(&entry)?;
@@ -231,6 +248,7 @@ fn prepare(
 			}
 			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
 			let argv = connection(&entry, files)?;
+			mint_store::remember(&entry);
 			let title = if files {
 				format!("SFTP · {}", entry.name)
 			} else {
@@ -238,10 +256,18 @@ fn prepare(
 			};
 			Ok(Prepared::Launch(argv, title))
 		},
-		Kind::Web => Ok(Prepared::Web(entry.host)),
-		Kind::Sqlite => Ok(Prepared::Database(entry.host)),
+		Kind::Web => {
+			mint_store::remember(&entry);
+			Ok(Prepared::Web(entry.host))
+		},
+		Kind::Sqlite => {
+			mint_store::remember(&entry);
+			Ok(Prepared::Database(entry.host))
+		},
 		kind @ (Kind::Serial | Kind::Tcp) => {
-			Ok(Prepared::Launch(device(kind, Some(&entry))?, entry.name))
+			let argv = device(kind, Some(&entry))?;
+			mint_store::remember(&entry);
+			Ok(Prepared::Launch(argv, entry.name))
 		},
 	}
 }
@@ -258,11 +284,21 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 			let question = MessageBox {
 				kind: MessageKind::Question,
 				title: Some(tr!("core.mint.verify_title").into_owned()),
-				message: tr!("core.mint.verify_detail").into_owned(),
+				message: if entry.id.is_empty() {
+					tr!("core.mint.quick_verify")
+				} else {
+					tr!("core.mint.verify_detail")
+				}
+				.into_owned(),
 				detail: Some(format!("{}\n{pin}", entry.summary())),
 				buttons: vec![
 					tr!("stage.ask.cancel").into_owned(),
-					tr!("core.mint.trust").into_owned(),
+					if entry.id.is_empty() {
+						tr!("core.mint.trust_once")
+					} else {
+						tr!("core.mint.trust")
+					}
+					.into_owned(),
 				],
 				default: 0,
 				cancel: Some(0),
@@ -295,6 +331,16 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 			}
 			app.session.nav.landing = restore;
 		},
+	}
+}
+
+pub(super) fn quick(app: &mut Tern, entry: Connection, target: Target) {
+	match mint_store::quick(entry) {
+		Ok(entry) if target.kind.is_none_or(|kind| kind == entry.kind) => {
+			start(app, entry, target, None)
+		},
+		Ok(_) => error(app, &tr!("core.commands.mint_target_changed")),
+		Err(message) => error(app, &message),
 	}
 }
 
