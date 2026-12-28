@@ -17,7 +17,8 @@ param(
     [string] $Profile = 'default',
     [string] $ExpectedSha256,
     [ValidateRange(1, 10000)][int] $Tail = 100,
-    [string] $ExpectedRecordSha256
+    [string] $ExpectedRecordSha256,
+    [string] $ManualInputClient
 )
 $ErrorActionPreference = 'Stop'
 $profileInfo = & (Join-Path $PSScriptRoot 'Start-Mint.ps1') -Profile $Profile -Describe
@@ -287,6 +288,17 @@ try {
     if ($Action -in 'Start', 'Restart') {
         if ($Action -eq 'Start' -and $state -eq 'Running') { throw 'Service is already running.' }
         $request = New-ServiceRequest
+        # Manual input is a choice for a single launch, never a definition
+        # property, a restart default or an operation on a running process.
+        if ($ManualInputClient) {
+            if ($Action -ne 'Start' -or !$ExpectedRecordSha256 -or !$ExpectedSha256) {
+                throw 'Manual input requires a reviewed new start.'
+            }
+            $client = Get-LocalPath $ManualInputClient $false
+            Assert-Unlinked $client
+            if ($client -notmatch '\.exe\z') { throw 'Invalid input client.' }
+            $request | Add-Member -NotePropertyName InputClient -NotePropertyValue $client
+        }
         if ($state -eq 'Running' -and $request.Port -and $request.Port -ne $record.Port -and
             (Test-PortOccupied $request.Port)) { throw "TCP port $($request.Port) is occupied." }
     }
