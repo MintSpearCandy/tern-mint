@@ -1,0 +1,101 @@
+/* Keep the query in place when a long list filters to one result. */
+@scope (.tn-mint-templates) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 16px;
+	}
+	.mdl-foot {
+		display: none;
+	}
+	.mdl-body {
+		min-height: 0;
+		gap: 8px;
+		padding: 0 12px 12px;
+		overflow: hidden;
+	}
+	.tn-mint-template-bar {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 8px;
+		padding: 0 8px 8px;
+		border-bottom: 1px solid var(--l1);
+		color: var(--t3);
+	}
+	.tn-mint-template-bar .tn-mint-template-search {
+		flex: 1;
+		min-width: 0;
+		padding: 0;
+		background: transparent;
+		border: none;
+		box-shadow: none;
+		color: var(--t1);
+		font-size: 14px;
+	}
+	.tn-mint-template-list {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: thin;
+	}
+	.tn-mint-template-heading {
+		flex: none;
+		color: var(--t2);
+		font-size: 12px;
+		font-weight: 600;
+		padding: 8px 8px 6px;
+	}
+	.tn-mint-template-row + .tn-mint-template-heading {
+		padding-top: 16px;
+	}
+	.tn-mint-template-row {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
+		min-height: 34px;
+		padding: 6px 8px;
+		border-radius: 6px;
+		text-align: left;
+		font-size: 13px;
+		color: var(--t1);
+		.ico {
+			flex: none;
+			width: 16px;
+			height: 16px;
+			color: var(--t2);
+		}
+		&:hover {
+			background: var(--fill-2);
+		}
+		&.on {
+			background: var(--row-cur);
+		}
+		&:active {
+			background: var(--fill-4);
+		}
+	}
+	.tn-mint-template-title, .tn-mint-template-detail {
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		-stencil-ellipsis-at: middle;
+	}
+	.tn-mint-template-copy .tn-mint-template-title {
+		max-width: 60%;
+	}
+	.tn-mint-template-detail {
+		flex: 1;
+		color: var(--t3);
+		font-size: 12px;
+	}
+	.tn-mint-template-empty {
+		padding: 20px 8px;
+		text-align: center;
+		color: var(--t2);
+	}
+}
