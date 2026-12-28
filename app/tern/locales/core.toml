@@ -46553,9 +46553,9 @@ zh-Hans = "私钥"
 zh-Hant = "私鑰"
 
 [mint_settings.sftp_hint]
-en = "SFTP requires an unencrypted key."
-zh-Hans = "SFTP 仅支持未加密的私钥。"
-zh-Hant = "SFTP 僅支援未加密的私鑰。"
+en = "The graphical browser uses an unencrypted key. For passwords, save an SSH profile and select it in an SFTP block."
+zh-Hans = "图形浏览器使用无口令私钥。若要用密码，请先保存 SSH 连接，再从 SFTP 块中选择它。"
+zh-Hant = "圖形瀏覽器使用無密碼私鑰。如需密碼登入，請先儲存 SSH 連線，再從 SFTP 區塊選取。"
 
 [mint_settings.ip]
 en = "IP address"

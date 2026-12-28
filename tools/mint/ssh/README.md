@@ -2,8 +2,7 @@
 
 A standalone Windows pilot. Each launch opens a new russh transport. The
 network process is mint-ssh.exe. Use on approved endpoints only. This tool
-does not require installation of a daemon on the device. No jump hosts,
-forwarding, or pooling. Interactive mode requests a remote
+does not require installation of a daemon on the device. Separate launches do not pool connections. Interactive mode requests a remote
 PTY and propagates size changes. Test console key mapping with the target
 shell before relying on it.
 
@@ -19,19 +18,65 @@ For interactive password login, set `"auth": "password"`, `"identity": ""`
 and `"prompt": false`. Start `shell` in a terminal. After checking the
 server fingerprint, the client prompts without echo for up to three
 attempts. Leave the input empty to cancel. Never put a password in the
-inventory or command line. Redirected input or output, tasks and SFTP
+inventory or command line. Redirected input or output, tasks and background SFTP
 require key authentication.
 
 For a server that requests a password and then a one-time code through
 SSH keyboard-interactive, choose `"auth": "interactive"` with the same
 empty identity and disabled key prompt. This method is available only
-for an interactive `shell`. It never falls back to a different method.
+for an interactive `shell` or `files` prompt. It never falls back to a different method.
 The client checks the host fingerprint before displaying any challenges.
 Server text is labeled separately. Check the destination before replying.
 Responses stay hidden even when the server requests echo. Leave a reply
 empty to cancel. The client allows eight rounds, four questions per round
 and twelve questions in total. Each response may contain up to 1024 UTF-8
 bytes. Unsafe control characters and oversized challenges abort login.
+
+## Saved connection options
+
+Use **Settings → Connections → SSH**. Older native profiles start with
+direct access, no forwarding and no login steps. An independent SFTP
+profile can also select a route.
+
+- **Jump host** selects one direct SSH profile by ID. First verify its
+  fingerprint and configure an unencrypted OpenSSH Ed25519 identity.
+  Unlink dependents before changing its transport or deleting it.
+  The target still uses its own fingerprint and authentication method.
+  Only the target receives login steps. The jump host must allow TCP
+  forwarding to the target.
+- **SOCKS5** and **HTTP CONNECT** support proxies without authentication.
+  The proxy or jump host resolves the target. A failed route stops the
+  operation. There is no fallback to a direct connection.
+- **Forwarding** supports up to eight TCP rules per shell. Local example
+  `127.0.0.1:18080 → localhost:8080` reaches port 8080 on the SSH server.
+  Remote reverses those roles. Only request remote forwards on trusted
+  servers. The client requests 127.0.0.1, rejects non-loopback origins and
+  checks reported bindings. The server controls its actual listener.
+  Startup fails if a requested listener cannot be established. Closing
+  the shell releases its listeners. A second shell needs free ports.
+- **Login steps** send up to eight single lines in order after PTY and
+  shell acceptance. Leave the prompt empty for an immediate send, or
+  specify literal text such as `board$`. Each send appends CR. Manual
+  input or a 15-second wait stops remaining steps. These are trusted
+  commands stored in plain text. Never include passwords or tokens.
+- **Ctrl+]** in a shell opens a local SFTP prompt over the authenticated
+  transport. Shell output is buffered up to 64 KiB while the prompt is
+  active. Use `pwd`, `ls [path]`, `cd path`, `get remote file`, `put name`
+  and `exit`. Paths with spaces need no quotes. The remote directory starts
+  at the SFTP home, independent of shell changes. Use absolute paths to
+  navigate above home. The local working directory is printed on entry.
+  Downloads use the remote basename. Uploads take a plain local filename.
+  Both create new files only, up to 256 MiB per transfer. A failed upload
+  can leave a partial remote file. Opening a separate `files` terminal
+  authenticates again and starts no shell, login steps or forwards.
+
+The native picker resolves jump IDs into a single-host snapshot. A manual
+inventory can use a nested `jump` host object with its own pin and key, or
+`"proxy":{"kind":"socks5","host":"localhost","port":1080}` (also `http`).
+Shell options are arrays such as
+`"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
+and `"login":[{"expect":"board$","send":"pwd"}]`. The remote direction is
+`remote`. Use only trusted inventories.
 
 The optional inventory fields `keepalive` and `timeout` use whole seconds.
 Keepalive defaults to 30 seconds. Set it to 0 to disable it or choose an

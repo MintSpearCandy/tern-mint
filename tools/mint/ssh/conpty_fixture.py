@@ -31,7 +31,8 @@ def check(value):
         raise c.WinError(c.get_last_error())
 
 
-async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=()):
+async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
+                  action="shell", steps=None, cwd=None):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -57,9 +58,9 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         startup = StartupInfo(cb=c.sizeof(StartupInfo), attrs=c.addressof(attrs),
                               flags=subprocess.STARTF_USESTDHANDLES, stdin=-1, stdout=-1, stderr=-1)
         info = ProcessInfo()
-        args = [catalog, "one", "shell"] if quick is None else ["--quick-shell", *quick]
+        args = [catalog, "one", action] if quick is None else ["--quick-shell", *quick]
         cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, *args]))
-        check(kernel.CreateProcessW(None, cmd, None, None, False, 0x80000, None, None,
+        check(kernel.CreateProcessW(None, cmd, None, None, False, 0x80000, None, c.c_wchar_p(str(cwd)) if cwd else None,
                                     c.byref(startup), c.byref(info)))
         proc = Ptr(info.process)
         stack.callback(kernel.CloseHandle, proc)
@@ -68,6 +69,8 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         deadline = time.monotonic() + 10
         prompt_count = 0
         sent = False
+        pending = list(steps or [])
+        offset = 0
         while True:
             if time.monotonic() > deadline:
                 kernel.TerminateProcess(proc, 1)
@@ -80,7 +83,11 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
                     assert prompt_count < len(attempts), "unexpected password prompt"
                     send.write(attempts[prompt_count].encode() + b"\r")
                     prompt_count += 1
-                if b"READY" in output and not sent:
+                if pending and (index := output.find(pending[0][0], offset)) >= 0:
+                    marker, data = pending.pop(0)
+                    offset = index + len(marker)
+                    send.write(data)
+                if steps is None and b"READY" in output and not sent:
                     sent = True
                     send.write(b"hello\r")
             elif kernel.WaitForSingleObject(proc, 0) == 0:
@@ -93,4 +100,6 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
         assert not any(word.encode() in output for word in absent), "unsafe prompt displayed"
         assert prompt_count == len(attempts)
         assert status.value == (0 if success else 1)
-        assert (b"pty hello" in output) == success
+        assert not pending
+        if steps is None:
+            assert (b"pty hello" in output) == success
