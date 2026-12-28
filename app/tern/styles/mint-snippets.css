@@ -36,6 +36,7 @@
 		padding: 8px 0;
 		border-top: 1px solid var(--l1);
 		min-height: 96px;
+		gap: 2px;
 	}
 	.ms-row {
 		display: flex;
@@ -57,8 +58,35 @@
 		background: transparent;
 		box-shadow: none;
 	}
-	.ms-row .ms-item {
-		background: var(--fill-1);
+	.ms-scene, .ms-command {
+		flex-wrap: nowrap;
+	}
+	.ms-scene {
+		padding-top: 6px;
+	}
+	.ms-scene .ms-title, .ms-command .ms-item, .ms-item-label {
+		flex: 1 1 0;
+		min-width: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		justify-content: flex-start;
+	}
+	.ms-scene .ms-resume {
+		color: var(--accent-ink);
+	}
+	.ms-command .ms-quick {
+		color: var(--t2);
+	}
+	.ms-pad {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		gap: 6px;
+		border-top: 1px solid var(--l1);
+	}
+	.ms-pad .ms-meta {
+		font-size: 12px;
 	}
 	.ms-row .ghost:hover {
 		background: var(--fill-2);

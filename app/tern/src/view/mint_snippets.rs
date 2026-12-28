@@ -117,7 +117,12 @@ impl Target {
 	}
 
 	fn label(&self) -> String {
-		format!("{}\n{}", self.summary(), self.cwd)
+		let session = if snippets::safe(&self.session) {
+			self.session.clone()
+		} else {
+			format!("#{}", self.space)
+		};
+		format!("{session} · {}\n{}", self.summary(), self.cwd)
 	}
 }
 
@@ -220,7 +225,13 @@ fn button(
 	] {
 		doc.add_class(id, c);
 	}
-	doc.append_text(id, label);
+	// The button is a flex container. Give its variable-length label
+	// a text box of its own so the last glyph is ellipsized, not cut.
+	if class == "ms-item" {
+		text(doc, id, "ms-item-label", label);
+	} else {
+		doc.append_text(id, label);
+	}
 	doc.append(parent, id);
 	doc.on_event(id, EventKind::Click, move |doc, ev| {
 		ev.stop();
@@ -337,39 +348,124 @@ impl Panel {
 					.any(|s| s.to_lowercase().contains(&query))
 			})
 			.collect::<Vec<_>>();
-		hits.sort_by_key(|(_, e)| (&e.group, &e.name));
+		hits.sort_by_cached_key(|(_, e)| (e.group.to_lowercase(), e.name.to_lowercase()));
 		if hits.is_empty() {
 			text(doc, results, "ms-meta", &tr!("snips.empty"));
 		}
 		let general = tr!("snips.general");
+		// A name search may hide a draft while leaving its scene visible.
+		let drafts = self
+			.library
+			.rows
+			.iter()
+			.enumerate()
+			.filter(|(_, e)| e.name.is_empty())
+			.map(|(i, e)| (e.group.to_lowercase(), i))
+			.collect::<std::collections::BTreeMap<_, _>>();
 		let mut group = None;
-		let mut row = results;
 		for (i, e) in hits {
-			if group != Some(&e.group) {
-				group = Some(&e.group);
-				text(
-					doc,
-					results,
-					"ms-title",
-					if e.group.is_empty() {
-						&general
-					} else {
-						&e.group
-					},
-				);
-				row = part(doc, results, "ms-row");
+			let key = e.group.to_lowercase();
+			if group.as_ref() != Some(&key) {
+				let draft = drafts.get(&key).copied();
+				group = Some(key);
+				let header = part(doc, results, "ms-row");
+				doc.add_class(header, "ms-scene");
+				let label = if e.group.is_empty() {
+					general.as_ref()
+				} else {
+					&e.group
+				};
+				let title = part(doc, header, "ms-title");
+				doc.append_text(title, label);
+				doc.set_attr(title, "title", label.to_owned());
+				let scene = e.group.clone();
+				let (class, action) = if draft.is_some() {
+					("ms-resume", tr!("snips.resume"))
+				} else {
+					("ms-compose", tr!("snips.compose"))
+				};
+				button(doc, header, self.dialog.body, class, &action, move |doc, p| {
+					p.selected = draft;
+					p.entry = match draft {
+						Some(at) => p.library.rows[at].clone(),
+						None => Entry { group: scene.clone(), ..Entry::default() },
+					};
+					p.compose(doc);
+					Ok(())
+				});
 			}
-			let name = if e.name.is_empty() {
-				tr!("snips.draft").into_owned()
-			} else {
-				e.name.clone()
-			};
-			button(doc, row, self.dialog.body, "ms-item", &name, move |doc, p| {
+			if e.name.is_empty() {
+				continue;
+			}
+			let row = part(doc, results, "ms-row");
+			doc.add_class(row, "ms-command");
+			let item = button(doc, row, self.dialog.body, "ms-item", &e.name, move |doc, p| {
 				p.entry = p.library.rows[i].clone();
 				p.selected = Some(i);
 				p.edit(doc);
 				Ok(())
 			});
+			doc.set_attr(item, "title", e.name.clone());
+			if !e.reference {
+				button(doc, row, self.dialog.body, "ms-quick", &tr!("snips.preview"), move |doc, p| {
+					p.entry = p.library.rows[i].clone();
+					p.selected = Some(i);
+					// A rejected template must not leave another scene's
+					// draft input attached to this selection.
+					if let Err(error) = p.preview(doc) {
+						p.edit(doc);
+						return Err(error);
+					}
+					Ok(())
+				});
+			}
+		}
+	}
+
+	/// Show only a deliberately opened draft. Its input stays in this
+	/// document until the user asks to save, edit or review it.
+	fn compose(&self, doc: &mut Document) {
+		let body = self.dialog.body;
+		for child in doc.children(body).to_vec() {
+			if doc.has_class(child, "ms-pad") {
+				doc.remove(child);
+			}
+		}
+		let pad = part(doc, body, "ms-pad");
+		let row = part(doc, pad, "ms-row");
+		doc.add_class(row, "ms-scene");
+		let label = format!("{} · {}", tr!("snips.draft"), self.scene());
+		let title = part(doc, row, "ms-title");
+		doc.append_text(title, &label);
+		doc.set_attr(title, "title", label);
+		button(doc, row, body, "ms-dismiss", &tr!("snips.close_draft"), move |doc, _| {
+			doc.remove(pad);
+			Ok(())
+		});
+		let input = field(doc, pad, "ms-input", &tr!("snips.text"), &self.entry.text);
+		text(doc, pad, "ms-meta", &tr!("snips.manual"));
+		let bar = part(doc, pad, "ms-row");
+		button(doc, bar, body, "ms-details", &tr!("snips.details"), move |doc, p| {
+			p.entry.text = doc.input_value(input).to_owned();
+			p.edit(doc);
+			Ok(())
+		});
+		button(doc, bar, body, "ms-draft", &tr!("snips.save_draft"), move |doc, p| {
+			p.entry.text = doc.input_value(input).to_owned();
+			p.save_draft(doc)
+		});
+		button(doc, bar, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
+			p.entry.text = doc.input_value(input).to_owned();
+			p.preview(doc)
+		});
+		doc.focus(input);
+	}
+
+	fn scene(&self) -> String {
+		if self.entry.group.is_empty() {
+			tr!("snips.general").into_owned()
+		} else {
+			self.entry.group.clone()
 		}
 	}
 
@@ -521,25 +617,58 @@ impl Panel {
 			});
 			button(doc, row, body, "ms-draft", &tr!("snips.save_draft"), move |doc, p| {
 				read(doc, p);
-				let mut draft = p.entry.clone();
-				draft.name.clear();
-				let index = p.selected.filter(|i| p.library.rows[*i].name.is_empty());
-				p.library.update(index, Some(draft))?;
-				p.query.clear();
-				p.list(doc);
-				Ok(())
+				p.save_draft(doc)
 			});
 			button(doc, row, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
 				read(doc, p);
-				let keys = p.entry.params()?;
-				if keys.is_empty() {
-					p.review(doc, vec![])?;
-				} else {
-					p.arguments(doc, keys);
-				}
-				Ok(())
+				p.preview(doc)
 			});
 		});
+	}
+
+	fn preview(&self, doc: &mut Document) -> Result {
+		let keys = self.entry.params()?;
+		if keys.is_empty() {
+			self.review(doc, vec![])
+		} else {
+			self.arguments(doc, keys);
+			Ok(())
+		}
+	}
+
+	fn save_draft(&mut self, doc: &mut Document) -> Result {
+		let mut draft = self.entry.clone();
+		draft.name.clear();
+		let slot = self.library.draft(&draft.group);
+		if let Some(i) = slot
+			&& self.library.rows[i] != draft
+		{
+			self.dialog.set_body(doc, |doc, body| {
+				text(doc, body, "ms-title", &tr!("snips.replace_question"));
+				text(doc, body, "ms-meta", &self.scope());
+				text(doc, body, "ms-title", &self.scene());
+				text(doc, body, "ms-meta", &tr!("snips.previous"));
+				text(doc, body, "ms-code", &self.library.rows[i].text);
+				text(doc, body, "ms-meta", &tr!("snips.replacement"));
+				text(doc, body, "ms-code", &draft.text);
+				let row = part(doc, body, "ms-row");
+				button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+					p.edit(doc);
+					Ok(())
+				});
+				button(doc, row, body, "ms-replace", &tr!("snips.replace"), move |doc, p| {
+					p.library.update(Some(i), Some(draft.clone()))?;
+					p.query.clear();
+					p.list(doc);
+					Ok(())
+				});
+			});
+		} else {
+			self.library.update(slot, Some(draft))?;
+			self.query.clear();
+			self.list(doc);
+		}
+		Ok(())
 	}
 
 	fn arguments(&self, doc: &mut Document, keys: Vec<String>) {
@@ -594,6 +723,9 @@ impl Panel {
 						Ok(())
 					});
 					text(doc, body, "ms-title", &p.scope());
+					if !entry.group.is_empty() {
+						text(doc, body, "ms-meta", &entry.group);
+					}
 					for (name, value) in &args {
 						text(doc, body, "ms-meta", &format!("{name} = {value}"));
 					}
@@ -681,6 +813,15 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 		Ok(db) => db,
 		Err(e) => return mint_blocks::error(app, &e),
 	};
+	open_library(app, library, None, false);
+}
+
+/// The settings list validates the selected snapshot on its worker first.
+/// Open the same editor and target review path used by the terminal command.
+pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<usize>, edit: bool) {
+	if !super::mint::enabled() || selected.is_some_and(|i| i >= library.rows.len()) {
+		return;
+	}
 	app.stage.reclaim_terms(&mut app.session);
 	let pane = app.session.focus_id();
 	let directory = if library.root.is_empty() {
@@ -704,16 +845,16 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 	let doc = &mut app.ui;
 	doc.add_class(dialog.layer, "tn-mint-snippets");
 	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
-	let mut state = Panel {
-		dialog,
-		library,
-		directory,
-		pane,
-		selected: None,
-		entry: Entry::default(),
-		query: String::new(),
-	};
-	state.list(doc);
+	let entry = selected
+		.map(|i| library.rows[i].clone())
+		.unwrap_or_default();
+	let mut state =
+		Panel { dialog, library, directory, pane, selected, entry, query: String::new() };
+	if edit {
+		state.edit(doc);
+	} else {
+		state.list(doc);
+	}
 	doc.set_state(dialog.body, state);
 }
 

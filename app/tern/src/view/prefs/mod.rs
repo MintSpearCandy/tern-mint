@@ -73,6 +73,8 @@ mod keyboard;
 mod keywords;
 mod lenses;
 #[cfg(windows)]
+mod mint_actions;
+#[cfg(windows)]
 mod mint_settings;
 mod notebooks;
 mod pages;
@@ -202,10 +204,14 @@ pub enum Page {
 	/// Remote hosts and their keys.
 	#[op("hosts")]
 	Hosts,
-	/// Local SSH connections, only in a Mint profile.
+	/// Saved connections, only in a Mint profile.
 	#[cfg(windows)]
 	#[op("mint")]
 	Mint,
+	/// User tools and terminal snippets for this profile and bound project.
+	#[cfg(windows)]
+	#[op("mint_tools")]
+	MintTools,
 	/// Files and one-time offers.
 	#[op("advanced")]
 	Advanced,
@@ -255,6 +261,8 @@ impl kit::Page for Page {
 			Self::Hosts => stencil_i18n::tr!("prefs.pages.hosts_title"),
 			#[cfg(windows)]
 			Self::Mint => tr!("mint_settings.title"),
+			#[cfg(windows)]
+			Self::MintTools => tr!("mint_actions.title"),
 			Self::Advanced => stencil_i18n::tr!("prefs.pages.advanced_title"),
 		}
 	}
@@ -278,6 +286,8 @@ impl kit::Page for Page {
 			Self::Hosts => Icon::Server,
 			#[cfg(windows)]
 			Self::Mint => Icon::Key,
+			#[cfg(windows)]
+			Self::MintTools => Icon::Wrench,
 			Self::Advanced => Icon::Gauge,
 		}
 	}
@@ -302,6 +312,8 @@ impl kit::Page for Page {
 			Self::Hosts => stencil_i18n::tr!("prefs.pages.hosts_headline"),
 			#[cfg(windows)]
 			Self::Mint => tr!("mint_settings.headline"),
+			#[cfg(windows)]
+			Self::MintTools => tr!("mint_actions.title"),
 			Self::Advanced => stencil_i18n::tr!("prefs.pages.advanced_headline"),
 		}
 	}
@@ -354,6 +366,8 @@ impl kit::Page for Page {
 			},
 			#[cfg(windows)]
 			Self::Mint => tr!("mint_settings.lead"),
+			#[cfg(windows)]
+			Self::MintTools => tr!("mint_actions.lead"),
 			Self::Advanced => {
 				stencil_i18n::tr!("prefs.pages.advanced_lead")
 			},
@@ -941,6 +955,12 @@ impl PrefsModel for TernPrefsModel {
 				|| old.files.math_input != next.files.math_input
 				|| old.hibernate.enabled != next.hibernate.enabled
 				|| old.renderer != next.renderer;
+			#[cfg(windows)]
+			let rebuild = rebuild
+				|| (next.mint_defaults.is_some()
+					&& (old.mint_defaults != next.mint_defaults
+						|| old.font_size != next.font_size
+						|| old.scrollback_lines != next.scrollback_lines));
 			app.session.settings = next;
 			app.session.save_settings();
 			if keys {
@@ -996,7 +1016,7 @@ impl PrefsModel for TernPrefsModel {
 		let system = SYSTEM.to_vec();
 		#[cfg(windows)]
 		let system = if mint_settings::enabled() {
-			vec![Page::Sessions, Page::Mint, Page::Hosts, Page::Advanced]
+			vec![Page::Sessions, Page::Mint, Page::MintTools, Page::Hosts, Page::Advanced]
 		} else {
 			system
 		};
@@ -1030,6 +1050,8 @@ impl PrefsModel for TernPrefsModel {
 			Page::Hosts => hosts::build(doc, prefs, self),
 			#[cfg(windows)]
 			Page::Mint => mint_settings::build(doc, prefs, &mut self.mint),
+			#[cfg(windows)]
+			Page::MintTools => mint_actions::build(doc, prefs),
 			Page::Advanced => pages::advanced(doc, prefs, self),
 		}
 		// The phone's host list and pages hold machines, not settings.
@@ -1044,7 +1066,7 @@ impl PrefsModel for TernPrefsModel {
 		#[cfg(windows)]
 		{
 			self.mint.reset(doc);
-			if page == Page::Mint {
+			if matches!(page, Page::Mint | Page::MintTools) {
 				kit::refresh(doc, self.kit);
 			}
 		}
@@ -1345,7 +1367,7 @@ pub fn has_focus(app: &Tern) -> bool {
 /// keyboard).
 pub fn open(app: &mut Tern, page: Option<Page>) {
 	#[cfg(windows)]
-	if page == Some(Page::Mint) && !mint_settings::enabled() {
+	if matches!(page, Some(Page::Mint | Page::MintTools)) && !mint_settings::enabled() {
 		return;
 	}
 	menus::close(app);

@@ -1085,6 +1085,9 @@ impl Daemon {
 			if let Some(p) = self.panes.get_mut(&id)
 				&& p.window != window
 			{
+				// A local observer is scoped to the window it joined.
+				self.leases.end(id);
+				self.streams.end(id);
 				let left = std::mem::replace(&mut p.window, window.clone());
 				tracing::debug!(id, from = %left, to = %window, "pane changed window keys");
 				moved.push(id);

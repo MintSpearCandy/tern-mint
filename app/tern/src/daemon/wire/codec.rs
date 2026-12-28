@@ -96,6 +96,31 @@ impl From<&Request> for pb::Request {
 				done:   *done,
 				mode:   *mode,
 			}),
+			Request::InputLease { id, action } => {
+				use request::input_lease::{Action, Claim, Takeover, Target, Write};
+				let action = match action {
+					InputAction::Claim(targets) => Action::Claim(Claim {
+						targets: targets
+							.iter()
+							.map(|&(pane, pid)| Target { pane, pid })
+							.collect(),
+					}),
+					InputAction::Write { pane, grant, sequence, text, enter } => Action::Write(Write {
+						pane:     *pane,
+						grant:    *grant,
+						sequence: *sequence,
+						text:     text.clone(),
+						enter:    *enter,
+					}),
+					&InputAction::Release(grant) => Action::Release(grant),
+					&InputAction::Inspect(pane) => Action::Inspect(pane),
+					&InputAction::Takeover { pane, grant } => Action::Takeover(Takeover { pane, grant }),
+				};
+				Kind::InputLease(request::InputLease { id: *id, action: Some(action) })
+			},
+			&Request::Observe { id, pane, start, replay, sink } => {
+				Kind::Observe(request::Observe { id, pane, start, replay, sink })
+			},
 			&Request::Capture { id, pane, format, scrollback, surfaces } => {
 				Kind::Capture(request::Capture {
 					id,
@@ -428,6 +453,32 @@ impl TryFrom<pb::Request> for Request {
 				bytes:  m.bytes,
 				done:   m.done,
 				mode:   m.mode,
+			},
+			Kind::InputLease(m) => {
+				use request::input_lease::Action;
+				let action = match m.action.ok_or(DecodeError::Unknown)? {
+					Action::Claim(m) => {
+						InputAction::Claim(m.targets.into_iter().map(|t| (t.pane, t.pid)).collect())
+					},
+					Action::Write(m) => InputAction::Write {
+						pane:     m.pane,
+						grant:    m.grant,
+						sequence: m.sequence,
+						text:     m.text,
+						enter:    m.enter,
+					},
+					Action::Release(grant) => InputAction::Release(grant),
+					Action::Inspect(pane) => InputAction::Inspect(pane),
+					Action::Takeover(m) => InputAction::Takeover { pane: m.pane, grant: m.grant },
+				};
+				Self::InputLease { id: m.id, action }
+			},
+			Kind::Observe(m) => Self::Observe {
+				id:     m.id,
+				pane:   m.pane,
+				start:  m.start,
+				replay: m.replay,
+				sink:   m.sink,
 			},
 			Kind::Capture(m) => Self::Capture {
 				id:         m.id,
@@ -786,6 +837,19 @@ impl From<&Reply> for pb::Reply {
 			},
 			Reply::Process { id, process } => Kind::Process(reply::Process::from((*id, process))),
 			&Reply::Put { id } => Kind::Put(reply::Put { id }),
+			Reply::InputLease { id, grant } => {
+				Kind::InputLease(reply::InputLease { id: *id, grant: *grant })
+			},
+			Reply::Observed { id, page } => Kind::Observed(reply::Observed {
+				id:         *id,
+				generation: page.generation,
+				cursor:     page.cursor,
+				offset:     page.offset,
+				live:       page.live,
+				tail:       page.tail,
+				data:       page.data.clone(),
+				ended:      page.ended,
+			}),
 			Reply::Capture { id, text } => {
 				Kind::Capture(reply::Capture { id: *id, text: text.clone() })
 			},
@@ -1111,6 +1175,19 @@ impl TryFrom<pb::Reply> for Reply {
 				Self::Process { id, process }
 			},
 			Kind::Put(m) => Self::Put { id: m.id },
+			Kind::InputLease(m) => Self::InputLease { id: m.id, grant: m.grant },
+			Kind::Observed(m) => Self::Observed {
+				id:   m.id,
+				page: Observation {
+					generation: m.generation,
+					cursor:     m.cursor,
+					offset:     m.offset,
+					live:       m.live,
+					tail:       m.tail,
+					data:       m.data,
+					ended:      m.ended,
+				},
+			},
 			Kind::Capture(m) => Self::Capture { id: m.id, text: m.text },
 			Kind::Waited(m) => Self::Waited { id: m.id, status: m.status },
 			Kind::Error(m) => Self::Error { id: m.id, error: m.error },

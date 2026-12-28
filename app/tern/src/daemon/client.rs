@@ -74,6 +74,8 @@ use crate::{
 mod fs_session;
 mod git_link;
 #[cfg(native)]
+mod input_lease;
+#[cfg(native)]
 mod launch;
 mod listing;
 mod notebook_session;
@@ -83,6 +85,8 @@ mod profile_session;
 mod pull;
 mod screen_session;
 mod shared;
+#[cfg(native)]
+pub use input_lease::{InputLease, input_lease_conflict};
 mod socket;
 mod sqlite_session;
 
@@ -1433,6 +1437,26 @@ impl Client {
 	/// ([`crate::record`]).
 	pub fn recording_number(&self) -> u64 {
 		self.shared.recording
+	}
+
+	#[cfg(native)]
+	pub(super) fn observe(
+		&self,
+		pane: u64,
+		start: bool,
+		replay: bool,
+		sink: u64,
+	) -> io::Result<wire::Observation> {
+		if self.level() < wire::OBSERVE_LEVEL {
+			return Err(io::Error::new(
+				io::ErrorKind::Unsupported,
+				stencil_i18n::tr!("daemon.cli.observe_old").into_owned(),
+			));
+		}
+		match self.ask(|id| Request::Observe { id, pane, start, replay, sink }, Some(QUERY))? {
+			Reply::Observed { page, .. } => Ok(page),
+			_ => Err(unexpected()),
+		}
 	}
 
 	/// The daemon's protocol level, as its last welcome said.

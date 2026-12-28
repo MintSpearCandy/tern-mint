@@ -401,6 +401,40 @@ message Request {
     CAPTURE_FORMAT_HTML = 2;
     CAPTURE_FORMAT_ANSI = 3;
   }
+  // Level 100. Local CLI claim/write/release, local window inspect/takeover.
+  // The daemon binds the grant to the connection and current pane instances.
+  // Only release is fire-and-forget (id = 0). Never retry uncertain writes.
+  message InputLease {
+    message Target { uint64 pane = 1; uint32 pid = 2; }
+    message Claim { repeated Target targets = 1; }
+    message Write {
+      uint64 pane = 1;
+      uint64 grant = 2;
+      uint64 sequence = 3;
+      string text = 4;
+      bool enter = 5;
+    }
+    message Takeover { uint64 pane = 1; uint64 grant = 2; }
+    uint64 id = 1;
+    oneof action {
+      Claim claim = 2;
+      Write write = 3;
+      uint64 release = 4;
+      uint64 inspect = 5;
+      Takeover takeover = 6;
+    }
+  }
+  // Local CLI only. One cursor per connection. Each pull consumes at most
+  // one page. An ended cursor never follows a new program with the same ID.
+  message Observe {
+    uint64 id = 1;
+    uint64 pane = 2;
+    bool start = 3;
+    bool replay = 4;
+    // Local calling PTY when known. Only used to avoid observer feedback.
+    uint64 sink = 5;
+  }
+
   // A pane's screen as the daemon has it; answered by `Reply.Capture`.
   message Capture {
     uint64 id = 1;
@@ -1021,6 +1055,8 @@ message Request {
     Inspect inspect = 15;
     Process process = 16;
     Capture capture = 17;
+    InputLease input_lease = 5002;
+    Observe observe = 5001;
     Key key = 18;
     Mouse mouse = 19;
     Paste paste = 20;
@@ -1592,6 +1628,19 @@ message Reply {
     // at its prompt.
     Proc foreground = 5;
   }
+  // id = 0 notifies the script that its grant was explicitly revoked.
+  message InputLease { uint64 id = 1; uint64 grant = 2; }
+  message Observed {
+    uint64 id = 1;
+    uint64 generation = 2;
+    uint64 cursor = 3;
+    uint64 offset = 4;
+    uint64 live = 5;
+    uint64 tail = 6;
+    bytes data = 7;
+    bool ended = 8;
+  }
+
   // The answer to `Request.Capture`.
   message Capture {
     uint64 id = 1;
@@ -2062,6 +2111,8 @@ message Reply {
     Inspect inspect = 11;
     Process process = 12;
     Capture capture = 13;
+    InputLease input_lease = 5002;
+    Observed observed = 5001;
     Waited waited = 14;
     Error error = 15;
     Event event = 16;

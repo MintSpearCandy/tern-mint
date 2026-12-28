@@ -87,7 +87,14 @@ impl Task {
 			&tr!("projects.bad_args"),
 		)?;
 		if self.wsl() {
-			let [flag, distro, exec, bin, ..] = self.args.as_slice() else {
+			let [flag, distro, rest @ ..] = self.args.as_slice() else {
+				return Err(tr!("projects.wsl_format").into_owned());
+			};
+			let rest = match rest {
+				[cd, path, tail @ ..] if cd == "--cd" && super::terminal::linux_path(path) => tail,
+				_ => rest,
+			};
+			let [exec, bin, ..] = rest else {
 				return Err(tr!("projects.wsl_format").into_owned());
 			};
 			require(

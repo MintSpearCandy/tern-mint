@@ -423,6 +423,8 @@ pub(super) struct SessionState {
 
 /// State shared by the client, its reader and every link.
 pub(in crate::daemon) struct Shared {
+	/// Last grant explicitly interrupted by a local window on this connection.
+	pub(super) revoked_input:    AtomicU64,
 	/// Where requests go.
 	pub(super) transport:        Box<dyn Transport>,
 	/// Its number in a `tern record` recording ([`crate::record`]), kept
@@ -462,6 +464,7 @@ impl Shared {
 		let panes = Panes::default();
 		let pull_gen = AtomicU64::new(panes.pull.generation());
 		Self {
+			revoked_input: AtomicU64::new(0),
 			recording: crate::record::client_number(),
 			transport: Box::new(transport),
 			#[cfg(target_os = "macos")]
@@ -1232,9 +1235,12 @@ impl Shared {
 					None => self.push(Update::LayoutSwapped { id, swapped, revision }),
 				}
 			},
+			Reply::InputLease { id: 0, grant } => self.revoked_input.store(grant, Ordering::Relaxed),
 			Reply::Inspect { id, .. }
 			| Reply::Process { id, .. }
 			| Reply::Put { id, .. }
+			| Reply::InputLease { id, .. }
+			| Reply::Observed { id, .. }
 			| Reply::Capture { id, .. }
 			| Reply::PaneSaved { id, .. }
 			| Reply::Waited { id, .. }

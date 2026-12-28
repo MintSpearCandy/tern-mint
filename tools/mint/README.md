@@ -122,11 +122,38 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Every new SSH login starts a separate local client. Removing a saved entry
   leaves running terminals and the private key intact.
 
+### Local terminals on Windows
+
+In **Settings → Connections**, choose a local shell, WSL distribution or
+custom CLI template. The connection picker also offers **Temporary local
+terminal**. Select **Preview temporary launch** to review a draft before
+starting it once. **Save as…** returns to a new editable profile. Only **Save**
+writes the profile. Saved entries also ask before starting a process.
+
+- **Local shell** starts Windows PowerShell or PowerShell 7 without loading
+  profiles, or Command Prompt with AutoRun disabled. PowerShell 7 must be
+  installed on a local executable search path.
+- **Custom CLI** takes an absolute path to a local Windows executable.
+  For both Windows templates, leave the directory blank for your home folder.
+- **WSL** takes the installed distribution name and absolute Linux paths
+  for the working directory and program. Mint passes them to the Windows
+  WSL launcher with `--cd` and `--exec`. Mint does not start a distribution
+  to discover or verify those paths.
+
+Each argument field represents one value, including any spaces. An empty row
+passes an empty string. Do not add shell quoting. An interpreter can still
+execute arguments as code. Review the full argument list and keep passwords
+and tokens out of profiles, which are stored as plain text. The process opens
+in a new terminal tab in the current local session. Restoring a closed daemon
+keeps the terminal history without rerunning the program.
+
+### Connection storage
+
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v8.json`. Explicit groups use
-`groups-v8.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v9.json`. Explicit groups use
+`groups-v9.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced
@@ -230,6 +257,7 @@ in the desktop app without installing Python.
 | Goal | Entry point |
 | --- | --- |
 | Seed a new profile before launching | `Import-MintDefaults.ps1 -Profile dev -Path C:/Private/defaults.json` |
+| Update a closed profile's [team defaults](#team-defaults) | `Import-MintDefaults.ps1 -Team -Profile dev -Path C:/Private/defaults.json` |
 | Open a [project](projects.md), run a local or WSL task | `Open-MintProject.ps1` |
 | Retain or transfer a [terminal](terminals.md) | `Manage-MintTerminal.ps1` |
 | Start, inspect or stop a [local service](services.md) | `Manage-MintService.ps1` |
@@ -241,6 +269,31 @@ in the desktop app without installing Python.
 | Read one [device stream](automation/streams.md) from multiple scripts in a process | `mint_streams.py` |
 | Define an interactive [tool](toolbox.md) | `mint_block.py` |
 | Preview [repository metadata](handoff.md) for a local handoff | `New-MintHandoff.ps1` |
+
+## Tools and snippets
+
+In Settings, open **Tools and snippets** to find global entries and entries
+for the current project. Type a name, a group, a scope or a type. Press Enter
+when one match remains. The editor checks the original entry before opening.
+You still choose a terminal and review the command before sending anything.
+A custom tool keeps its own per-block permission check.
+
+The terminal snippets list lets you save one draft per group in each scope.
+Save before switching. Drafts are plain text, so keep credentials out of them.
+Use **Fill** for text you want to edit at the prompt.
+
+## Team defaults
+
+Close all windows and the daemon for the destination profile first. The
+`-Team` option accepts a local UTF-8 file such as
+`{"revision":1,"font_size":16,"scrollback_lines":50000}`.
+It leaves personal settings in place. Without `-Team`, the script only
+initializes a profile that has no settings file.
+
+In **Settings → Terminal → Team defaults**, choose **Follow team** for each
+value you want to inherit on launch. Choosing the built-in value pins its
+current number. You can import a previous team revision to roll back.
+A damaged defaults file falls back to the last valid backup if available.
 
 ## Build and check
 

@@ -37,35 +37,58 @@ pub(crate) enum State {
 	Running,
 	Exited(i32),
 	Failed,
+	Interrupted,
 	Stale,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Snapshot {
-	pub state:  State,
-	pub pid:    Option<u32>,
-	pub port:   String,
-	pub stdout: String,
-	pub stderr: String,
-	pub active: Option<Spec>,
-	hash:       String,
+	pub state:      State,
+	pub pid:        Option<u32>,
+	pub port:       String,
+	pub stdout:     String,
+	pub stderr:     String,
+	pub active:     Option<Spec>,
+	pub incomplete: bool,
+	hash:           String,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "PascalCase")]
+struct Instance {
+	worker:       u32,
+	worker_time:  u64,
+	process_id:   u32,
+	process_time: u64,
+}
+
+impl Instance {
+	fn matches(&self, run: &Path) -> Result<bool, String> {
+		let Some(started) = read(&run.join("started.json"), 4096)? else {
+			return Ok(false);
+		};
+		Ok(self.worker != 0
+			&& self.process_id != 0
+			&& self.worker != self.process_id
+			&& self.worker_time != 0
+			&& self.process_time != 0
+			&& serde_json::from_slice::<Self>(json(&started)).as_ref().ok() == Some(self))
+	}
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub(super) struct Record {
-	worker:       u32,
-	worker_time:  u64,
-	process_id:   u32,
-	process_time: u64,
-	run:          String,
-	source:       PathBuf,
-	program:      PathBuf,
-	cwd:          PathBuf,
-	log:          String,
-	name:         String,
-	port:         Option<u16>,
-	arguments:    Vec<String>,
+	#[serde(flatten)]
+	identity:  Instance,
+	run:       String,
+	source:    PathBuf,
+	program:   PathBuf,
+	cwd:       PathBuf,
+	log:       String,
+	name:      String,
+	port:      Option<u16>,
+	arguments: Vec<String>,
 }
 
 pub(super) fn record(dir: &Path, name: &str, data: &[u8]) -> Result<Record, String> {
@@ -111,8 +134,12 @@ fn alive(pid: u32, ticks: u64) -> Result<bool, String> {
 		&& stamp.checked_add(504_911_232_000_000_000) == Some(ticks))
 }
 
-pub(super) fn inactive(r: &Record) -> Result<bool, String> {
-	Ok(!alive(r.worker, r.worker_time)? && !alive(r.process_id, r.process_time)?)
+pub(super) fn inactive(dir: &Path, r: &Record) -> Result<bool, String> {
+	let path = current(dir, &r.name);
+	let run = path.parent().ok_or_else(io)?.join(&r.run);
+	Ok(r.identity.matches(&run)?
+		&& !alive(r.identity.worker, r.identity.worker_time)?
+		&& !alive(r.identity.process_id, r.identity.process_time)?)
 }
 
 fn listeners(port: u16, pid: Option<u32>) -> Option<bool> {
@@ -172,55 +199,99 @@ fn listeners(port: u16, pid: Option<u32>) -> Option<bool> {
 	busy
 }
 
-fn tail(path: &Path, bytes: u64) -> Result<String, String> {
-	let Some(mut file) = open_local(path)? else {
-		return Ok(String::new());
-	};
-	let end = file.metadata().map_err(|_| io())?.len();
-	file
-		.seek(SeekFrom::Start(end.saturating_sub(bytes)))
-		.map_err(|_| io())?;
-	let mut data = Vec::new();
-	file.take(bytes).read_to_end(&mut data).map_err(|_| io())?;
-	// Render plain text only, never feed log bytes to a terminal.
-	Ok(String::from_utf8_lossy(&data)
-		.chars()
-		.filter(|&c| matches!(c, '\n' | '\t') || !c.is_control())
-		.collect())
+fn tail(path: &Path, bytes: usize) -> Result<String, String> {
+	let mut data = vec![0u8; bytes];
+	let mut start = bytes;
+	// Concatenate bytes, not decoded strings. A UTF-8 scalar can straddle
+	// rotation. Legacy logs may have a multi-gigabyte final line.
+	for part in [path.to_owned(), path.with_extension("log.1")] {
+		if start == 0 {
+			break;
+		}
+		let Some(mut file) = open_local(&part)? else {
+			continue;
+		};
+		let end = file.metadata().map_err(|_| io())?.len();
+		let n = end.min(start as u64) as usize;
+		file
+			.seek(SeekFrom::Start(end - n as u64))
+			.map_err(|_| io())?;
+		file
+			.read_exact(&mut data[start - n..start])
+			.map_err(|_| io())?;
+		start -= n;
+	}
+	// Plain text only. Keep CR-only progress readable and fold CRLF to LF.
+	let mut text = String::new();
+	let mut cr = false;
+	for c in String::from_utf8_lossy(&data[start..]).chars() {
+		match c {
+			'\r' => text.push('\n'),
+			'\n' if cr => {},
+			'\n' | '\t' => text.push(c),
+			'\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {},
+			_ if !c.is_control() => text.push(c),
+			_ => {},
+		}
+		cr = c == '\r';
+	}
+	Ok(text)
+}
+
+fn state(run: &Path, r: &Record) -> Result<State, String> {
+	if !r.identity.matches(run)? {
+		return Ok(State::Stale);
+	}
+	let worker = alive(r.identity.worker, r.identity.worker_time)?;
+	let child = alive(r.identity.process_id, r.identity.process_time)?;
+	let failed = read(&run.join("failure"), FILE_LIMIT)?.is_some();
+	let exit = read(&run.join("exit"), 64)?;
+	let stopped = read(&run.join("stop"), 64)?.is_some();
+	// A marker alone cannot make a living instance safe to replace.
+	if worker || child {
+		return Ok(if worker && child && !failed && exit.is_none() && !stopped {
+			State::Running
+		} else {
+			State::Stale
+		});
+	}
+	if failed {
+		return Ok(State::Failed);
+	}
+	if let Some(code) = exit {
+		return Ok(State::Exited(
+			std::str::from_utf8(&code)
+				.ok()
+				.and_then(|v| v.trim().parse().ok())
+				.ok_or_else(invalid)?,
+		));
+	}
+	Ok(if stopped {
+		State::Stopped
+	} else {
+		State::Interrupted
+	})
 }
 
 pub(super) fn snapshot(dir: &Path, entry: &Entry, output: bool) -> Result<Snapshot, String> {
 	let path = current(dir, &entry.spec.name);
 	let mut snap = Snapshot {
-		state:  State::Stopped,
-		pid:    None,
-		hash:   "absent".into(),
-		port:   String::new(),
-		stdout: String::new(),
-		stderr: String::new(),
-		active: None,
+		state:      State::Stopped,
+		pid:        None,
+		hash:       "absent".into(),
+		port:       String::new(),
+		stdout:     String::new(),
+		stderr:     String::new(),
+		active:     None,
+		incomplete: false,
 	};
 	if let Some(data) = read(&path, FILE_LIMIT)? {
 		let r = record(dir, &entry.spec.name, &data)?;
 		let run = path.parent().ok_or_else(io)?.join(&r.run);
 		snap.hash = digest(&data);
-		snap.pid = Some(r.process_id);
-		snap.state = if read(&run.join("failure"), FILE_LIMIT)?.is_some() {
-			State::Failed
-		} else if let Some(code) = read(&run.join("exit"), 64)? {
-			State::Exited(
-				std::str::from_utf8(&code)
-					.ok()
-					.and_then(|v| v.trim().parse().ok())
-					.ok_or_else(invalid)?,
-			)
-		} else {
-			match (alive(r.worker, r.worker_time)?, alive(r.process_id, r.process_time)?) {
-				(true, true) => State::Running,
-				(false, false) => State::Stopped,
-				_ => State::Stale,
-			}
-		};
+		snap.pid = Some(r.identity.process_id);
+		snap.state = state(&run, &r)?;
+		snap.incomplete = read(&run.join("incomplete"), 64)?.is_some();
 		if output {
 			snap.stdout = tail(&run.join(format!("service-{}.out.log", r.log)), 16 * 1024)?;
 			snap.stderr = tail(&run.join(format!("service-{}.err.log", r.log)), 8 * 1024)?;

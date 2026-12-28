@@ -142,8 +142,10 @@ mod fork;
 mod handoff;
 mod hibernate;
 mod host_settings;
+mod input_lease;
 mod live;
 mod notebooks;
+mod observe;
 mod pane;
 #[cfg_attr(not(hosts), allow(dead_code, reason = "hosted sessions park only where they run"))]
 mod park;
@@ -509,6 +511,9 @@ struct Daemon {
 	recordings:   recordings::Recordings,
 	/// The panes recorded as clips ([`Request::Record`]).
 	casts:        cast::Casts,
+	leases:       input_lease::Leases,
+	/// Short-lived, read-only local PTY observations.
+	streams:      observe::Streams,
 	/// The tmux sessions panes' tmux clients show, and their mirrors.
 	watch:        watch::Watch,
 	/// This run's random name ([`Reply::Panes`]): output counts go on only
@@ -1183,6 +1188,8 @@ impl Daemon {
 			sqlites: sqlite::Feeds::default(),
 			recordings: recordings::Recordings::default(),
 			casts: cast::Casts::default(),
+			leases: input_lease::Leases::default(),
+			streams: observe::Streams::default(),
 			watch: watch::Watch::default(),
 			epoch: epoch(),
 			feed: Feed::default(),
@@ -1443,6 +1450,10 @@ impl Daemon {
 		if pane.password == Some(on) {
 			return;
 		}
+		if on {
+			self.leases.end(id);
+			self.streams.end(id);
+		}
 		pane.password = Some(on);
 		self.tell_pane(id, &Reply::PasswordInput { pane: id, on });
 		self.update_sleep_state(id);
@@ -1556,6 +1567,8 @@ impl Daemon {
 			self.reap();
 			self.poll_sleepers();
 			if capabilities.elapsed() >= Duration::from_secs(10) {
+				self.leases.expire(Instant::now());
+				self.streams.expire(Instant::now());
 				if self
 					.clients
 					.values()
@@ -1750,6 +1763,8 @@ impl Daemon {
 			&& pane.term.output_closed()
 		{
 			tracing::debug!(id, "pane pty output ended");
+			self.leases.end(id);
+			self.streams.end(id);
 			pane.open = false;
 		}
 	}
@@ -1790,7 +1805,8 @@ impl Daemon {
 		let mut tee = output_tee(&self.clients, &pane.window, floor);
 		// A recording takes the output as the program wrote it.
 		let raw_wanted = tee.raw.is_some();
-		if recorded {
+		let observed_output = self.streams.watches(id);
+		if recorded || observed_output {
 			tee.raw.get_or_insert_default();
 		}
 		// The form windows pulling their screens get, attached or not: one
@@ -1798,6 +1814,14 @@ impl Daemon {
 		tee.imageless.get_or_insert_default();
 		pane.term.set_surface_clock(clock);
 		pane.term.pump_tee(&mut tee);
+		if observed_output {
+			if pane.password_input() {
+				self.leases.end(id);
+				self.streams.end(id);
+			} else if let Some(raw) = &tee.raw {
+				self.streams.publish(id, raw);
+			}
+		}
 		let blobs = pane.term.screen_mut().take_relayed_blobs();
 		let images = pane.term.screen_mut().take_relayed_images();
 		// A `tmux -CC` client's control mode ([`cc`]).
@@ -2283,10 +2307,12 @@ impl Daemon {
 		self.check_resumes();
 		self.saves.dirty = true;
 		for (pane, status) in exits {
+			self.leases.end(pane);
 			self.prompts.close(pane);
 			// A recording ends with its program, what that wrote last in it.
-			if self.casts.records(pane) {
+			if self.casts.records(pane) || self.streams.watches(pane) {
 				self.output(pane);
+				self.streams.end(pane);
 				self.cast_ended(pane);
 			}
 			self.tell_pane(pane, &Reply::Exited { pane, status });
@@ -2317,6 +2343,8 @@ impl Daemon {
 				}
 				let mut window_left = false;
 				let mut legacy_left = false;
+				self.leases.leave(id);
+				self.streams.leave(id);
 				if let Some(mut client) = self.clients.remove(&id) {
 					window_left = client.conn.ready && client.conn.kind.is_window();
 					legacy_left = window_left && client.conn.version < wire::HIBERNATE_LEVEL;
@@ -2508,6 +2536,9 @@ impl Daemon {
 		if !greeted && !matches!(request, Request::Hello { .. } | Request::Whoami { .. }) {
 			tracing::warn!(id = from, "daemon request before hello");
 			self.note(Note::Gone(from));
+			return;
+		}
+		if self.reject_reserved_input(from, &request) {
 			return;
 		}
 		// What the user types into a pane answers the notice it waited
@@ -2915,6 +2946,10 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
+			Request::InputLease { id, action } => self.input_lease(from, id, action),
+			Request::Observe { id, pane, start, replay, sink } => {
+				self.observe(from, id, pane, start, replay, sink)
+			},
 			Request::Capture { id, pane, format, scrollback, surfaces } => {
 				let what = stencil_term::Capture { scrollback, surfaces };
 				let reply = match self.panes.get(&pane) {
@@ -3106,6 +3141,9 @@ impl Daemon {
 
 	/// Delivers previously accepted input, including after its sender left.
 	fn deliver_input(&mut self, from: u64, request: Request) {
+		if self.reject_reserved_input(from, &request) {
+			return;
+		}
 		match request {
 			Request::Input { pane, bytes } => self.input(from, pane, &bytes),
 			Request::Key { pane, .. } | Request::Mouse { pane, .. } | Request::Paste { pane, .. }
@@ -3354,6 +3392,10 @@ impl Daemon {
 		mut key: KeyState,
 		fresh: bool,
 	) {
+		// A new hello must not inherit an observation from the previous key or
+		// role.
+		self.leases.leave(id);
+		self.streams.leave(id);
 		// Only the network service says who connects; a local connection
 		// cannot pass for a remote one.
 		let kind = match (identity.is_some(), kind) {
@@ -4413,6 +4455,8 @@ const fn request_kind(request: &Request) -> &'static str {
 		Request::Inspect { .. } => "inspect",
 		Request::Process { .. } => "process",
 		Request::Put { .. } => "put",
+		Request::InputLease { .. } => "input_lease",
+		Request::Observe { .. } => "observe",
 		Request::Capture { .. } => "capture",
 		Request::PaneSave { .. } => "pane_save",
 		Request::PaneCredit { .. } => "pane_credit",

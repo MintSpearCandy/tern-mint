@@ -1,4 +1,36 @@
-# Retain and move live terminals
+# Retain, move and observe live terminals
+
+## Follow one terminal from another
+
+In a second terminal on the same local Mint profile, run `tern ls` and copy
+the numeric block ID. Replace 12 with that ID. Use the console launcher next
+to the Mint executable if it is outside your PATH.
+
+~~~powershell
+./target/debug/tern.com observe 12 --contains "build" --json
+~~~
+
+Use Ctrl+C to stop this observer. It sends no input to the target. A direct
+self-reference and known feedback loops between local observing terminals
+are rejected. Redirected text can still include sensitive messages or echoes.
+Treat it as private terminal output.
+
+- Readers share the most recent 256 KiB for each observed program. The first
+  reader starts the buffer. The last reader leaving releases it. Add
+  `--replay` to include available history and see the live boundary.
+- The display shows CR/LF-delimited text, strips terminal controls and keeps
+  the first 16 KiB of a long line. Matching is case-sensitive. Unterminated
+  text waits for a delimiter or the end of the stream. Serial and SSH
+  transport bytes are outside this view.
+- JSON lines report the source, generation, byte offsets and events. A
+  `gap` marks an overwritten range for a slow reader. A stalled reader can
+  expire after two minutes. `truncated` marks a shortened line.
+- Exit, restart, hibernation, movement to another window or detected
+  password input ends this stream. Start a fresh observation to follow a
+  replacement. Detection cannot guarantee redaction.
+- This command requires daemon level 99. An older daemon continues serving
+  existing commands. Restart it after closing or saving live work to use
+  observation.
 
 ## Bring a script-retained terminal into the Windows app
 

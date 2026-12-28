@@ -15,6 +15,13 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Reviewed terminal batches** in Mint for Windows reserve selected terminals while writing. Take over from the focused terminal to stop a batch. JSON scripts can pause once per step across all targets.
+- **Local shell, WSL and custom CLI** templates in Mint for Windows let you review a one-time launch, save a profile and edit each argument separately.
+- **Project checkouts** in Mint for Windows let each session use a different local copy. New terminals open there and existing terminals keep their directories. Additional checkouts have separate tasks and tool permissions.
+- **Service logs** in Mint for Windows now support pausing the displayed text and switching between standard output and errors. Each stream rotates at 1 MiB and keeps the previous segment. Review an interrupted service before manually starting it again.
+- **Read-only terminal output** with `tern observe ID` lets local command-line tools follow a specific running terminal, filter text and see when they missed output. Use `--replay` to include recent data held for an existing observer.
+- **Tools and snippets** in Mint settings lists global entries and those for the current project. Filter by name, group or type and open a preview. Resume a group draft or fill a terminal without sending the text.
+- **Team defaults** in Mint on Windows let you choose a personal value, the team setting or the built-in value separately for terminal font size and scrollback.
 - **New tool** in Mint for Windows lets you build a form with choices and command buttons, review the arguments and save a local definition. Editing starts with a copy. Saving never runs the tool.
 - **SSH login** in Mint for Windows can copy commands from a named global snippet. Check each expanded line before saving. Restoring or restarting an old terminal skips these steps. Open the profile again to run them.
 - **Projects and tasks** in Mint on Windows can bind several local sessions to a project. Review the directory and arguments before running a task. Open project tools, terminal snippets and services from the bound session.

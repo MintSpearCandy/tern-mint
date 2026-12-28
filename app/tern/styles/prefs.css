@@ -81,10 +81,6 @@
 		background: transparent;
 		box-shadow: none;
 		border-radius: 0;
-		> .pf-row:not(:first-child) {
-			background-size: 0 0;
-			background-image: none;
-		}
 		.tn-mint-toolbar {
 			padding: 0 0 16px;
 			.pf-ctl {
@@ -186,6 +182,18 @@
 			}
 		}
 	}
+	.tn-action-list .tn-action-scope {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 9px;
+		padding: 8px 4px;
+		.pf-lbl { min-width: 0; }
+		.t { color: var(--t2); font-weight: 600; }
+		.pf-ctl { display: none; }
+	}
+	.tn-action-row .pf-lbl { cursor: pointer; }
 	.tn-mint-kind {
 		display: flex;
 		justify-content: flex-end;
@@ -721,7 +729,7 @@
 		.pf-ctl select {
 			height: var(--ctl-h, 28px);
 		}
-		.pf-rows > * + * {
+		.pf-rows:not(.pf-flat) > * + * {
 			box-shadow: none;
 			background-image: linear-gradient(var(--l1), var(--l1));
 			background-position: 16px 0;

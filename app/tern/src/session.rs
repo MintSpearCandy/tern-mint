@@ -697,6 +697,8 @@ impl Session {
 			settings,
 			themes,
 			out: Outbox {
+				#[cfg(native)]
+				input_conflict: None,
 				toasts: Vec::new(),
 				commit_toasts: Vec::new(),
 				clipboard: None,
@@ -4274,6 +4276,8 @@ impl Session {
 	pub fn set_font(&mut self, px: u16) {
 		let (min, max) = stencil_termview::FONT_RANGE;
 		self.settings.font_size = px.clamp(min, max);
+		#[cfg(windows)]
+		self.settings.pin_font();
 		self.save_settings();
 	}
 
