@@ -149,7 +149,7 @@ fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>
 		let Some(focus) = session.focus_id().filter(|id| {
 			Some(*id) == original
 				&& session.current_host() == crate::session::hosts::LOCAL
-				&& !name.eq_ignore_ascii_case("mint-retained")
+				&& !super::holding(&name)
 				&& snippets::safe(&name)
 				&& plan.session.as_ref().is_none_or(|s| *s == name)
 		}) else {
