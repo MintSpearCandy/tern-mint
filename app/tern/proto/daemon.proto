@@ -401,6 +401,8 @@ message Request {
     CAPTURE_FORMAT_HTML = 2;
     CAPTURE_FORMAT_ANSI = 3;
   }
+  // Level 103: request a live RX tap, never a PTY replay or a write path.
+  message RawObserve { uint64 id = 1; uint64 pane = 2; }
   // Local window only. A fresh id for each explicit selection. The source
   // (first target) keeps its normal input; only peers receive these copies.
   message Broadcast {
@@ -1069,6 +1071,7 @@ message Request {
     Process process = 16;
     Capture capture = 17;
     InputLease input_lease = 5002;
+    RawObserve raw_observe = 5004;
     Broadcast broadcast = 5003;
     Observe observe = 5001;
     Key key = 18;
@@ -1642,6 +1645,8 @@ message Reply {
     // at its prompt.
     Proc foreground = 5;
   }
+  // A one-use pipe bound to the requesting process, for at most two seconds.
+  message RawGrant { uint64 id = 1; uint32 pid = 2; string ticket = 3; }
   message Broadcast { uint64 token = 1; bool active = 2; }
   // id = 0 notifies the script that its grant was explicitly revoked.
   message InputLease { uint64 id = 1; uint64 grant = 2; }
@@ -2127,6 +2132,7 @@ message Reply {
     Process process = 12;
     Capture capture = 13;
     InputLease input_lease = 5002;
+    RawGrant raw_grant = 5004;
     Broadcast broadcast = 5003;
     Observed observed = 5001;
     Waited waited = 14;

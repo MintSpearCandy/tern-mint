@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Subscribe to live SSH and device output.** Use `tern observe ID --raw --json` over a pipe or the bundled Python adapter. Readers receive fresh bytes with offsets and gap reports. They cannot send input or follow the next connection.
 - **Save a temporary address as a connection.** Edit a quick address from the picker, or save it later from a running SSH, serial or TCP terminal. Web addresses retain only the site origin. Review which connections depend on a jump host before removing it.
 - **Check delivery by terminal.** Expand a batch receipt to see each completed step. Review untouched targets again with a fresh confirmation. SSH and device writes stay with the current live connection and stop on disconnect.
 - **Keep one tool open across layouts.** Move the same tool between a side panel, a quick overlay and its own tab without running the launch action again. Return to the original terminal with its back button.

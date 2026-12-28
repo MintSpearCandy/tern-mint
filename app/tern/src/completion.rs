@@ -417,6 +417,7 @@ const COMMANDS: &[Cmd] = &[
 			JSON,
 			WINDOW,
 			flag("--replay", "include output retained by active observers"),
+			flag("--raw", "live Windows helper RX with --json and piped stdout"),
 			valued("--contains", "match this literal text", Arg::Text),
 		],
 		// Require an explicit numeric id. Do not suggest @focused.

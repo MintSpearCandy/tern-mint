@@ -221,13 +221,17 @@ use super::*;
 /// 101: an explicit set of live keyboard recipients ([`BROADCAST_LEVEL`]).
 /// 102: leased input to a terminal helper stays with its current online
 /// connection ([`LIVE_SCRIPT_LEVEL`]).
+/// 103: read-only live byte subscriptions on online helpers ([`RAW_LEVEL`]).
 ///
 /// Bumped when a message, a field or a value is added, or a peer starts
 /// relying on new behavior, never a gate: peers of different levels serve
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 102;
+pub const VERSION: u32 = 103;
+
+/// Local raw RX subscriptions on a bundled, online Windows helper.
+pub const RAW_LEVEL: u32 = 103;
 
 /// Windows scripts require the online-only helper write gate.
 pub const LIVE_SCRIPT_LEVEL: u32 = 102;

@@ -2977,6 +2977,7 @@ impl Daemon {
 			Request::Put { id, path, offset, bytes, done, mode } => {
 				self.put(from, id, &path, put::Chunk { offset, bytes, done, mode });
 			},
+			Request::RawObserve { id, pane } => self.observe_raw(from, id, pane),
 			Request::Broadcast { token, action } => self.copy_input(from, token, action),
 			Request::InputLease { id, action } => self.input_lease(from, id, action),
 			Request::Observe { id, pane, start, replay, sink } => {
@@ -4497,6 +4498,7 @@ const fn request_kind(request: &Request) -> &'static str {
 		Request::Inspect { .. } => "inspect",
 		Request::Process { .. } => "process",
 		Request::Put { .. } => "put",
+		Request::RawObserve { .. } => "observe_raw",
 		Request::Broadcast { .. } => "broadcast",
 		Request::InputLease { .. } => "input_lease",
 		Request::Observe { .. } => "observe",
