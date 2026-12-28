@@ -4,7 +4,8 @@
 //! changes).
 //!
 //! `WebView2` creates everything asynchronously on the window's thread: the
-//! first web view starts the window's environment (its user data under
+//! first web view starts the window's environment (data in the app-selected
+//! directory, otherwise under
 //! `%LOCALAPPDATA%\<app id>\WebView2`), each web view then its controller.
 //! Until a controller exists its web view keeps what the app asked for
 //! (address, place, visibility, focus) and applies it on arrival. Title,
@@ -122,6 +123,8 @@ use crate::{
 #[cfg(feature = "webview-drive")]
 use crate::{WebAnswer, WebCall};
 
+pub(super) mod profile;
+
 /// The container windows' class.
 const FRAME_CLASS: PCWSTR = windows::core::w!("StencilWebFrame");
 
@@ -143,6 +146,8 @@ enum Env {
 
 /// One web view: what the app asked for, and its controller once created.
 struct Entry {
+	profile:    profile::Profile,
+	failed:     Option<String>,
 	/// The id the app knows it by.
 	id:         WebViewId,
 	/// Its container window (the controller's parent).
@@ -221,9 +226,19 @@ impl WebViews {
 	}
 
 	/// Adds web view `id` loading `url` at `rect` to `shared`'s window.
-	pub fn create(&self, id: WebViewId, shared: &Rc<Shared>, url: &str, rect: DRect) {
+	pub fn create(
+		&self,
+		id: WebViewId,
+		shared: &Rc<Shared>,
+		url: &str,
+		rect: DRect,
+		store: crate::WebStore<'_>,
+		proxy: bool,
+	) {
 		let frame = frame_window(shared.hwnd());
 		self.views.borrow_mut().push(Entry {
+			profile: profile::Profile::for_store(store, proxy),
+			failed: None,
 			id,
 			frame,
 			look: Rc::default(),
@@ -522,6 +537,9 @@ impl WebViews {
 				tracing::debug!(id = id.0, call, "web call refused: no such web view");
 				return Some(Err(format!("no web view {}", id.0)));
 			};
+			if let Some(reason) = &entry.failed {
+				return Some(Err(reason.clone()));
+			}
 			if let Some(driver) = &entry.driver {
 				(driver.clone(), None)
 			} else {
@@ -1029,15 +1047,23 @@ pub fn installed() -> bool {
 fn start_environment(shared: &Rc<Shared>) {
 	tracing::debug!("starting the web view environment");
 	let weak = Rc::downgrade(shared);
-	let data = stencil_os::user::Env::current()
-		.state_dir(&crate::app_identity().id)
-		.map(|dir| HSTRING::from(dir.join("WebView2").as_os_str()));
+	let Ok(data) = profile::folder() else {
+		environment_ready(shared, Err(profile::denied()));
+		return;
+	};
 	let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
 		move |result, env: Option<ICoreWebView2Environment>| {
 			let Some(shared) = weak.upgrade() else {
 				return Ok(());
 			};
 			let env = result.and_then(|()| env.ok_or_else(windows::core::Error::empty));
+			let env = env.and_then(|e| {
+				if profile::verify_directory(&e) {
+					Ok(e)
+				} else {
+					Err(profile::denied())
+				}
+			});
 			environment_ready(&shared, env);
 			Ok(())
 		},
@@ -1084,7 +1110,7 @@ fn environment_ready(shared: &Rc<Shared>, env: windows::core::Result<ICoreWebVie
 				waiting = waiting.len(),
 				"cannot create the web view environment"
 			);
-			let message = format!("WebView2 is unavailable: {}", error.message());
+			let message = failure_message(&error);
 			*shared.webviews.env.borrow_mut() = Env::Failed(message.clone());
 			let weak = Rc::downgrade(shared);
 			for id in waiting {
@@ -1094,6 +1120,29 @@ fn environment_ready(shared: &Rc<Shared>, env: windows::core::Result<ICoreWebVie
 			}
 		},
 	}
+}
+
+fn failure_message(error: &windows::core::Error) -> String {
+	if profile::scoped() {
+		stencil_i18n::tr!("webview.windows_profile").into_owned()
+	} else {
+		format!("WebView2 is unavailable: {}", error.message())
+	}
+}
+
+fn controller_failed(weak: &Weak<Shared>, id: WebViewId, error: &windows::core::Error) {
+	let Some(shared) = weak.upgrade() else { return };
+	let reason = failure_message(error);
+	{
+		let mut views = shared.webviews.views.borrow_mut();
+		let Some(entry) = views.iter_mut().find(|entry| entry.id == id) else {
+			return;
+		};
+		entry.failed = Some(reason.clone());
+	}
+	#[cfg(feature = "webview-drive")]
+	shared.webviews.fail_calls(id, &reason);
+	report(weak, id, WebViewEvent::Failed(reason));
 }
 
 /// Asks `env` for web view `id`'s controller, attached once it arrives.
@@ -1113,29 +1162,23 @@ fn create_controller(shared: &Rc<Shared>, env: &ICoreWebView2Environment, id: We
 						error = %error,
 						"cannot create the web view controller"
 					);
-					#[cfg(feature = "webview-drive")]
-					if let Some(shared) = weak.upgrade() {
-						shared.webviews.fail_calls(id, &error.message());
-					}
-					report(weak, id, WebViewEvent::Failed(error.message()));
+					controller_failed(weak, id, &error);
 				},
 			}
 			Ok(())
 		},
 	));
-	let Some(parent) = shared
+	let Some((parent, profile)) = shared
 		.webviews
 		.views
 		.borrow()
 		.iter()
 		.find(|e| e.id == id)
-		.map(|e| e.frame)
+		.map(|e| (e.frame, e.profile.clone()))
 	else {
 		return;
 	};
-	// SAFETY: this thread's container window; the handler runs later on
-	// this thread.
-	let started = unsafe { env.CreateCoreWebView2Controller(HWND(parent), &handler) };
+	let started = profile.start(env, HWND(parent), &handler);
 	if let Err(error) = started {
 		tracing::error!(
 			id = id.0,
@@ -1143,9 +1186,7 @@ fn create_controller(shared: &Rc<Shared>, env: &ICoreWebView2Environment, id: We
 			error = %error,
 			"cannot start creating the web view controller"
 		);
-		#[cfg(feature = "webview-drive")]
-		shared.webviews.fail_calls(id, &error.message());
-		report(&weak, id, WebViewEvent::Failed(error.message()));
+		controller_failed(&weak, id, &error);
 	}
 }
 
@@ -1175,12 +1216,12 @@ fn attach(weak: &Weak<Shared>, id: WebViewId, controller: ICoreWebView2Controlle
 				error = %e,
 				"the controller has no web view"
 			);
-			#[cfg(feature = "webview-drive")]
-			shared.webviews.fail_calls(id, "the page did not open");
+			orphan(controller);
+			controller_failed(weak, id, &e);
 			return;
 		},
 	};
-	let (file, keys) = {
+	let (file, keys, profile) = {
 		let views = shared.webviews.views.borrow();
 		let Some(entry) = views.iter().find(|e| e.id == id) else {
 			drop(views);
@@ -1188,11 +1229,18 @@ fn attach(weak: &Weak<Shared>, id: WebViewId, controller: ICoreWebView2Controlle
 			orphan(controller);
 			return;
 		};
-		(Rc::clone(&entry.file), PageKeys {
-			playing: Rc::clone(&entry.playing),
-			escapes: Rc::clone(&entry.escapes),
-		})
+		(
+			Rc::clone(&entry.file),
+			PageKeys { playing: Rc::clone(&entry.playing), escapes: Rc::clone(&entry.escapes) },
+			entry.profile.clone(),
+		)
 	};
+	if !profile.verified(&web) {
+		orphan(controller);
+		controller_failed(weak, id, &profile::denied());
+		return;
+	}
+
 	let subscribed = subscribe(weak, id, &controller, &web, file, keys);
 	if let Err(e) = &subscribed {
 		tracing::warn!(id = id.0, code = e.code().0, error = %e, "WebView2 refused its handlers");

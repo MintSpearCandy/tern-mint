@@ -75,7 +75,7 @@ fn path(dir: &Path) -> PathBuf {
 
 /// Takes the state's entries out of `values`, dropping sections the move
 /// empties; key order of what stays is kept.
-fn take(values: &mut Object) -> Object {
+pub(super) fn take(values: &mut Object) -> Object {
 	fn fields(values: &mut Object, names: &[&str]) -> Object {
 		names
 			.iter()

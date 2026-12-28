@@ -217,13 +217,23 @@ use super::*;
 /// ([`super::super::omp::OmpFailure`], [`OMP_FAILURE_LEVEL`]).
 ///
 /// 99: local PTY output observation ([`OBSERVE_LEVEL`]).
+/// 100: local script input leases ([`INPUT_LEASE_LEVEL`]).
+/// 101: an explicit set of live keyboard recipients ([`BROADCAST_LEVEL`]).
+/// 102: leased input to a terminal helper stays with its current online
+/// connection ([`LIVE_SCRIPT_LEVEL`]).
 ///
 /// Bumped when a message, a field or a value is added, or a peer starts
 /// relying on new behavior, never a gate: peers of different levels serve
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 100;
+pub const VERSION: u32 = 102;
+
+/// Windows scripts require the online-only helper write gate.
+pub const LIVE_SCRIPT_LEVEL: u32 = 102;
+
+/// Local windows can pin a fixed set of live input recipients.
+pub const BROADCAST_LEVEL: u32 = 101;
 
 /// Atomic, connection-bound local script input leases.
 pub const INPUT_LEASE_LEVEL: u32 = 100;

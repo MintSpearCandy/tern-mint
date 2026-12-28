@@ -136,7 +136,7 @@ impl WebViewId {
 /// Where a web view keeps its cookies, storage and caches
 /// ([`Host::create_webview`](crate::Host::create_webview),
 /// [`Host::clear_web_data`](crate::Host::clear_web_data)). macOS and Linux
-/// honor it; the other hosts keep every page in their default store.
+/// honor it. Windows applications opt in with a separate WebView2 directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WebStore<'a> {
 	/// The app's default store, shared by every page that names no other.

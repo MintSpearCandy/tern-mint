@@ -21,6 +21,20 @@ input delivery only. Capture reports a count up to 8192 characters, never
 the screen contents. A changed target, foreground job on a write, cancellation
 or missing acknowledgement stops subsequent operations. A command in flight
 might still have run. Do not retry without checking every terminal.
+Expand each terminal's row to check the steps it accepted. The counter
+includes writes and captures. A wait runs once for the whole selection.
+**Review again** only offers terminals with no attempted input. It requires
+a new confirmation and checks the original terminal and prompt again.
+If the prompt or layout has changed, start a fresh selection. Inspect a
+partially sent or uncertain result manually before doing anything else.
+
+SSH, TCP and serial script input uses the current online connection. A
+connection change, a login prompt or a switch into the device inspector
+can stop the batch. No bytes are replayed into a new connection, even
+when the helper process stays alive. An acknowledgement means that the
+transport accepted the input. Check the remote output separately. Never
+send credentials or use this to automate authentication.
+
 A confirmed batch containing input reserves its selected local terminals
 together for at most two minutes. Another client cannot write to those
 terminals during the run. An attempted keystroke offers **Take over** in

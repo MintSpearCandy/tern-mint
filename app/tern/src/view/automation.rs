@@ -1035,7 +1035,20 @@ fn open(app: &mut Tern, to: &To, op: &Json) -> Result<(), Fail> {
 	};
 	let width = size_field(op, "width")?.unwrap_or_else(|| f64::from(DEFAULT_SIZE.w));
 	let height = size_field(op, "height")?.unwrap_or_else(|| f64::from(DEFAULT_SIZE.h));
+	#[cfg(windows)]
+	let scoped = super::mint::enabled();
+	#[cfg(not(windows))]
+	let scoped = false;
 	let profile = match op.get("profile") {
+		#[cfg(windows)]
+		None if scoped => super::webdata::mint_profiles::automation_profile(None),
+		#[cfg(windows)]
+		Some(Json::String(name)) if scoped && !name.is_empty() => {
+			super::webdata::mint_profiles::automation_profile(Some(name))
+		},
+		Some(Json::Null) if scoped => {
+			return Err(Fail::new("unsupported", tr!("stage.mint_web.script")));
+		},
 		// Settings › General › Browser's store for agents' pages.
 		None => app.session.agent_page_profile(owner),
 		Some(Json::Null) => WebProfile::Default,
@@ -1184,6 +1197,16 @@ fn block_of(app: &Tern, host: HostId, op: &Json) -> Result<u64, Fail> {
 			.registered::<stencil_kit::browser::Browser>(block)
 			.is_some();
 	if browser {
+		#[cfg(windows)]
+		if super::mint::enabled()
+			&& !app
+				.session
+				.pane(block)
+				.and_then(Pane::page)
+				.is_some_and(|p| super::webdata::mint_profiles::automated(&p.profile))
+		{
+			return Err(Fail::new("unsupported", tr!("stage.mint_web.script")));
+		}
 		Ok(block)
 	} else {
 		Err(no_block(host, block))
@@ -1391,6 +1414,10 @@ fn blocks(app: &Tern, host: HostId) -> Json {
 		.filter(|&(block, _)| hosts::host_of(block) == host)
 		.filter_map(|(block, _)| {
 			let page = app.session.pane(block)?.page()?;
+			#[cfg(windows)]
+			if super::mint::enabled() && !super::webdata::mint_profiles::automated(&page.profile) {
+				return None;
+			}
 			Some(json!({
 				"block": block,
 				"url": shown_url(page),

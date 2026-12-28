@@ -241,6 +241,7 @@ pub(super) fn inspect(
 		.project
 		.set(saved.as_ref().is_some_and(|e| e.scope.is_some()));
 	let mut spec = Dialog::new(title).subtitle(group);
+	let placement = Rc::new(super::panels::Placement::new(app, menu.context.target));
 	let item = info.as_ref().ok().map(|review| {
 		let mut item = saved
 			.clone()
@@ -260,6 +261,7 @@ pub(super) fn inspect(
 		});
 	}
 	if let Some(entry) = item.clone() {
+		let placement = placement.clone();
 		let state = state.clone();
 		let menu = menu.clone();
 		spec = spec.primary(tr!("mint_library.open"), move |doc| {
@@ -268,7 +270,8 @@ pub(super) fn inspect(
 				let selected = state.scope(&menu, &entry);
 				h.close(doc);
 				let menu = menu.clone();
-				defer(doc, move |app| launch(app, menu, selected, read_only));
+				let placement = (*placement).clone();
+				defer(doc, move |app| launch(app, menu, selected, read_only, placement));
 			}
 		});
 	}
@@ -351,6 +354,7 @@ pub(super) fn inspect(
 			line(doc, row, "mt-action-label", action);
 			line(doc, row, "mt-command", cmd);
 		}
+		placement.options(doc, body);
 		let permission = Checkbox::<()>::default()
 			.label(tr!("mint_library.allow"))
 			.checked(false)

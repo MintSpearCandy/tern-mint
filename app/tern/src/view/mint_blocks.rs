@@ -19,10 +19,10 @@ use crate::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Target {
-	space:           u64,
-	pane:            Option<u64>,
-	landing:         Landing,
-	pub(super) kind: Option<Kind>,
+	space:              u64,
+	pane:               Option<u64>,
+	pub(super) landing: Landing,
+	pub(super) kind:    Option<Kind>,
 }
 
 impl Target {

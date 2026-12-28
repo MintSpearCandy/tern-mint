@@ -24,14 +24,46 @@ before parsing them.
 ./tools/mint/Open-MintEndpoint.ps1 -Catalog ./connections.json -Id sample -Describe
 ```
 
-For a dedicated WebView2 data directory, start a fresh profile with the
-following launcher. It selects the installed WebView2 runtime and requests
-a store under that profile. The setting applies when the window starts.
-An already running window retains its original browser configuration.
+## Choose a browser sign-in
+
+Launch a Mint profile with the installed WebView2 runtime. Close older Mint
+windows before upgrading. The first time you use the new sign-in stores,
+**sign in again**. Mint leaves the old shared browser data in place and
+does not copy account data into the new stores.
 
 ```powershell
 ./tools/mint/Start-MintWebWindow.ps1 -Profile dev
 ```
+
+The regular Mint launcher uses the same per-profile WebView2 directory.
+In a native browser block, press the account icon in the address bar before
+entering a URL. Choose the shared store in the current Mint profile, the
+session, the repository when available, or **New sign-in environment**.
+Give each account a different name. Reuse that name to return to its
+cookies and local storage. Choose a default for new blocks under
+**Settings › General › Browser**.
+
+Switching environments reloads all tabs in that browser block, including
+their existing addresses. Start from a blank block for an address that
+may contain sign-in details. **Temporary browsing** gives each web view
+a separate InPrivate session. Reopening a temporary page starts fresh.
+The block and its URL can still be restored. Downloaded files, browser
+metadata and addresses are outside the temporary sign-in guarantee.
+
+For the current page, select **Open page DevTools** in the same account
+menu or press **F12**. Use Console or Network there. This action opens
+WebView2's own inspector locally without enabling a remote debugging port.
+Keep the inspector and any data you copy from it private.
+
+Mint requires a current WebView2 runtime with profile support. It checks
+the configured data directory and requested profile before navigating.
+If startup fails, update the runtime, check that this profile's WebView2
+folder is writable and has no directory redirects, and remove conflicting
+WebView2 data folder or debugging overrides. The Mint window uses WebView2
+even when a WPE engine preference is present. A request requiring a
+per-page proxy cannot open directly in that environment.
+
+## Open a catalog endpoint
 
 Once the window is open, choose one ID explicitly. Omit either command if
 you do not want that connection.
@@ -44,7 +76,8 @@ you do not want that connection.
 - **Web** opens an HTTP or HTTPS address beside the focused block and hands
   control back to you. Press F12 in the browser block for native DevTools.
   The launcher opens no Chromium debugging port. User info, query strings
-  and fragments are rejected. Pages in a window share browser data.
+  and fragments are rejected. This script uses the Agent environment.
+  Use a native browser block for a personal login.
 - **SQLite** opens an existing `.sqlite`, `.sqlite3` or `.db` file in a new
   read-only database tab. Relative paths resolve from the catalog. Network
   drives, UNC paths and linked directories or files are rejected.
@@ -52,6 +85,21 @@ you do not want that connection.
 Both launchers use the default window of the selected Mint profile. Pass
 `-Executable` to select another Tern build. Keep local files and the profile
 directory under your control. This launcher does not sandbox web content.
+
+## Script migration
+
+Mint limits `tern browser` and the Lua browser relay to Agent pages.
+Use `open` without a profile to create a page in the default Agent store.
+Give `profile` a nonempty string for a different script store. Even a name
+matching a personal environment has separate data. An explicit null profile
+and requests to drive a user page return an error. Older pages outside the
+new Agent stores must be reopened through the script API. The user setting
+for the agent's starting profile does not override this boundary. Releasing
+control leaves an Agent page accessible to subsequent script calls.
+
+These are browser identity and API boundaries. Scripts running as the
+same OS user still need to be trusted. Explicit development control sessions
+can inspect pages directly. Do not expose that control channel to others.
 
 Run `./tools/mint/Test-MintEndpoint.ps1` with the same executable option
 for a disposable native-window test. The fixture uses the Windows SQLite

@@ -262,6 +262,29 @@ pub fn hyperlink(app: &mut Tern, url: &str, open: impl FnOnce(&mut Tern) + 'stat
 /// goes to its other shown terminals too, each prepared for its own
 /// program; one question covers them all, asking what the riskiest asks.
 pub fn paste(app: &mut Tern, pane: u64, text: &str, flavors: Vec<(String, Vec<u8>)>) {
+	#[cfg(windows)]
+	if app.session.nav.sync_input.is_some() {
+		let safe = |term: &stencil_term::Terminal| {
+			let screen = term.screen();
+			let target = Target { at_prompt: screen.at_prompt(), bracketed: screen.bracketed_paste() };
+			let prepared = paste::prepare(text, &app.session.settings.paste, target);
+			matches!(prepared, Paste::Ready(ref s) if s == text)
+		};
+		let ready = crate::daemon::wire::Broadcast::printable(text)
+			&& app
+				.session
+				.pane(pane)
+				.and_then(|p| p.term.as_ref())
+				.is_some_and(safe);
+		if ready {
+			app.paste_source(pane, text, flavors);
+			super::broadcast::paste(app, pane, text);
+			return;
+		}
+		// Never keep recipients in a pending confirmation or copy the following
+		// Return.
+		app.session.end_sync(true);
+	}
 	let actions = &app.session.settings.paste;
 	let pastes: Vec<(u64, Paste)> = std::iter::once(pane)
 		.chain(super::broadcast::peers(app, pane))
