@@ -251,6 +251,9 @@
 		flex-wrap: wrap;
 		gap: 4px;
 	}
+	.tn-mint-step > [disabled] {
+		opacity: 0.34;
+	}
 	.tn-mint-step-settings {
 		display: flex;
 		align-items: center;

@@ -26,8 +26,8 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Narrow views keep both controls visible.
   **New → New connection** opens a searchable template list.
   Choose a protocol or copy an existing profile with ↑/↓ and Enter.
-  Copies start without a name, host fingerprint, forwarding rules or login
-  script. Check any inherited key path and route before connecting.
+  Copies start without a name, host fingerprint, saved password, forwarding
+  rules or login script. Check any inherited key path and route before connecting.
   Use **New → New group** to keep an empty folder and its + button to
   preselect the destination. Only empty folders can be removed.
   The editor keeps the controls in place while you switch tabs. Change
@@ -46,8 +46,12 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   first. Opening a serial port can change hardware control lines.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
-  A blank response cancels. The profile contains the authentication mode
-  only. To use an OpenSSH Ed25519 private key instead, select **Private key**
+  A blank response cancels. Enable **Remember password** to save it in
+  Windows Credential Manager after successful authentication. The first
+  login still requires host verification and a password. To remove a saved
+  password, choose **Forget password** in the profile and save the edit.
+  Temporary connections and duplicates never inherit the saved password.
+  To use an OpenSSH Ed25519 private key, select **Private key**
   and enable the passphrase prompt for an encrypted key. For servers that
   use keyboard-interactive prompts (such as a one-time code), select the
   interactive login method. Answers are hidden. This does not automatically
@@ -58,8 +62,10 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   HTTP CONNECT. First contact, subsequent logins and SFTP take the same
   route. The jump host authenticates with its own key during a probe.
 - **Forwarding** creates local or remote loopback listeners for the
-  lifetime of that shell. **Login** waits for literal output and sends
-  single lines. These lines are stored as plain text. Never use secrets.
+  lifetime of that shell. **Login** sends up to eight single lines in order.
+  Leave the prompt empty to send immediately or wait for literal text or
+  a regular expression. Set a timeout for each step. An optional step skips
+  ahead on timeout. Typing in the terminal cancels the remaining steps. These lines are stored as plain text. Never use secrets.
   Duplicating a profile clears forwarding and login steps.
 - Press **Ctrl+]** in a connected SSH terminal to open an SFTP prompt on
   the same connection. Type `help` for commands and `exit` to return.
@@ -77,7 +83,8 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v5.json`. Older versions continue
+in the profile's `mint-connections/entries-v6.json`. Explicit groups use
+`groups-v6.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an

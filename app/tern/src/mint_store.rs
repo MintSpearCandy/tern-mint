@@ -31,9 +31,11 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v5.json";
-const GROUPS: &str = "groups.json";
-const GROUP_MOVE: &str = "groups-move.json";
+const ENTRIES: &str = "entries-v6.json";
+const GROUPS: &str = "groups-v6.json";
+const GROUP_MOVE: &str = "groups-move-v6.json";
+const OLD_ENTRIES: &str = "entries-v5.json";
+const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
 const GROUP_EXISTS: &str = "该分组已存在 / This group already exists";
 const RECENT: &str = "recent.json";
@@ -480,7 +482,6 @@ impl Connection {
 			self.login.len() <= 8
 				&& self.login.iter().all(|s| {
 					s.timeout <= 120
-						&& s.valid_pattern()
 						&& !s.send.trim().is_empty()
 						&& s.send.len() <= 1024
 						&& s.expect.len() <= 256
@@ -622,6 +623,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
 		(data, false)
+	} else if let Some(data) = read(&dir.join(OLD_ENTRIES), LIMIT)? {
+		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v4.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v3.json"), LIMIT)? {
@@ -716,8 +719,15 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 	Ok(())
 }
 
+fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
+	match read(&dir.join(file), LIMIT)? {
+		None if file == GROUPS => read(&dir.join(OLD_GROUPS), LIMIT),
+		content => Ok(content),
+	}
+}
+
 fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
-	let Some(data) = read(&dir.join(GROUPS), LIMIT)? else {
+	let Some(data) = group_bytes(dir, GROUPS)? else {
 		return Ok(Vec::new());
 	};
 	let groups: Vec<String> = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
@@ -726,7 +736,7 @@ fn explicit_groups(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 // Only moves involving both explicit paths and connections need two file
-// replacements. Publish the undo record first, then the paths, then the v5
+// replacements. Publish the undo record first, then the paths, then the v6
 // array as the commit point. Never copy credentials or login steps here.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -746,19 +756,27 @@ fn entries_digest(dir: &Path) -> Result<Option<String>, String> {
 }
 
 fn recover_group_move(dir: &Path) -> Result<(), String> {
-	let path = dir.join(GROUP_MOVE);
+	// A v5 crash must be recovered against its own files, before importing
+	// either list.
+	recover_move_at(dir, "groups-move.json", OLD_ENTRIES, OLD_GROUPS)?;
+	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
+}
+
+fn recover_move_at(dir: &Path, journal: &str, catalog: &str, groups: &str) -> Result<(), String> {
+	let path = dir.join(journal);
 	let Some(data) = read(&path, LIMIT)? else {
 		return Ok(());
 	};
 	let pending: GroupMove = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
 	check_groups(&pending.before).map_err(|_| CORRUPT)?;
-	let entries = entries_digest(dir)?;
-	let paths = read(&dir.join(GROUPS), LIMIT)?.ok_or(STALE)?;
+	let entries = read(&dir.join(catalog), LIMIT)?.as_deref().map(digest);
+	let paths = group_bytes(dir, groups)?.ok_or(STALE)?;
 	if entries == pending.old_entries {
 		if digest(&paths) == pending.moved {
-			write(&dir.join(GROUPS), &serde_json::to_vec(&pending.before).map_err(|_| IO)?)?;
+			write(&dir.join(groups), &serde_json::to_vec(&pending.before).map_err(|_| IO)?)?;
 		} else {
-			require(explicit_groups(dir)? == pending.before, STALE)?;
+			let current: Vec<String> = serde_json::from_slice(&paths).map_err(|_| CORRUPT)?;
+			require(current == pending.before, STALE)?;
 		}
 	} else {
 		require(
@@ -830,6 +848,12 @@ impl Store {
 		};
 		edited.normalize();
 		edited.validate()?;
+		// Compile only for the edited record, never for every row on a list
+		// refresh.
+		require(
+			edited.login.iter().all(LoginStep::valid_pattern),
+			"请检查登录正则表达式 / Invalid login pattern",
+		)?;
 		require(
 			!self.rows.iter().enumerate().any(|(i, row)| {
 				Some(i) != index
@@ -1587,6 +1611,46 @@ mod tests {
 	}
 
 	#[test]
+	fn v5_password_profiles_survive_upgrade_and_group_recovery() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		fs::create_dir_all(&dir).unwrap();
+		let open = || Store::open(dir.clone()).unwrap();
+		let mut old = fixture(root.path());
+		old.id = "1".repeat(32);
+		old.password = true;
+		old.group = "Lab".into();
+		old.normalize();
+		let mut row = serde_json::json!(&old);
+		row.as_object_mut().unwrap().remove("remember");
+		row["login"] = serde_json::json!([{"send":"pwd","expect":"ready"}]);
+		let bytes = serde_json::to_vec(&[row]).unwrap();
+		write(&dir.join(OLD_ENTRIES), &bytes).unwrap();
+		let moved = br#"["New"]"#;
+		write(&dir.join(OLD_GROUPS), moved).unwrap();
+		let pending = GroupMove {
+			before:      vec!["Lab".into()],
+			moved:       digest(moved),
+			old_entries: Some(digest(&bytes)),
+			new_entries: "uncommitted".into(),
+		};
+		write(&dir.join("groups-move.json"), &serde_json::to_vec(&pending).unwrap()).unwrap();
+		let previous = open().rows.remove(0);
+		assert!(!previous.remember && !previous.login[0].regex);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab"]);
+		assert!(!dir.join(ENTRIES).exists());
+		let mut updated = previous.clone();
+		updated.remember = true;
+		updated.login[0].regex = true;
+		updated.login[0].timeout = 5;
+		let saved = open().save(Some(&previous), updated).unwrap();
+		assert_eq!(open().rows, [saved]);
+		open().create_group("Boards").unwrap();
+		assert_eq!(fs::read(dir.join(OLD_ENTRIES)).unwrap(), bytes);
+		assert_eq!(fs::read(dir.join(OLD_GROUPS)).unwrap(), br#"["Lab"]"#);
+	}
+
+	#[test]
 	fn password_launch_requires_a_pin_confirmed_for_this_snapshot() {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().join("profile");
@@ -1872,7 +1936,7 @@ mod tests {
 		open().create_group("设备").unwrap();
 		open().save(None, fixture(root.path())).unwrap();
 		let rows = records(&dir).unwrap();
-		// Permit reads but temporarily prevent replacing the v5 array.
+		// Permit reads but temporarily prevent replacing the v6 array.
 		let lock = File::options()
 			.read(true)
 			.share_mode(1)

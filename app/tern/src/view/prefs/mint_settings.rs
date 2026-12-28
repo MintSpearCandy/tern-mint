@@ -1945,6 +1945,8 @@ impl Form<'_> {
 		let pending = original.is_some() && !enabled;
 		let hint = if pending {
 			tr!("mint_settings.forgetting")
+		} else if !enabled {
+			tr!("mint_settings.ask_each_time")
 		} else {
 			tr!("mint_settings.remember_hint")
 		};

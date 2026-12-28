@@ -21,6 +21,7 @@ versions (`src/changelog.rs`).
 - **Mint profile editor** opens in a dialog with protocol-specific fields, fixed actions and selectable groups, COM ports and serial presets. You can still type custom values.
 - **Mint serial** profiles let you set data bits, parity, stop bits and flow control.
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.
+- **Mint SSH** can remember a verified host's password in Windows Credential Manager. Login steps support prompt patterns, individual timeouts and optional prompts. Typing cancels the remaining steps.
 - **Mint SSH** on Windows offers passwords, keys and interactive login prompts, server verification, keepalives and connection timeouts.
 - **Mint SFTP** lets you browse a pinned SSH host and download a file to a chosen local folder without overwriting existing files.
 - **Mint panels** on Windows open projects, services, connections, endpoints, tools, snippets and terminals in separate tabs from your existing catalog. Restoring a retired dashboard tab starts a terminal and keeps its scrollback.
