@@ -3,6 +3,58 @@
 
 use super::*;
 
+/// Text identifying a rejected, never queued input event. Followed by a decimal
+/// grant id.
+pub(crate) const INPUT_CONFLICT: &str = "Terminal input is reserved. Lease #";
+
+/// Only printable snippet lines. Submission is a separate explicit flag.
+pub(crate) fn valid_input_line(s: &str) -> bool {
+	s.len()<=4096 && !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+}
+
+/// Coordination on an authenticated local daemon connection.
+#[derive(Clone, PartialEq, Eq)]
+pub enum InputAction {
+	/// Atomically reserve (pane id, child PID) pairs.
+	Claim(Vec<(u64, u32)>),
+	/// Submit one line to a reserved PTY.
+	Write {
+		/// Target pane.
+		pane:     u64,
+		/// Immutable lease identifier.
+		grant:    u64,
+		/// One-based step number, across all targets.
+		sequence: u64,
+		/// Printable text only.
+		text:     String,
+		/// Append carriage return.
+		enter:    bool,
+	},
+	/// End a grant on its owning connection.
+	Release(u64),
+	/// Query the current grant for a pane.
+	Inspect(u64),
+	/// Revoke the selected grant only.
+	Takeover {
+		/// Target pane.
+		pane:  u64,
+		/// Previously observed id.
+		grant: u64,
+	},
+}
+
+impl std::fmt::Debug for InputAction {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.write_str(match self {
+			Self::Claim(_) => "Claim",
+			Self::Write { .. } => "Write([redacted])",
+			Self::Release(_) => "Release",
+			Self::Inspect(_) => "Inspect",
+			Self::Takeover { .. } => "Takeover",
+		})
+	}
+}
+
 /// A local CLI cursor's page. Positions count PTY bytes since the first
 /// observer of this generation. Terminal screen sequence numbers are unrelated.
 #[derive(Clone, Debug, PartialEq, Eq)]
