@@ -681,6 +681,15 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 		Ok(db) => db,
 		Err(e) => return mint_blocks::error(app, &e),
 	};
+	open_library(app, library, None, false);
+}
+
+/// The settings list validates the selected snapshot on its worker first.
+/// Open the same editor and target review path used by the terminal command.
+pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<usize>, edit: bool) {
+	if !super::mint::enabled() || selected.is_some_and(|i| i >= library.rows.len()) {
+		return;
+	}
 	app.stage.reclaim_terms(&mut app.session);
 	let pane = app.session.focus_id();
 	let directory = if library.root.is_empty() {
@@ -704,16 +713,16 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 	let doc = &mut app.ui;
 	doc.add_class(dialog.layer, "tn-mint-snippets");
 	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
-	let mut state = Panel {
-		dialog,
-		library,
-		directory,
-		pane,
-		selected: None,
-		entry: Entry::default(),
-		query: String::new(),
-	};
-	state.list(doc);
+	let entry = selected
+		.map(|i| library.rows[i].clone())
+		.unwrap_or_default();
+	let mut state =
+		Panel { dialog, library, directory, pane, selected, entry, query: String::new() };
+	if edit {
+		state.edit(doc);
+	} else {
+		state.list(doc);
+	}
 	doc.set_state(dialog.body, state);
 }
 

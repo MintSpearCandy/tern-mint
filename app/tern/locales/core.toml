@@ -48362,6 +48362,61 @@ en = "Reference only. Script missing or inaccessible"
 zh-Hans = "仅作引用。脚本缺失或无法访问"
 zh-Hant = "僅作參照。指令碼遺失或無法存取"
 
+[mint_actions.title]
+en = "Tools and snippets"
+zh-Hans = "工具与片段"
+zh-Hant = "工具與片段"
+
+[mint_actions.lead]
+en = "Review a tool’s source or check the target of a snippet before running it."
+zh-Hans = "打开工具查看来源，或在发送片段前核对目标终端。"
+zh-Hant = "開啟工具查看來源，或在傳送片段前核對目標終端。"
+
+[mint_actions.tool]
+en = "Tool"
+zh-Hans = "工具"
+zh-Hant = "工具"
+
+[mint_actions.snippet]
+en = "Snippet"
+zh-Hans = "片段"
+zh-Hant = "片段"
+
+[mint_actions.script]
+en = "Script"
+zh-Hans = "脚本"
+zh-Hant = "指令碼"
+
+[mint_actions.search]
+en = "Filter by name, group, type or file"
+zh-Hans = "搜索名称、分组、类型或文件"
+zh-Hant = "搜尋名稱、群組、類型或檔案"
+
+[mint_actions.review]
+en = "Open for review"
+zh-Hans = "打开并检查"
+zh-Hant = "開啟並檢查"
+
+[mint_actions.empty]
+en = "Create a tool or save a terminal snippet to see it here."
+zh-Hans = "新建工具或保存终端片段后，会在此处显示。"
+zh-Hant = "新增工具或儲存終端片段後，會在此處顯示。"
+
+[mint_actions.none]
+en = "No matching tools or snippets"
+zh-Hans = "没有匹配的工具或片段"
+zh-Hant = "沒有符合的工具或片段"
+
+[mint_actions.more]
+en = "Show more"
+zh-Hans = "显示更多"
+zh-Hant = "顯示更多"
+
+[mint_actions.manage]
+en = "Manage"
+zh-Hans = "管理"
+zh-Hant = "管理"
+
 [mint_builder.new]
 en = "New tool"
 zh-Hans = "新建工具"

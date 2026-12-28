@@ -583,7 +583,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 
 // A helper invocation must not block input or paint. Tie the completion to
 // the originating UI, so a late reply cannot affect a newly opened profile.
-fn background<T: Send + 'static>(
+pub(super) fn background<T: Send + 'static>(
 	doc: &mut Document,
 	owner: NodeId,
 	job: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -660,7 +660,7 @@ pub(super) fn back(doc: &mut Document, prefs: Prefs) -> bool {
 	true
 }
 
-fn button(
+pub(super) fn button(
 	doc: &mut Document,
 	ctl: NodeId,
 	class: &str,
@@ -775,7 +775,13 @@ pub(super) fn build(doc: &mut Document, prefs: Prefs, state: &mut State) {
 	}
 }
 
-fn text_input(doc: &mut Document, ctl: NodeId, class: &str, label: &str, value: &str) -> NodeId {
+pub(super) fn text_input(
+	doc: &mut Document,
+	ctl: NodeId,
+	class: &str,
+	label: &str,
+	value: &str,
+) -> NodeId {
 	let input = doc.create(Tag::Input);
 	doc.add_class(input, "pf-in");
 	doc.add_class(input, class);
@@ -787,7 +793,7 @@ fn text_input(doc: &mut Document, ctl: NodeId, class: &str, label: &str, value: 
 	input
 }
 
-fn icon(
+pub(super) fn icon(
 	doc: &mut Document,
 	ctl: NodeId,
 	class: &str,
@@ -1229,7 +1235,7 @@ fn glyph(kind: Kind) -> Icon {
 	}
 }
 
-fn leading_icon(doc: &mut Document, parent: NodeId, glyph: Icon) {
+pub(super) fn leading_icon(doc: &mut Document, parent: NodeId, glyph: Icon) {
 	let first = doc.children(parent).first().copied();
 	let svg = stencil_kit::decorative_icon(doc, glyph, parent);
 	doc.add_class(svg, "tn-mint-glyph");
@@ -1464,14 +1470,14 @@ struct Form<'a> {
 	sec:    NodeId,
 }
 
-fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
+pub(super) fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
 	let node = doc.create(Tag::Div);
 	doc.add_class(node, class);
 	doc.append(parent, node);
 	node
 }
 
-fn caption(doc: &mut Document, parent: NodeId, class: &str, text: &str) {
+pub(super) fn caption(doc: &mut Document, parent: NodeId, class: &str, text: &str) {
 	if !text.is_empty() {
 		let label = part(doc, parent, class);
 		doc.append_text(label, text);
