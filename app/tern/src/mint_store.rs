@@ -1,5 +1,5 @@
-//! Windows Mint profile connections. The daemon receives only a pinned catalog
-//! path and a generated host ID. Each launch starts a separate SSH transport.
+//! Windows Mint profile connections. SSH launch catalogs contain only the
+//! selected host and its pin. Passwords are entered in the client terminal.
 
 use std::{
 	env,
@@ -31,6 +31,19 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
+const ENTRIES: &str = "entries-v2.json";
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+	#[default]
+	Ssh,
+	Sftp,
+	Serial,
+	Tcp,
+	Web,
+	Sqlite,
+}
 
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +57,13 @@ pub(crate) struct Connection {
 	pub(crate) fingerprint: String,
 	pub(crate) port:        u16,
 	pub(crate) prompt:      bool,
+	#[serde(default)]
+	pub(crate) kind:        Kind,
+	#[serde(default)]
+	pub(crate) baud:        u32,
+	/// Authentication mode only. Never store a password.
+	#[serde(default)]
+	pub(crate) password:    bool,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -103,9 +123,7 @@ fn plain(name: &str) -> bool {
 		})
 }
 
-// Walk from the drive root so even an intermediate junction is rejected
-// before another path component is accessed.
-fn local(path: &Path) -> Result<(), String> {
+fn disk_letter(path: &Path) -> Result<u8, String> {
 	let Some(Component::Prefix(prefix)) = path.components().next() else {
 		return Err(LOCAL.into());
 	};
@@ -121,6 +139,13 @@ fn local(path: &Path) -> Result<(), String> {
 			}),
 		LOCAL,
 	)?;
+	Ok(letter)
+}
+
+// Walk from the drive root so even an intermediate junction is rejected
+// before another path component is accessed.
+fn local(path: &Path) -> Result<(), String> {
+	let letter = disk_letter(path)?;
 	let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
 	// SAFETY: root contains a NUL-terminated UTF-16 drive root.
 	let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
@@ -135,7 +160,7 @@ fn local(path: &Path) -> Result<(), String> {
 	Ok(())
 }
 
-fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
+fn open_local(path: &Path) -> Result<Option<File>, String> {
 	local(path)?;
 	let file = match File::options()
 		.read(true)
@@ -148,6 +173,13 @@ fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
 	};
 	let meta = file.metadata().map_err(|_| IO)?;
 	require(meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0, LOCAL)?;
+	Ok(Some(file))
+}
+
+fn read(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
+	let Some(file) = open_local(path)? else {
+		return Ok(None);
+	};
 	let mut bytes = Vec::new();
 	file
 		.take(limit as u64 + 1)
@@ -189,7 +221,71 @@ fn valid_host(host: &str) -> bool {
 			}))
 }
 
+fn valid_web(address: &str) -> bool {
+	let Some((scheme, rest)) = address.split_once("://") else {
+		return false;
+	};
+	let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+	(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+		&& !authority.is_empty()
+		&& !authority.contains('@')
+		&& !address.contains('\\')
+		&& !address.chars().any(char::is_whitespace)
+		&& url::Url::parse(address).is_ok_and(|url| {
+			url.has_host()
+				&& url.username().is_empty()
+				&& url.password().is_none()
+				&& url.port() != Some(0)
+		})
+}
+
 impl Connection {
+	pub(crate) fn summary(&self) -> String {
+		let endpoint = || match self.host.parse::<IpAddr>() {
+			Ok(ip) => std::net::SocketAddr::new(ip, self.port).to_string(),
+			Err(_) => format!("{}:{}", self.host, self.port),
+		};
+		match self.kind {
+			Kind::Ssh => format!("SSH · {}@{}", self.user, endpoint()),
+			Kind::Sftp => format!("SFTP · {}@{}", self.user, endpoint()),
+			Kind::Serial => format!("Serial · {} · {} baud", self.host, self.baud),
+			Kind::Tcp => format!("TCP · {}", endpoint()),
+			Kind::Web => format!("Web · {}", self.host),
+			Kind::Sqlite => format!("SQLite · {}", self.host),
+		}
+	}
+
+	fn normalize(&mut self) {
+		if self.group.trim().is_empty() {
+			self.group = "未分组".into();
+		}
+		if self.kind != Kind::Serial {
+			self.baud = 0;
+		} else {
+			self.host.make_ascii_uppercase();
+		}
+		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp) {
+			self.port = 0;
+		}
+		if self.kind != Kind::Ssh {
+			self.password = false;
+			self.prompt = false;
+		}
+		if !matches!(self.kind, Kind::Ssh | Kind::Sftp) {
+			self.user.clear();
+			self.identity.clear();
+			self.fingerprint.clear();
+		} else {
+			if self.password {
+				self.identity.clear();
+				self.prompt = false;
+			}
+			if !self.fingerprint.is_empty() && !self.fingerprint.starts_with("SHA256:") {
+				self.fingerprint.insert_str(0, "SHA256:");
+			}
+		}
+	}
+
 	fn validate(&self) -> Result<(), String> {
 		let label = |s: &str| {
 			!s.is_empty()
@@ -208,21 +304,80 @@ impl Connection {
 			"请用 / 分隔分组，最多八层 / Use up to eight groups separated by /",
 		)?;
 		require(
+			!self.host.chars().any(char::is_control) && self.host.len() <= 8192,
+			"请核对连接地址 / Check the address",
+		)?;
+		match self.kind {
+			Kind::Serial => {
+				return require(
+					self.host.strip_prefix("COM").is_some_and(|n| {
+						(1..=4).contains(&n.len())
+							&& !n.starts_with('0')
+							&& n.bytes().all(|b| b.is_ascii_digit())
+					}) && (50..=4_000_000).contains(&self.baud),
+					"请使用 COM1–COM9999，波特率 50–4000000 / Use COM1–COM9999 and 50–4000000 baud",
+				);
+			},
+			Kind::Tcp => {
+				return require(
+					self.host.parse::<IpAddr>().is_ok() && self.port != 0,
+					"请输入 IP 地址和端口 / Enter an IP address and port",
+				);
+			},
+			Kind::Web => {
+				return require(
+					valid_web(&self.host),
+					"请输入不含登录信息的 HTTP(S) 地址 / Enter an HTTP(S) URL without credentials",
+				);
+			},
+			Kind::Sqlite => {
+				let path = Path::new(&self.host);
+				disk_letter(path)?;
+				return require(
+					!crate::settings::sqlite::is_project(path),
+					"请直接选择数据库文件 / Select a database file directly",
+				);
+			},
+			Kind::Ssh | Kind::Sftp => {},
+		}
+		require(
 			valid_host(&self.host) && self.port != 0,
 			"请核对主机地址和端口 / Check the host and port",
 		)?;
 		require(label(&self.user), "请输入用户名 / Enter a username")?;
-		require(
-			self.identity.len() <= 4096
-				&& !self.identity.chars().any(char::is_control)
-				&& Path::new(&self.identity).is_absolute(),
-			KEY,
-		)?;
+		if !self.password {
+			require(
+				self.identity.len() <= 4096
+					&& !self.identity.chars().any(char::is_control)
+					&& Path::new(&self.identity).is_absolute(),
+				KEY,
+			)?;
+		}
+		if self.fingerprint.is_empty() {
+			return Ok(());
+		}
 		let pin = self.fingerprint.strip_prefix("SHA256:").unwrap_or_default();
 		require(
 			pin.len() == 43 && STANDARD_NO_PAD.decode(pin).is_ok_and(|v| v.len() == 32),
 			"请核对主机的 SHA256 指纹 / Check the SHA256 host fingerprint",
 		)
+	}
+
+	// Check external resources on save and launch, never while listing records.
+	// A moved file must not prevent users editing or deleting its connection.
+	fn check_resources(&self) -> Result<(), String> {
+		match self.kind {
+			Kind::Sqlite => {
+				let error = "请选择现有的 SQLite 数据库 / Select an existing SQLite database";
+				let mut file = open_local(Path::new(&self.host))?.ok_or(error)?;
+				let mut header = [0; 100];
+				file.read_exact(&mut header).map_err(|_| error)?;
+				require(header.starts_with(b"SQLite format 3\0"), error)
+			},
+			Kind::Ssh if self.password => Ok(()),
+			Kind::Ssh | Kind::Sftp => self.check_key(),
+			_ => Ok(()),
+		}
 	}
 
 	fn check_key(&self) -> Result<(), String> {
@@ -234,6 +389,9 @@ impl Connection {
 		require(public.algorithm() == "ssh-ed25519", KEY)?;
 		match PrivateKey::from_openssh(pem) {
 			Ok(_) => Ok(()),
+			Err(stencil_sshkey::Error::Encrypted) if self.kind == Kind::Sftp => {
+				Err("SFTP 需要未加密的 Ed25519 私钥 / SFTP requires an unencrypted Ed25519 key".into())
+			},
 			Err(stencil_sshkey::Error::Encrypted) => {
 				require(self.prompt, "请启用密钥口令提示 / Enable the key passphrase prompt")
 			},
@@ -243,14 +401,23 @@ impl Connection {
 }
 
 fn records(dir: &Path) -> Result<Vec<Connection>, String> {
-	let Some(data) = read(&dir.join("entries.json"), LIMIT)? else {
-		return Ok(Vec::new());
+	// Older builds reject unknown fields. Import once, on first mutation,
+	// and leave the old list intact for those builds.
+	let data = match read(&dir.join(ENTRIES), LIMIT)? {
+		Some(data) => data,
+		None => match read(&dir.join("entries.json"), LIMIT)? {
+			Some(data) => data,
+			None => return Ok(Vec::new()),
+		},
 	};
 	let rows: Vec<Connection> = serde_json::from_slice(&data).map_err(|_| CORRUPT)?;
 	let mut ids = std::collections::BTreeSet::new();
 	for row in &rows {
+		let mut normalized = row.clone();
+		normalized.normalize();
 		require(
-			row.id.len() == 32
+			&normalized == row
+				&& row.id.len() == 32
 				&& row
 					.id
 					.bytes()
@@ -306,7 +473,7 @@ impl Store {
 		{
 			return Err(IO.into());
 		}
-		write(&self.dir.join("entries.json"), &serde_json::to_vec(&self.rows).map_err(|_| IO)?)
+		write(&self.dir.join(ENTRIES), &serde_json::to_vec(&self.rows).map_err(|_| IO)?)
 	}
 
 	fn save(
@@ -320,22 +487,18 @@ impl Store {
 		} else {
 			format!("{:032x}", crate::random().ok_or(IO)?)
 		};
-		if edited.group.trim().is_empty() {
-			edited.group = "未分组".into();
-		}
-		if !edited.fingerprint.starts_with("SHA256:") {
-			edited.fingerprint.insert_str(0, "SHA256:");
-		}
+		edited.normalize();
 		edited.validate()?;
 		require(
 			!self.rows.iter().enumerate().any(|(i, row)| {
 				Some(i) != index
+					&& row.kind == edited.kind
 					&& row.name.eq_ignore_ascii_case(&edited.name)
 					&& row.group.eq_ignore_ascii_case(&edited.group)
 			}),
-			"分组内名称重复 / Name already used in this group",
+			"分组内同协议名称重复 / Name already used for this protocol in this group",
 		)?;
-		edited.check_key()?;
+		edited.check_resources()?;
 		if let Some(i) = index {
 			self.rows[i] = edited.clone();
 		} else {
@@ -351,17 +514,49 @@ impl Store {
 		self.commit(&previous.id)
 	}
 
+	fn ensure_current(&self, entry: &Connection) -> Result<(), String> {
+		self.rows[self.index(entry)?].check_resources()
+	}
+
+	fn unpinned(&self, entry: &Connection) -> Result<(), String> {
+		self.index(entry)?;
+		require(matches!(entry.kind, Kind::Ssh | Kind::Sftp) && entry.fingerprint.is_empty(), STALE)
+	}
+
+	fn probe_args(&self, entry: &Connection, exe: &Path) -> Result<Vec<String>, String> {
+		self.unpinned(entry)?;
+		Ok(vec![
+			client(exe)?.to_str().ok_or(LOCAL)?.to_owned(),
+			"--fingerprint".into(),
+			entry.host.clone(),
+			entry.port.to_string(),
+		])
+	}
+
+	fn trust(self, entry: &Connection, pin: String) -> Result<Connection, String> {
+		self.unpinned(entry)?;
+		require(!pin.is_empty(), "未收到主机指纹 / Missing host fingerprint")?;
+		self.save(Some(entry), Connection { fingerprint: pin, ..entry.clone() })
+	}
+
 	fn prepare(&self, previous: &Connection, exe: &Path) -> Result<Vec<String>, String> {
 		let e = &self.rows[self.index(previous)?];
-		e.check_key()?;
+		require(
+			matches!(e.kind, Kind::Ssh | Kind::Sftp) && !e.fingerprint.is_empty(),
+			"请先确认主机指纹 / Confirm the host fingerprint first",
+		)?;
+		e.check_resources()?;
 		let client = client(exe)?;
 		let catalog = self.dir.join(format!("shell-{}.json", e.id));
 		// mint-ssh v1 accepts ASCII group labels and no display name.
-		let data = serde_json::to_vec(&serde_json::json!([{
+		let mut host = serde_json::json!({
 			 "id": e.id, "group": "manager", "host": e.host, "port": e.port,
 			 "user": e.user, "identity": e.identity, "fingerprint": e.fingerprint, "prompt": e.prompt,
-		}]))
-		.map_err(|_| IO)?;
+		});
+		if e.password {
+			host["auth"] = "password".into();
+		}
+		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
 			write(&catalog, &data)?;
 		}
@@ -435,6 +630,18 @@ pub(crate) fn prepare(previous: &Connection) -> Result<Vec<String>, String> {
 	Store::open(profile()?)?.prepare(previous, &env::current_exe().map_err(|_| IO)?)
 }
 
+pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {
+	Store::open(profile()?)?.ensure_current(entry)
+}
+
+pub(crate) fn probe_args(entry: &Connection) -> Result<Vec<String>, String> {
+	Store::open(profile()?)?.probe_args(entry, &env::current_exe().map_err(|_| IO)?)
+}
+
+pub(crate) fn trust(entry: &Connection, pin: String) -> Result<Connection, String> {
+	Store::open(profile()?)?.trust(entry, pin)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -453,6 +660,183 @@ mod tests {
 			fingerprint: key.public().fingerprint(),
 			..Connection::default()
 		}
+	}
+
+	#[test]
+	fn first_mutation_imports_legacy_keys_and_leaves_the_old_file_untouched() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().to_owned();
+		let legacy = dir.join("entries.json");
+		let entry = Connection { id: "1".repeat(32), ..fixture(&dir) };
+		let bytes = serde_json::to_vec(&serde_json::json!([{
+			"id": entry.id, "group": entry.group, "name": entry.name,
+			"host": entry.host, "port": entry.port, "user": entry.user,
+			"identity": entry.identity, "fingerprint": entry.fingerprint, "prompt": false,
+		}]))
+		.unwrap();
+		fs::write(&legacy, &bytes).unwrap();
+		assert_eq!(records(&dir).unwrap(), [entry.clone()]);
+		assert!(!dir.join(ENTRIES).exists());
+		let sftp = Store::open(dir.clone())
+			.unwrap()
+			.save(None, Connection {
+				kind: Kind::Sftp,
+				prompt: true,
+				password: true,
+				fingerprint: String::new(),
+				..entry.clone()
+			})
+			.unwrap();
+		assert!(!sftp.prompt && !sftp.password);
+		assert_eq!(sftp.identity, entry.identity);
+		assert_eq!(records(&dir).unwrap(), [entry.clone(), sftp.clone()]);
+		let exe = dir.join("tern.exe");
+		fs::write(dir.join("mint-ssh.exe"), []).unwrap();
+		assert!(
+			Store::open(dir.clone())
+				.unwrap()
+				.prepare(&sftp, &exe)
+				.is_err()
+		);
+		let sftp = Store::open(dir.clone())
+			.unwrap()
+			.trust(&sftp, entry.fingerprint.clone())
+			.unwrap();
+		let args = Store::open(dir.clone())
+			.unwrap()
+			.prepare(&sftp, &exe)
+			.unwrap();
+		assert_eq!(args[4], sftp.id);
+		Store::open(dir.clone()).unwrap().delete(&entry).unwrap();
+		assert_eq!(records(&dir).unwrap(), [sftp]);
+		assert_eq!(fs::read(legacy).unwrap(), bytes);
+		fs::write(dir.join(ENTRIES), b"[").unwrap();
+		assert_eq!(records(&dir).unwrap_err(), CORRUPT);
+	}
+
+	#[test]
+	fn password_launch_requires_a_pin_confirmed_for_this_snapshot() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let exe = root.path().join("tern.exe");
+		let client = exe.with_file_name("mint-ssh.exe");
+		fs::write(&client, []).unwrap();
+		let mut entry = fixture(root.path());
+		let pin = std::mem::take(&mut entry.fingerprint);
+		fs::remove_file(&entry.identity).unwrap();
+		entry.password = true;
+		entry.prompt = true;
+		let saved = open().save(None, entry).unwrap();
+		assert!(saved.identity.is_empty() && !saved.prompt && saved.password);
+		let data = fs::read(dir.join(ENTRIES)).unwrap();
+		let mut rows: serde_json::Value = serde_json::from_slice(&data).unwrap();
+		assert_eq!(rows[0]["password"], true);
+		rows[0]["password"] = "invalid string".into();
+		assert!(serde_json::from_value::<Vec<Connection>>(rows).is_err());
+		assert!(open().prepare(&saved, &exe).is_err());
+		let argv = open().probe_args(&saved, &exe).unwrap();
+		assert_eq!(Path::new(&argv[0]), client);
+		assert_eq!(&argv[1..], ["--fingerprint", "127.0.0.1", "22"]);
+		assert!(open().trust(&saved, String::new()).is_err());
+		assert!(open().trust(&saved, "invalid".into()).is_err());
+		let changed = open()
+			.save(Some(&saved), Connection { port: 2222, ..saved.clone() })
+			.unwrap();
+		assert_eq!(open().trust(&saved, pin.clone()).unwrap_err(), STALE);
+		assert_eq!(open().probe_args(&saved, &exe).unwrap_err(), STALE);
+		let trusted = open().trust(&changed, pin.clone()).unwrap();
+		assert!(open().trust(&trusted, pin.clone()).is_err());
+		assert_eq!(open().ensure_current(&changed).unwrap_err(), STALE);
+		let launch = open().prepare(&trusted, &exe).unwrap();
+		let data = fs::read(&launch[3]).unwrap();
+		let catalog: serde_json::Value = serde_json::from_slice(&data).unwrap();
+		assert_eq!(
+			catalog,
+			serde_json::json!([{
+				"id": saved.id, "group": "manager", "host": saved.host, "port": 2222, "user": saved.user,
+				"auth": "password", "identity": "", "prompt": false, "fingerprint": pin,
+			}])
+		);
+	}
+
+	#[test]
+	fn devices_and_web_validate_endpoints_and_drop_hidden_ssh_fields() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let entry = Connection { prompt: true, password: true, ..fixture(root.path()) };
+		let save = |kind, host: &str, port, baud| {
+			open().save(None, Connection { kind, host: host.into(), port, baud, ..entry.clone() })
+		};
+		for (host, baud) in
+			[("COM0", 50), ("COM01", 50), ("COM10000", 50), ("COM3", 49), ("COM3", 4_000_001)]
+		{
+			assert!(save(Kind::Serial, host, 22, baud).is_err());
+		}
+		let serial = save(Kind::Serial, "com9999", 22, 4_000_000).unwrap();
+		assert_eq!(serial.host, "COM9999");
+		assert_eq!(serial.port, 0);
+		assert_eq!(serial.baud, 4_000_000);
+		assert!(
+			serial.user.is_empty() && serial.identity.is_empty() && serial.fingerprint.is_empty()
+		);
+		assert!(!serial.prompt && !serial.password);
+		assert!(open().probe_args(&serial, root.path()).is_err());
+		for (host, port) in [("example.org", 80), ("127.1", 80), ("::1", 0), ("fe80::1%2", 22)] {
+			assert!(save(Kind::Tcp, host, port, 0).is_err());
+		}
+		let tcp = save(Kind::Tcp, "::1", 8080, 9600).unwrap();
+		assert_eq!(tcp.baud, 0);
+		assert!(tcp.summary().contains("[::1]:8080"));
+		for address in [
+			"file:///C:/demo",
+			"https://user:pass@example.org/",
+			"https://@example.org",
+			"http:///host",
+			"http:host",
+			"https://example.org:65536",
+			"http://a\nb",
+		] {
+			assert!(save(Kind::Web, address, 0, 0).is_err());
+		}
+		let web = save(Kind::Web, "https://example.org/a?q=2#home", 22, 9600).unwrap();
+		assert_eq!(web.port, 0);
+		assert_eq!(records(&dir).unwrap(), [serial, tcp, web]);
+	}
+
+	#[test]
+	fn sqlite_rechecks_local_file_on_launch_and_keeps_missing_entries_editable() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		let open = || Store::open(dir.clone()).unwrap();
+		let path = root.path().join("数据.db");
+		let save = |path: &Path| {
+			open().save(None, Connection {
+				kind: Kind::Sqlite,
+				name: "local".into(),
+				host: path.to_str().unwrap().into(),
+				..Connection::default()
+			})
+		};
+		assert!(save(Path::new(r"\\host\share\test.db")).is_err());
+		assert!(save(&path).is_err());
+		assert!(!path.exists());
+		rusqlite::Connection::open(&path)
+			.unwrap()
+			.execute_batch("CREATE TABLE sample(x)")
+			.unwrap();
+		let project = path.with_extension("sqbpro");
+		fs::copy(&path, &project).unwrap();
+		assert!(save(&project).is_err());
+		let saved = save(&path).unwrap();
+		open().ensure_current(&saved).unwrap();
+		fs::write(&path, b"invalid").unwrap();
+		assert!(open().ensure_current(&saved).is_err());
+		fs::remove_file(&path).unwrap();
+		assert!(open().ensure_current(&saved).is_err());
+		open().delete(&saved).unwrap();
+		assert!(records(&dir).unwrap().is_empty());
 	}
 
 	#[test]
@@ -535,7 +919,7 @@ mod tests {
 			}])
 		);
 		assert!(
-			!fs::read_to_string(dir.join("entries.json"))
+			!fs::read_to_string(dir.join(ENTRIES))
 				.unwrap()
 				.contains("PRIVATE KEY")
 		);
@@ -564,7 +948,7 @@ mod tests {
 		assert!(Store::open(dir.clone()).is_err());
 		assert_eq!(records(&dir).unwrap(), [saved]);
 		drop(store);
-		let index = dir.join("entries.json");
+		let index = dir.join(ENTRIES);
 		fs::write(&index, b"[{").unwrap();
 		assert!(Store::open(dir).is_err());
 		assert_eq!(fs::read(&index).unwrap(), b"[{");

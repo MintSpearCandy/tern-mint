@@ -302,6 +302,8 @@ enum Pick {
 	#[cfg(windows)]
 	MintConnection(usize),
 	#[cfg(windows)]
+	MintTemporary(crate::mint_store::Kind),
+	#[cfg(windows)]
 	MintSettings { create: bool },
 	/// The process's open window of slot `0`.
 	OpenWindow(u64),
@@ -2097,7 +2099,7 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 		Some(Mode::SendTo(_)) => agent_rows(app, query),
 		Some(Mode::Snippets(_, defs)) => snippet_rows(defs, query),
 		#[cfg(windows)]
-		Some(Mode::Mint(entries, _)) => mint_rows(entries, query),
+		Some(Mode::Mint(entries, target)) => mint_rows(entries, target.kind, query),
 		#[cfg(windows)]
 		Some(Mode::MintTool(items, _)) => item_rows(items, query),
 		Some(Mode::Items(items)) => item_rows(items, query),
@@ -2108,8 +2110,28 @@ fn rows(app: &Tern, query: &str) -> Vec<Row> {
 /// Keep management reachable at the top of a long list. Matching never
 /// consults key paths, fingerprints or anything outside the displayed fields.
 #[cfg(windows)]
-fn mint_rows(entries: &[crate::mint_store::Connection], query: &str) -> Vec<Row> {
+fn mint_rows(
+	entries: &[crate::mint_store::Connection],
+	kind: Option<crate::mint_store::Kind>,
+	query: &str,
+) -> Vec<Row> {
+	use crate::mint_store::Kind;
 	let mut rows = Vec::new();
+	if query.is_empty()
+		&& let Some(protocol @ (Kind::Serial | Kind::Tcp)) = kind
+	{
+		rows.push(Row {
+			pick:  Pick::MintTemporary(protocol),
+			group: Cow::Borrowed(""),
+			icon:  Icon::Terminal.any(),
+			dim:   String::new(),
+			label: tr!("core.mint.temporary").into_owned(),
+			hits:  Vec::new(),
+			sub:   String::new(),
+			check: false,
+			deck:  None,
+		});
+	}
 	for (create, icon, label, alias) in [
 		(true, Icon::Plus, tr!("core.mint.new"), "new"),
 		(false, Icon::Gear, tr!("core.mint.manage"), "settings"),
@@ -2130,12 +2152,15 @@ fn mint_rows(entries: &[crate::mint_store::Connection], query: &str) -> Vec<Row>
 	}
 	let query = query.to_lowercase();
 	rows.extend(entries.iter().enumerate().filter_map(|(i, entry)| {
-		let host = if entry.host.contains(':') {
-			format!("[{}]", entry.host)
-		} else {
-			entry.host.clone()
+		let sub = entry.summary();
+		let icon = match entry.kind {
+			Kind::Ssh => Icon::Link,
+			Kind::Sftp => Icon::FolderGo,
+			Kind::Serial => Icon::Plug,
+			Kind::Tcp => Icon::Server,
+			Kind::Web => Icon::Globe,
+			Kind::Sqlite => Icon::Database,
 		};
-		let sub = format!("{}@{host}:{}", entry.user, entry.port);
 		let search = format!("{} {} {sub}", entry.group, entry.name).to_lowercase();
 		let hits = if query.split_whitespace().all(|word| search.contains(word)) {
 			fuzzy(&query, &entry.name).map_or_default(|m| m.hits)
@@ -2145,7 +2170,7 @@ fn mint_rows(entries: &[crate::mint_store::Connection], query: &str) -> Vec<Row>
 		Some(Row {
 			pick: Pick::MintConnection(i),
 			group: Cow::Owned(entry.group.clone()),
-			icon: Icon::Server.any(),
+			icon: icon.any(),
 			dim: String::new(),
 			label: entry.name.clone(),
 			hits,
@@ -2759,9 +2784,18 @@ fn choose(app: &mut Tern, i: usize, split: bool) {
 			}
 		},
 		#[cfg(windows)]
-		(Mode::Mint(..), Pick::MintSettings { create }) => {
+		(Mode::Mint(_, target), Pick::MintTemporary(kind)) => {
 			dismiss(app);
-			super::prefs::open_mint(app, create);
+			target.temporary(app, kind);
+		},
+		#[cfg(windows)]
+		(Mode::Mint(_, target), Pick::MintSettings { create }) => {
+			dismiss(app);
+			if create && let Some(kind) = target.kind {
+				super::prefs::new_mint(app, kind);
+			} else {
+				super::prefs::open_mint(app, create);
+			}
 		},
 		(Mode::SendTo(snippet), Pick::Block(agent)) => {
 			dismiss(app);

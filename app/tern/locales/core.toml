@@ -1081,7 +1081,7 @@ zh-Hans = "连接管理器"
 zh-Hant = "連線管理員"
 
 [core.mint.search]
-en = "Search groups, names, hosts or users…"
+en = "Search connections by group, name or address…"
 ar = "ابحث عن مجموعة أو اسم أو مضيف أو مستخدم…"
 bg = "Търсене по група, име, хост или потребител…"
 bn = "গোষ্ঠী, নাম, হোস্ট বা ব্যবহারকারী খুঁজুন…"
@@ -1122,53 +1122,53 @@ tr = "Grup, ad, ana makine veya kullanıcı ara…"
 uk = "Пошук за групою, назвою, хостом або користувачем…"
 ur = "گروپ، نام، میزبان یا صارف تلاش کریں…"
 vi = "Tìm nhóm, tên, máy chủ hoặc người dùng…"
-zh-Hans = "搜索分组、名称、主机或用户…"
-zh-Hant = "搜尋群組、名稱、主機或使用者…"
+zh-Hans = "按分组、名称或地址搜索连接…"
+zh-Hant = "依群組、名稱或位址搜尋連線…"
 
 [core.mint.new]
-en = "New SSH connection"
-ar = "اتصال SSH جديد"
-bg = "Нова SSH връзка"
-bn = "নতুন SSH সংযোগ"
-cs = "Nové připojení SSH"
-da = "Ny SSH-forbindelse"
-de = "Neue SSH-Verbindung"
-el = "Νέα σύνδεση SSH"
-es = "Nueva conexión SSH"
-et = "Uus SSH-ühendus"
-fa = "اتصال SSH جدید"
-fi = "Uusi SSH-yhteys"
-fil = "Bagong koneksyong SSH"
-fr = "Nouvelle connexion SSH"
-he = "חיבור SSH חדש"
-hi = "नया SSH कनेक्शन"
-hr = "Nova SSH veza"
-hu = "Új SSH-kapcsolat"
-id = "Koneksi SSH baru"
-it = "Nuova connessione SSH"
-ja = "新しい SSH 接続"
-kk = "Жаңа SSH қосылымы"
-ko = "새 SSH 연결"
-lt = "Naujas SSH ryšys"
-ms = "Sambungan SSH baharu"
-nb = "Ny SSH-tilkobling"
-nl = "Nieuwe SSH-verbinding"
-pl = "Nowe połączenie SSH"
-pt-BR = "Nova conexão SSH"
-pt-PT = "Nova ligação SSH"
-ro = "Conexiune SSH nouă"
-ru = "Новое SSH-подключение"
-si = "නව SSH සම්බන්ධතාවක්"
-sk = "Nové pripojenie SSH"
-sr = "Нова SSH веза"
-sv = "Ny SSH-anslutning"
-th = "การเชื่อมต่อ SSH ใหม่"
-tr = "Yeni SSH bağlantısı"
-uk = "Нове SSH-підключення"
-ur = "نیا SSH کنکشن"
-vi = "Kết nối SSH mới"
-zh-Hans = "新建 SSH 连接"
-zh-Hant = "新增 SSH 連線"
+en = "New connection"
+ar = "اتصال جديد"
+bg = "Нова връзка"
+bn = "নতুন সংযোগ"
+cs = "Nové připojení"
+da = "Ny forbindelse"
+de = "Neue Verbindung"
+el = "Νέα σύνδεση"
+es = "Nueva conexión"
+et = "Uus ühendus"
+fa = "اتصال جدید"
+fi = "Uusi yhteys"
+fil = "Bagong koneksyon"
+fr = "Nouvelle connexion"
+he = "חיבור חדש"
+hi = "नया कनेक्शन"
+hr = "Nova veza"
+hu = "Új kapcsolat"
+id = "Koneksi baru"
+it = "Nuova connessione"
+ja = "新しい接続"
+kk = "Жаңа қосылым"
+ko = "새 연결"
+lt = "Naujas ryšys"
+ms = "Sambungan baharu"
+nb = "Ny tilkobling"
+nl = "Nieuwe verbinding"
+pl = "Nowe połączenie"
+pt-BR = "Nova conexão"
+pt-PT = "Nova ligação"
+ro = "Conexiune nouă"
+ru = "Новое подключение"
+si = "නව සම්බන්ධතාවක්"
+sk = "Nové pripojenie"
+sr = "Нова веза"
+sv = "Ny anslutning"
+th = "การเชื่อมต่อใหม่"
+tr = "Yeni bağlantı"
+uk = "Нове підключення"
+ur = "نیا کنکشن"
+vi = "Kết nối mới"
+zh-Hans = "新建连接"
+zh-Hant = "新增連線"
 
 [core.mint.manage]
 en = "Manage connections"
@@ -1739,6 +1739,31 @@ zh-Hant = "新增 SSH 終端機"
 en = "The local terminal target changed. Select the connection again."
 zh-Hans = "本地终端目标已变化，请重新选择连接。"
 zh-Hant = "本機終端機目標已變更，請重新選擇連線。"
+
+[core.mint.temporary]
+en = "Open without a saved profile"
+zh-Hans = "打开临时连接"
+zh-Hant = "開啟臨時連線"
+
+[core.mint.checking]
+en = "Checking SSH host key…"
+zh-Hans = "正在获取 SSH 主机指纹…"
+zh-Hant = "正在取得 SSH 主機指紋…"
+
+[core.mint.verify_title]
+en = "Verify the server before connecting"
+zh-Hans = "首次连接，核对服务器指纹"
+zh-Hant = "首次連線，核對伺服器指紋"
+
+[core.mint.verify_detail]
+en = "Compare this SHA256 fingerprint with one from a trusted source. Save only if they match. A different key will block future connections."
+zh-Hans = "请通过可信渠道核对下方 SHA256 指纹。确认一致后再保存。以后该主机的密钥变化时，连接会被阻止。"
+zh-Hant = "請透過可信管道核對下方 SHA256 指紋。確認相符後再儲存。日後主機金鑰變更時會阻止連線。"
+
+[core.mint.trust]
+en = "Save and connect"
+zh-Hans = "保存指纹并连接"
+zh-Hant = "儲存指紋並連線"
 
 [core.commands.new_shell_block]
 en = "New shell block"
@@ -46293,14 +46318,14 @@ zh-Hans = "连接"
 zh-Hant = "連線"
 
 [mint_settings.headline]
-en = "SSH connections"
-zh-Hans = "SSH 连接"
-zh-Hant = "SSH 連線"
+en = "Servers, devices and files"
+zh-Hans = "服务器、设备和文件"
+zh-Hant = "伺服器、裝置和檔案"
 
 [mint_settings.lead]
-en = "Manage SSH targets for this Mint profile. Use the connection picker to open a terminal."
-zh-Hans = "管理当前 Mint 配置的 SSH 目标。可从连接选择器打开终端。"
-zh-Hant = "管理目前 Mint 設定檔的 SSH 目標。可從連線選擇器開啟終端機。"
+en = "Manage SSH, SFTP, serial, TCP, Web and SQLite connections for this Mint profile."
+zh-Hans = "管理当前 Mint 配置的 SSH、SFTP、串口、TCP、Web 和 SQLite 连接。"
+zh-Hant = "管理目前 Mint 設定檔的 SSH、SFTP、序列埠、TCP、Web 和 SQLite 連線。"
 
 [mint_settings.saved]
 en = "Saved connections"
@@ -46353,9 +46378,9 @@ zh-Hans = "要删除此连接吗？"
 zh-Hant = "要刪除此連線嗎？"
 
 [mint_settings.delete_hint]
-en = "The private key and any open terminals are kept."
-zh-Hans = "仅删除连接记录，保留私钥和已打开的终端。"
-zh-Hant = "僅刪除連線記錄，保留私鑰和已開啟的終端機。"
+en = "Only the saved connection will be removed. Files and open sessions are kept."
+zh-Hans = "仅删除连接记录，保留文件和已打开的会话。"
+zh-Hant = "僅刪除連線記錄，保留檔案和已開啟的工作階段。"
 
 [mint_settings.name]
 en = "Name"
@@ -46418,9 +46443,9 @@ zh-Hans = "主机指纹（SHA256）"
 zh-Hant = "主機指紋（SHA256）"
 
 [mint_settings.verify]
-en = "Verify this OpenSSH fingerprint with the administrator over a trusted channel."
-zh-Hans = "请通过可信渠道向管理员核对 OpenSSH 主机指纹。"
-zh-Hant = "請透過可信管道向管理員核對 OpenSSH 主機指紋。"
+en = "Leave blank to verify the fingerprint on first connection."
+zh-Hans = "可留空，首次连接时请核对主机指纹。"
+zh-Hant = "可留空，首次連線時請核對主機指紋。"
 
 [mint_settings.security]
 en = "Authentication"
@@ -46441,3 +46466,73 @@ zh-Hant = "還沒有儲存的連線"
 en = "Check the connection details"
 zh-Hans = "请检查连接信息"
 zh-Hant = "請檢查連線資訊"
+
+[mint_settings.copy]
+en = "Duplicate"
+zh-Hans = "复制"
+zh-Hant = "複製"
+
+[mint_settings.protocol]
+en = "Protocol"
+zh-Hans = "协议"
+zh-Hant = "通訊協定"
+
+[mint_settings.serial]
+en = "Serial"
+zh-Hans = "串口"
+zh-Hant = "序列埠"
+
+[mint_settings.method]
+en = "Sign in with"
+zh-Hans = "登录方式"
+zh-Hant = "登入方式"
+
+[mint_settings.password]
+en = "Password (ask on connect)"
+zh-Hans = "密码（连接时输入）"
+zh-Hant = "密碼（連線時輸入）"
+
+[mint_settings.key]
+en = "Private key"
+zh-Hans = "私钥"
+zh-Hant = "私鑰"
+
+[mint_settings.sftp_hint]
+en = "SFTP requires an unencrypted key."
+zh-Hans = "SFTP 仅支持未加密的私钥。"
+zh-Hant = "SFTP 僅支援未加密的私鑰。"
+
+[mint_settings.ip]
+en = "IP address"
+zh-Hans = "IP 地址"
+zh-Hant = "IP 位址"
+
+[mint_settings.device]
+en = "COM port"
+zh-Hans = "串口名称"
+zh-Hant = "序列埠名稱"
+
+[mint_settings.baud]
+en = "Baud rate"
+zh-Hans = "波特率"
+zh-Hant = "鮑率"
+
+[mint_settings.baud_hint]
+en = "Enter a baud rate from 50 to 4000000."
+zh-Hans = "请输入 50 至 4000000 之间的波特率。"
+zh-Hant = "請輸入 50 至 4000000 之間的鮑率。"
+
+[mint_settings.url_hint]
+en = "Use an HTTP or HTTPS address without credentials."
+zh-Hans = "请输入不含账号和密码的 HTTP 或 HTTPS 地址。"
+zh-Hant = "請輸入不含帳號和密碼的 HTTP 或 HTTPS 位址。"
+
+[mint_settings.database]
+en = "Database file"
+zh-Hans = "数据库文件"
+zh-Hant = "資料庫檔案"
+
+[mint_settings.readonly]
+en = "Local SQLite files open in read-only mode."
+zh-Hans = "以只读方式打开本机 SQLite 文件。"
+zh-Hant = "以唯讀方式開啟本機 SQLite 檔案。"

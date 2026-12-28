@@ -8,7 +8,7 @@ use std::{
 	io::IsTerminal,
 	path::PathBuf,
 	process::ExitCode,
-	sync::Arc,
+	sync::{Arc, OnceLock},
 	time::Duration,
 };
 
@@ -46,6 +46,14 @@ fn require(ok: bool, msg: &'static str) -> Result<()> {
 	if ok { Ok(()) } else { Err(Error::Message(msg)) }
 }
 
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Auth {
+	#[default]
+	Key,
+	Password,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Host {
@@ -56,6 +64,8 @@ struct Host {
 	user:        String,
 	fingerprint: String,
 	identity:    PathBuf,
+	#[serde(default)]
+	auth:        Auth,
 	#[serde(default)]
 	prompt:      bool,
 	#[serde(default)]
@@ -79,17 +89,53 @@ fn parse(bytes: &[u8]) -> Result<Vec<Host>> {
 			h.group.split('/').all(label) && h.tasks.keys().all(|k| label(k)),
 			"Invalid group or task",
 		)?;
-		require(
-			h.identity.is_absolute() && !h.host.is_empty() && !h.user.is_empty() && h.port != 0,
-			"Invalid endpoint or identity",
-		)?;
+		require(!h.host.is_empty() && !h.user.is_empty() && h.port != 0, "Invalid endpoint")?;
+		match h.auth {
+			Auth::Key => require(h.identity.is_absolute(), "Invalid identity")?,
+			Auth::Password => require(
+				h.identity.as_os_str().is_empty() && !h.prompt,
+				"密码登录时请清空私钥路径并关闭私钥口令提示",
+			)?,
+		}
 		require(
 			h.fingerprint.starts_with("SHA256:") && h.fingerprint.len() == 50,
-			"Expected an OpenSSH SHA256 fingerprint",
+			"请提供已核对的 OpenSSH SHA256 主机指纹",
 		)?;
 	}
 	hosts.sort_by(|a, b| (&a.group, &a.id).cmp(&(&b.group, &b.id)));
 	Ok(hosts)
+}
+
+// russh verifies the key exchange signature before this callback. Always
+// reject the key here so a probe can never proceed to user authentication.
+struct Probe(Arc<OnceLock<String>>);
+
+impl client::Handler for Probe {
+	type Error = russh::Error;
+
+	async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
+		if let PublicKeyOrCertificate::PublicKey { key, .. } = key {
+			let _ = self.0.set(key.fingerprint(HashAlg::Sha256).to_string());
+		}
+		Ok(false)
+	}
+}
+
+async fn fingerprint(host: &str, port: u16) -> Result<String> {
+	require(
+		!host.is_empty() && !host.chars().any(|c| c.is_control() || c.is_whitespace()) && port != 0,
+		"请检查 SSH 主机地址和端口",
+	)?;
+	let pin = Arc::new(OnceLock::new());
+	let _ = timeout(
+		Duration::from_secs(8),
+		client::connect(Arc::default(), (host, port), Probe(pin.clone())),
+	)
+	.await
+	.map_err(|_| Error::Message("获取 SSH 主机指纹超时"))?;
+	pin.get()
+		.cloned()
+		.ok_or(Error::Message("无法获取 SSH 主机指纹，请检查地址、端口和网络"))
 }
 
 struct Pinned(String);
@@ -103,7 +149,58 @@ impl client::Handler for Pinned {
 	}
 }
 
+async fn handshake(h: &Host) -> Result<client::Handle<Pinned>> {
+	let mut cfg = client::Config::default();
+	cfg.keepalive_interval = Some(Duration::from_secs(30));
+	cfg.keepalive_max = 3;
+	client::connect(Arc::new(cfg), (h.host.as_str(), h.port), Pinned(h.fingerprint.clone()))
+		.await
+		.map_err(|_| {
+			Error::Message("SSH 连接失败或主机指纹不匹配，请核对地址、端口和指纹 (host key)")
+		})
+}
+
+fn prompt(message: &str) -> Result<Zeroizing<String>> {
+	// Use Unicode console output on legacy Windows code pages.
+	let config = rpassword::ConfigBuilder::new()
+		.output_writer(std::io::stdout())
+		.build();
+	rpassword::prompt_password_with_config(message, config)
+		.map(Zeroizing::new)
+		.map_err(|_| Error::Message("无法从终端读取 SSH 密码"))
+}
+
+async fn password_login(h: &Host) -> Result<client::Handle<Pinned>> {
+	let limit = Duration::from_secs(15);
+	let mut session = timeout(limit, handshake(h))
+		.await
+		.map_err(|_| Error::Message("SSH 连接超时"))??;
+	for attempt in 1..=3 {
+		let secret = prompt(if attempt == 1 {
+			"请输入 SSH 密码（输入时不显示，留空取消）："
+		} else {
+			"登录失败，请重新输入 SSH 密码（留空取消）："
+		})?;
+		require(!secret.is_empty(), "已取消 SSH 登录")?;
+		// russh takes an owned String. Erase our input buffer after each attempt.
+		let reply = timeout(limit, session.authenticate_password(&h.user, secret.as_str()))
+			.await
+			.map_err(|_| Error::Message("SSH 密码验证超时"))?
+			.map_err(|_| Error::Message("SSH 密码验证中断，请重新连接"))?;
+		drop(secret);
+		let client::AuthResult::Failure { remaining_methods, partial_success } = reply else {
+			return Ok(session);
+		};
+		require(!partial_success, "服务器需要额外的身份验证")?;
+		require(remaining_methods.contains(&russh::MethodKind::Password), "服务器不允许密码登录")?;
+	}
+	Err(Error::Message("SSH 登录失败，已尝试三次，请核对用户名和密码"))
+}
+
 async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
+	if h.auth == Auth::Password {
+		return password_login(h).await;
+	}
 	let pass = if h.prompt {
 		Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
 	} else {
@@ -112,14 +209,8 @@ async fn connect(h: &Host) -> Result<client::Handle<Pinned>> {
 	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
 		.map_err(|_| Error::Message("Cannot load identity"))?;
 	drop(pass);
-	let mut cfg = client::Config::default();
-	cfg.keepalive_interval = Some(Duration::from_secs(30));
-	cfg.keepalive_max = 3;
 	timeout(Duration::from_secs(15), async {
-		let mut session =
-			client::connect(Arc::new(cfg), (h.host.as_str(), h.port), Pinned(h.fingerprint.clone()))
-				.await
-				.map_err(|_| Error::Message("SSH connection or host key check failed"))?;
+		let mut session = handshake(h).await?;
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
 			.await?;
@@ -251,6 +342,17 @@ fn execute() -> Result<ExitCode> {
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
 	let first = args.next().ok_or(Error::Message(USAGE))?;
+	if first == "--fingerprint" {
+		let usage = "用法：mint-ssh --fingerprint 主机地址 端口";
+		let host = args.next().ok_or(Error::Message(usage))?;
+		let port = args
+			.next()
+			.and_then(|s| s.parse().ok())
+			.ok_or(Error::Message(usage))?;
+		require(args.next().is_none(), usage)?;
+		println!("{}", fingerprint(&host, port).await?);
+		return Ok(ExitCode::SUCCESS);
+	}
 	let (path, expected) = if first == "--expected-sha256" {
 		let digest = args.next().ok_or(Error::Message(USAGE))?;
 		(args.next().ok_or(Error::Message(USAGE))?, Some(digest))
@@ -277,6 +379,14 @@ async fn start() -> Result<ExitCode> {
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
 	let args = args.collect::<Vec<_>>();
+	if h.auth == Auth::Password {
+		require(
+			matches!(args.as_slice(), [op] if op == "shell")
+				&& std::io::stdin().is_terminal()
+				&& std::io::stdout().is_terminal(),
+			"密码登录仅支持交互式 SSH 终端，文件传输和任务请使用私钥",
+		)?;
+	}
 	enum Action<'a> {
 		Run(Option<&'a str>),
 		Transfer,

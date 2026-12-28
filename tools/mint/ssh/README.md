@@ -3,7 +3,7 @@
 A standalone Windows pilot. Each launch opens a new russh transport. The
 network process is mint-ssh.exe. Use on approved endpoints only. This tool
 does not require installation of a daemon on the device. No jump hosts,
-forwarding, password auth, or pooling. Interactive mode requests a remote
+forwarding, or pooling. Interactive mode requests a remote
 PTY and propagates size changes. Test console key mapping with the target
 shell before relying on it.
 
@@ -11,8 +11,23 @@ From this folder, run `cargo build --locked`. Use a private, trusted JSON
 file outside any checkout. A catalog is executable configuration. Never
 accept one from a cloned project. Obtain the server's SHA256 fingerprint
 through a separate trusted channel. A missing or changed pin fails closed.
-Use an absolute local OpenSSH Ed25519 private key path. Set prompt to true
-for an encrypted key in an interactive console.
+For key authentication (`"auth": "key"`, the default), use an absolute
+local OpenSSH Ed25519 private key path. Set `prompt` to true for an
+encrypted key in an interactive console.
+
+For interactive password login, set `"auth": "password"`, `"identity": ""`
+and `"prompt": false`. Start `shell` in a terminal. After checking the
+server fingerprint, the client prompts without echo for up to three
+attempts. Leave the input empty to cancel. Never put a password in the
+inventory or command line. Redirected input or output, tasks and SFTP
+require key authentication. Keyboard-interactive challenges are unsupported.
+
+To inspect one selected host before adding it, run
+`./target/debug/mint-ssh.exe --fingerprint board.example.invalid 22`.
+This prints one OpenSSH SHA256 fingerprint and stops before user
+authentication. The query times out after eight seconds. It saves nothing.
+Compare the entire result with the fingerprint from the administrator
+before using it. Stop and investigate any mismatch.
 
 The workbench passes `--expected-sha256 HEX` before the inventory path.
 This optional argument takes the lowercase SHA-256 of the inventory bytes,
@@ -173,7 +188,9 @@ Use the absolute path to the client from your own build or checked package.
 
 Run `uv run check.py target/debug/mint-ssh.exe` for local tests. Append
 `--desktop ../../..` to include a built Mint desktop. The temporary servers
-only bind to loopback. They use fresh
+only bind to loopback. On Windows, a private ConPTY also checks hidden
+password input, cancellation, retries and rejection before prompting.
+The servers use fresh
 keys and separate ports. This checks a PTY via a pipe, status and stream
 delivery, host rejection, safe SFTP creation, the project task path, and
 16 simultaneous transports. It checks bounded directory listings,
