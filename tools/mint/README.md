@@ -25,8 +25,9 @@ configuration is needed for the terminal and saved SSH connections.
   Moving preserves profile IDs and rejects duplicate names for the same protocol.
   SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
   Web uses the built-in browser. SQLite opens an existing local database
-  read-only. A serial or TCP profile fills in the device form without
-  opening a port. Select Receive or review a send before connecting.
+  read-only. Selecting a saved serial or TCP profile now opens a live terminal
+  immediately, including profiles created in earlier builds. Check the target
+  first. Opening a serial port can change hardware control lines.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
   A blank response cancels. The profile contains the authentication mode
@@ -50,7 +51,7 @@ configuration is needed for the terminal and saved SSH connections.
 The native list belongs to the local Mint profile. It is independent of
 older workbench catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v3.json`. Older versions continue
+in the profile's `mint-connections/entries-v4.json`. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
@@ -62,20 +63,24 @@ in a kit with Surface support.
 
 Right-click **+**, search the command palette, or choose a type when
 opening a split with **Ask every time** enabled. The new types appear next
-to Terminal, Files and Git. The four optional tools below need the desktop
-kit with Surface support, uv on PATH and an installed Python 3.11 or later.
-They start only on demand and never read a project's workbench configuration.
+to Terminal, Files and Git. SSH, serial and TCP use bundled native clients.
+SFTP files and custom tools require the desktop kit with Surface support,
+uv on PATH and an installed Python 3.11 or later.
 
 | Block | First action | Scope |
 | --- | --- | --- |
 | SFTP files | Pick an SFTP profile or a compatible SSH key profile. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
-| Serial monitor | Enter a COM port and baud rate. | A short exchange using the Windows device helper. Profiles support frames like 8N1 or 7E2, RTS/CTS and XON/XOFF. Even receive-only access may change control lines. |
-| TCP client | Enter an IP address and port. | One short client exchange. Check the payload preview before sending UTF-8 or hex. |
+| Serial terminal | Select a profile or enter a COM port and baud rate. | Interactive console, including TTL, with selectable framing and flow control. |
+| TCP terminal | Select a profile or enter an IP address and port. | Continuous plain TCP client for text protocols. No Telnet negotiation or TLS. |
 | Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
 
-The device helpers use Windows PowerShell. Opening their forms does not
-access hardware or connect to the network. Each operation closes the port
-when it finishes. These are not long-running serial or network consoles.
+Device terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
+to disconnect, then Enter to reconnect or Esc to exit the client.
+Switching tabs keeps the session open. Use the connection editor to choose
+CR, LF or CRLF, BS or DEL and local echo. Echo starts off. The defaults are
+CR for Enter, BS for serial Backspace and DEL for TCP Backspace. Use only
+trusted text endpoints. For one-off HEX or file transfers, use the
+[device script](README-MintDevice.md).
 
 ### Build from a Windows checkout
 
@@ -84,6 +89,7 @@ From the repository root, after installing the Tern build prerequisites:
 ~~~powershell
 cargo build --locked -p tern --bin tern
 cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
+cargo build --locked --manifest-path tools/mint/device/Cargo.toml
 ./tools/mint/launcher/Build.ps1
 ./target/debug/TernMint.exe
 ~~~
@@ -136,6 +142,7 @@ does not build them. The helper tests use uv to provision their environment.
 cargo build --locked -p tern --bin tern
 cargo test --locked -p stencil-vcs --lib
 cargo build --locked --manifest-path tools/mint/ssh/Cargo.toml
+cargo build --locked --manifest-path tools/mint/device/Cargo.toml
 cargo build --locked --manifest-path tools/mint/luau/Cargo.toml
 cargo test --locked --manifest-path tools/mint/luau/Cargo.toml
 ./tools/mint/Test-MintProfile.ps1

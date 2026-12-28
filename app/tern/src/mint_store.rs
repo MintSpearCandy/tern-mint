@@ -31,7 +31,7 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v3.json";
+const ENTRIES: &str = "entries-v4.json";
 const RECENT: &str = "recent.json";
 const RECENT_COUNT: usize = 8;
 
@@ -67,6 +67,12 @@ pub(crate) struct Connection {
 	pub(crate) frame:       String,
 	#[serde(default)]
 	pub(crate) flow:        String,
+	#[serde(default)]
+	pub(crate) enter:       String,
+	#[serde(default)]
+	pub(crate) backspace:   String,
+	#[serde(default)]
+	pub(crate) echo:        bool,
 	/// Authentication mode only. Never store a password.
 	#[serde(default)]
 	pub(crate) password:    bool,
@@ -293,6 +299,11 @@ impl Connection {
 		if self.group.trim().is_empty() {
 			self.group = "未分组".into();
 		}
+		if !matches!(self.kind, Kind::Serial | Kind::Tcp) {
+			self.enter.clear();
+			self.backspace.clear();
+			self.echo = false;
+		}
 		if self.kind != Kind::Serial {
 			self.baud = 0;
 			self.frame.clear();
@@ -340,6 +351,11 @@ impl Connection {
 		require(
 			self.timeout <= 120 && self.keepalive <= 3600 && (!self.interactive || self.password),
 			"请检查认证和超时设置 / Check authentication and SSH timing settings",
+		)?;
+		require(
+			matches!(self.enter.as_str(), "" | "cr" | "lf" | "crlf")
+				&& matches!(self.backspace.as_str(), "" | "bs" | "del"),
+			"请检查设备终端的按键设置 / Check device terminal key mappings",
 		)?;
 		require(label(&self.name), "请检查连接名称 / Check the connection name")?;
 		require(
@@ -460,6 +476,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v3.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v2.json"), LIMIT)? {
 		(data, true)
@@ -693,6 +711,10 @@ impl Store {
 }
 
 fn client(exe: &Path) -> Result<PathBuf, String> {
+	bundled(exe, "ssh", "mint-ssh.exe")
+}
+
+fn bundled(exe: &Path, component: &str, name: &str) -> Result<PathBuf, String> {
 	let bin = dunce::simplified(exe).parent().ok_or(LOCAL)?;
 	let mut candidates = Vec::new();
 	if let Some(target) = bin.parent()
@@ -707,20 +729,61 @@ fn client(exe: &Path) -> Result<PathBuf, String> {
 		for build in builds {
 			candidates.push(
 				root
-					.join("tools/mint/ssh/target")
+					.join("tools/mint")
+					.join(component)
+					.join("target")
 					.join(build)
-					.join("mint-ssh.exe"),
+					.join(name),
 			);
 		}
 	}
-	candidates.push(bin.join("mint-ssh.exe"));
+	candidates.push(bin.join(name));
 	for path in candidates {
 		local(&path)?;
 		if path.is_file() {
 			return Ok(path);
 		}
 	}
-	Err("未找到配套的 mint-ssh.exe / Missing bundled mint-ssh.exe".into())
+	Err(format!("未找到配套的 {name} / Missing bundled {name}"))
+}
+
+/// The device runs in the pane's PTY, with no shell, Surface, project script
+/// or path lookup. Only the host and transport settings cross that boundary.
+pub(crate) fn device(kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String> {
+	device_args(&env::current_exe().map_err(|_| IO)?, kind, preset)
+}
+
+fn device_args(exe: &Path, kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String> {
+	let mode = match kind {
+		Kind::Serial => "serial",
+		Kind::Tcp => "tcp",
+		_ => return Err(STALE.into()),
+	};
+	let program = bundled(exe, "device", "mint-device.exe")?;
+	let mut args = vec![program.to_str().ok_or(LOCAL)?.to_owned(), mode.into()];
+	if let Some(entry) = preset {
+		require(entry.kind == kind, STALE)?;
+		entry.validate()?;
+		args.push(entry.host.clone());
+		if kind == Kind::Serial {
+			args.extend([entry.baud.to_string(), "--frame".into(), entry.serial_frame().into()]);
+			if !entry.flow.is_empty() {
+				args.extend(["--flow".into(), entry.flow.clone()]);
+			}
+		} else {
+			args.push(entry.port.to_string());
+		}
+		if !entry.enter.is_empty() {
+			args.extend(["--enter".into(), entry.enter.clone()]);
+		}
+		if !entry.backspace.is_empty() {
+			args.extend(["--backspace".into(), entry.backspace.clone()]);
+		}
+		if entry.echo {
+			args.push("--echo".into());
+		}
+	}
+	Ok(args)
 }
 
 pub(crate) fn load() -> Result<Vec<Connection>, String> {
@@ -1056,6 +1119,81 @@ mod tests {
 		let web = save(Kind::Web, "https://example.org/a?q=2#home", 22, 9600).unwrap();
 		assert_eq!(web.port, 0);
 		assert_eq!(records(&dir).unwrap(), [serial, tcp, web]);
+	}
+
+	#[test]
+	fn device_profiles_use_the_bundled_terminal_and_only_transport_arguments() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().to_owned();
+		let open = || Store::open(dir.clone()).unwrap();
+		let exe = dir.join("target/debug/tern.exe");
+		let device = dir.join("tools/mint/device/target/debug/mint-device.exe");
+		assert!(device_args(&exe, Kind::Serial, None).is_err());
+		fs::create_dir_all(device.parent().unwrap()).unwrap();
+		fs::write(&device, []).unwrap();
+		let legacy = dir.join("entries-v3.json");
+		let bytes = serde_json::to_vec(&serde_json::json!([{
+			"id":"b".repeat(32), "kind":"serial","name":"Console","group":"TTL","host":"COM17",
+			"user":"","port":0,"baud":115200,"frame":"7E2","flow":"rtscts",
+			"prompt":false,"identity":"","fingerprint":"","note":"local only"
+		}]))
+		.unwrap();
+		fs::write(&legacy, &bytes).unwrap();
+		let old = records(&dir).unwrap().pop().unwrap();
+		let argv = device_args(&exe, Kind::Serial, Some(&old)).unwrap();
+		assert_eq!(Path::new(&argv[0]), device);
+		assert_eq!(&argv[1..], ["serial", "COM17", "115200", "--frame", "7E2", "--flow", "rtscts"]);
+		assert_eq!(&device_args(&exe, Kind::Serial, None).unwrap()[1..], ["serial"]);
+		assert!(device_args(&exe, Kind::Tcp, Some(&old)).is_err());
+		let saved = open()
+			.save(Some(&old), Connection {
+				enter: "crlf".into(),
+				backspace: "del".into(),
+				echo: true,
+				..old.clone()
+			})
+			.unwrap();
+		assert_eq!(records(&dir).unwrap(), [saved.clone()]);
+		assert_eq!(fs::read(&legacy).unwrap(), bytes);
+		assert_eq!(&device_args(&exe, Kind::Serial, Some(&saved)).unwrap()[8..], [
+			"--enter",
+			"crlf",
+			"--backspace",
+			"del",
+			"--echo"
+		]);
+		let tcp = open()
+			.save(None, Connection {
+				kind: Kind::Tcp,
+				host: "::1".into(),
+				port: 8023,
+				..saved.clone()
+			})
+			.unwrap();
+		assert_eq!(&device_args(&exe, Kind::Tcp, Some(&tcp)).unwrap()[1..], [
+			"tcp",
+			"::1",
+			"8023",
+			"--enter",
+			"crlf",
+			"--backspace",
+			"del",
+			"--echo"
+		]);
+		for invalid in [Connection { enter: "auto".into(), ..tcp.clone() }, Connection {
+			backspace: "--echo".into(),
+			..tcp.clone()
+		}] {
+			assert!(open().save(Some(&tcp), invalid).is_err());
+		}
+		let web = open()
+			.save(Some(&tcp), Connection {
+				kind: Kind::Web,
+				host: "https://example.org/".into(),
+				..tcp.clone()
+			})
+			.unwrap();
+		assert!(!web.echo && web.enter.is_empty() && web.backspace.is_empty());
 	}
 
 	#[test]

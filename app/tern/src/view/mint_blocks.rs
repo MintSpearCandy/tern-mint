@@ -42,7 +42,7 @@ impl Target {
 
 	pub(super) fn temporary(self, app: &mut Tern, kind: Kind) {
 		let title = self.picker_label();
-		match device(kind, None) {
+		match mint_store::device(kind, None) {
 			Ok(argv) => self.launch(app, argv, title),
 			Err(message) => error(app, &message),
 		}
@@ -84,30 +84,6 @@ pub(super) fn create(app: &mut Tern, command: Command) {
 		_ => return,
 	});
 	super::mint::pick(app, target);
-}
-
-fn device(kind: Kind, preset: Option<&Connection>) -> Result<Vec<String>, String> {
-	let mode = if kind == Kind::Serial {
-		"serial"
-	} else {
-		"tcp"
-	};
-	let mut args = vec!["--mode".into(), mode.into()];
-	if let Some(entry) = preset {
-		let number = if kind == Kind::Serial {
-			entry.baud.to_string()
-		} else {
-			entry.port.to_string()
-		};
-		args.extend(["--target".into(), entry.host.clone(), "--number".into(), number]);
-		if kind == Kind::Serial {
-			args.extend(["--frame".into(), entry.serial_frame().into()]);
-			if !entry.flow.is_empty() {
-				args.extend(["--flow".into(), entry.flow.clone()]);
-			}
-		}
-	}
-	surface("mint_device.py", args)
 }
 
 // Do not search the terminal's working directory for a local executable.
@@ -265,7 +241,7 @@ fn prepare(
 			Ok(Prepared::Database(entry.host))
 		},
 		kind @ (Kind::Serial | Kind::Tcp) => {
-			let argv = device(kind, Some(&entry))?;
+			let argv = mint_store::device(kind, Some(&entry))?;
 			mint_store::remember(&entry);
 			Ok(Prepared::Launch(argv, entry.name))
 		},

@@ -18,6 +18,7 @@ if (-not $IsWindows) { throw 'Packaging requires Windows.' }
 if ($ConPtyPackage -and -not $IncludeSurface) { throw 'Use -ConPtyPackage with -IncludeSurface.' }
 $root = (Resolve-Path -LiteralPath "$PSScriptRoot/../..").ProviderPath
 $main = 'target/debug/tern.exe'
+$device = 'tools/mint/device/target/debug/mint-device.exe'
 $ssh = 'tools/mint/ssh/target/debug/mint-ssh.exe'
 $luau = 'tools/mint/luau/target/debug/mint-luau.exe'
 if (-not $PSBoundParameters.ContainsKey('Executable')) { $Executable = Join-Path $root $main }
@@ -98,9 +99,11 @@ Assert-VerifiedCheckout
 $expected = @{ $main = $record.binarySha256 }
 if ($record.PSObject.Properties['sshSha256']) { $expected[$ssh] = $record.sshSha256 }
 if ($record.PSObject.Properties['luauSha256']) { $expected[$luau] = $record.luauSha256 }
+if ($record.PSObject.Properties['deviceSha256']) { $expected[$device] = $record.deviceSha256 }
 $desktop = 'TernMint.exe'
 if ($record.PSObject.Properties['launcherSha256']) {
     if (!$expected.ContainsKey($ssh)) { throw 'Desktop packages require the SSH client.' }
+    if (!$expected.ContainsKey($device)) { throw 'Desktop packages require the device terminal client.' }
     $expected[$desktop] = $record.launcherSha256
 }
 foreach ($digest in $expected.Values) {
@@ -112,7 +115,7 @@ $scripts = git -C $root ls-files -- 'tools/mint/*.ps1' 'tools/mint/*.psm1' 'tool
 if ($LASTEXITCODE) { throw 'Could not list tracked Mint scripts.' }
 $paths = @('LICENSE', 'THIRD-PARTY-NOTICES.txt')
 $paths += @($scripts | Where-Object {
-    $_ -match '^tools/mint/([a-z0-9_.-]+\.md|(ssh|luau)/README\.md)$' -or
+    $_ -match '^tools/mint/([a-z0-9_.-]+\.md|(ssh|luau|device)/README\.md)$' -or
         ($_ -match '^tools/mint/automation/(.+/)?([^/]+\.(md|py|luau))$' -and
             $_ -notmatch '/test[^/]*(/|$)|_test\.(py|luau)$') -or
         ($_ -match '^tools/mint/[a-z0-9_.-]+\.psm?1$' -and $_ -notmatch '^tools/mint/(Test-|New-MintPackage\.)')
