@@ -1701,9 +1701,9 @@ zh-Hans = "自定义工具"
 zh-Hant = "自訂工具"
 
 [core.command_keywords.new_mint_tool_block]
-en = "tool|custom|script"
-zh-Hans = "工具|脚本|自定义"
-zh-Hant = "工具|指令碼|自訂"
+en = "tool|tool library|custom|script|import tools|python"
+zh-Hans = "工具|工具库|脚本|自定义|导入工具|python"
+zh-Hant = "工具|工具庫|指令碼|自訂|匯入工具|python"
 
 [core.commands.mint_services]
 en = "Local services"
@@ -1950,15 +1950,10 @@ en = "Service action failed. Refresh and check the instance, executable and port
 zh-Hans = "服务操作失败。请刷新并检查进程实例、程序和端口。"
 zh-Hant = "服務操作失敗。請重新整理並檢查程序執行個體、程式與連接埠。"
 
-[mint_tool.source]
-en = "Try the line counter or open a trusted local JSON file."
-zh-Hans = "试用行数统计示例，或打开可信的本地 JSON 文件。"
-zh-Hant = "試用行數統計範例，或開啟可信任的本機 JSON 檔案。"
-
 [mint_tool.review]
-en = "Check the script and command preview before clicking Run. Tools run with your permissions."
-zh-Hans = "工具会使用你的权限运行。请先检查脚本和命令预览，再点击 Run。"
-zh-Hant = "工具會使用你的權限執行。請先檢查指令碼和命令預覽，再按一下 Run。"
+en = "Preview a local tool or save it to your library"
+zh-Hans = "预览本机工具或加入工具库"
+zh-Hant = "預覽本機工具或加入工具庫"
 
 [mint_tool.example]
 en = "Try example"
@@ -48776,3 +48771,13 @@ zh-Hant = "輸入已確認"
 en = "Dispatch complete. Check results in each terminal."
 zh-Hans = "派发完成，请在各终端核对结果。"
 zh-Hant = "傳送完成，請在各終端核對結果。"
+
+[mint_library.path_note]
+en = "Select a trusted v1 tool file. Previewing it only reads local files."
+zh-Hans = "选择可信的 v1 工具定义。预览只读取本地文件。"
+zh-Hant = "選擇可信任的 v1 工具定義。預覽只會讀取本機檔案。"
+
+[mint_library.relative]
+en = "Use a relative path within the source folder."
+zh-Hans = "文件应位于来源目录下，请使用相对路径。"
+zh-Hant = "檔案應位於來源目錄下，請使用相對路徑。"

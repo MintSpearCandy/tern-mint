@@ -1,10 +1,28 @@
-# Open a tool from the Mint panel
+# Custom tools on Windows
 
-The **工具** page lists the local [v1 tool definitions](blocks/README.md)
-you select in your [manifest](panels.md). Use a private
-directory on a local drive. For a first test, copy [example.json](blocks/example.json)
-and [count_lines.py](blocks/count_lines.py) into a subdirectory named `inspect`.
-Install Git on PATH. Save the following as `workbench.json` beside that directory.
+Right-click **+** and choose **Custom tool**, or search for it in the
+command palette. Search saved names, groups and filenames. Choose the
+line counter for a bundled example. To inspect your own tool, select
+**Choose JSON** and browse to a trusted [v1 definition](blocks/README.md).
+
+## Save a tool
+
+Check the file, action names, programs and argument templates. Edit the
+display name and group, then add the tool to the library. The file stays in
+place. Removing an entry only removes its reference. A saved reference has
+no execution authority.
+
+For a project tool, first bind this session under [Projects and tasks](projects.md).
+Choose the project when saving. Only the bound project and global tools
+appear in this session. A global and a project entry can share the same name.
+Project scope controls discovery. It does not sandbox a program or change
+the tool's working directory.
+
+## Import an existing list
+
+Choose **Import tools** and select a local manifest. For example, copy
+[example.json](blocks/example.json) and [count_lines.py](blocks/count_lines.py)
+together into an `inspect` subdirectory. Save this file beside the directory.
 
 ```json
 {
@@ -14,68 +32,26 @@ Install Git on PATH. Save the following as `workbench.json` beside that director
 }
 ```
 
-From the Surface package root in PowerShell, supply the actual configuration path.
+For a project item, use `"scope": "project"` with a matching `"session"`
+in the item. Include the original `projects` list in the same manifest.
+Import the project first. A session name alone cannot establish its identity.
+The review requires the same source and root and rejects ambiguous matches.
+Select rows explicitly. The preview leaves missing files and duplicates out
+of the selection. Imports neither run scripts nor rewrite the source files.
 
-```powershell
-./tools/mint/Start-MintPanel.ps1 -View Tools -Profile dev -Config C:\Private\workbench.json
-```
+## Run an action
 
-1. Select **工具**, **全局**, **Files**, then **Inspect a file**. Select an
-   action to preview its resolved program and default arguments. Browsing
-   never runs an action. Changing scope, project or group clears the selection.
-2. Select **只读打开** to open a new Block in its own tab. The selected
-   action and initial field values are shown. **Run** is disabled.
-3. To run a trusted tool, return to the panel, review **all** actions
-   and choose **打开并启用运行**. This opens another instance and enables
-   its Run button for every action. Check the field choices and resulting
-   command in that tab, then click **Run**. Close each instance separately.
+The desktop kit needs Surface support, uv and an installed Python 3.11 or
+later. Local definitions start read-only. To run one, review the actions
+and allow execution for this block. Open the block, review the selected
+arguments and resolved command, then press **Run**. New instances ask
+again. After changing the definition or its Python files, reopen the review.
 
-## Bind a tool to a project
+The library checks the definition and Python file digests before opening.
+The runner also checks resolved paths and file metadata before starting.
+Imported dependencies, executable contents and input data remain outside
+these checks. Use trusted tools and PATH entries. Programs run with your
+privileges. Avoid secrets in arguments or output.
 
-Add the [project definition](projects.md) to the same configuration.
-For example, if `demo.json` declares session `demo-dev`, use
-
-```json
-{
-  "projects": ["demo.json"],
-  "tools": [
-    {"scope": "global", "group": "Files", "file": "inspect/example.json"},
-    {"scope": "project", "session": "demo-dev", "group": "Checks", "file": "inspect/example.json"}
-  ]
-}
-```
-
-Choose **项目** and the matching session on the tools page. Opening either
-kind of project tool tab creates or reuses the managed project session via
-`Open-MintProject.ps1`. The launcher checks the project binding for an
-existing session. It runs no project task. Global tools use the selected
-profile's default tab destination. In both cases the action's working
-directory is the **tool JSON file's parent directory**.
-
-## Review and change definitions
-
-- To register, regroup or remove a tool, edit `tools` and reopen the
-  panel. Paths are relative to the manifest. List at most 32
-  entries. Titles within a group must be unique ignoring case. Project
-  session names must match exactly. Global tools omit `session`.
-- v1 supports fixed command snippets and Python actions. Python scripts
-  must be regular files of at most 1 MiB under the tool's directory.
-  Linked paths are rejected. Luau steps and named automation snippets use
-  the separate [automation runner](automation/README.md).
-- Before launch the panel checks its loaded configuration files.
-  At launch and again on Run the tool checks its definition, Python script
-  digests and resolved program paths and file metadata. Reload after edits.
-  Already open tabs remain independent of catalog edits.
-- These checks catch accidental changes. Use only trusted programs,
-  definitions and PATH entries. Executable contents, imported dependencies
-  and data files passed as arguments are outside the digest checks.
-  Programs run with your privileges. Avoid secrets in arguments or output.
-  The host's [timeouts and output limits](blocks/README.md) apply.
-
-Run the local tests from `tools/mint/blocks` in a checkout with Python
-3.11 or newer. The tests use a simulated daemon and a real isolated
-Python child. They do not need an open Mint window.
-
-```powershell
-uv run --offline --no-project python -B -X utf8 -m unittest test_mint_toolbox test_mint_block
-```
+See [runtime limits](blocks/README.md) and [terminal snippets](snippets.md)
+for the separate terminal automation workflow.

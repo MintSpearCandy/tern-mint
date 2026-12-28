@@ -1,5 +1,15 @@
 # Local development services on Windows
 
+Right-click **+** and choose **Local services**, or find it in the command
+palette. Add a definition in the block or import one from a trusted file.
+Review the exact executable, arguments, working directory and ports. Import
+does not start the process. Start it explicitly and follow stdout and stderr
+in the block. Closing the view leaves a running service intact. Reopen
+**Local services** to inspect it, stop it or restart it. After a reboot
+check the definition and start the service again.
+
+## Command-line use and file format
+
 Run `Manage-MintService.ps1` with Windows PowerShell 5.1 or PowerShell 7.
 Choose a trusted UTF-8 JSON file explicitly. For a local Bun installation, save this example beside an existing
 `app` directory containing your own `server.js` HTTP server.

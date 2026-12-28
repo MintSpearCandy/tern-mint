@@ -139,7 +139,7 @@ if ($IncludeSurface) {
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
     if ('tools/mint/Start-MintPanel.ps1' -notin $paths) { throw 'Missing Mint panel launcher.' }
-    foreach ($file in 'mint_panel.py','mint_runtime.py','mint_catalog.py','mint_toolbox.py','mint_transfer.py','mint_snippets.py','mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','demo.json') {
+    foreach ($file in 'mint_panel.py','mint_runtime.py','mint_catalog.py','mint_toolbox.py','mint_transfer.py','mint_snippets.py','mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','demo.json') {
         $paths += "tools/mint/blocks/$file"
     }
     foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt','test_mint_block.py') {

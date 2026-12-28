@@ -10,6 +10,9 @@ use super::{
 	*,
 };
 
+#[cfg(test)]
+mod tests;
+
 const CATALOG: &str = "tools-v1.json";
 const MAX: usize = 128;
 const JSON_LIMIT: usize = 64 * 1024;
@@ -48,7 +51,7 @@ fn relative(root: &Path, name: &str) -> Result<PathBuf, String> {
 			&& Path::new(name)
 				.components()
 				.all(|part| matches!(part, Component::Normal(_) | Component::CurDir)),
-		LOCAL,
+		&tr!("mint_library.relative"),
 	)?;
 	let file = root.join(name);
 	disk_letter(&file)?;
@@ -169,7 +172,11 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 				.to_string(),
 		));
 	}
-	Ok(Inspection { title: def.title, actions, stamp: format!("{:x}", hash.finalize()) })
+	Ok(Inspection {
+		title: def.title,
+		actions,
+		stamp: stencil_encoding::hex::encode(&hash.finalize()),
+	})
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -347,9 +354,10 @@ struct Legacy {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Row {
-	pub path:  String,
-	pub entry: Option<Entry>,
-	pub issue: String,
+	pub path:    String,
+	pub project: Option<String>,
+	pub entry:   Option<Entry>,
+	pub issue:   String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -359,7 +367,11 @@ pub(crate) struct Import {
 	digest:   [u8; 32],
 }
 
-fn project_scope(name: &str, sources: &[Project], book: &Book) -> Result<Scope, String> {
+fn project_scope<'a>(
+	name: &str,
+	sources: &[Project],
+	book: &'a Book,
+) -> Result<&'a Project, String> {
 	let mut named = sources
 		.iter()
 		.filter(|p| p.legacy_session.as_deref() == Some(name));
@@ -375,7 +387,6 @@ fn project_scope(name: &str, sources: &[Project], book: &Book) -> Result<Scope, 
 	matching
 		.next()
 		.filter(|_| matching.next().is_none())
-		.map(Scope::from)
 		.ok_or_else(|| tr!("mint_library.needs_project").into_owned())
 }
 
@@ -406,17 +417,17 @@ impl Import {
 				.filter(|s| short(s))
 				.unwrap_or_default()
 				.to_owned();
-			let review = || -> Result<(Entry, String), String> {
+			let review = || -> Result<(Entry, Option<String>, String), String> {
 				let item: Legacy = serde_json::from_value(raw_row).map_err(|_| invalid())?;
 				require(short(&item.group), &invalid())?;
-				let scope = match (item.scope.as_str(), item.session) {
+				let project = match (item.scope.as_str(), item.session) {
 					("global", None) => None,
 					("project", Some(name)) => Some(project_scope(&name, &projects, &book)?),
 					_ => return Err(invalid()),
 				};
 				let file = relative(parent, &item.file)?;
 				let info = inspect(&file)?;
-				let mut e = Entry::new(file, &info, scope);
+				let mut e = Entry::new(file, &info, project.map(Scope::from));
 				e.group = item.group.trim().to_string();
 				require(!seen.iter().any(|s| s.same_file(&e)), &tr!("mint_library.registered"))?;
 				let title = e.title.clone();
@@ -431,14 +442,18 @@ impl Import {
 				} else {
 					String::new()
 				};
-				Ok((e, label))
+				let target = project.map(|p| match p.legacy_session.as_deref() {
+					Some(alias) if alias != p.name => format!("{alias} → {}", p.name),
+					_ => p.name.clone(),
+				});
+				Ok((e, target, label))
 			};
 			match review() {
-				Ok((entry, issue)) => {
+				Ok((entry, project, issue)) => {
 					seen.push(entry.clone());
-					rows.push(Row { path, entry: Some(entry), issue })
+					rows.push(Row { path, project, entry: Some(entry), issue })
 				},
-				Err(issue) => rows.push(Row { path, entry: None, issue }),
+				Err(issue) => rows.push(Row { path, project: None, entry: None, issue }),
 			}
 		}
 		Ok(Self { path, rows, digest: Sha256::digest(&raw).into() })

@@ -28,11 +28,7 @@ struct Target {
 	stamp:      u64,
 }
 
-// Both the native holding session and the older script's marker session
-// can be visible. Neither is an interactive destination for automation.
-fn holding(name: &str) -> bool {
-	name.eq_ignore_ascii_case("Mint-Kept") || name.eq_ignore_ascii_case("Mint-Retained")
-}
+use crate::session::mint_keep::reserved as holding;
 
 fn sensitive(line: &str) -> bool {
 	let s = line.to_lowercase();

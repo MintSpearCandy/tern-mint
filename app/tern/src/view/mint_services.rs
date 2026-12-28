@@ -26,22 +26,6 @@ pub(crate) fn open(app: &mut Tern) {
 	}
 }
 
-/// Project views may pass a service file or a manifest selected by the user.
-pub(crate) fn import(app: &mut Tern, path: PathBuf) {
-	if !super::mint::enabled() || app.session.current_host() != hosts::LOCAL {
-		return;
-	}
-	let id = app.session.new_mint_services();
-	app.render();
-	if let Some(panel) = app.stage.registered::<Rc<Panel>>(id).cloned() {
-		panel.source(app, path);
-	}
-}
-
-pub(crate) fn choose(app: &mut Tern, dir: PathBuf) {
-	browse(app, Some(dir), move |app, path| import(app, path));
-}
-
 fn browse(
 	app: &mut Tern,
 	directory: Option<PathBuf>,

@@ -147,39 +147,24 @@ impl Menu {
 	}
 
 	fn choose(self: Rc<Self>, app: &mut Tern, import: bool) {
-		let dialog = OpenDialog {
-			title: Some(
-				if import {
-					tr!("mint_library.import")
-				} else {
-					tr!("mint_tool.local")
-				}
-				.into_owned(),
-			),
-			filters: vec![FileFilter { name: "JSON".into(), extensions: vec!["json".into()] }],
-			..OpenDialog::default()
-		};
-		app.system
-			.open_dialog_then(dialog, move |app: &mut Tern, result| {
-				let DialogResult::Open { files, .. } = result else {
-					return;
-				};
-				let [path] = files.as_slice() else { return };
-				if local_json(path).is_none() {
-					return mint_blocks::error(app, &tr!("mint_tool.local"));
-				}
-				if import {
-					self.import(app, path.clone())
-				} else {
-					let entry = self
-						.visible
-						.iter()
-						.map(|&i| &self.lib.catalog.entries[i])
-						.find(|e| e.file == *path && e.scope.is_none())
-						.cloned();
-					self.inspect(app, path.clone(), entry);
-				}
-			});
+		dialogs::source(app, self, import)
+	}
+
+	fn from_path(self: Rc<Self>, app: &mut Tern, path: PathBuf, import: bool) {
+		if local_json(&path).is_none() {
+			return mint_blocks::error(app, &tr!("mint_tool.local"));
+		}
+		if import {
+			self.import(app, path)
+		} else {
+			let entry = self
+				.visible
+				.iter()
+				.map(|&i| &self.lib.catalog.entries[i])
+				.find(|e| e.file == path && e.scope.is_none())
+				.cloned();
+			self.inspect(app, path, entry);
+		}
 	}
 
 	fn inspect(self: Rc<Self>, app: &mut Tern, path: PathBuf, saved: Option<Entry>) {
@@ -228,20 +213,6 @@ pub(super) fn open(app: &mut Tern, target: Target) {
 				Ok(lib) => picker::tools(app, Rc::new(Menu::for_target(ctx, lib))),
 				Err(message) => mint_blocks::error(app, &message),
 			}
-		},
-	);
-}
-
-pub(super) fn import(app: &mut Tern, file: PathBuf) {
-	let ctx = Context::new(app, Target::capture(app));
-	let identity = ctx.project.clone();
-	work(
-		app,
-		&ctx.clone(),
-		move || Library::load(identity.as_ref()),
-		move |app, result| match result {
-			Ok(lib) => Rc::new(Menu::for_target(ctx, lib)).import(app, file),
-			Err(message) => mint_blocks::error(app, &message),
 		},
 	);
 }

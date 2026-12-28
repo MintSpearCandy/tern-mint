@@ -1,5 +1,6 @@
 """Native tool entry tests with isolated child interpreters and no Tern session."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -65,6 +66,26 @@ class NativeToolTests(unittest.TestCase):
         panel.dispatch("run")
         panel.finish()
         self.assertEqual(self.result.read_text(), "ok")
+
+    def test_source_stamp_and_read_only_instance(self):
+        script = self.root / "report.py"
+        digest = hashlib.sha256(hashlib.sha256(self.path.read_bytes()).digest())
+        digest.update(hashlib.sha256(script.read_bytes()).digest())
+        stamp = digest.hexdigest()
+        panel = open_tool(self.path, expected=stamp, read_only=True, project=True)
+        self.addCleanup(panel.finish, "Cancelled")
+        self.assertEqual(panel.scope, "Project")
+        panel.view()
+        panel.dispatch("action-0")
+        panel.dispatch("run")
+        self.assertIsNone(panel.process)
+        self.assertFalse(self.result.exists())
+        script.write_text("print('edited')")
+        with self.assertRaises(ValueError):
+            open_tool(self.path, expected=stamp)
+        with self.assertRaises(ValueError):
+            open_tool(None, expected=stamp)
+        self.assertFalse(self.result.exists())
 
     def test_no_implicit_source_or_relative_file(self):
         for args in [(), ("--local", self.path.name), ("--example", "--local", self.path)]:

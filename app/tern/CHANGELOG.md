@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Projects and tasks** in Mint on Windows can bind several local sessions to a project. Review the directory and arguments before running a task. Open project tools, terminal snippets and services from the bound session.
+- **Custom tool library** in Mint for Windows lets you preview a local definition, organize it by group or project and grant execution to a single block. Imported tools start read-only.
 - **Terminal snippets** in Mint for Windows group text and drafts by project and preview imported Luau or declarative steps for selected terminals.
 - **Mint connections** on Windows support folders, notes, favorites and recent profiles for SSH, SFTP, serial, TCP, web and read-only SQLite.
 - **Import connections** in Windows settings previews legacy Mint catalogs. Choose profiles to add, review conflicts and keep existing profiles intact.

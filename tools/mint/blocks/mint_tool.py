@@ -9,7 +9,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # Isolated Python, never the caller's working directory.
-from mint_toolbox import ReviewedPanel, console_utf8, show
+from mint_block import console_utf8, show
+from mint_review import ReviewedPanel
 
 
 def open_tool(path: Path | None, *, expected=None, read_only=False, project=False):

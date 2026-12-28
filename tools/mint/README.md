@@ -132,9 +132,10 @@ are left alone. The import never executes scripts, starts services or connects t
 
 Recent history stores up to eight saved IDs. Keep secrets out of notes and URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
-isolated profile. For the optional Surface tools, explicitly run
-`./tools/mint/Start-MintPanel.ps1 -View Tools -Profile desktop -Config C:/Private/workbench.json`
-in a kit with Surface support.
+isolated profile. Use the command palette for [Projects and tasks](projects.md),
+[Local services](services.md), [Terminal snippets](snippets.md) or
+[Custom tool](toolbox.md). Each entry can import its own section of an
+existing manifest. Review projects first if your tools are project-specific.
 
 ### Upgrading from the dashboard
 
@@ -148,25 +149,25 @@ in a kit with Surface support.
    root with an unused profile name. This profile starts empty. Your old
    settings and sessions stay in their original profile.
 3. On a cold start, a recognized old dashboard tab becomes a terminal.
-   Its scrollback remains readable. For existing catalogs, use a Surface kit
-   and [select an individual panel](panels.md). Opening a panel does not
-   import its contents into Settings → Connections. Leave the JSON and its
-   referenced files together.
+   Its scrollback remains readable. Import connections in **Settings → Connections**.
+   Review each other section in the matching native entry. Leave the original
+   JSON and referenced files together for tools and script references.
 
 ### Create a block
 
 Right-click **+**, search the command palette, or choose a type when
 opening a split with **Ask every time** enabled. The new types appear next
 to Terminal, Files and Git. SSH, serial and TCP use bundled native clients.
-The graphical SFTP browser and custom tools require the desktop kit with Surface support,
-uv on PATH and an installed Python 3.11 or later.
+The native SFTP browser uses the SSH client. To run a custom tool, use the
+desktop kit with Surface support, uv on PATH and an installed Python 3.11 or later.
 
 | Block | First action | Scope |
 | --- | --- | --- |
-| SFTP files | Reuse the active SSH connection or pick an SFTP or SSH profile. | Reuse opens a split on that connection. Selecting a saved profile starts a new file-only terminal and opens the native browser after login. Esc returns to its SFTP prompt. No shell login steps or port forwarding run. |
+| SFTP files | Reuse the active SSH connection or pick an SFTP or SSH profile. | Reuse opens the file browser in front of the terminal. Pin it to keep a split. Selecting a saved profile starts a new file-only terminal and opens the native browser after login. Esc returns to its SFTP prompt. No shell login steps or port forwarding run. |
 | Serial terminal | Select a profile or enter a COM port and baud rate. | Interactive console, including TTL, with selectable framing and flow control. |
 | TCP terminal | Select a profile or enter an IP address and port. | Continuous plain TCP client for text protocols. No Telnet negotiation or TLS. |
-| Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
+| Local services | Add or import a [local process](services.md). | Check the command before starting. Closing the view leaves the service running. |
+| Custom tool | Try the line counter or search the [tool library](toolbox.md). | Local definitions open read-only by default. Review the script, grant this block access and click Run to execute. |
 
 Device terminals send keystrokes directly, including Ctrl+C. Press Ctrl+]
 to disconnect, then Enter to reconnect or Esc to exit the client.

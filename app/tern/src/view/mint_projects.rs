@@ -25,20 +25,14 @@ struct Picker {
 /// Ordinary palette entry. Session headings can instead start on the
 /// project of the session the user actually clicked.
 pub(crate) fn open(app: &mut Tern) {
-	start(app, None, None);
+	start(app, None);
 }
 
 pub(super) fn for_session(app: &mut Tern, id: u64) {
-	start(app, Some(id), None);
+	start(app, Some(id));
 }
 
-/// Shared import entry: a caller already picked this file explicitly.
-#[allow(dead_code)]
-pub(crate) fn import(app: &mut Tern, path: PathBuf) {
-	start(app, None, Some(path));
-}
-
-fn start(app: &mut Tern, selected: Option<u64>, source: Option<PathBuf>) {
+fn start(app: &mut Tern, selected: Option<u64>) {
 	if !super::mint::enabled() {
 		return;
 	}
@@ -58,10 +52,6 @@ fn start(app: &mut Tern, selected: Option<u64>, source: Option<PathBuf>) {
 	});
 	job(doc, h, Book::load, move |doc, book| {
 		let picker = Picker { h, current, sessions, book: Rc::new(book) };
-		if let Some(path) = source {
-			picker.import_path(doc, path);
-			return;
-		}
 		if let Some(target) = picker.sessions.iter().find(|s| Some(s.id) == selected)
 			&& let Some(p) = picker.book.bound(target)
 		{
@@ -312,6 +302,47 @@ impl Picker {
 				button(doc, sessions, "pj-switch accent", &tr!("projects.switch"), move |doc| {
 					ui.execute(doc, &item, Some(target.clone()), None)
 				});
+			}
+			if chosen.as_ref() == Some(&self.current) && !self.current.locked {
+				let actions = node(doc, body, Tag::Div, "pj-bar pj-links");
+				for (class, label) in [
+					("pj-tools", tr!("mint_library.title")),
+					("pj-snippets", tr!("snips.title")),
+					("pj-services", tr!("core.commands.mint_services")),
+				] {
+					let me = self.clone();
+					let project = p.clone();
+					button(doc, actions, class, &label, move |doc| {
+						let me = me.clone();
+						let root = project.root.clone();
+						let book = (*me.book).clone();
+						job(
+							doc,
+							me.h,
+							move || book.verify(),
+							move |doc, ()| {
+								defer(doc, move |app| {
+									if !me.h.is_open(&app.ui) {
+										return;
+									}
+									if Identity::capture(&app.session).as_ref() != Some(&me.current) {
+										me.h.set_error(&mut app.ui, Some(&projects::stale()));
+										return;
+									}
+									me.h.close(&mut app.ui);
+									match class {
+										"pj-tools" => super::mint_tool::open(
+											app,
+											super::mint_blocks::Target::capture(app),
+										),
+										"pj-snippets" => super::mint_snippets::open_project(app, &root),
+										_ => super::mint_services::open(app),
+									}
+								})
+							},
+						)
+					});
+				}
 			}
 			let list = node(doc, body, Tag::Div, "pj-list");
 			if p.tasks.is_empty() {

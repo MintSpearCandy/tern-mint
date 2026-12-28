@@ -12,6 +12,71 @@ use super::*;
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../../styles/mint-tools.css");
 
+pub(super) fn source(app: &mut Tern, menu: Rc<Menu>, import: bool) {
+	let state = Rc::new(Fields::default());
+	let choose = state.clone();
+	let title = if import {
+		tr!("mint_library.import")
+	} else {
+		tr!("mint_tool.local")
+	};
+	let spec = Dialog::new(title).primary(tr!("projects.preview"), move |doc| {
+		let (Some(h), Some(field)) = (choose.dialog(doc), choose.name.get()) else {
+			return;
+		};
+		let path = PathBuf::from(doc.input_value(field).trim().trim_matches('"'));
+		if local_json(&path).is_none() {
+			h.set_error(doc, Some(&tr!("mint_tool.local")));
+			doc.focus(field);
+			return;
+		}
+		h.close(doc);
+		let menu = menu.clone();
+		defer(doc, move |app| menu.from_path(app, path, import));
+	});
+	let h = present(app, spec, "mt-source");
+	h.set_body(&mut app.ui, |doc, body| {
+		let row = node(doc, body, Tag::Div, "mt-form", "");
+		let field = input(doc, row, "mt-path", &tr!("projects.source"), "");
+		state.name.set(Some(field));
+		button(doc, row, "mt-browse", &tr!("projects.browse"), move |doc| {
+			defer(doc, move |app| {
+				let dialog = OpenDialog {
+					title: Some(tr!("mint_tool.local").into_owned()),
+					filters: vec![FileFilter {
+						name:       "JSON".into(),
+						extensions: vec!["json".into()],
+					}],
+					..OpenDialog::default()
+				};
+				app.system
+					.open_dialog_then(dialog, move |app: &mut Tern, result| {
+						if h.is_open(&app.ui)
+							&& let DialogResult::Open { files, .. } = result
+							&& let [file] = files.as_slice()
+						{
+							if let Some(path) = local_json(file) {
+								app.ui.set_input_value(field, path);
+								h.set_error(&mut app.ui, None);
+								app.ui.focus(field);
+							} else {
+								h.set_error(&mut app.ui, Some(&tr!("mint_tool.local")));
+							}
+						}
+					});
+			});
+		});
+		let note = if import {
+			tr!("mint_library.import_note")
+		} else {
+			tr!("mint_library.path_note")
+		};
+		line(doc, body, "mt-note", &note);
+		doc.focus(field);
+	});
+	state.owner.set(Some(h));
+}
+
 fn node(doc: &mut Document, parent: NodeId, tag: Tag, class: &str, text: &str) -> NodeId {
 	let id = doc.create(tag);
 	doc.add_classes(id, class);
@@ -328,13 +393,17 @@ pub(super) fn import(app: &mut Tern, menu: Rc<Menu>, plan: Import) {
 		for (index, entry) in rows.iter().enumerate() {
 			let row = node(doc, body, Tag::Div, "mt-row", "");
 			if let Some(item) = &entry.entry {
-				let label = if item.scope.is_some() {
-					tr!("mint_library.project")
+				let mut label = if let Some(name) = entry.project.as_deref() {
+					format!("{} · {name}", tr!("mint_library.project"))
 				} else {
-					tr!("mint_library.global")
+					tr!("mint_library.global").into_owned()
 				};
+				if !item.group.is_empty() {
+					label.push_str("    /    ");
+					label.push_str(&item.group);
+				}
 				let check = Checkbox::<()>::default()
-					.label(format!("{}    /    {}    /    {}", label, item.group, item.title))
+					.label(format!("{label}    /    {}", item.title))
 					.render(doc, row);
 				doc.add_class(check.root, "mt-pick");
 				let selected = selected.clone();
