@@ -12,17 +12,31 @@ configuration is needed for the terminal and saved SSH connections.
 
 - Select the link icon beside **+**, use **Ctrl+Shift+U**, or search the
   command palette for connections. Search by name, group, user or host.
-- In **Settings → Connections**, add, edit or remove a connection. Choose
-  an OpenSSH Ed25519 private key and enter the server's SHA256 fingerprint
-  obtained from a trusted source. Enable the passphrase prompt for a
-  protected key. The prompt runs in the new terminal.
+- In **Settings → Connections**, add, duplicate, edit, group or remove
+  profiles. SSH, SFTP, serial, TCP, Web and SQLite share one searchable list.
+  Web uses the built-in browser. SQLite opens an existing local database
+  read-only. A serial or TCP profile fills in the device form without
+  opening a port. Select Receive or review a send before connecting.
+- SSH defaults to password authentication. Save the host, port, username
+  and display name. Enter the password at the hidden terminal prompt.
+  A blank response cancels. The profile contains the authentication mode
+  only. To use an OpenSSH Ed25519 private key instead, select **Private key**
+  and enable the passphrase prompt for an encrypted key.
+- Enter the SSH server's trusted SHA256 fingerprint when available.
+  Otherwise the first launch retrieves it without authenticating. Compare
+  the displayed fingerprint with the administrator's value before saving.
+  Cancelling leaves the host untrusted. A changed key blocks login. Verify
+  the change independently before updating the saved fingerprint.
 - To choose placement, right-click **+** and select the SSH terminal.
   With **Ask every time** enabled, choose SSH when opening a split.
   Every launch starts a separate local SSH client. Removing a saved entry
   leaves running terminals and the private key intact.
 
 The native list belongs to the local Mint profile. It is independent of
-older workbench catalogs and project files. The desktop launcher uses the
+older workbench catalogs and project files. Existing native SSH profiles
+are read until the first change. The updated list is then saved separately
+in the profile's mint-connections/entries-v2.json. Older versions continue
+to read their original list. Avoid credentials or tokens in saved URLs. The desktop launcher uses the
 `desktop` profile by default. Use `TernMint.exe --profile name` for an
 isolated profile. For the optional Surface tools, explicitly run
 `./tools/mint/Start-MintWorkbench.ps1 -Profile desktop -Config C:/Private/workbench.json`
@@ -38,7 +52,7 @@ They start only on demand and never read a project's workbench configuration.
 
 | Block | First action | Scope |
 | --- | --- | --- |
-| SFTP files | Pick a saved SSH destination. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
+| SFTP files | Pick an SFTP profile or a compatible SSH key profile. | Browse directories and confirm new downloads up to 64 MiB each. Open the profile's Downloads folder from the block. Requires a key without a passphrase. |
 | Serial monitor | Enter a COM port and baud rate. | A short 8N1 exchange using the Windows device helper. Even receive-only access may change control lines. |
 | TCP client | Enter an IP address and port. | One short client exchange. Check the payload preview before sending UTF-8 or hex. |
 | Custom tool | Try the included line counter or select a [local tool definition](blocks/README.md). | Check the resolved command and script, then click Run. Programs execute with your permissions. |
