@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Choose terminal targets in Snippets.** Follow the focused terminal, pin one device or explicitly select several. A changed target invalidates the review. Losing a member pauses further writes to the group.
 - **Verify a portable Windows kit.** Release builds can now carry the native desktop launcher, three helpers, Python SDK, console host and matching notices in one manifest. Keep the extracted folder separate from development and older kits.
 - **Copy the most recent WebView2 interruption in a window.** When a page loses its controller, the web profile menu offers a summary with runtime, failure category, exit code and relative timings. It omits website data and process IDs.
 - **Run a local service in a session terminal.** Review the command and directory before opening it. Find it from Services, keep it when closing a tab, or run a separate background service as before.
