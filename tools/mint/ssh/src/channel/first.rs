@@ -33,6 +33,8 @@ pub(crate) struct Verified {
 	pub binding: Option<vault::Binding>,
 }
 
+const UNAVAILABLE: Error =
+	Error::Stage(crate::TARGET, "首次核对未取得主机指纹，请检查目标端口和 SSH 服务");
 const CANCELLED: Error = Error::Message("已取消首次路由验证");
 const CHANGED: &str = "连接信息已更改，请重新核对";
 
@@ -116,9 +118,9 @@ pub(crate) async fn confirm(
 	let (pin, accept) = tokio::select! {
 		biased;
 		_ = pipe.server.read_u8() => return Err(CANCELLED),
-		_ = &mut connecting => return Err(Error::Message("无法核对目标主机指纹")),
-		result = timeout(limit, challenge) => result.map_err(|_| Error::Message("目标主机握手超时"))?
-			.map_err(|_| Error::Message("无法核对目标主机指纹"))?,
+		_ = &mut connecting => return Err(UNAVAILABLE),
+		result = timeout(limit, challenge) => result.map_err(|_| Error::Stage(crate::TARGET, "首次核对时握手超时，请检查网络和 SSH 服务"))?
+			.map_err(|_| UNAVAILABLE)?,
 	};
 	require(pipe.gui.alive() && snapshot(source, original.len())?.1 == original, CHANGED)?;
 	println!("正在验证目标主机，请在 Tern Mint 中核对指纹。");
@@ -144,8 +146,8 @@ pub(crate) async fn confirm(
 	accept.send(()).map_err(|_| CANCELLED)?;
 	let session = timeout(limit, connecting)
 		.await
-		.map_err(|_| Error::Message("目标主机握手超时"))?
-		.map_err(|_| Error::Message("目标主机握手失败"))?;
+		.map_err(|_| Error::Stage(crate::TARGET, "首次核对时握手超时，请检查网络和 SSH 服务"))?
+		.map_err(|_| Error::Stage(crate::TARGET, "首次核对后握手失败，请检查连接后手动重连"))?;
 	launch.verify()?;
 	Ok(Verified { host, session, gate, binding })
 }

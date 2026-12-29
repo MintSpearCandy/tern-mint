@@ -47597,6 +47597,61 @@ en = "Direct"
 zh-Hans = "直连"
 zh-Hant = "直接連線"
 
+[mint_probe.connect]
+en = "Cannot connect. Check the address, port and network."
+zh-Hans = "无法连接，请检查地址、端口和网络。"
+zh-Hant = "無法連線，請檢查位址、連接埠和網路。"
+
+[mint_probe.handshake]
+en = "SSH handshake failed. Check the port and SSH service."
+zh-Hans = "SSH 握手失败，请检查端口和 SSH 服务。"
+zh-Hant = "SSH 交握失敗，請檢查連接埠和 SSH 服務。"
+
+[mint_probe.pin]
+en = "Host key not verified. Confirm the fingerprint through a trusted channel."
+zh-Hans = "主机密钥未通过核对，请通过可信渠道核实指纹。"
+zh-Hant = "主機金鑰未通過核對，請透過可信管道核實指紋。"
+
+[mint_probe.identity]
+en = "Check that the jump host uses a readable, unencrypted Ed25519 key."
+zh-Hans = "请核对跳板的 Ed25519 私钥是否可读且无口令。"
+zh-Hant = "請核對跳板的 Ed25519 私鑰是否可讀且無密碼。"
+
+[mint_probe.key]
+en = "Key authentication failed. Check the account and authorized key."
+zh-Hans = "公钥认证未通过，请核对账号和公钥授权。"
+zh-Hant = "公鑰驗證未通過，請核對帳號和公鑰授權。"
+
+[mint_probe.interrupted]
+en = "Authentication interrupted. Check the connection and SSH service."
+zh-Hans = "认证中断，请检查连接和 SSH 服务。"
+zh-Hant = "驗證中斷，請檢查連線和 SSH 服務。"
+
+[mint_probe.password]
+en = "Password authentication failed. Check the jump host account and password."
+zh-Hans = "密码认证未通过，请核对跳板账号和密码。"
+zh-Hant = "密碼驗證未通過，請核對跳板帳號和密碼。"
+
+[mint_probe.method]
+en = "Check which authentication methods the jump host allows."
+zh-Hans = "请核对跳板支持的认证方式。"
+zh-Hant = "請核對跳板支援的驗證方式。"
+
+[mint_probe.next]
+en = "Cannot reach jump host 2/2. Check forwarding permissions and its address and port."
+zh-Hans = "无法转发至跳板 2/2，请检查转发权限和下一跳地址、端口。"
+zh-Hant = "無法轉送至跳板 2/2，請檢查轉送權限和下一跳位址、連接埠。"
+
+[mint_probe.forward]
+en = "Cannot forward to the target. Check forwarding permissions and the target address and port."
+zh-Hans = "无法转发至目标，请检查转发权限和目标地址、端口。"
+zh-Hant = "無法轉送至目標，請檢查轉送權限和目標位址、連接埠。"
+
+[mint_probe.target]
+en = "Cannot obtain the target host key. Check the target port and SSH service."
+zh-Hans = "未取得目标主机指纹，请检查目标端口和 SSH 服务。"
+zh-Hant = "未取得目標主機指紋，請檢查目標連接埠和 SSH 服務。"
+
 [mint_settings.jump]
 en = "Jump host"
 zh-Hans = "跳板机"
