@@ -376,7 +376,7 @@ fn argument_field(
 	}
 	let row = part(doc, body, "ms-row");
 	let input = field(doc, row, "ms-param", &tr!("workbench.file_value"), prior);
-	doc.set_attr(input, "aria-label", key);
+	doc.set_attr(input, "aria-label", key.to_owned());
 	let pick = doc.create(Tag::Button);
 	doc.add_classes(pick, "btn sm ghost ms-browse");
 	doc.append_text(pick, &tr!("mint_settings.browse"));
