@@ -8,6 +8,55 @@ use gix::{
 
 use super::*;
 
+pub(super) mod history;
+
+fn open(root: &Path, budget: &mut Budget) -> Result<gix::Repository, String> {
+	let git = root.join(".git");
+	require(fs::symlink_metadata(&git).map_err(|_| io())?.is_dir(), &unsupported())?;
+	budget.metadata(&git, 0)?;
+	let config = budget.read(&git.join("config"), LIMIT)?;
+	let cfg = gix::config::File::from_bytes_no_includes(
+		&config,
+		gix::config::file::Metadata::default(),
+		Default::default(),
+	)
+	.map_err(|_| unsupported())?;
+	require(
+		["include", "includeIf"]
+			.iter()
+			.all(|s| cfg.sections_by_name(s).is_none())
+			&& [
+				"core.worktree",
+				"core.excludesFile",
+				"extensions.refStorage",
+				"extensions.partialClone",
+				"extensions.worktreeConfig",
+			]
+			.iter()
+			.all(|key| cfg.raw_value(*key).is_err()),
+		&unsupported(),
+	)?;
+	let repo = gix::open::Options::isolated()
+		.strict_config(true)
+		.open_path_as_is(true)
+		.open(&git)
+		.map_err(|_| unsupported())?
+		.to_thread_local();
+	require(
+		canonical(repo.workdir().ok_or_else(unsupported)?)? == canonical(root)?
+			&& canonical(repo.git_dir())? == canonical(&git)?,
+		&unsupported(),
+	)?;
+	Ok(repo)
+}
+
+fn sensitive(data: &[u8]) -> bool {
+	data
+		.windows(b"PRIVATE KEY-----".len())
+		.any(|s| s == b"PRIVATE KEY-----")
+		|| data.starts_with(b"PuTTY-User-Key-File-")
+}
+
 fn unsupported() -> String {
 	tr!("mint_sync.unsupported").into_owned()
 }
@@ -279,42 +328,8 @@ impl Work<'_> {
 	}
 
 	fn repository(&mut self, root: &Path, prefix: &str) -> Result<(), String> {
+		let repo = open(root, &mut self.budget)?;
 		let git = root.join(".git");
-		require(fs::symlink_metadata(&git).map_err(|_| io())?.is_dir(), &unsupported())?;
-		self.budget.metadata(&git, 0)?;
-		let config = self.budget.read(&git.join("config"), LIMIT)?;
-		let cfg = gix::config::File::from_bytes_no_includes(
-			&config,
-			gix::config::file::Metadata::default(),
-			Default::default(),
-		)
-		.map_err(|_| unsupported())?;
-		require(
-			["include", "includeIf"]
-				.iter()
-				.all(|s| cfg.sections_by_name(s).is_none())
-				&& [
-					"core.worktree",
-					"core.excludesFile",
-					"extensions.refStorage",
-					"extensions.partialClone",
-					"extensions.worktreeConfig",
-				]
-				.iter()
-				.all(|key| cfg.raw_value(*key).is_err()),
-			&unsupported(),
-		)?;
-		let repo = gix::open::Options::isolated()
-			.strict_config(true)
-			.open_path_as_is(true)
-			.open(&git)
-			.map_err(|_| unsupported())?
-			.to_thread_local();
-		require(
-			canonical(repo.workdir().ok_or_else(unsupported)?)? == canonical(root)?
-				&& canonical(repo.git_dir())? == canonical(&git)?,
-			&unsupported(),
-		)?;
 		let case = if repo
 			.config_snapshot()
 			.boolean("core.ignoreCase")
@@ -379,6 +394,9 @@ impl Work<'_> {
 			} else {
 				self.plan.changes.push(Change {
 					repo: seq,
+					origin: None,
+					mode_change: t.head.map_or(Mode::FILE, |e| e.1)
+						!= t.index.map_or(Mode::FILE, |e| e.1),
 					path,
 					staged: t.index != t.head,
 					modified: t.index.is_some(),
@@ -474,11 +492,7 @@ impl Work<'_> {
 				continue;
 			}
 			let data = self.budget.read(&dir.join(name), FILE_LIMIT)?;
-			if data
-				.windows(b"PRIVATE KEY-----".len())
-				.any(|s| s == b"PRIVATE KEY-----")
-				|| data.starts_with(b"PuTTY-User-Key-File-")
-			{
+			if sensitive(&data) {
 				self.skip(&path, &tr!("mint_sync.unsafe"));
 				continue;
 			}
@@ -489,6 +503,9 @@ impl Work<'_> {
 			if staged || modified || t.index.is_none() {
 				self.plan.changes.push(Change {
 					repo: state.seq,
+					origin: None,
+					mode_change: t.head.map_or(Mode::FILE, |e| e.1)
+						!= t.index.map_or(Mode::FILE, |e| e.1),
 					path,
 					staged,
 					modified,

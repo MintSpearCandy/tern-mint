@@ -199,6 +199,37 @@ class Service(asyncssh.SSHServer):
                     home=self.home, directory=self.home + "/mint-build-" + cfg["run_id"],
                     stop=str(root / "stop"), status=str(self.status), **cfg)
 
+    def ahead(self):
+        """Two real linear histories. The final build inputs stay identical."""
+        package = json.loads(json.dumps(self.package))
+        package["format"] = "mint-local-changes-v2"
+        for repo in package["repositories"]:
+            repo["index_sha256"] = None
+        for index in (0, 1):
+            repo = package["repositories"][index]
+            root = self.project / repo["path"]
+            if index == 0:
+                (root / "root.txt").write_bytes(b"intermediate-only\n")
+                data.git(root, "add", "--", "root.txt", "extra.bin", "remove.txt")
+                data.git(root, "commit", "-qm", "private subject")
+                (root / "root.txt").write_bytes(b"overridden by selected disk bytes\n")
+                data.git(root, "add", "--", "root.txt")
+            else:
+                data.git(root, "add", "--", "value.py")
+            data.git(root, "commit", "-qm", "fixture source")
+            repo.update(base=repo["head"], head=data.git(root, "rev-parse", "HEAD"),
+                        commits=2 if index == 0 else 1)
+        (self.project / "root.txt").write_bytes(data.CHANGES["root.txt"])
+        (self.project / "Components/core/value.py").write_bytes(b"excluded working copy\n")
+        for item in package["files"]:
+            if item["path"] == "root.txt":
+                item["origin"] = "overlay"
+            elif item["repo"] == 2:
+                item["origin"] = "disk"
+            else:
+                item.update(origin="commit", staged=False, modified=False, untracked=False)
+        return package
+
     def new(self, *args, artifact=data.ARTIFACT):
         cfg = dict(format="mint-remote-build-v1", manifest_sha256=data.sha(self.manifest.read_bytes()),
                    base=self.base, run_id=secrets.token_hex(16), argv=data.ARGV + list(args), artifacts=[artifact])
@@ -288,6 +319,42 @@ async def verify(service, binary):
     assert service.runs[-1]["result"] is None
     print("PASS password, literal arguments, exit code, unsafe artifact", flush=True)
 
+    before = service.connections
+    bad = json.loads(json.dumps(service.package))
+    bad["files"][0]["origin"] = None
+    publish(service.manifest, bad)
+    service.new()
+    await launch(1, visible=("Invalid or incomplete",))
+    assert service.connections == before
+    ahead = await asyncio.to_thread(service.ahead)
+    publish(service.manifest, ahead)
+    service.new()
+    await launch(visible=("Local HEAD", "net files only", "Artifact"))
+    receipt = service.runs[-1]
+    assert receipt["exact"] and receipt["base_unchanged"]
+    assert receipt["result"]["repositories"] == ahead["repositories"]
+    assert receipt["artifact"] == receipt["result"]["artifacts"][0]["sha256"]
+    before = service.connections
+    for key, value in [("commits", 33), ("base", ahead["repositories"][0]["head"])]:
+        bad = json.loads(json.dumps(ahead))
+        bad["repositories"][0][key] = value
+        publish(service.manifest, bad)
+        service.new()
+        await launch(1, visible=("Invalid or incomplete",))
+    bad = json.loads(json.dumps(ahead))
+    bad["files"][-1]["origin"] = "overlay"
+    publish(service.manifest, bad)
+    service.new()
+    await launch(1, visible=("Invalid or incomplete",))
+    assert before == service.connections
+    ahead["repositories"][1]["base"] = "b" * 40
+    publish(service.manifest, ahead)
+    service.new()
+    await launch(125, visible=("HEAD mismatch",))
+    assert service.runs[-1]["started"] is None and service.runs[-1]["artifact"] is None
+    publish(service.manifest, service.package)
+    print("PASS earlier bases, source labels, sub-repository mismatch and exact net inputs", flush=True)
+
     service.new("slow")
     before = service.connections
     await launch(1, steps=[(b"BUILD-STDERR", b"\x03")])
@@ -303,7 +370,10 @@ async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path, nargs="?", default=HERE / "target/debug/mint-ssh.exe")
     parser.add_argument("--serve", type=Path)
+    parser.add_argument("--ahead", action="store_true", help="GUI fixture with local-only commits")
     args = parser.parse_args()
+    if args.ahead and not args.serve:
+        parser.error("Use --ahead with --serve.")
     if args.serve and (not args.serve.is_absolute() or args.serve.exists()):
         parser.error("Use a new absolute info.json path")
     with tempfile.TemporaryDirectory(prefix="checkout-") as root:
@@ -316,6 +386,11 @@ async def main():
                     process_factory=service.process, encoding=None) as server:
                 info = await asyncio.to_thread(service.prepare, server.get_port(), initial["heads"])
                 if args.serve:
+                    if args.ahead:
+                        ahead = await asyncio.to_thread(service.ahead)
+                        publish(service.manifest, ahead)
+                        info.update(service.new(), ranges=ahead["repositories"])
+                        info["directory"] = service.home + "/mint-build-" + info["run_id"]
                     with args.serve.open("x", encoding="utf8") as out:
                         json.dump(info, out, indent=2)
                     print("READY", flush=True)

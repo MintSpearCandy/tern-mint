@@ -33,6 +33,14 @@ struct Manifest {
 	payload_bytes: u64,
 }
 
+// Omission is allowed, explicit null is not. An older manifest cannot
+// smuggle fields that the worker would reject only after authentication.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+	d: D,
+) -> std::result::Result<Option<T>, D::Error> {
+	T::deserialize(d).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Repository {
@@ -40,11 +48,25 @@ struct Repository {
 	head:         String,
 	#[serde(deserialize_with = "Option::deserialize")]
 	index_sha256: Option<String>,
+	#[serde(default, deserialize_with = "present")]
+	base:         Option<String>,
+	#[serde(default, deserialize_with = "present")]
+	commits:      Option<u8>,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Origin {
+	Commit,
+	Overlay,
+	Disk,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Change {
+	#[serde(default, deserialize_with = "present")]
+	origin:    Option<Origin>,
 	repo:      usize,
 	path:      String,
 	staged:    bool,
@@ -213,8 +235,9 @@ pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
 		"Manifest changed. Review the snapshot again",
 	)?;
 	let m: Manifest = serde_json::from_slice(&manifest).map_err(|_| Error::Message(PACKAGE))?;
+	let extended = m.format == "mint-local-changes-v2";
 	require(
-		m.format == "mint-local-changes-v1"
+		(m.format == "mint-local-changes-v1" || extended)
 			&& [&m.project, &m.checkout]
 				.into_iter()
 				.all(|s| !s.is_empty() && s.len() <= 4096 && text(s))
@@ -224,7 +247,15 @@ pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
 		PACKAGE,
 	)?;
 	unique.clear();
-	for repo in &m.repositories {
+	let mut pending = BTreeSet::new();
+	for (i, repo) in m.repositories.iter().enumerate() {
+		if let (Some(base), Some(1..=32)) = (&repo.base, repo.commits) {
+			require(extended && hex(base, repo.head.len()) && base != &repo.head, PACKAGE)?;
+			pending.insert(i);
+		} else {
+			require(repo.base.is_none() && repo.commits.is_none(), PACKAGE)?;
+		}
+		require(!extended || repo.index_sha256.is_none(), PACKAGE)?;
 		require(
 			(repo.path == "." || selected(&repo.path))
 				&& unique.insert(repo.path.to_ascii_lowercase())
@@ -233,15 +264,21 @@ pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
 			PACKAGE,
 		)?;
 	}
+	require(extended != pending.is_empty(), PACKAGE)?;
 	unique.clear();
 	let mut files = Vec::new();
 	let mut remaining = m.payload_bytes;
 	for f in &m.files {
+		require(f.origin.is_some() == extended, PACKAGE)?;
+		if matches!(f.origin, Some(Origin::Commit | Origin::Overlay)) {
+			require(m.repositories.get(f.repo).is_some_and(|r| r.base.is_some()), PACKAGE)?;
+			pending.remove(&f.repo);
+		}
 		require(
 			selected(&f.path)
 				&& unique.insert(f.path.to_ascii_lowercase())
 				&& owner(&m.repositories, &f.path) == Some(f.repo)
-				&& (f.staged || f.modified || f.untracked)
+				&& ((f.staged || f.modified || f.untracked) != (f.origin == Some(Origin::Commit)))
 				&& !(f.modified && f.untracked),
 			PACKAGE,
 		)?;
@@ -265,7 +302,7 @@ pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
 		remaining -= f.bytes;
 		files.push(data);
 	}
-	require(remaining == 0, PACKAGE)?;
+	require(remaining == 0 && pending.is_empty(), PACKAGE)?;
 	let mut metadata = hash.as_bytes().to_vec();
 	metadata.extend((bytes.len() as u32).to_be_bytes());
 	metadata.extend((manifest.len() as u32).to_be_bytes());
@@ -299,6 +336,8 @@ fn checkout_paths_and_longest_repository_owner() {
 		path:         s.into(),
 		head:         String::new(),
 		index_sha256: None,
+		base:         None,
+		commits:      None,
 	});
 	assert_eq!(owner(&repos, "Components/core/x"), Some(1));
 	assert_eq!(owner(&repos, "Libs/core/x"), Some(2));
