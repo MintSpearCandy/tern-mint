@@ -9,7 +9,10 @@ use super::{
 	dialogs::{button, line, node, present, run_option},
 	*,
 };
-use crate::{session::ToolOrigin, view::mint_snippets::ReplySource};
+use crate::{
+	session::ToolOrigin,
+	view::mint_snippets::{ReplySource, focus_epoch},
+};
 
 fn foreground(doc: &Document, h: DialogHandle) -> bool {
 	h.is_open(doc)
@@ -48,11 +51,13 @@ pub(super) struct Approval {
 	h:      DialogHandle,
 	origin: ToolOrigin,
 	source: ReplySource,
+	epoch:  u64,
 }
 
 impl Approval {
 	fn current(&self, app: &mut Tern) -> bool {
-		if !foreground(&app.ui, self.h) {
+		// A blur and return can occur between any two asynchronous checks.
+		if !foreground(&app.ui, self.h) || self.epoch != focus_epoch(&app.ui) {
 			return false;
 		}
 		app.stage.reclaim_terms(&mut app.session);
@@ -176,6 +181,7 @@ pub(super) fn choose(app: &mut Tern, menu: Rc<Menu>) {
 		return mint_blocks::error(app, &tr!("mint_tool_agent.terminal"));
 	};
 	let sources = ReplySource::available(app);
+	let epoch = focus_epoch(&app.ui);
 	let h = present(app, Dialog::new(tr!("mint_tool_agent.review")), "mt-agent");
 	h.set_body(&mut app.ui, |doc, body| {
 		let anchor = line(doc, body, "mt-note", &tr!("mint_tool_agent.hint"));
@@ -183,7 +189,7 @@ pub(super) fn choose(app: &mut Tern, menu: Rc<Menu>) {
 			line(doc, body, "mt-note", &tr!("agent_review.empty"));
 		}
 		for source in sources {
-			let approval = Approval { source, origin: origin.clone(), h };
+			let approval = Approval { source, origin: origin.clone(), h, epoch };
 			let menu = menu.clone();
 			button(doc, body, "mt-agent-source", &format!("Agent #{}", source.pane), move |doc| {
 				let (approval, menu) = (approval.clone(), menu.clone());
