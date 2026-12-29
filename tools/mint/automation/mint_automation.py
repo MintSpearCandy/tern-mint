@@ -15,8 +15,21 @@ import time
 
 
 MINT = Path(__file__).resolve().parent.parent
-TERN = MINT.parents[1] / "target/debug/tern.exe"
-LUAU = MINT / "luau/target/debug/mint-luau.exe"
+
+
+def _flavor(root):
+    manifest = root / "mint-package.json"
+    if not manifest.is_file():
+        return "debug"
+    profile = json.loads(manifest.read_text(encoding="utf-8-sig")).get("profile")
+    if profile not in ("dev", "release"):
+        raise ValueError("Unrecognized Mint package profile")
+    return "release" if profile == "release" else "debug"
+
+
+FLAVOR = _flavor(MINT.parents[1])
+TERN = MINT.parents[1] / "target" / FLAVOR / "tern.exe"
+LUAU = MINT / "luau" / "target" / FLAVOR / "mint-luau.exe"
 
 
 class Refused(ValueError):
