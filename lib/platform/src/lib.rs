@@ -511,7 +511,7 @@ pub use win::{Host, Proxy, Window};
 #[cfg(all(windows, feature = "webview"))]
 pub use win::{
 	WebFailure, set_webview_directory,
-	trace::{WebMetric, WebSample, WebTrace},
+	trace::{WebMetric, WebSample, WebTrace, WebTraceKey},
 };
 
 /// Configuration of a window: the first one, opened by [`run`], and on

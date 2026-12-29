@@ -55689,6 +55689,46 @@ en = "Stop and review events…"
 zh-Hans = "停止并查看本页事件…"
 zh-Hant = "停止並檢視本頁事件…"
 
+[stage.mint_web.mark]
+en = "Mark before next action"
+zh-Hans = "标记下一步"
+zh-Hant = "標記下一步"
+
+[stage.mint_web.marked]
+en = "Marker {n} added. Perform the action on the page."
+zh-Hans = "已添加标记 {n}。请在网页上手动操作。"
+zh-Hant = "已加入標記 {n}。請在網頁上手動操作。"
+
+[stage.mint_web.console_since]
+en = "Console listening from +{ms} ms."
+zh-Hans = "控制台从记录开始后 {ms} ms 接入。"
+zh-Hant = "主控台從記錄開始後 {ms} ms 接入。"
+
+[stage.mint_web.no_console]
+en = "Console unavailable during this recording."
+zh-Hans = "本次未接入控制台。"
+zh-Hant = "本次未接入主控台。"
+
+[stage.mint_web.timing]
+en = "Times restart at each marker and show arrival order only, not which action caused an event."
+zh-Hans = "每次标记后重新计时。仅按到达顺序分组，无法判断事件由哪次操作引起。"
+zh-Hant = "每次標記後重新計時。僅按抵達順序分組，無法判斷事件由哪次操作引起。"
+
+[stage.mint_web.before]
+en = "Before first marker · {count} retained"
+zh-Hans = "首个标记前 · 保留 {count} 条"
+zh-Hant = "首個標記前 · 保留 {count} 筆"
+
+[stage.mint_web.after]
+en = "Marker {n} · +{ms} ms · {count} retained"
+zh-Hans = "标记 {n} · +{ms} ms · 保留 {count} 条"
+zh-Hant = "標記 {n} · +{ms} ms · 保留 {count} 筆"
+
+[stage.mint_web.marked_export]
+en = "Export uses time from recording start. Markers, URLs and messages are excluded."
+zh-Hans = "导出按记录开始时间计时，不含标记、网址和消息原文。"
+zh-Hant = "匯出從記錄開始時計時，不含標記、網址和訊息原文。"
+
 [stage.mint_web.scope_events]
 en = "HTTP status and console levels only"
 zh-Hans = "只记录 HTTP 状态与控制台等级"

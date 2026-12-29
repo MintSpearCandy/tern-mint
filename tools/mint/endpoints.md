@@ -55,6 +55,21 @@ menu or press **F12**. Use Console or Network there. This action opens
 WebView2's own inspector locally without enabling a remote debugging port.
 Keep the inspector and any data you copy from it private.
 
+For a quick check on a regular Windows web page, use **Start page diagnostics**
+in the account menu. Choose **Mark before next action** just before you
+manually run a query on that page. Repeat up to eight times, then choose
+**Stop and review events**. Each group shows when HTTP statuses and console
+levels arrived relative to its marker. A response to an earlier request
+can appear in a later group. These times cannot identify the request,
+measure its duration or prove that an action succeeded.
+
+Only the last 128 events are retained. Check the omitted count and when the
+console listener connected. Hiding the page or changing its address ends
+collection and discards the recording. Only one page per window can record.
+Markers stay in memory and never interact with the website. **Export selected**
+saves just the checked statuses and levels with times relative to recording
+start, without markers, addresses or message text.
+
 Mint requires a current WebView2 runtime with profile support. It checks
 the configured data directory and requested profile before navigating.
 If startup fails, update the runtime, check that this profile's WebView2
