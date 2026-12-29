@@ -53,7 +53,7 @@
 use std::{
 	cell::{Cell, RefCell},
 	rc::{Rc, Weak},
-	sync::{Arc, LazyLock},
+	sync::LazyLock,
 };
 
 use stencil_thread::{Qos, pool};
@@ -123,16 +123,14 @@ use crate::{WebAnswer, WebCall};
 
 mod lifecycle;
 mod navigation;
+mod stills;
 pub use lifecycle::WebFailure;
 use lifecycle::{Life, Step};
+use stills::{Stills, Ticket};
 pub(super) mod profile;
 
 /// The container windows' class.
 const FRAME_CLASS: PCWSTR = windows::core::w!("StencilWebFrame");
-
-/// Stills decoded on the user pool, waiting for the window's thread
-/// ([`WM_WEBVIEW`]).
-type Stills = Arc<parking_lot::Mutex<Vec<(WebViewId, WebViewSnapshot)>>>;
 
 /// The window's `WebView2` environment.
 enum Env {
@@ -438,15 +436,18 @@ impl WebViews {
 	}
 
 	/// Takes a still of web view `id`'s page (`CapturePreview` as PNG, decoded
-	/// on the user pool, delivered through [`WM_WEBVIEW`]). Nothing while
-	/// its controller is still being created.
+	/// on the user pool, delivered through [`WM_WEBVIEW`]). Report failure
+	/// if its controller isn't ready to capture a frame yet.
 	pub fn snapshot(&self, shared: &Shared, id: WebViewId) {
+		let ticket = self.stills.begin(id);
+		let hwnd = shared.hwnd() as isize;
 		let views = self.views.borrow();
 		let Some((web, life)) = views
 			.iter()
 			.find(|e| e.id == id)
 			.and_then(|e| Some((e.web.clone()?, e.life.clone())))
 		else {
+			complete(&ticket, hwnd, None);
 			return;
 		};
 		drop(views);
@@ -456,28 +457,30 @@ impl WebViews {
 			Ok(stream) => stream,
 			Err(e) => {
 				tracing::warn!(code = e.code().0, error = %e, "cannot create the capture stream");
+				complete(&ticket, hwnd, None);
 				return;
 			},
 		};
-		let stills = Arc::clone(&self.stills);
-		let hwnd = shared.hwnd() as isize;
+		let pending = ticket.clone();
 		let kept = stream.clone();
 		let serial = life.capture();
 		let capture = life.clone();
 		let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
 			capture.captured(serial, result.as_ref().err().map_or(0, |e| e.code().0));
-			if capture.retired() {
+			if capture.retired() || !pending.current() {
 				return Ok(());
 			}
 			if let Err(e) = result {
 				tracing::debug!(id = id.0, code = e.code().0, "web view capture failed");
+				complete(&pending, hwnd, None);
 				return Ok(());
 			}
 			let Some(png) = stream_bytes(&kept) else {
 				tracing::warn!(id = id.0, "cannot read the web view capture");
+				complete(&pending, hwnd, None);
 				return Ok(());
 			};
-			decode_later(Arc::clone(&stills), hwnd, id, png);
+			decode_later(pending.clone(), hwnd, png);
 			Ok(())
 		}));
 		// SAFETY: a live web view on its own thread; the handler runs later
@@ -487,6 +490,7 @@ impl WebViews {
 		};
 		if let Err(e) = started {
 			life.captured(serial, e.code().0);
+			complete(&ticket, hwnd, None);
 			tracing::debug!(id = id.0, code = e.code().0, "cannot start the web view capture");
 		}
 	}
@@ -495,14 +499,15 @@ impl WebViews {
 	/// engine (an ABKit host's capture), as this one's own: decoded on the
 	/// user pool, then from [`WM_WEBVIEW`].
 	pub fn deliver_png(&self, shared: &Shared, id: WebViewId, png: Vec<u8>) {
-		decode_later(Arc::clone(&self.stills), shared.hwnd() as isize, id, png);
+		if shared.wpe.has(id) {
+			decode_later(self.stills.begin(id), shared.hwnd() as isize, png);
+		}
 	}
 
 	/// Delivers the stills decoded meanwhile (`WM_WEBVIEW`).
 	pub fn deliver_stills(&self, shared: &Shared) {
-		let stills = std::mem::take(&mut *self.stills.lock());
-		for (id, still) in stills {
-			shared.dispatch(Event::WebView { id, event: WebViewEvent::Snapshot(still) });
+		while let Some((id, event)) = self.stills.take() {
+			shared.dispatch(Event::WebView { id, event });
 		}
 	}
 
@@ -697,6 +702,7 @@ impl WebViews {
 	/// a focus window), closed by [`Self::reap`] once the callbacks on the
 	/// stack have returned.
 	pub fn destroy(&self, shared: &Shared, id: WebViewId) {
+		self.stills.forget(id);
 		let entry = {
 			let mut views = self.views.borrow_mut();
 			let Some(at) = views.iter().position(|e| e.id == id) else {
@@ -745,6 +751,7 @@ impl WebViews {
 
 	/// Removes every web view (the window is going).
 	pub fn close_all(&self) {
+		self.stills.clear();
 		let views = std::mem::take(&mut *self.views.borrow_mut());
 		let _span = tracing::debug_span!("webview_close_all", count = views.len()).entered();
 		for entry in &views {
@@ -1055,18 +1062,24 @@ fn stream_bytes(stream: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>
 	}
 }
 
-/// Decodes `png`, a still of web view `id`'s page, on the user pool into
-/// `stills`, and posts [`WM_WEBVIEW`] to window `hwnd` to deliver it.
-fn decode_later(stills: Stills, hwnd: isize, id: WebViewId, png: Vec<u8>) {
-	pool(Qos::User).spawn(move || {
-		let _span =
-			tracing::debug_span!("webview_still_decode", id = id.0, bytes = png.len()).entered();
-		let Some(still) = decode(&png) else {
-			return;
-		};
-		stills.lock().push((id, still));
-		// SAFETY: posting to the app's window, which drains the queue.
+/// A successful capture and every failure path use the same deferred
+/// dispatch. No COM objects or references to the UI cross threads.
+fn complete(ticket: &Ticket, hwnd: isize, still: Option<WebViewSnapshot>) {
+	if ticket.finish(still) {
+		// SAFETY: posting to the app's window, which drains its own queue.
 		unsafe { PostMessageW(hwnd as _, WM_WEBVIEW, 0, 0) };
+	}
+}
+
+/// Skip decodes already superseded while waiting for a worker.
+fn decode_later(ticket: Ticket, hwnd: isize, png: Vec<u8>) {
+	pool(Qos::User).spawn(move || {
+		if ticket.current() {
+			let _span =
+				tracing::debug_span!("webview_still_decode", id = ticket.id.0, bytes = png.len())
+					.entered();
+			complete(&ticket, hwnd, decode(&png));
+		}
 	});
 }
 
@@ -1568,6 +1581,12 @@ fn subscribe(
 	let start = navigation.clone();
 	let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {
 		start_life.observe(Step::NavStart);
+		if !start_life.retired()
+			&& let Some(shared) = w.upgrade()
+			&& shared.webviews.stills.interrupt(id)
+		{
+			shared.post_webview();
+		}
 		let mut nav = 0;
 		let mut redirect = BOOL::default();
 		let Some(args) = args else {

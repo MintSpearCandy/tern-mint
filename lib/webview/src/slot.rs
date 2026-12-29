@@ -444,8 +444,10 @@ pub struct WebSlot {
 	snapshot: bool,
 	/// The Web Inspector was asked for and not opened by the driver yet.
 	inspect: bool,
-	/// The next still's pixels are kept for the app as this address's
-	/// ([`WebDocument::web_capture`]).
+	/// Address requested for the next driver handoff. An older completion
+	/// must never take or clear this while the request is still queued.
+	queued_capture: Option<String>,
+	/// Address of the capture already handed to the driver.
 	capture: Option<String>,
 	/// The pixels kept, until the app takes them
 	/// ([`WebDocument::take_web_capture`]).
@@ -507,6 +509,7 @@ impl WebSlot {
 			focus: None,
 			snapshot: false,
 			inspect: false,
+			queued_capture: None,
 			capture: None,
 			captured: None,
 			screen: None,
@@ -981,7 +984,7 @@ impl WebDocument for Document {
 		if let Some(slot) = slot_mut(self, node).filter(|s| !s.suspended) {
 			let shown = slot.load.as_ref().unwrap_or(&slot.url);
 			if !shown.is_empty() {
-				slot.capture = Some(shown.clone());
+				slot.queued_capture = Some(shown.clone());
 				slot.snapshot = true;
 			}
 		}
@@ -1047,12 +1050,19 @@ impl WebDocument for Document {
 	}
 
 	fn take_web_requests(&mut self, node: NodeId) -> WebRequests {
-		slot_mut(self, node).map_or_default(|slot| WebRequests {
-			load:     slot.load.take().is_some(),
-			navs:     std::mem::take(&mut slot.navs),
-			focus:    slot.focus.take(),
-			snapshot: std::mem::take(&mut slot.snapshot),
-			inspect:  std::mem::take(&mut slot.inspect),
+		slot_mut(self, node).map_or_default(|slot| {
+			let snapshot = std::mem::take(&mut slot.snapshot);
+			if snapshot {
+				// A display-only still also supersedes a pending copy.
+				slot.capture = slot.queued_capture.take();
+			}
+			WebRequests {
+				load: slot.load.take().is_some(),
+				navs: std::mem::take(&mut slot.navs),
+				focus: slot.focus.take(),
+				snapshot,
+				inspect: std::mem::take(&mut slot.inspect),
+			}
 		})
 	}
 }
@@ -1124,6 +1134,7 @@ fn sync_keyboard(doc: &mut Document, node: NodeId) {
 pub(crate) fn discard_stills(doc: &mut Document, node: NodeId) {
 	if let Some(slot) = slot_mut(doc, node) {
 		slot.snapshot = false;
+		slot.queued_capture = None;
 		slot.capture = None;
 		slot.captured = None;
 		doc.release_web_still(node);
@@ -1199,7 +1210,17 @@ pub fn take_in(doc: &mut Document, node: NodeId, event: &WebEvent) -> bool {
 			return false;
 		},
 		WebEvent::Title(title) => title.clone_into(&mut slot.title),
-		WebEvent::Url(url) if !url.is_empty() => url.clone_into(&mut slot.url),
+		WebEvent::Url(url) if !url.is_empty() => {
+			// A page may navigate itself between a request and its handoff.
+			if slot
+				.queued_capture
+				.as_ref()
+				.is_some_and(|address| address != url)
+			{
+				slot.queued_capture = None;
+			}
+			url.clone_into(&mut slot.url);
+		},
 		WebEvent::Focus(focused) => slot.focused = *focused,
 		WebEvent::SnapshotFailed => slot.capture = None,
 		WebEvent::Snapshot { key, size } => {
@@ -1435,6 +1456,46 @@ mod tests {
 			assert_eq!(image.pixel(50, 50), Rgba8([red, 0, 0, 255]));
 			assert!(!doc.node(screen).dirty().contains(Dirty::CONTENT));
 		}
+	}
+
+	#[test]
+	fn only_dispatched_captures_can_be_fulfilled_or_failed() {
+		let (mut doc, _, page) = scene("width:100px;height:100px");
+		let still = stencil_platform::WebViewSnapshot { width: 1, height: 1, rgba: vec![42; 4] };
+		assert!(doc.take_web_requests(page).load);
+		doc.web_capture(page);
+		keep_capture(&mut doc, page, &still);
+		assert!(doc.take_web_capture(page).is_none());
+		assert!(take_in(&mut doc, page, &WebEvent::SnapshotFailed));
+		assert!(doc.take_web_requests(page).snapshot);
+		assert!(!doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert_eq!(doc.take_web_capture(page).unwrap().url, "https://example.com/");
+
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		doc.web_snapshot(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert!(doc.take_web_capture(page).is_none());
+	}
+
+	#[test]
+	fn a_page_that_navigates_before_handoff_cannot_supply_the_old_thumbnail() {
+		let (mut doc, _, page) = scene("width:100px;height:100px");
+		let still = stencil_platform::WebViewSnapshot { width: 1, height: 1, rgba: vec![42; 4] };
+		assert!(doc.take_web_requests(page).load);
+		doc.web_capture(page);
+		assert!(take_in(&mut doc, page, &WebEvent::Url("https://next.example/".into())));
+		assert!(doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert!(doc.take_web_capture(page).is_none());
+		doc.web_capture(page);
+		doc.embed_web(page, "https://third.example/");
+		let requests = doc.take_web_requests(page);
+		assert!(requests.load && requests.snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert_eq!(doc.take_web_capture(page).unwrap().url, "https://next.example/");
 	}
 
 	#[test]

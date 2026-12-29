@@ -5,6 +5,7 @@ pub(crate) mod forwarding;
 mod pipe;
 #[path = "../../../raw_stream.rs"]
 pub(crate) mod raw_stream;
+mod stamp;
 #[path = "../../../sync_input.rs"]
 pub(crate) mod sync_input;
 mod transfer;
@@ -41,6 +42,7 @@ enum Request {
 		size:   Option<u64>,
 	},
 	Put {
+		stamp:  Option<stamp::Stamp>,
 		id:     u64,
 		remote: String,
 		local:  String,
@@ -110,7 +112,7 @@ async fn serve(
 	let mut line = Vec::new();
 	write(
 		&mut output,
-		json!({"event":"ready","version":1,"host":host.host,"port":host.port,"user":host.user}),
+		json!({"event":"ready","version":1,"upload_stamp":1,"host":host.host,"port":host.port,"user":host.user}),
 	)
 	.await?;
 	loop {

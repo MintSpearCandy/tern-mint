@@ -412,17 +412,16 @@ impl Views {
 						host_look(&live.look, &mut self.host);
 						host.place_webview(live.id, live.look.rect, Some(&self.host));
 					}
+					// A still is of the page being left or covered. Request it
+					// before navigating, changing history or hiding the view.
+					if requests.snapshot {
+						host.webview_snapshot(live.id);
+					}
 					if requests.load {
 						host.webview_navigate(live.id, &slot.load_url());
 					}
 					for nav in requests.navs {
 						host.webview_go(live.id, convert::host_web_nav(nav));
-					}
-					// Asked for as the app hides the page (an overlay that
-					// shows the page's still opening over it): taken while
-					// the page still shows.
-					if requests.snapshot {
-						host.webview_snapshot(live.id);
 					}
 					if slot.hidden && live.shown && !host.webviews_in_step() {
 						host.set_webview_visible(live.id, false);
