@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-Launch the Windows development build with Mint-specific settings and a separate daemon.
+Launch a Windows desktop build with Mint-specific settings and a separate daemon.
 .EXAMPLE
 ./tools/mint/Start-Mint.ps1 -Profile dev -TernArgs @('--dir', 'C:\src\demo')
 #>
@@ -39,7 +39,14 @@ if ($Describe) {
 
 # Windows PowerShell -File may not set PSScriptRoot until after parameter binding.
 if (-not $PSBoundParameters.ContainsKey('Executable')) {
-    $Executable = Join-Path $PSScriptRoot '../../target/debug/tern.exe'
+    $package = Join-Path $PSScriptRoot '../../mint-package.json'
+    $flavor = 'debug'
+    if (Test-Path -LiteralPath $package -PathType Leaf) {
+        $record = Get-Content -LiteralPath $package -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($record.profile -ceq 'release') { $flavor = 'release' }
+        elseif ($record.profile -cne 'dev') { throw 'Unrecognized Mint package profile.' }
+    }
+    $Executable = Join-Path $PSScriptRoot "../../target/$flavor/tern.exe"
 }
 if ($Capture -and -not $TernArgs.Count) { throw 'Capture requires a CLI command.' }
 if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {

@@ -262,7 +262,7 @@ The classic terminal works with the standalone Tern executable.
 ./tools/mint/Start-Mint.ps1 -Profile dev
 ~~~
 
-The [Surface kit](PILOT.md) includes the Windows console host and Python
+The Surface kit includes the Windows console host and Python
 SDK for [interactive tools](toolbox.md). You can import existing definitions
 in the desktop app without installing Python.
 
@@ -323,10 +323,17 @@ can restore individual choices from the most recent import in this window.
 It skips choices you have since changed. Reducing scrollback can discard
 older output permanently, even if you later restore the limit.
 
+## Windows ZIPs
+
+See `PORTABLE.md` for a release archive and `PILOT.md` for a development
+archive. Each ZIP includes the guide for
+its own build. Use the SHA-256 published with the exact download and extract
+into a new directory.
+
 ## Build and check
 
 Use the pinned Rust toolchain, x64 MSVC, Windows SDK, CMake and Ninja.
-The two helper clients have separate lockfiles. Building the desktop alone
+The SSH, device and Luau helpers have separate lockfiles. Building the desktop alone
 does not build them. The helper tests use uv to provision their environment.
 
 ~~~powershell
