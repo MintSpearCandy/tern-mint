@@ -91,7 +91,8 @@ class Invocation:
     UI never waits on a child, nor does the reader perform any rendering.
     """
 
-    def __init__(self, argv, directory, run_id, digest):
+    def __init__(self, argv, directory, run_id, digest, *, bootstrap=None):
+        self._bootstrap = bootstrap
         self._grant = {
             "version": 1, "run_id": run_id, "sha256": digest.hex(),
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
@@ -178,6 +179,12 @@ class Invocation:
         child = self._job.child
         serial = questions = 0
         try:
+            # Only the bundled Luau VM accepts a reviewed source frame.
+            # Keep bootstrap IO off the UI and inside the same watchdog.
+            if self._bootstrap is not None:
+                child.stdin.write(self._bootstrap)
+                child.stdin.flush()
+                self._bootstrap = None
             while line := child.stdout.readline(FRAME + 1):
                 serial += 1
                 method, value = request(line, serial)

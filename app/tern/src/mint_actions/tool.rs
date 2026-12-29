@@ -49,6 +49,7 @@ impl Notice {
 		let id = RunId(u64::from_str_radix(token, 16).ok()?);
 		let source = match fields.next()? {
 			"p" => Source::PythonTool,
+			"l" => Source::LuauTool,
 			"c" => Source::Tool,
 			_ => return None,
 		};
@@ -178,6 +179,11 @@ mod tests {
 
 	fn notice(s: &str) -> Notice {
 		Notice::parse(&format!("mint.r1.{}.{}", "a".repeat(64), s), None).unwrap()
+	}
+
+	#[test]
+	fn mint_tool_luau_source() {
+		assert_eq!(notice("1.123456abcdef.1.l.exit.0").source, Source::LuauTool);
 	}
 
 	fn screen(app: &str, role: &str) -> stencil_term::Screen {
