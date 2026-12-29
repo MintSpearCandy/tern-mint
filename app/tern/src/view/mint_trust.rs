@@ -56,8 +56,22 @@ pub(super) fn open(app: &mut Tern, target: Target, route: FirstRoute) {
 	if initial == app.session.focus_id() {
 		return;
 	}
+	let route = Arc::new(route);
+	if let Some(id) = app.session.focus_id()
+		&& let Some(login) = app
+			.session
+			.pane_mut(id)
+			.and_then(|p| p.mint_channel.as_mut()?.login.as_mut())
+	{
+		login.first = Some(route.clone());
+		login.watching = true;
+	}
+	watch(app, route);
+}
+
+pub(super) fn watch(app: &mut Tern, route: Arc<FirstRoute>) {
 	let Some((pane, owner, id)) = app.session.focus_id().and_then(|pane| {
-		Some((pane, app.stage.pane_root(pane)?, mint_channels::focused(app, "files")?))
+		Some((pane, app.stage.pane_root(pane)?, mint_channels::launched(app, "files")?))
 	}) else {
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;
@@ -71,7 +85,7 @@ pub(super) fn open(app: &mut Tern, target: Target, route: FirstRoute) {
 		pane,
 		owner,
 		id,
-		route: Arc::new(route),
+		route,
 		client: RefCell::new(Some(client.clone())),
 		challenge: Cell::new(None),
 		dialog: Cell::new(None),
@@ -103,7 +117,7 @@ impl Pending {
 				.focused()
 				.is_some_and(|pane| pane.term.is_some())
 			&& app.stage.pane_root(self.pane) == Some(self.owner)
-			&& mint_channels::focused(app, "files").as_ref() == Some(&self.id)
+			&& mint_channels::launched(app, "files").as_ref() == Some(&self.id)
 			&& self.challenge.get().is_some_and(|(t, epoch)| {
 				t.elapsed() < Duration::from_secs(120)
 					&& epoch == super::mint_snippets::focus_epoch(&app.ui)
@@ -147,13 +161,37 @@ impl Pending {
 					pending.run(
 						app,
 						move |route, client| {
-							route.accept(pin, || {
+							let mut entry = route.entry.clone();
+							entry.fingerprint = pin.clone();
+							let digest = route.accept(pin, || {
 								client
 									.upgrade()
 									.is_some_and(|c| matches!(c.try_recv(), Ok(None)))
-							})
+							})?;
+							let files = route.argv.last().is_some_and(|op| op == "files");
+							let ticket = if !files {
+								Some(crate::mint_store::rejoin::Ticket::pinned(&entry)?)
+							} else {
+								None
+							};
+							let file = if files {
+								Some(Arc::new(crate::mint_store::rejoin::Files::capture(&entry)?))
+							} else {
+								None
+							};
+							Ok((digest, ticket, file))
 						},
-						|pending, app, digest| {
+						|pending, app, (digest, ticket, file)| {
+							if let Some(c) = app
+								.session
+								.pane_mut(pending.pane)
+								.and_then(|p| p.mint_channel.as_mut())
+								&& let Some(login) = &mut c.login
+							{
+								login.first = None;
+								login.files = file;
+								c.rejoin = ticket;
+							}
 							let reply = json!({"event":"saved", "digest":digest});
 							let sent = pending
 								.client

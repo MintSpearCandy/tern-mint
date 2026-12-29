@@ -66,11 +66,12 @@
 	}
 	.tn-mint-detail {
 		flex: 1 1 0;
-		padding: 18px 20px 0;
+		padding: 18px 12px 0 20px;
 	}
 	.tn-mint-parameters {
 		flex: 1 1 0;
-		padding: 20px 2px;
+		padding: 12px 12px 12px 2px;
+		gap: 12px;
 	}
 	.tn-mint-form .tn-mint-protocol-select {
 		min-height: 36px;
@@ -134,8 +135,7 @@
 			padding: 14px 16px 0;
 		}
 		.tn-mint-parameters {
-			padding: 14px 0 18px;
-			gap: 14px;
+			padding: 12px 0 16px;
 		}
 	}
 	.tn-mint-pair, .tn-mint-toggle,
@@ -180,6 +180,18 @@
 	}
 	.tn-mint-toggle {
 		justify-content: space-between;
+	}
+	.tn-mint-secret-options {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.tn-mint-secret-options .tn-mint-label {
+		color: var(--t3);
+		font-size: 12px;
+	}
+	.tn-mint-secret-hidden {
+		display: none;
 	}
 	.tn-mint-label {
 		color: var(--t2);
@@ -242,7 +254,7 @@
 		gap: 4px;
 		background: var(--fill-1);
 	}
-	@container mint-editor (max-width: 700px) {
+	@container mint-editor (max-width: 440px) {
 		.tn-mint-form .tn-mint-auth > .btn {
 			flex: 1 1 100%;
 			flex-direction: row;
@@ -324,7 +336,7 @@
 		flex: 1 1 auto;
 		justify-content: flex-end;
 	}
-	.tn-mint-step-settings > .btn, .tn-mint-toggle .tn-mint-forget {
+	.tn-mint-step-settings > .btn, .tn-mint-field .tn-mint-forget {
 		min-height: 28px;
 		border-radius: 5px;
 		font-size: 12px;

@@ -24,8 +24,15 @@ pub(crate) struct Review {
 fn revision(
 	host: &serde_json::Value,
 	keys: &(Option<String>, serde_json::Value),
+	entry: &Connection,
+	hops: &[Connection],
 ) -> Result<String, String> {
-	Ok(digest(&serde_json::to_vec(&(host, &keys.0, &keys.1)).map_err(|_| IO)?))
+	// Profile credential revisions are local proof, never helper arguments.
+	let revisions: Vec<_> = std::iter::once(entry)
+		.chain(hops)
+		.map(|item| &item.credential_revision)
+		.collect();
+	Ok(digest(&serde_json::to_vec(&(host, &keys.0, &keys.1, revisions)).map_err(|_| IO)?))
 }
 
 pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
@@ -37,7 +44,53 @@ pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
 	Ok(Some(PublicKey::from_private(pem).map_err(|_| KEY)?.fingerprint()))
 }
 
+/// An SFTP launch is never a ticket to open a shell. It must still bind
+/// the target and jump keys, chain and credential revision for a retry.
+pub(crate) struct Files {
+	entry: Connection,
+	route: RouteProof,
+	key:   Option<String>,
+}
+
+impl Files {
+	pub(crate) fn capture(entry: &Connection) -> Result<Self, String> {
+		let store = Store::open(profile()?)?;
+		store.ensure_current(entry)?;
+		require(
+			matches!(entry.kind, Kind::Ssh | Kind::Sftp) && valid_pin(&entry.fingerprint),
+			STALE,
+		)?;
+		Ok(Self {
+			entry: entry.clone(),
+			route: RouteProof::capture(&store, entry)?,
+			key:   public_key(entry)?,
+		})
+	}
+
+	pub(crate) fn label(&self) -> &str {
+		&self.entry.name
+	}
+
+	pub(crate) fn prepare(&self) -> Result<Vec<String>, String> {
+		let store = Store::open(profile()?)?;
+		let entry = &self.entry;
+		store.ensure_current(entry)?;
+		require(
+			RouteProof::capture(&store, entry)? == self.route && public_key(entry)? == self.key,
+			STALE,
+		)?;
+		let mut args = store.prepare(entry, &env::current_exe().map_err(|_| IO)?)?;
+		require(args.pop().as_deref() == Some("shell"), STALE)?;
+		args.push("files".into());
+		Ok(args)
+	}
+}
+
 impl Ticket {
+	pub(crate) fn pinned(entry: &Connection) -> Result<Self, String> {
+		Ok(Self::capture(&Store::open(profile()?)?, entry)?.0.ticket)
+	}
+
 	fn capture(store: &Store, entry: &Connection) -> Result<(Review, serde_json::Value), String> {
 		require(
 			entry.kind == Kind::Ssh && !entry.id.is_empty() && valid_pin(&entry.fingerprint),
@@ -57,7 +110,7 @@ impl Ticket {
 			keys => serde_json::json!(keys),
 		};
 		let keys = (public_key(entry)?, keys);
-		let revision = revision(&host, &keys)?;
+		let revision = revision(&host, &keys, entry, &route.hops)?;
 		let mut chars = entry.name.chars().filter(|&c| !matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
 		let mut label: String = chars.by_ref().take(40).collect();
 		if chars.next().is_some() {
@@ -104,7 +157,8 @@ impl Review {
 		// Keep the identity and jump keys bound to the original review. A key
 		// file replaced during the write must still invalidate a future retry.
 		let mut ticket = self.ticket.clone();
-		ticket.revision = revision(&store.launch_host(&edited, false)?, &self.keys)?;
+		ticket.revision =
+			revision(&store.launch_host(&edited, false)?, &self.keys, &edited, &self.jumps)?;
 		store.save_locked(Some(&self.entry), edited)?;
 		Ok(ticket)
 	}

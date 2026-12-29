@@ -28,25 +28,34 @@ pub(crate) enum Tone {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+	Fill,
+	Send,
+	Copy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Options {
 	pub visible: bool,
-	pub send:    bool,
+	pub mode:    Mode,
 	pub tone:    Tone,
 }
 
 impl Default for Options {
 	fn default() -> Self {
-		Self { visible: true, send: false, tone: Tone::default() }
+		Self { visible: true, mode: Mode::Fill, tone: Tone::default() }
 	}
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Button {
-	visible:  bool,
-	tone:     Tone,
+	visible:   bool,
+	tone:      Tone,
 	/// An explicit selection of Send applies only to this exact revision.
-	send_for: Option<String>,
+	send_for:  Option<String>,
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	copy_only: bool,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -133,11 +142,18 @@ impl Settings {
 			.map_or_else(Options::default, |b| Options {
 				visible: b.visible,
 				tone:    b.tone,
-				send:    b.visible
+				mode:    if b.copy_only {
+					Mode::Copy
+				} else if b.visible
 					&& b
 						.send_for
 						.as_ref()
-						.is_some_and(|rev| *rev == revision(&self.scope, entry)),
+						.is_some_and(|rev| *rev == revision(&self.scope, entry))
+				{
+					Mode::Send
+				} else {
+					Mode::Fill
+				},
 			})
 	}
 
@@ -147,9 +163,11 @@ impl Settings {
 			self.buttons.remove(&id);
 		} else {
 			self.buttons.insert(id, Button {
-				visible:  options.visible,
-				tone:     options.tone,
-				send_for: (options.visible && options.send).then(|| revision(&self.scope, entry)),
+				visible:   options.visible,
+				tone:      options.tone,
+				send_for:  (options.visible && options.mode == Mode::Send)
+					.then(|| revision(&self.scope, entry)),
+				copy_only: options.mode == Mode::Copy,
 			});
 		}
 	}
@@ -381,7 +399,7 @@ mod tests {
 		assert_eq!(s.order(&lib, "Lab"), [0, 1, 2]);
 		assert_eq!(s.options(&lib.rows[0]), Options {
 			visible: true,
-			send:    false,
+			mode:    Mode::Fill,
 			tone:    Tone::Blue,
 		});
 		assert!(!s.options(&lib.rows[3]).visible);
@@ -401,13 +419,17 @@ mod tests {
 			);
 		}
 		s.change(dir, Some(&lib), |s| {
-			s.configure(&lib.rows[0], Options { visible: false, send: true, tone: Tone::Amber });
+			s.configure(&lib.rows[0], Options {
+				visible: false,
+				mode:    Mode::Send,
+				tone:    Tone::Amber,
+			});
 			Ok(())
 		})
 		.unwrap();
 		let restored = Settings::load(dir, lib.key()).unwrap();
 		assert_eq!(restored.order(&lib, "lab"), [1, 2]);
-		assert!(!restored.options(&lib.rows[0]).send);
+		assert_eq!(restored.options(&lib.rows[0]).mode, Mode::Fill);
 		assert_eq!(restored.layout("Lab"), Layout::Four);
 		assert_eq!(restored.layout("Lab/Other"), Layout::Auto);
 		assert_eq!(restored.order(&lib, "Lab/Other"), [4]);
@@ -425,7 +447,7 @@ mod tests {
 		let dir = dir.path();
 		let (mut lib, settings) = sample(dir);
 		let saved = lib.rows[0].clone();
-		let send = Options { send: true, tone: Tone::Cyan, visible: true };
+		let send = Options { mode: Mode::Send, tone: Tone::Cyan, visible: true };
 		lib.edit(dir, Some(0), Some(saved.clone()), Some((&settings, send)))
 			.unwrap();
 		let s = Settings::load(dir, lib.key()).unwrap();
@@ -435,25 +457,46 @@ mod tests {
 				.unwrap()
 				.contains(&saved.text)
 		);
-		assert!(
-			!s.options(&Entry { origin: "Imported".into(), ..saved.clone() })
-				.send
+		assert_eq!(
+			s.options(&Entry { origin: "Imported".into(), ..saved.clone() })
+				.mode,
+			Mode::Fill
 		);
-		assert!(!s.options(&Entry { reference: true, ..saved.clone() }).send);
-		assert!(
-			!s.options(&Entry { name: "one".into(), ..saved.clone() })
-				.send
+		assert_eq!(s.options(&Entry { reference: true, ..saved.clone() }).mode, Mode::Fill);
+		assert_eq!(
+			s.options(&Entry { name: "one".into(), ..saved.clone() })
+				.mode,
+			Mode::Fill
 		);
 		let changed = Entry { text: "echo changed".into(), ..saved.clone() };
-		assert!(!s.options(&changed).send);
+		assert_eq!(s.options(&changed).mode, Mode::Fill);
 		lib.commit(dir, Some(0), Some(changed)).unwrap();
 		lib.commit(dir, Some(0), Some(saved.clone())).unwrap();
-		assert!(!Settings::load(dir, lib.key()).unwrap().options(&saved).send);
+		assert_eq!(Settings::load(dir, lib.key()).unwrap().options(&saved).mode, Mode::Fill);
 		lib.edit(dir, Some(0), Some(saved.clone()), Some((&settings, send)))
 			.unwrap();
 		lib.commit(dir, Some(0), None).unwrap();
 		lib.commit(dir, None, Some(saved.clone())).unwrap();
-		assert!(!Settings::load(dir, lib.key()).unwrap().options(&saved).send);
+		assert_eq!(Settings::load(dir, lib.key()).unwrap().options(&saved).mode, Mode::Fill);
+	}
+
+	#[test]
+	fn copy_is_a_non_executing_mode_and_old_settings_remain_readable() {
+		let dir = tempfile::tempdir().unwrap();
+		let (lib, mut s) = sample(dir.path());
+		let entry = &lib.rows[0];
+		let legacy: Button =
+			serde_json::from_str(r#"{"visible":true,"tone":"cyan","send_for":null}"#).unwrap();
+		assert!(!legacy.copy_only);
+		let copy = Options { mode: Mode::Copy, ..Options::default() };
+		s.change(dir.path(), Some(&lib), |s| {
+			s.configure(entry, copy);
+			Ok(())
+		})
+		.unwrap();
+		let restored = Settings::load(dir.path(), lib.key()).unwrap();
+		assert_eq!(restored.options(entry), copy);
+		assert!(restored.buttons[&key(entry)].send_for.is_none());
 	}
 
 	#[test]

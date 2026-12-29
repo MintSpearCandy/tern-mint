@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use super::*;
 use crate::{
 	mint_store::{projects::Identity, tools},
-	view::{broadcast::selection::Candidates, mint_context, mint_filter, mint_tool},
+	view::{broadcast::selection::Candidates, mint_context, mint_files, mint_tool},
 };
 
 fn heading(app: &mut Tern, body: NodeId, label: &str) {
@@ -11,6 +11,27 @@ fn heading(app: &mut Tern, body: NodeId, label: &str) {
 	gap(&mut app.ui, row);
 	icon(&mut app.ui, row, "mw-refresh", Icon::Refresh, &tr!("workbench.reload"), |app, _| {
 		refresh(app)
+	});
+}
+
+// The helper can finish authenticating without adding/removing a pane.
+// Poll only the open chooser, and leave checked rows alone while the
+// eligibility and identity of every candidate stay the same.
+fn watch(app: &mut Tern, body: NodeId, previous: Candidates) {
+	app.ui.after_for(body, 350.0, move |doc| {
+		defer(doc, move |app| {
+			if !app.ui.contains(body)
+				|| app.workbench.section != Section::Sync
+				|| app.session.broadcasting()
+			{
+				return;
+			}
+			if Candidates::capture(app) != previous {
+				refresh(app);
+			} else {
+				watch(app, body, previous);
+			}
+		});
 	});
 }
 
@@ -27,7 +48,19 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 		let rows = node(&mut app.ui, body, "mw-list");
 		for id in live {
 			let label = name(app, id);
-			text(&mut app.ui, rows, "mw-member mw-cut", &label);
+			let source = app.session.focus_id() == Some(id);
+			let (icon, role) = if source {
+				(Icon::Broadcast, tr!("sync_input.source"))
+			} else {
+				(Icon::Terminal, tr!("sync_input.peer"))
+			};
+			let row = node(&mut app.ui, rows, "mw-member");
+			glyph(&mut app.ui, row, icon);
+			text(&mut app.ui, row, "mw-sync-name", &label);
+			text(&mut app.ui, row, "mw-sync-meta", &role);
+			if source {
+				app.ui.add_class(row, "mw-source");
+			}
 		}
 		labeled(
 			&mut app.ui,
@@ -45,12 +78,14 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 		return;
 	}
 	let choices = Candidates::capture(app);
-	if choices.source.is_none() || choices.peers.is_empty() {
-		text(&mut app.ui, body, "mw-note", &tr!("sync_input.unavailable"));
+	watch(app, body, choices.clone());
+	if choices.shown.len() < 2 {
 		text(&mut app.ui, body, "mw-note", &tr!("workbench.split"));
 		return;
 	}
-	let help = if choices.source.iter().chain(&choices.peers).any(|t| {
+	let help = if choices.source.is_none() || choices.peers.is_empty() {
+		tr!("sync_input.unavailable")
+	} else if choices.source.iter().chain(&choices.peers).any(|t| {
 		app.session
 			.pane(t.0)
 			.is_some_and(|p| p.mint_channel.is_some())
@@ -61,6 +96,22 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	};
 	text(&mut app.ui, body, "mw-note", &help);
 	let list = node(&mut app.ui, body, "mw-list");
+	for &id in &choices.shown {
+		if choices.source.is_some_and(|s| s.0 == id) || choices.peers.iter().any(|p| p.0 == id) {
+			continue;
+		}
+		let why = if mint_channels::input_ready(app, id) {
+			tr!("workbench.busy")
+		} else {
+			tr!("workbench.wait_login")
+		};
+		let label = format!("{} · {why}", name(app, id));
+		let row = text(&mut app.ui, list, "mw-note mw-unavailable", &label);
+		app.ui.set_attr(row, "aria-disabled", "true");
+	}
+	if choices.source.is_none() || choices.peers.is_empty() {
+		return;
+	}
 	let peers = Rc::new(RefCell::new(Vec::new()));
 	let selected = peers.clone();
 	let candidates = choices.peers.clone();
@@ -79,98 +130,65 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	for peer in candidates {
 		let title = name(app, peer.0);
 		let picked = peers.clone();
-		let row = labeled(
-			&mut app.ui,
-			list,
-			"mw-peer",
-			Icon::Check,
-			&format!("{title} · PID {}", peer.1),
-			move |app, n| {
-				let mut items = picked.borrow_mut();
-				if let Some(idx) = items.iter().position(|&t| t == peer) {
-					items.remove(idx);
-				} else {
-					if items.len() >= 15 {
-						return error(app, &tr!("sync_input.limit"));
-					}
-					items.push(peer);
+		let row = tap(&mut app.ui, list, "mw-peer", move |app, n| {
+			let mut items = picked.borrow_mut();
+			if let Some(idx) = items.iter().position(|&t| t == peer) {
+				items.remove(idx);
+			} else {
+				if items.len() >= 15 {
+					return error(app, &tr!("sync_input.limit"));
 				}
-				app.ui.set_attr(
-					n,
-					"aria-pressed",
-					if items.contains(&peer) {
-						"true"
-					} else {
-						"false"
-					},
-				);
-				if items.is_empty() {
-					app.ui.set_attr(start, "disabled", true)
+				items.push(peer);
+			}
+			app.ui.set_attr(
+				n,
+				"aria-pressed",
+				if items.contains(&peer) {
+					"true"
 				} else {
-					app.ui.remove_attr(start, "disabled");
-				}
-			},
-		);
+					"false"
+				},
+			);
+			if items.is_empty() {
+				app.ui.set_attr(start, "disabled", true)
+			} else {
+				app.ui.remove_attr(start, "disabled");
+			}
+		});
+		glyph(&mut app.ui, row, Icon::Check);
+		text(&mut app.ui, row, "mw-sync-name", &title);
+		text(&mut app.ui, row, "mw-sync-meta", &format!("PID {}", peer.1));
 		app.ui.set_attr(row, "aria-pressed", "false");
 	}
-}
-
-pub(super) fn log(app: &mut Tern, body: NodeId) {
-	heading(app, body, &tr!("workbench.log"));
-	if mint_channels::kind(app).is_some() {
-		let rail = node(&mut app.ui, body, "mw-filter");
-		mint_filter::rail(app, rail);
-		text(&mut app.ui, body, "mw-tip mw-recording", &tr!("workbench.recording"));
-		return;
-	}
-	// Show the current screen on demand. Never persist terminal output or
-	// mirror it on the per-frame render path.
-	app.stage.reclaim_terms(&mut app.session);
-	let Some(term) = app
-		.session
-		.focused()
-		.filter(|_| Address::focused(app).is_some())
-		.and_then(|p| p.term.as_ref())
-		.filter(|t| !t.password_input() && !app.session.is_locked(app.session.space))
-	else {
-		text(&mut app.ui, body, "mw-note", &tr!("mint_filter.unavailable"));
-		return;
-	};
-	let screen = term.screen();
-	let offset = screen.display_offset() as i64;
-	let lines = (-offset..i64::from(screen.rows()) - offset)
-		.map(|row| {
-			screen
-				.runs_at_range(row)
-				.into_iter()
-				.map(|r| r.text)
-				.collect::<String>()
-				.trim_end()
-				.to_owned()
-		})
-		.collect::<Vec<_>>();
-	let d = &mut app.ui;
-	let field = search(d, body, "mw-filter-screen", &tr!("mint_filter.keyword"), "");
-	let view = node(d, body, "mw-output");
-	let content = d.append_text(view, &lines.join("\n"));
-	text(d, body, "mw-note", &tr!("workbench.snapshot"));
-	d.on_event(field, EventKind::Input, move |d, _| {
-		let q = d.input_value(field).to_lowercase();
-		d.set_text(
-			content,
-			&lines
-				.iter()
-				.filter(|s| s.to_lowercase().contains(&q))
-				.cloned()
-				.collect::<Vec<_>>()
-				.join("\n"),
-		);
-	});
 }
 
 pub(super) fn tools(app: &mut Tern, body: NodeId) {
 	heading(app, body, &tr!("workbench.tools"));
 	let rows = node(&mut app.ui, body, "mw-list");
+	let origin = Address::focused(app);
+	if mint_channels::kind(app) == Some("files") {
+		labeled(
+			&mut app.ui,
+			rows,
+			"mw-tool mw-files",
+			Icon::Folder,
+			&tr!("mint_files.title"),
+			move |app, _| {
+				if origin.is_none() || Address::focused(app) != origin {
+					return error(app, &tr!("core.commands.mint_target_changed"));
+				}
+				if app
+					.session
+					.focus_id()
+					.is_some_and(|id| mint_channels::input_ready(app, id))
+				{
+					mint_files::open(app)
+				} else {
+					error(app, &tr!("workbench.wait_login"))
+				}
+			},
+		);
+	}
 	if mint_channels::kind(app) == Some("debug") {
 		labeled(
 			&mut app.ui,
@@ -178,7 +196,13 @@ pub(super) fn tools(app: &mut Tern, body: NodeId) {
 			"mw-tool mw-device",
 			Icon::Activity,
 			&tr!("mint_debug.title"),
-			|app, _| mint_channels::inspect(app),
+			move |app, _| {
+				if origin.is_some() && Address::focused(app) == origin {
+					mint_channels::inspect(app)
+				} else {
+					error(app, &tr!("core.commands.mint_target_changed"))
+				}
+			},
 		);
 	}
 	labeled(

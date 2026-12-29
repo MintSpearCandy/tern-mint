@@ -112,7 +112,7 @@ pub(crate) fn connect_helper(
 
 /// Redeem a single-use raw subscription as the originating window, without
 /// changing daemon admission rules or sending anything down the terminal.
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 pub(crate) fn raw_reader(window: &str, pane: u64, child: u32) -> io::Result<AsyncClientStream> {
 	use std::time::{Duration, Instant};
 

@@ -20,15 +20,47 @@ pub(super) fn unavailable(port: u16, managed: bool) {
 	eprintln!("SOCKS5 · {LOOPBACK}:{port} 不可用。{remedy}");
 }
 
-pub(super) fn authorize(rules: &[Rule]) -> Option<Zeroizing<String>> {
+pub(super) async fn authorize(
+	rules: &[Rule],
+	login: &crate::Login,
+) -> crate::Result<Option<Zeroizing<String>>> {
 	let mut dynamic = rules
 		.iter()
 		.filter(|r| r.direction == Direction::Dynamic)
 		.peekable();
-	dynamic.peek()?;
+	let Some(first) = dynamic.peek() else {
+		return Ok(None);
+	};
+	if login.gui() {
+		let port = first.listen;
+		let ports = dynamic
+			.map(|rule| rule.listen.to_string())
+			.collect::<Vec<_>>()
+			.join(", ");
+		let secret = login
+			.prompt(crate::login::Prompt {
+				kind: "dynamic",
+				host: LOOPBACK,
+				user: "mint",
+				port,
+				attempt: 1,
+				label: &format!("SOCKS5 · {LOOPBACK} · {ports}"),
+				remember: false,
+			})
+			.await?
+			.secret;
+		if secret.is_empty() {
+			return Ok(None);
+		}
+		crate::require(
+			valid_password(&secret),
+			"SOCKS5 临时密码须为 12–128 个可见 ASCII 字符，不含空格",
+		)?;
+		return Ok(Some(secret));
+	}
 	if !(io::stdin().is_terminal() && io::stdout().is_terminal() && io::stderr().is_terminal()) {
 		eprintln!("SOCKS5 skipped: interactive console required.");
-		return None;
+		return Ok(None);
 	}
 	for rule in dynamic {
 		println!("SOCKS5 · {LOOPBACK}:{} · 仅 TCP CONNECT", rule.listen);
@@ -37,12 +69,16 @@ pub(super) fn authorize(rules: &[Rule]) -> Option<Zeroizing<String>> {
 	let password =
 		crate::prompt("设置独立临时密码以启用 SOCKS5（12–128 位可见 ASCII，输入隐藏，留空跳过）：");
 	match password {
-		Ok(s) if (12..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic()) => Some(s),
+		Ok(s) if valid_password(&s) => Ok(Some(s)),
 		_ => {
 			println!("已跳过 SOCKS5。重新连接时可设置临时密码。");
-			None
+			Ok(None)
 		},
 	}
+}
+
+fn valid_password(s: &str) -> bool {
+	(12..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
 }
 
 pub(super) async fn reply(stream: &mut (impl AsyncWrite + Unpin), status: u8) -> io::Result<()> {

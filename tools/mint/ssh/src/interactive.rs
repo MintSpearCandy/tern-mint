@@ -36,6 +36,7 @@ async fn exchange(
 pub(super) async fn login(
 	h: &Host,
 	mut session: client::Handle<Pinned>,
+	login: &crate::Login,
 ) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
 	let mut reply =
@@ -63,20 +64,35 @@ pub(super) async fn login(
 			.map(|q| remote(&q.prompt, 256))
 			.collect::<Result<Vec<_>>>()?;
 		// Label remote text separately from the local input prompt.
-		if !name.is_empty() {
+		if !login.gui() && !name.is_empty() {
 			println!("服务器验证名称 {name:?}");
 		}
-		if !instructions.is_empty() {
+		if !login.gui() && !instructions.is_empty() {
 			println!("服务器说明 {instructions:?}");
 		}
 		let mut answers = Zeroizing::new(Vec::with_capacity(questions.len()));
 		for question in questions {
-			println!("服务器问题 {question:?}");
 			// Ignore the server's echo flag even for one-time codes.
-			let mut answer = prompt(&format!(
-				"SSH 已核对主机 {:?} 端口 {}，第 {rounds} 轮（输入隐藏，留空取消）：",
-				h.host, h.port
-			))?;
+			let mut answer = if login.gui() {
+				// The overlay may truncate long labels. Keep the current question
+				// ahead of descriptive text. A new round need not be a rejection.
+				let label = [&question, &name, &instructions]
+					.into_iter()
+					.map(|s| s.trim())
+					.filter(|s| !s.is_empty())
+					.collect::<Vec<_>>()
+					.join(" · ");
+				login
+					.prompt(crate::login::Prompt::target(h, "interactive", 1, &label))
+					.await?
+					.secret
+			} else {
+				println!("服务器问题 {question:?}");
+				prompt(&format!(
+					"SSH 已核对主机 {:?} 端口 {}，第 {rounds} 轮（输入隐藏，留空取消）：",
+					h.host, h.port
+				))?
+			};
 			require(!answer.is_empty(), "已取消 SSH 登录")?;
 			require(answer.len() <= 1024, "SSH 验证信息过长，已取消登录")?;
 			answers.push(std::mem::take(&mut *answer));

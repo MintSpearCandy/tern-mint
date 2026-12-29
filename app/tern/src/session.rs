@@ -2175,6 +2175,9 @@ impl Session {
 			(MintStart::Tool(observer), None) => mint_reports = Some(observer),
 			_ => return false,
 		}
+		if let Some(channel) = &mut mint_channel {
+			channel.title.clone_from(&title);
+		}
 		self.push_pane(Pane { title, mint_channel, mint_reports, ..Pane::new(id, cwd, None) });
 		let program = argv.remove(0);
 		self.start_process(id, limits, false, Some((program, argv)));
@@ -3053,6 +3056,77 @@ impl Session {
 			self.nav.active = next.or(previous).unwrap_or(0);
 		}
 		tab
+	}
+
+	/// Restart an explicitly reviewed, local SSH process in its existing
+	/// split. Never restart the default shell, and never associate the new
+	/// login pipe with an older process while a replacement is pending.
+	#[cfg(windows)]
+	pub(crate) fn restart_mint_ssh(&mut self, id: u64, prior: &str, mut argv: Vec<String>) -> bool {
+		if self.focus_id() != Some(id)
+			|| self.is_locked(self.space)
+			|| hosts::host_of(id) != hosts::LOCAL
+			|| self.nav.sync_input.is_some()
+			|| self.restarting_daemon()
+		{
+			return false;
+		}
+		let atomic = self.client_of(id).is_some_and(|client| client.hibernates());
+		let Some(pane) = self.pane_mut(id) else {
+			return false;
+		};
+		if pane.hibernated
+			|| pane.waking
+			|| pane.restarting
+			|| !pane.body.is_program()
+			|| pane.wake_input.is_some()
+			|| (!atomic && pane.alive())
+		{
+			return false;
+		}
+		let Some(old) = pane
+			.mint_channel
+			.as_ref()
+			.filter(|c| c.id == prior && c.kind == "files")
+		else {
+			return false;
+		};
+		let Some(login) = &old.login else {
+			return false;
+		};
+		let Some(mut fresh) = crate::mint_channel::Launch::attach(&mut argv) else {
+			return false;
+		};
+		let Some(next) = &mut fresh.login else {
+			return false;
+		};
+		if fresh.shell != old.shell {
+			return false;
+		}
+		next.first = login.first.clone();
+		next.files = login.files.clone();
+		fresh.title.clone_from(&old.title);
+		fresh.rejoin = old.rejoin.clone();
+		fresh.quick_address = old.quick_address.clone();
+		if !atomic {
+			pane.reset_for_restart();
+			pane.title.clone_from(&fresh.title);
+			pane.mint_channel = Some(fresh);
+		} else {
+			pane.mint_restart = Some(Box::new(fresh));
+		}
+		let limits = self.tab_of(id).and_then(|at| self.tab_limits(at));
+		let program = argv.remove(0);
+		self.start_process(id, limits, true, Some((program, argv)));
+		if atomic
+			&& let Some(p) = self.pane_mut(id)
+			&& p.restart_id.is_none()
+		{
+			p.mint_restart = None;
+			return false;
+		}
+		self.touch();
+		true
 	}
 
 	/// Restarts pane `id`'s program in its directory.

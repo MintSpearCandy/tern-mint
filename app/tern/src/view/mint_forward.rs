@@ -61,17 +61,14 @@ struct Panel {
 
 fn owner(app: &Tern) -> Option<u32> {
 	let pane = app.session.focused()?;
-	if !pane.mint_channel.as_ref()?.shell
+	if super::mint_channels::kind(app) != Some("files")
+		|| !pane.mint_channel.as_ref()?.shell
 		|| pane.error.is_some()
 		|| app.session.is_locked(app.session.space)
 	{
 		return None;
 	}
 	app.session.local_child_pid(pane)
-}
-
-pub(super) fn available(app: &Tern) -> bool {
-	owner(app).is_some()
 }
 
 pub(super) fn open(app: &mut Tern) {

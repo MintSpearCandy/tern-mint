@@ -68,12 +68,16 @@ pub(super) fn scopes(app: &mut Tern, anchor: NodeId) {
 }
 
 pub(super) fn edit(app: &mut Tern, at: Option<usize>) {
+	edit_with_text(app, at, "");
+}
+
+fn edit_with_text(app: &mut Tern, at: Option<usize>, initial: &str) {
 	let w = &app.workbench;
 	let Some(c) = &w.catalog else { return };
 	let group = w.group.clone();
 	let library = c.library.clone();
 	let saved = w.saved_scene.clone();
-	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group, saved);
+	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group, initial, saved);
 }
 pub(super) fn manager(app: &mut Tern) {
 	let Some(c) = &app.workbench.catalog else {
@@ -86,18 +90,76 @@ pub(super) fn scenes(app: &mut Tern, anchor: NodeId) {
 	let w = &app.workbench;
 	let Some(c) = &w.catalog else { return };
 	let mut items = vec![MenuItem::section(tr!("workbench.scenes"))];
-	for group in c.groups.iter() {
+	for (index, group) in c.groups.iter().enumerate() {
+		let symbol = scenes::badge(c, group, index).symbol;
 		let label = scene_label(group);
 		let value = group.clone();
 		items.push(
-			menu(label, Icon::Folder, anchor, move |app| scene(app, &value))
+			menu(label, scenes::symbol_icon(symbol), anchor, move |app| scene(app, &value))
 				.checked(w.group == *group),
 		);
 	}
 	items.push(MenuItem::separator());
+	items.push(menu(tr!("workbench.new_scene"), Icon::FolderPlus, anchor, |app| {
+		scenes::edit(app, true)
+	}));
+	items.push(menu(tr!("workbench.appearance"), Icon::Palette, anchor, |app| {
+		scenes::edit(app, false)
+	}));
+	if !w.group.is_empty()
+		&& !c.by_scene.contains_key(&w.group.to_lowercase())
+		&& c.scenes.draft(&w.group).is_none()
+		&& c.scenes.groups().any(|group| group == w.group)
+		&& w.draft.is_some_and(|id| app.ui.input_value(id).is_empty())
+	{
+		items.push(menu(tr!("workbench.remove_scene"), Icon::Trash, anchor, remove_empty));
+	}
 	items.push(menu(tr!("workbench.add"), Icon::Plus, anchor, |app| edit(app, None)));
 	items.push(menu(tr!("workbench.manage"), Icon::Clipboard, anchor, manager));
 	menus::toggle_below(app, anchor, items);
+}
+
+fn remove_empty(app: &mut Tern) {
+	let w = &mut app.workbench;
+	if w.loading
+		|| w
+			.draft
+			.is_none_or(|id| !app.ui.contains(id) || !app.ui.input_value(id).is_empty())
+	{
+		return;
+	}
+	let Some(c) = w.catalog.as_mut() else { return };
+	if let Err(message) = c.scenes.update(&c.library, &w.group, SceneEdit::Remove) {
+		return error(app, &message);
+	}
+	let scope = w.root.clone();
+	reload(app, scope);
+}
+
+fn save_draft(app: &mut Tern, draft: NodeId, save: bool) {
+	let w = &mut app.workbench;
+	if w.loading
+		|| w.draft != Some(draft)
+		|| !app.ui.contains(draft)
+		|| app.session.is_locked(app.session.space)
+	{
+		return;
+	}
+	let Some(c) = w.catalog.as_mut() else { return };
+	let action = if save {
+		SceneEdit::Save(app.ui.input_value(draft).to_owned())
+	} else {
+		SceneEdit::Forget
+	};
+	if let Err(message) = c.scenes.update(&c.library, &w.group, action) {
+		return error(app, &message);
+	}
+	let message = if save {
+		tr!("workbench.draft_saved")
+	} else {
+		tr!("workbench.draft_forgotten")
+	};
+	stencil_kit::toast(&mut app.ui, &message, "");
 }
 pub(super) fn scene_label(group: &str) -> String {
 	if group.is_empty() {
@@ -177,9 +239,11 @@ pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32,
 	let opts = c.settings.options(e);
 	let mut items = vec![
 		menu(tr!("workbench.edit"), Icon::Pen, anchor, move |app| edit(app, Some(i))),
-		menu(tr!("workbench.to_draft"), Icon::Clipboard, anchor, move |app| insert(app, i)),
+		menu(tr!("workbench.copy_text"), Icon::Copy, anchor, move |app| copy_entry(app, i)),
 	];
 	if !e.reference {
+		items
+			.push(menu(tr!("workbench.to_draft"), Icon::Clipboard, anchor, move |app| insert(app, i)));
 		items.push(menu(tr!("workbench.fill"), Icon::CornerDownRight, anchor, move |app| {
 			run(app, Some(i), false)
 		}));
@@ -214,6 +278,29 @@ pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32,
 	} else {
 		menus::toggle_below(app, anchor, items);
 	}
+}
+
+pub(super) fn copy_button(app: &mut Tern, i: usize) {
+	let Some(c) = &app.workbench.catalog else {
+		return;
+	};
+	if let Err(e) = mint_snippets::quick_input::copy(app, c.library.clone(), c.settings.clone(), i) {
+		error(app, &e);
+	}
+}
+
+fn copy_entry(app: &mut Tern, i: usize) {
+	let Some(c) = app.workbench.catalog.as_ref() else {
+		return;
+	};
+	let Some(entry) = c.library.rows.get(i) else {
+		return;
+	};
+	if c.library.current().is_err() || c.settings.current().is_err() {
+		return error(app, &tr!("snips.changed"));
+	}
+	let value = entry.text.clone();
+	copy_text(app, value);
 }
 
 pub(super) fn insert(app: &mut Tern, i: usize) {
@@ -251,18 +338,10 @@ pub(super) fn run(app: &mut Tern, index: Option<usize>, send: bool) {
 		let Some(node) = w.draft.filter(|&n| app.ui.contains(n)) else {
 			return;
 		};
-		let field = app.ui.node(node).input();
-		if field.preedit().is_some() {
+		let Some(value) = selected_value(&app.ui, node) else {
 			return;
-		}
-		let (a, b) = (field.anchor(), field.caret());
-		let content = field.value();
-		draft = if a == b {
-			content
-		} else {
-			&content[a.min(b)..a.max(b)]
-		}
-		.to_owned();
+		};
+		draft = value.to_owned();
 	}
 	let saved = index.map(|i| (c.settings.clone(), i));
 	let library = c.library.clone();
@@ -286,12 +365,48 @@ pub(super) fn draft_menu(app: &mut Tern, anchor: NodeId) {
 	];
 	if let Some(draft) = app.workbench.draft {
 		let empty = app.ui.input_value(draft).is_empty();
+		let w = &app.workbench;
+		if let Some(saved) = w.catalog.as_ref().and_then(|c| c.scenes.draft(&w.group)) {
+			if empty {
+				let value = saved.to_owned();
+				items.push(menu(tr!("workbench.load_draft"), Icon::History, anchor, move |app| {
+					if app.ui.contains(draft) && app.ui.input_value(draft).is_empty() {
+						app.ui.focus(draft);
+						app.ui.insert_input_text(draft, &value);
+					}
+				}));
+			}
+			items.push(menu(tr!("workbench.forget_draft"), Icon::Trash, anchor, move |app| {
+				save_draft(app, draft, false);
+			}));
+		}
 		if !empty {
+			items.push(menu(tr!("workbench.save_draft"), Icon::Save, anchor, move |app| {
+				save_draft(app, draft, true);
+			}));
+			items.insert(
+				0,
+				menu(tr!("workbench.copy"), Icon::Copy, anchor, move |app| copy_field(app, draft)),
+			);
 			items.push(menu(tr!("workbench.clear"), Icon::Trash, anchor, move |app| {
 				app.ui.focus(draft);
 				app.ui.select_input(draft);
 				app.ui.insert_input_text(draft, "");
 			}));
+			items.insert(
+				1,
+				menu(tr!("workbench.make_button"), Icon::Plus, anchor, move |app| {
+					let Some(value) = selected_value(&app.ui, draft) else {
+						return;
+					};
+					let value = value.trim_end_matches(['\r', '\n']);
+					if !crate::daemon::wire::valid_input_line(value) {
+						return error(app, &tr!("workbench.pick_command"));
+					}
+					let initial = value.to_owned();
+					edit_with_text(app, None, &initial);
+				}),
+			);
 		}
 	}
 	menus::toggle_below(app, anchor, items);

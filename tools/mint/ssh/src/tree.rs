@@ -338,7 +338,7 @@ impl Batch {
 			return Err(error);
 		}
 		if let Some(command) = self.command {
-			return terminal::run(ssh, Some(&command), &[]).await;
+			return terminal::run(ssh, Some(&command), &[], &crate::Login::default()).await;
 		}
 		Ok(0)
 	}

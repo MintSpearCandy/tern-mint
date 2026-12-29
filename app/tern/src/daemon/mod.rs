@@ -799,7 +799,9 @@ mod tmux;
 #[cfg(native)]
 mod transport;
 #[cfg(windows)]
-pub(crate) use transport::{connect_helper, raw_reader};
+pub(crate) use transport::connect_helper;
+#[cfg(all(windows, test))]
+pub(crate) use transport::raw_reader;
 // The browser bridge serves from a desktop host; an iOS app is only a client.
 #[cfg(desktop)]
 pub mod web;

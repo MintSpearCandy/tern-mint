@@ -4735,6 +4735,9 @@ fn observe_instance(pane: &mut Pane, instance: u64) {
 	if instance == 0 || (pane.instance != 0 && pane.instance != instance) {
 		if let Some(channel) = &mut pane.mint_channel {
 			channel.rejoin = None;
+			if let Some(login) = &mut channel.login {
+				login.invalidate();
+			}
 		}
 		if matches!(pane.mint_purpose, Some(crate::session::mint_keep::Purpose::Service(_))) {
 			pane.mint_purpose = None;
@@ -4754,12 +4757,19 @@ fn install_taken_terminal(
 ) {
 	let was_restarting =
 		pane.restarting && (pane.restart_id.is_none() || pane.restart_id == Some(taken.restart_id));
+	#[cfg(windows)]
+	let mint = was_restarting.then(|| pane.mint_restart.take()).flatten();
 	if was_restarting {
 		pane.reset_for_restart();
 	} else {
 		pane.wake_error = None;
 	}
 	observe_instance(pane, taken.instance);
+	#[cfg(windows)]
+	if let Some(channel) = mint {
+		pane.title.clone_from(&channel.title);
+		pane.mint_channel = Some(*channel);
+	}
 	if taken.term.exit_status().is_none() {
 		// Restarted elsewhere: it runs.
 		pane.exited = None;

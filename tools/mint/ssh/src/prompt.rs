@@ -6,10 +6,11 @@ use zeroize::Zeroizing;
 
 use super::{Error, Result, require};
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Mode {
+#[derive(Clone, Copy)]
+pub(super) enum Mode<'a> {
 	Terminal,
 	Desktop,
+	Gui(&'a crate::Login),
 	#[cfg(windows)]
 	FirstRoute,
 }
@@ -29,13 +30,14 @@ pub(super) fn safe_user(user: &str) -> bool {
 		})
 }
 
-impl Mode {
+impl Mode<'_> {
 	pub(super) fn for_probe(desktop: bool, needs_password: bool) -> Result<Self> {
 		select(desktop, needs_password, terminal())
 	}
 
 	pub(super) async fn ask(
 		self,
+		kind: &'static str,
 		role: &str,
 		user: &str,
 		host: &str,
@@ -44,6 +46,20 @@ impl Mode {
 		require(safe_user(user), "请检查路由用户名")?;
 		let message = format!("{role}  主机 {host}  端口 {port}  用户 {user}");
 		let secret = match self {
+			Self::Gui(login) => {
+				login
+					.prompt(crate::login::Prompt {
+						kind,
+						user,
+						host,
+						port,
+						label: role,
+						attempt: 1,
+						remember: false,
+					})
+					.await?
+					.secret
+			},
 			Self::Terminal => {
 				require(terminal(), "路由密码需要交互式终端")?;
 				let config = rpassword::ConfigBuilder::new()
@@ -115,7 +131,7 @@ async fn first_route(message: &str) -> Result<Zeroizing<String>> {
 	Ok(Zeroizing::new(text.to_owned()))
 }
 
-fn select(desktop: bool, needs_password: bool, tty: bool) -> Result<Mode> {
+fn select(desktop: bool, needs_password: bool, tty: bool) -> Result<Mode<'static>> {
 	if !needs_password || tty {
 		Ok(Mode::Terminal)
 	} else if desktop {

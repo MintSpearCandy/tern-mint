@@ -306,8 +306,6 @@ impl Sides {
 /// Mounted tab bar refs.
 #[derive(Default)]
 pub struct Tabbar {
-	#[cfg(windows)]
-	mint_actions:   Option<[NodeId; 5]>,
 	/// `#tabbar`.
 	bar:            NodeId,
 	/// `.tb-tabs`, the strip's focus, drag and layout owner.
@@ -968,8 +966,6 @@ pub fn mount(app: &mut Tern) {
 	let add_icon = stencil_icons::IconHandle { root: add_icon.expect("mounted tabbar add icon") };
 	let blocks = blocks.expect("mounted tabbar blocks");
 	#[cfg(windows)]
-	let mut mint_actions = None;
-	#[cfg(windows)]
 	if super::mint::enabled() {
 		let label = stencil_i18n::tr!("core.commands.mint_connections");
 		let keys = keymap::shown_caps(&keymap::Action::MintConnections);
@@ -991,44 +987,6 @@ pub fn mount(app: &mut Tern) {
 			</button>
 		);
 		ui.insert_before(inner, button, before);
-		let label = stencil_i18n::tr!("mint_files.title");
-		let files = ui!(retain ui, inner =>
-			<button class="icon-btn tb-row tb-mint-off" data-role="mint-files" title={label.as_ref()} aria-label={label.as_ref()}
-				on:click={|doc,_| super::defer(doc,super::mint_files::open)}>
-				<i:folder/><span class="lbl">{label}</span>
-			</button>
-		);
-		let label = stencil_i18n::tr!("mint_settings.forwards");
-		let forward = ui!(retain ui, inner =>
-			<button class="icon-btn tb-row tb-mint-off" data-role="mint-forward" title={label.as_ref()} aria-label={label.as_ref()}
-				on:click={|doc,_| super::defer(doc,super::mint_forward::open)}>
-				<i:link/><span class="lbl">{label}</span>
-			</button>
-		);
-		let label = stencil_i18n::tr!("mint_debug.title");
-		let device = ui!(retain ui, inner =>
-			<button class="icon-btn tb-row tb-mint-off" data-role="mint-debug" title={label.as_ref()} aria-label={label.as_ref()}
-				on:click={|doc,_| super::defer(doc, super::mint_channels::inspect)}>
-				<i:activity/><span class="lbl">{label}</span>
-			</button>
-		);
-		let label = stencil_i18n::tr!("mint_filter.title");
-		let filter = ui!(retain ui, inner =>
-			<button class="icon-btn tb-row tb-mint-off" data-role="mint-filter" title={label.as_ref()} aria-label={label.as_ref()}
-				on:click={|doc,_| super::defer(doc, super::mint_filter::open)}>
-				<i:funnel/><span class="lbl">{label}</span>
-			</button>
-		);
-		ui.insert_before(inner, filter, before);
-		let label = stencil_i18n::tr!("mint_quick.save");
-		let save = ui!(retain ui, inner =>
-			<button class="icon-btn tb-row tb-mint-off" data-role="mint-save-quick" title={label.as_ref()} aria-label={label.as_ref()}
-				on:click={|doc,_| super::defer(doc, super::mint_channels::save_quick)}>
-				<i:save/><span class="lbl">{label}</span>
-			</button>
-		);
-		ui.insert_before(inner, save, before);
-		ui.insert_before(inner, files, before);
 		let label = stencil_i18n::tr!("workbench.title");
 		let workbench = ui!(retain ui, inner =>
 			<button class="icon-btn tb-row" data-role="terminal-workbench" title={label.as_ref()}
@@ -1037,10 +995,10 @@ pub fn mount(app: &mut Tern) {
 				<i:dock-right/><span class="lbl">{label}</span>
 			</button>
 		);
-		ui.insert_before(inner, workbench, before);
-		ui.insert_before(inner, forward, before);
-		ui.insert_before(inner, device, before);
-		mint_actions = Some([files, forward, device, save, filter]);
+		// The workbench belongs to the window, after the elastic tab strip.
+		// Keep it reachable even in layouts where the native tool group hides.
+		let tools = child(ui, inner, "tb-tools");
+		ui.insert_before(inner, workbench, Some(tools));
 	}
 	tabrow::listen(ui, tabs);
 	ui.on_action::<TabbarAction>(bar, |doc, act| {
@@ -1083,14 +1041,7 @@ pub fn mount(app: &mut Tern) {
 	ui.on_capture_event(body, EventKind::FocusIn, |doc, _| {
 		super::defer_tracked(doc, sync_find);
 	});
-	app.tabbar = Tabbar {
-		bar,
-		tabs,
-		add,
-		#[cfg(windows)]
-		mint_actions,
-		..Tabbar::default()
-	};
+	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
 	super::inbox::badge(app, inner, None);
 }
 
@@ -1231,17 +1182,7 @@ fn sync_for(app: &mut Tern, change: Change) {
 	sync_find(app);
 	sync_prefs(app);
 	#[cfg(windows)]
-	if let Some([files, forward, device, save, filter]) = app.tabbar.mint_actions {
-		let kind = super::mint_channels::kind(app);
-		let hidden = !super::mint_forward::available(app);
-		app.ui.toggle_class(forward, "tb-mint-off", hidden);
-		app.ui
-			.toggle_class(files, "tb-mint-off", kind != Some("files"));
-		app.ui
-			.toggle_class(device, "tb-mint-off", kind != Some("debug"));
-		app.ui.toggle_class(filter, "tb-mint-off", kind.is_none());
-		let hidden = super::mint_channels::quick_address(app).is_none();
-		app.ui.toggle_class(save, "tb-mint-off", hidden);
+	if super::mint::enabled() {
 		super::mint_files::collect(app);
 	}
 	// Picked tabs that no longer hold (closed, another tab or session

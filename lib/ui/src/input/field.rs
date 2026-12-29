@@ -357,7 +357,13 @@ pub(super) fn select(doc: &mut Document, node: NodeId, caret: usize, anchor: usi
 
 /// Saves the current state for undo unless it continues the last edit group,
 /// keeping at most `limit` steps ([`crate::InputTuning::undo_limit`]).
-fn record(input: &mut FieldState, group: Group, limit: usize) {
+fn record(input: &mut FieldState, group: Group, limit: Option<usize>) {
+	// Secret fields must not retain snapshots, even after clearing the
+	// value or rebinding the editor to another account.
+	let Some(limit) = limit else {
+		input.history = None;
+		return;
+	};
 	let snapshot = Snapshot {
 		value:    input.value.clone(),
 		caret:    input.caret,
@@ -391,7 +397,7 @@ fn splice(
 	if !writable(doc, node) {
 		return false;
 	}
-	let limit = doc.host.tuning.undo_limit;
+	let limit = (!doc.is_secret(node)).then_some(doc.host.tuning.undo_limit);
 	let input = doc.node_mut(node).input.field_mut();
 	if from < to
 		&& let Some(behavior) = input.behavior.as_deref()
@@ -545,7 +551,7 @@ fn copy(doc: &mut Document, node: NodeId) -> bool {
 /// Restores the previous (or undone, for `redo`) state, unless the field is
 /// read-only ([`writable`]).
 fn undo(doc: &mut Document, node: NodeId, redo: bool) {
-	if !writable(doc, node) {
+	if doc.is_secret(node) || !writable(doc, node) {
 		return;
 	}
 	let input = doc.node_mut(node).input.field_mut();
@@ -1248,7 +1254,7 @@ impl Document {
 		{
 			return;
 		}
-		let limit = self.host.tuning.undo_limit;
+		let limit = (!self.is_secret(node)).then_some(self.host.tuning.undo_limit);
 		let now = self.now;
 		let field = self.node_mut(node).input.field_mut();
 		if let Some(model) = &mut field.controlled {

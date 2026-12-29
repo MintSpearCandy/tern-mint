@@ -3,6 +3,7 @@
 pub(crate) mod action;
 pub(crate) mod plan;
 pub(crate) mod quick;
+pub(crate) mod scenes;
 
 use std::collections::BTreeSet;
 

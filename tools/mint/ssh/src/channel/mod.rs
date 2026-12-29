@@ -3,6 +3,7 @@
 mod file_ops;
 pub(crate) mod first;
 pub(crate) mod forwarding;
+pub(crate) mod login;
 mod pipe;
 #[path = "../../../raw_stream.rs"]
 pub(crate) mod raw_stream;

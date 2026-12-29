@@ -468,32 +468,33 @@ impl Path {
 /// Inputs to the pane header template.
 #[derive(Default)]
 struct Head<'a> {
-	tool:   Option<u64>,
+	connection: bool,
+	tool:       Option<u64>,
 	/// Program title or label.
-	title:  String,
+	title:      String,
 	/// Working directory as its place names it ([`Place::label`]), a
 	/// browser block's site.
-	cwd:    &'a str,
+	cwd:        &'a str,
 	/// The directory's whole path ([`Place::path`]): the tooltip.
-	path:   &'a str,
+	path:       &'a str,
 	/// Grid size.
-	size:   (u16, u16),
+	size:       (u16, u16),
 	/// It is [busy](crate::session::Pane::busy).
-	busy:   bool,
+	busy:       bool,
 	/// The last command's failing status.
-	failed: Option<i32>,
+	failed:     Option<i32>,
 	/// The pane is zoomed.
-	zoomed: bool,
+	zoomed:     bool,
 	/// It floats (a PiP): whether it is expanded.
-	float:  Option<bool>,
+	float:      Option<bool>,
 	/// Its tab has no other pane: the header shows no title.
-	lone:   bool,
+	lone:       bool,
 	/// It is an agent block.
-	agent:  bool,
+	agent:      bool,
 	/// Its directory's git summary (none outside a checkout).
-	git:    Option<Summary>,
+	git:        Option<Summary>,
 	/// A file block's state.
-	file:   Option<FileHead>,
+	file:       Option<FileHead>,
 }
 
 /// What a file block's header shows beyond a shell's.
@@ -2592,6 +2593,8 @@ fn watch_chat_startup(ui: &mut stencil_ui::Document, root: NodeId, pane: &Pane) 
 /// Syncs panes, layout, dividers, headers, cards and grids with the
 /// session, and gives the focused pane keyboard focus.
 fn sync(app: &mut Tern, change: Change) {
+	#[cfg(windows)]
+	super::mint_ssh::sync(app);
 	let _span = tracing::trace_span!("stage_sync").entered();
 	let full = change == Change::Full;
 	let ripples = app.session.settings.ripples;
@@ -3110,7 +3113,8 @@ fn sync(app: &mut Tern, change: Change) {
 		// Workplane under them wears none, its tab names it.
 		let headed = lying.is_some() || (!floating && worn.headed && !pane.is_workplane());
 		#[cfg(windows)]
-		let headed = headed || (pane.mint_tool.is_some() && pane.alive());
+		let headed =
+			headed || pane.mint_channel.is_some() || (pane.mint_tool.is_some() && pane.alive());
 		ui.toggle_class(view.root, "headed", standing || headed);
 		if let Some((handle, run_code, tags, checkout)) = grid {
 			let label = pane.label();
@@ -4368,7 +4372,19 @@ fn sync_head(
 	} else {
 		(place.label.as_str(), place.path.as_str())
 	};
+	#[cfg(windows)]
+	let connection = pane.mint_channel.as_ref().map(|c| {
+		(
+			c.id.clone(),
+			c.login.as_ref().map(|l| l.revision),
+			pane.error.is_some() || pane.exited.is_some(),
+			pane.restart_id.is_some(),
+		)
+	});
+	#[cfg(not(windows))]
+	let connection: Option<()> = None;
 	let head = Head {
+		connection: connection.is_some(),
 		#[cfg(windows)]
 		tool: pane
 			.mint_tool
@@ -4437,13 +4453,31 @@ fn sync_head(
 			head.failed,
 		),
 		(head.zoomed, head.float, head.lone, head.agent, head.git.clone(), head.file.clone()),
-		head.tool,
+		(head.tool, connection),
 		locale,
 		bindings,
 	);
 	let id = view.id;
 	ui.memo::<HeaderMemo, _>(bar, key, |ui, _| {
 		let glyph = patch_header(ui, bar, id, &head);
+		#[cfg(windows)]
+		if let Some(c) = &pane.mint_channel
+			&& let Some(slot) = ui
+				.children(bar)
+				.iter()
+				.copied()
+				.find(|&n| ui.has_class(n, "tn-conn-toolbar"))
+		{
+			super::mint_ssh::header(
+				ui,
+				slot,
+				id,
+				c,
+				&head.title,
+				pane.error.is_some() || pane.exited.is_some(),
+				pane.restart_id.is_some(),
+			);
+		}
 		if let Some(file) = &head.file {
 			patch_glyph(ui, glyph, file.icon);
 		}
@@ -4499,7 +4533,7 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 	let mut git = NodeId::default();
 	let mut toolbar = NodeId::default();
 	ui!(patch ui, bar =>
-		<header class="tn-head" class:tool={head.tool.is_some()} title={head.title.as_str()} aria-label={head.title.as_str()}
+		<header class="tn-head" class:tool={head.tool.is_some()} class:connection={head.connection} title={head.title.as_str()} aria-label={head.title.as_str()}
 			on:dblclick={move |doc, _| super::defer(doc, move |app| head_double_click(app, id))}
 			on:pointerdown={move |doc, ev| {
 				head_claim(doc, ev);
@@ -4539,6 +4573,7 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 			<span ref={&mut git} class="tn-git" class:sep={!said}/>
 			<span class="tn-sp"/>
 			<span class="tn-size">{size}</span>
+			if head.connection { <span class="tn-conn-toolbar"/> }
 			if head.tool.is_some() {
 				<span ref={&mut toolbar} class="mt-toolbar"/>
 			}
@@ -4609,6 +4644,12 @@ fn sync_card(ui: &mut Document, view: &PaneView, pane: &Pane, place: &Place, pho
 	ui.toggle_class(view.root, "ta-exited", phone && ended);
 	let id = view.id;
 	let host = card_host(ui, view.inner);
+	#[cfg(windows)]
+	if let Some(c) = &pane.mint_channel
+		&& c.login.is_some()
+	{
+		return super::mint_ssh::card(ui, host, pane, c, ended);
+	}
 	#[cfg(windows)]
 	let saved_ssh = pane
 		.mint_channel
@@ -4889,6 +4930,10 @@ pub fn focus_grid(app: &mut Tern) {
 			&& app.ui.rect(f).raw().w > 0.0
 	});
 	if held_elsewhere {
+		return;
+	}
+	#[cfg(windows)]
+	if super::mint_ssh::focus(app, id) {
 		return;
 	}
 	// A crashed page filling the pane takes the keys for its runner, whatever

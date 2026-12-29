@@ -8,6 +8,7 @@ mod diagnostic;
 use channel::{raw_stream, sync_input};
 mod forward;
 mod interactive;
+mod login;
 mod prompt;
 #[cfg(not(windows))]
 #[path = "../../raw_stream.rs"]
@@ -30,6 +31,7 @@ use std::{
 	time::Duration,
 };
 
+use login::Login;
 use russh::{
 	Disconnect, client,
 	keys::{
@@ -134,6 +136,10 @@ fn valid_pin(pin: &str) -> bool {
 }
 
 fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
+	parse_catalog(bytes, probe, false)
+}
+
+fn parse_catalog(bytes: &[u8], probe: Option<&str>, credentials: bool) -> Result<Vec<Host>> {
 	let mut hosts: Vec<Host> =
 		serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes))
 			.map_err(|e| Error::Inventory(e.line(), e.column()))?;
@@ -160,12 +166,16 @@ fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
 				"使用密码或交互式验证时请清空私钥路径并关闭私钥口令提示",
 			)?,
 		}
-		require(!h.remember || h.auth == Auth::Password, "只有密码登录可保存密码")?;
+		require(
+			!h.remember || h.auth == Auth::Password || h.auth == Auth::Key && h.prompt,
+			"仅支持保存登录密码或私钥口令",
+		)?;
 		require(!h.jump.as_ref().is_some_and(|jump| jump.remember), "跳板不可保存密码")?;
 		route::validate(h)?;
 		forward::validate(&h.forwards)?;
 		terminal::validate(&h.login)?;
-		let probing = probe == Some(h.id.as_str()) && (h.jump.is_some() || h.proxy.is_some());
+		let probing =
+			probe == Some(h.id.as_str()) && (credentials || h.jump.is_some() || h.proxy.is_some());
 		require(
 			valid_pin(&h.fingerprint) || (probing && h.fingerprint.is_empty()),
 			"请提供已核对的 OpenSSH SHA256 主机指纹",
@@ -297,9 +307,16 @@ async fn pinned_stream(
 		})
 }
 
-async fn handshake(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
+async fn handshake(h: &Host, gate: forward::Gate, login: &Login) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
-	let socket = route::dial(h, prompt::Mode::Terminal, limit).await?;
+	login.stage("connecting").await?;
+	let mode = if login.gui() {
+		prompt::Mode::Gui(login)
+	} else {
+		prompt::Mode::Terminal
+	};
+	let socket = route::dial(h, mode, limit).await?;
+	login.stage("host").await?;
 	pinned_stream(h, gate, socket, limit)
 		.await
 		.map_err(|err| err.at(TARGET))
@@ -315,42 +332,76 @@ fn prompt(message: &str) -> Result<Zeroizing<String>> {
 		.map_err(|_| Error::Message("无法从终端读取 SSH 验证信息"))
 }
 
+fn saved_secret(vault: Option<&vault::Binding>) -> Option<Zeroizing<String>> {
+	match vault.map(vault::Binding::password).transpose() {
+		Ok(secret) => secret.flatten(),
+		Err(_) => {
+			eprintln!("无法读取 Windows 凭据，请手动输入验证信息");
+			None
+		},
+	}
+}
+
+async fn credential(
+	h: &Host,
+	login: &Login,
+	saved: Option<Zeroizing<String>>,
+	attempt: u8,
+) -> Result<login::Answer> {
+	if let Some(secret) = saved {
+		return Ok(login::Answer { secret, remember: false });
+	}
+	if login.gui() {
+		let kind = if h.auth == Auth::Key {
+			"passphrase"
+		} else {
+			"password"
+		};
+		return login
+			.prompt(login::Prompt::target(h, kind, attempt, ""))
+			.await;
+	}
+	let message = match (&h.auth, attempt) {
+		(Auth::Key, 1) => "请输入私钥口令（输入时不显示，留空取消）：",
+		(Auth::Key, _) => "解锁失败，请重新输入私钥口令（留空取消）：",
+		(_, 1) => "目标主机：请输入 SSH 密码（输入时不显示，留空取消）：",
+		_ => "目标主机：登录失败，请重新输入 SSH 密码（留空取消）：",
+	};
+	let secret = prompt(message)?;
+	require(!secret.is_empty(), "已取消 SSH 登录")?;
+	Ok(login::Answer { secret, remember: h.remember })
+}
+
+fn authenticated(vault: Option<&vault::Binding>, answer: login::Answer) {
+	if answer.remember
+		&& let Some(vault) = vault
+		&& vault.store(&answer.secret).is_err()
+	{
+		eprintln!("SSH 已登录，但未能保存凭据。请检查连接设置与 Windows 凭据管理器");
+	}
+}
+
 async fn password_login(
 	h: &Host,
 	mut session: client::Handle<Pinned>,
 	vault: Option<&vault::Binding>,
+	login: &Login,
 ) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
-	println!("SSH 已核对主机 {:?} 端口 {}", h.host, h.port);
-	// Only this pinned connection can retrieve a saved password. A stale one
-	// counts towards the same three-attempt limit as a manual entry.
-	let mut saved = match vault.map(vault::Binding::password).transpose() {
-		Ok(secret) => secret.flatten(),
-		Err(_) => {
-			eprintln!("无法读取 Windows 凭据，请手动输入 SSH 密码");
-			None
-		},
-	};
+	if !login.gui() {
+		println!("SSH 已核对主机 {:?} 端口 {}", h.host, h.port);
+	}
+	// A stale stored secret counts towards the same three-attempt limit.
+	let mut saved = saved_secret(vault);
 	for attempt in 1..=3 {
-		let manual = saved.is_none();
-		let secret = match saved.take() {
-			Some(secret) => secret,
-			None if attempt == 1 => prompt("目标主机：请输入 SSH 密码（输入时不显示，留空取消）：")?,
-			None => prompt("目标主机：登录失败，请重新输入 SSH 密码（留空取消）：")?,
-		};
-		require(!secret.is_empty(), "已取消 SSH 登录")?;
+		let answer = credential(h, login, saved.take(), attempt).await?;
 		// russh takes an owned String. Erase our input buffer after each attempt.
-		let reply = timeout(limit, session.authenticate_password(&h.user, secret.as_str()))
+		let reply = timeout(limit, session.authenticate_password(&h.user, answer.secret.as_str()))
 			.await
 			.map_err(|_| Error::Message("SSH 密码验证超时"))?
 			.map_err(|_| Error::Message("SSH 密码验证中断，请重新连接"))?;
 		let client::AuthResult::Failure { remaining_methods, partial_success } = reply else {
-			if manual
-				&& let Some(vault) = vault
-				&& vault.store(&secret).is_err()
-			{
-				eprintln!("SSH 已登录，但未能保存密码。请检查连接设置与 Windows 凭据管理器");
-			}
+			authenticated(vault, answer);
 			return Ok(session);
 		};
 		require(!partial_success, "服务器需要额外的身份验证")?;
@@ -359,36 +410,101 @@ async fn password_login(
 	Err(Error::Message("SSH 登录失败，已尝试三次，请核对用户名和密码"))
 }
 
+const KEY_INVALID: &str = "无法读取私钥，请检查密钥和口令";
+const KEY_DENIED: &str = "公钥认证未通过，请核对账号和公钥授权";
+
+async fn unlock(
+	h: &Host,
+	vault: Option<&vault::Binding>,
+	login: &Login,
+) -> Result<(russh::keys::PrivateKey, Option<login::Answer>)> {
+	use russh::keys::decode_secret_key;
+	use tokio::io::AsyncReadExt;
+
+	const INVALID: Error = Error::Stage(TARGET, KEY_INVALID);
+	// The selected file cannot silently change between retries. Do not ask
+	// for, retrieve, or store a passphrase for an unencrypted key.
+	let mut text = Zeroizing::new(String::new());
+	tokio::fs::File::open(&h.identity)
+		.await
+		.map_err(|_| INVALID)?
+		.take(1024 * 1024 + 1)
+		.read_to_string(&mut text)
+		.await
+		.map_err(|_| INVALID)?;
+	if text.len() > 1024 * 1024 {
+		return Err(INVALID);
+	}
+	match decode_secret_key(&text, None) {
+		Ok(key) => return Ok((key, None)),
+		Err(russh::keys::Error::KeyIsEncrypted) if h.prompt => (),
+		Err(_) if h.prompt && text.trim_start().starts_with("PuTTY-User-Key-File-") => (),
+		Err(_)
+			if h.prompt
+				&& text
+					.trim_start()
+					.starts_with("-----BEGIN ENCRYPTED PRIVATE KEY-----") =>
+		{
+			()
+		},
+		Err(_) => return Err(INVALID),
+	}
+	let text = Arc::new(text);
+	let mut saved = saved_secret(vault);
+	for attempt in 1..=3 {
+		let answer = credential(h, login, saved.take(), attempt).await?;
+		let text = text.clone();
+		let (key, answer) = tokio::task::spawn_blocking(move || {
+			(decode_secret_key(&text, Some(&answer.secret)), answer)
+		})
+		.await
+		.map_err(|_| INVALID)?;
+		if let Ok(key) = key {
+			return Ok((key, answer.remember.then_some(answer)));
+		}
+	}
+	Err(INVALID)
+}
+
 async fn connect(
 	h: &Host,
 	gate: forward::Gate,
 	vault: Option<&vault::Binding>,
 	verified: Option<client::Handle<Pinned>>,
+	login: &Login,
 ) -> Result<client::Handle<Pinned>> {
-	let transport = async {
-		match verified {
-			Some(session) => Ok(session),
-			None => handshake(h, gate).await,
-		}
-	};
-	if h.auth != Auth::Key {
-		let session = transport.await?;
-		return if h.auth == Auth::Password {
-			password_login(h, session, vault).await
+	// Preserve the original non-GUI key prompt and order for existing CLI
+	// launches. A stored credential is only read after host verification.
+	let cli_key = if h.auth == Auth::Key && !login.gui() && vault.is_none() {
+		let pass = if h.prompt {
+			Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
 		} else {
-			interactive::login(h, session).await
-		}
-		.map_err(|err| err.at(TARGET));
-	}
-	let pass = if h.prompt {
-		Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
+			None
+		};
+		Some(
+			load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
+				.map_err(|_| Error::Stage(TARGET, KEY_INVALID))?,
+		)
 	} else {
 		None
 	};
-	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
-		.map_err(|_| Error::Stage(TARGET, "无法读取私钥，请检查密钥和口令"))?;
-	drop(pass);
-	let mut session = transport.await?;
+	let mut session = match verified {
+		Some(session) => session,
+		None => handshake(h, gate, login).await?,
+	};
+	login.stage("auth").await?;
+	if h.auth != Auth::Key {
+		return if h.auth == Auth::Password {
+			password_login(h, session, vault, login).await
+		} else {
+			interactive::login(h, session, login).await
+		}
+		.map_err(|err| err.at(TARGET));
+	}
+	let (key, answer) = match cli_key {
+		Some(key) => (key, None),
+		None => unlock(h, vault, login).await?,
+	};
 	timeout(network_limit(h.timeout, 15), async {
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
@@ -397,7 +513,10 @@ async fn connect(
 		if !auth.success() {
 			let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
 			let _ = timeout(Duration::from_secs(2), session).await;
-			return Err(Error::Stage(TARGET, "公钥认证未通过，请核对账号和公钥授权"));
+			return Err(Error::Stage(TARGET, KEY_DENIED));
+		}
+		if let Some(answer) = answer {
+			authenticated(vault, answer);
 		}
 		Ok(session)
 	})
@@ -529,12 +648,36 @@ fn manager_catalog(path: &str, host: &Host) -> bool {
 			.is_some_and(|name| name.eq_ignore_ascii_case(format!("shell-{}.json", host.id).as_str()))
 }
 
+fn managed_id(h: &Host) -> bool {
+	h.group == "manager"
+		&& h.id.len() == 32
+		&& h
+			.id
+			.bytes()
+			.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
 	let mut first = args.next().ok_or(Error::Message(USAGE))?;
+	#[cfg(windows)]
+	if first == "--gui-login-version" {
+		require(args.next().is_none(), USAGE)?;
+		println!("1");
+		return Ok(ExitCode::SUCCESS);
+	}
+	let mut gui = false;
 	let files_channel = if first == "--files-channel" {
 		let endpoint = args.next().ok_or(Error::Message(USAGE))?;
 		first = args.next().ok_or(Error::Message(USAGE))?;
+		if first == "--gui-login" {
+			require(
+				cfg!(windows) && std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
+				USAGE,
+			)?;
+			gui = true;
+			first = args.next().ok_or(Error::Message(USAGE))?;
+		}
 		require(
 			matches!(
 				first.as_str(),
@@ -551,6 +694,7 @@ async fn start() -> Result<ExitCode> {
 	} else {
 		None
 	};
+	let gui_address = files_channel.as_deref().filter(|_| gui);
 	// An explicit login choice belongs to one desktop launch. Reject it
 	// in restored arguments (the per-launch desktop channel was stripped).
 	let login_choice = match first.as_str() {
@@ -572,14 +716,18 @@ async fn start() -> Result<ExitCode> {
 	}
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(
-			&h,
-			vec!["shell".into()],
-			None,
-			#[cfg(windows)]
-			files_channel.as_deref().map(channel::Launch::prepare),
-			None,
-		)
+		return login::run(&h, gui_address, async |login| {
+			dispatch(
+				&h,
+				vec!["shell".into()],
+				None,
+				#[cfg(windows)]
+				files_channel.as_deref().map(channel::Launch::prepare),
+				None,
+				login,
+			)
+			.await
+		})
 		.await;
 	}
 	if first == "--fingerprint" {
@@ -630,7 +778,13 @@ async fn start() -> Result<ExitCode> {
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
-	let mut hosts = parse(&bytes, id.as_deref().filter(|_| probe || first_route))?;
+	let credential = matches!(args.as_slice(), [op] if matches!(op.as_str(),
+		"credential-set" | "credential-promote" | "credential-status" | "credential-forget"));
+	let mut hosts = if credential {
+		parse_catalog(&bytes, id.as_deref(), true)?
+	} else {
+		parse(&bytes, id.as_deref().filter(|_| probe || first_route))?
+	};
 	let single = hosts.len() == 1;
 	let Some(id) = id else {
 		for h in hosts {
@@ -650,11 +804,7 @@ async fn start() -> Result<ExitCode> {
 				} else {
 					valid_pin(&h.fingerprint)
 				})
-				&& h.id.len() == 32
-				&& h
-					.id
-					.bytes()
-					.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+				&& managed_id(h)
 				&& expected.is_some()
 				&& manager_catalog(&path, h)
 				&& matches!(args.as_slice(), [op] if op == "shell")
@@ -681,19 +831,23 @@ async fn start() -> Result<ExitCode> {
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		drop(catalog);
 		let launch = channel::Launch::prepare(address)?;
-		let mut verified = channel::first::confirm(h, &path, &bytes, &launch).await?;
-		// Compare the complete catalog, including steps, before applying the
-		// user's choice to this shell. Leave the credential binding intact.
-		if skip_first {
-			verified.host.login.clear();
-		}
-		return dispatch(
-			&verified.host,
-			args,
-			verified.binding.as_ref(),
-			Some(Ok(launch)),
-			Some((verified.session, verified.gate)),
-		)
+		return login::run(h, gui_address, async |login| {
+			let mut verified = channel::first::confirm(h, &path, &bytes, &launch, login).await?;
+			// Compare the complete catalog, including steps, before applying the
+			// user's choice to this shell. Leave the credential binding intact.
+			if skip_first {
+				verified.host.login.clear();
+			}
+			dispatch(
+				&verified.host,
+				args,
+				verified.binding.as_ref(),
+				Some(Ok(launch)),
+				Some((verified.session, verified.gate)),
+				login,
+			)
+			.await
+		})
 		.await;
 	}
 	if probe {
@@ -714,26 +868,42 @@ async fn start() -> Result<ExitCode> {
 	}
 	let binding = if h.remember {
 		require(single && expected.is_some(), "保存密码需要单个已核对摘要的连接")?;
-		Some(vault::Binding::new(h, &path, bytes, &catalog)?)
+		let dedicated = credential && managed_id(h);
+		if credential
+			&& (h.fingerprint.is_empty()
+				|| matches!(args[0].as_str(), "credential-set" | "credential-promote"))
+		{
+			require(dedicated, "请在连接设置中管理凭据")?;
+		}
+		Some(vault::Binding::new(h, &path, bytes, &catalog, dedicated)?)
 	} else {
 		None
 	};
 	drop(catalog);
-	if let [op] = args.as_slice()
-		&& matches!(op.as_str(), "credential-status" | "credential-forget")
-	{
+	if credential {
 		let binding = binding.ok_or(Error::Message("请先启用保存密码"))?;
-		if op == "credential-status" {
-			println!(
+		match args[0].as_str() {
+			"credential-set" => {
+				vault::set(&binding)?;
+				println!("saved");
+			},
+			"credential-promote" => println!(
+				"{}",
+				if binding.promote()? {
+					"saved"
+				} else {
+					"missing"
+				}
+			),
+			"credential-status" => println!(
 				"{}",
 				if binding.exists()? {
 					"saved"
 				} else {
 					"missing"
 				}
-			);
-		} else {
-			binding.forget()?;
+			),
+			_ => binding.forget()?,
 		}
 		return Ok(ExitCode::SUCCESS);
 	}
@@ -741,20 +911,24 @@ async fn start() -> Result<ExitCode> {
 	// can tolerate an unavailable optional files channel. An explicit login
 	// choice cannot.
 	#[cfg(windows)]
-	let launch = if login_choice.is_some() {
+	let launch = if login_choice.is_some() || gui {
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		Some(Ok(channel::Launch::prepare(address)?))
 	} else {
 		files_channel.as_deref().map(channel::Launch::prepare)
 	};
-	dispatch(
-		h,
-		args,
-		binding.as_ref(),
-		#[cfg(windows)]
-		launch,
-		None,
-	)
+	login::run(h, gui_address, async |login| {
+		dispatch(
+			h,
+			args,
+			binding.as_ref(),
+			#[cfg(windows)]
+			launch,
+			None,
+			login,
+		)
+		.await
+	})
 	.await
 }
 
@@ -764,6 +938,7 @@ async fn dispatch(
 	binding: Option<&vault::Binding>,
 	#[cfg(windows)] files_channel: Option<Result<channel::Launch<'_>>>,
 	connected: Option<(client::Handle<Pinned>, forward::Gate)>,
+	login: &Login,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
 	let build = matches!(args.as_slice(), [op,..] if op=="build-checkout");
@@ -775,7 +950,7 @@ async fn dispatch(
 				&& valid_pin(&h.fingerprint),
 			"Build requires a console and a verified host",
 		)?;
-	} else if h.auth != Auth::Key || files || route::requires_input(h) {
+	} else if h.auth != Auth::Key || h.remember || files || route::requires_input(h) {
 		require(
 			(files || matches!(args.as_slice(), [op] if op == "shell"))
 				&& std::io::stdin().is_terminal()
@@ -821,7 +996,8 @@ async fn dispatch(
 		Some((session, gate)) => (Some(session), gate),
 		None => (None, forward::Gate::default()),
 	};
-	let session = connect(h, gate.clone(), binding, verified).await?;
+	let session = connect(h, gate.clone(), binding, verified, login).await?;
+	login.stage("shell").await?;
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
@@ -836,10 +1012,10 @@ async fn dispatch(
 					opens,
 					#[cfg(windows)]
 					control,
-					&h.forwards,
+					h,
 					gate,
-					network_limit(h.timeout, 15),
-					terminal::run(&session, None, &h.login),
+					login,
+					terminal::run(&session, None, &h.login, login),
 				);
 				#[cfg(windows)]
 				let shell = channel::with_files(&session, h, files_channel, shell);
@@ -847,9 +1023,9 @@ async fn dispatch(
 			})
 			.await
 		},
-		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
+		Action::Run(cmd) => terminal::run(&session, cmd, &[], login).await,
 		Action::Files => {
-			let prompt = terminal::files(&session);
+			let prompt = terminal::files(&session, login);
 			#[cfg(windows)]
 			let prompt = channel::with_files(&session, h, files_channel, prompt);
 			prompt.await

@@ -88,6 +88,7 @@ pub(crate) async fn confirm(
 	path: &str,
 	original: &[u8],
 	launch: &Launch<'_>,
+	login: &crate::Login,
 ) -> Result<Verified> {
 	require(
 		std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
@@ -97,6 +98,7 @@ pub(crate) async fn confirm(
 	let name = format!("shell-{}.json", h.id);
 	require(source.is_absolute() && source.file_name() == Some(name.as_ref()), CHANGED)?;
 	let mut pipe = launch.trust()?;
+	login.stage("connecting").await?;
 	let connected = timeout(Duration::from_secs(20), pipe.accept_once())
 		.await
 		.map_err(|_| Error::Message("桌面验证连接超时"))??;
@@ -108,10 +110,15 @@ pub(crate) async fn confirm(
 		Pinned { pin: String::new(), gate: gate.clone(), challenge: Some(request) };
 	// Before the signed challenge no desktop data is legal, including an
 	// unsolicited approval. A disconnected GUI also ends the password prompt.
+	let mode = if login.gui() {
+		prompt::Mode::Gui(login)
+	} else {
+		prompt::Mode::FirstRoute
+	};
 	let socket = tokio::select! {
 		biased;
 		_ = pipe.server.read_u8() => return Err(CANCELLED),
-		result = route::dial(h, prompt::Mode::FirstRoute, limit) => result?,
+		result = route::dial(h, mode, limit) => result?,
 	};
 	let connecting = client::connect_stream(config(h), socket, handler);
 	tokio::pin!(connecting);
@@ -123,7 +130,11 @@ pub(crate) async fn confirm(
 			.map_err(|_| UNAVAILABLE)?,
 	};
 	require(pipe.gui.alive() && snapshot(source, original.len())?.1 == original, CHANGED)?;
-	println!("正在验证目标主机，请在 Tern Mint 中核对指纹。");
+	if login.gui() {
+		login.stage("host").await?;
+	} else {
+		println!("正在验证目标主机，请在 Tern Mint 中核对指纹。");
+	}
 	write(
 		&mut pipe.server,
 		json!({
@@ -132,13 +143,17 @@ pub(crate) async fn confirm(
 		}),
 	)
 	.await?;
-	let digest = timeout(Duration::from_secs(120), response(&mut pipe.server))
-		.await
-		.map_err(|_| Error::Message("桌面确认超时"))??;
+	let digest = if login.gui() {
+		response(&mut pipe.server).await?
+	} else {
+		timeout(Duration::from_secs(120), response(&mut pipe.server))
+			.await
+			.map_err(|_| Error::Message("桌面确认超时"))??
+	};
 	let (catalog, data) = snapshot(source, original.len() + 512)?;
 	let host = compare(original, &data, &pin, &digest)?;
 	let binding = if host.remember {
-		Some(vault::Binding::new(&host, path, data, &catalog)?)
+		Some(vault::Binding::new(&host, path, data, &catalog, false)?)
 	} else {
 		None
 	};

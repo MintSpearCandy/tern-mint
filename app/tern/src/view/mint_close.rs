@@ -196,6 +196,8 @@ mod tests {
 			kind:          "files",
 			shell:         true,
 			id:            "first".into(),
+			title:         "test".into(),
+			login:         None,
 			quick_address: Some("private".into()),
 			rejoin:        None,
 		});

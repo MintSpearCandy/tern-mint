@@ -129,7 +129,7 @@ fn jump_role(index: usize, hops: usize) -> &'static str {
 
 pub async fn dial(
 	target: &Host,
-	mode: super::prompt::Mode,
+	mode: super::prompt::Mode<'_>,
 	limit: std::time::Duration,
 ) -> Result<Box<dyn Stream>> {
 	if target.jump.is_some() {
@@ -165,7 +165,11 @@ pub async fn dial(
 				Kind::Http => "HTTP 代理",
 				Kind::Socks5 => "SOCKS5 代理",
 			};
-			Some(mode.ask(role, &proxy.user, &proxy.host, proxy.port).await?)
+			Some(
+				mode
+					.ask("proxy", role, &proxy.user, &proxy.host, proxy.port)
+					.await?,
+			)
 		};
 		let auth = secret
 			.as_ref()
@@ -195,7 +199,7 @@ async fn via_jump(
 	socket: Box<dyn Stream>,
 	jump: &Host,
 	target: &Host,
-	mode: super::prompt::Mode,
+	mode: super::prompt::Mode<'_>,
 	role: &str,
 	next_is_jump: bool,
 ) -> Result<Box<dyn Stream>> {
@@ -204,7 +208,9 @@ async fn via_jump(
 	// Never ask before the independent bastion pin is checked. The input
 	// wait has no network deadline and never shares the target's vault.
 	if jump.auth == Auth::Password {
-		let secret = mode.ask(role, &jump.user, &jump.host, jump.port).await?;
+		let secret = mode
+			.ask("jump", role, &jump.user, &jump.host, jump.port)
+			.await?;
 		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
 			.await
 			.map_err(|_| Error::Message(diagnostic::PASSWORD_TIMEOUT))?

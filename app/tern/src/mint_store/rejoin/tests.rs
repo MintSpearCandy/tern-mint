@@ -15,6 +15,20 @@ fn endpoint(id: &str) -> Connection {
 }
 
 #[test]
+fn replacing_a_saved_password_invalidates_rejoin_without_exposing_a_token() {
+	let root = tempfile::tempdir().unwrap();
+	let mut store = Store::open(root.path().to_owned()).unwrap();
+	let mut entry = endpoint("a");
+	entry.remember = true;
+	entry.credential_revision = "1".repeat(32);
+	store.rows.push(entry.clone());
+	let (review, before) = Ticket::capture(&store, &entry).unwrap();
+	store.rows[0].credential_revision = "2".repeat(32);
+	assert_eq!(store.launch_host(&store.rows[0], false).unwrap(), before);
+	assert!(review.ticket.resolve(&store).is_err());
+}
+
+#[test]
 fn mint_rejoin_requires_a_saved_pinned_shell_and_an_unchanged_transport() {
 	let root = tempfile::tempdir().unwrap();
 	let mut store = Store::open(root.path().to_owned()).unwrap();

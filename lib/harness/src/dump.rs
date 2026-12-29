@@ -832,7 +832,7 @@ fn tree_element(doc: &Document, node: NodeId, deep: bool, r: stencil_ui::gfx::Re
 			map.insert(attr.to_owned(), json!(v));
 		}
 	}
-	if is_field(doc, node) {
+	if is_field(doc, node) && !doc.is_secret(node) {
 		map.insert(String::from("value"), json!(doc.input_value(node)));
 		let misspelled: Vec<String> = doc.misspellings(node).into_iter().map(|m| m.word).collect();
 		if !misspelled.is_empty() {
@@ -866,6 +866,45 @@ mod tests {
 	use stencil_ui::{Document, Tag};
 
 	use super::*;
+
+	#[test]
+	fn inspection_omits_secrets_even_with_an_explicit_selector() {
+		let mut doc = Document::new();
+		doc.set_viewport(640., 400., 1.);
+		for kind in ["text", "password", "protected"] {
+			let input = doc.create(Tag::Input);
+			doc.append(doc.body(), input);
+			doc.set_style(input, "display:block;width:100px;height:30px");
+			if kind == "protected" {
+				doc.set_secret(input, true);
+			} else {
+				doc.set_attr(input, "type", kind);
+			}
+			doc.set_input_value(
+				input,
+				if kind == "text" {
+					"visible"
+				} else {
+					"private-value"
+				},
+			);
+		}
+		doc.update(doc.now);
+		for selector in [None, Some("input")] {
+			let tree = tree_json(&mut doc, selector).unwrap();
+			let rows = tree[if selector.is_some() { "nodes" } else { "tree" }]
+				.as_array()
+				.unwrap();
+			assert_eq!(
+				rows
+					.iter()
+					.filter_map(|n| n["value"].as_str())
+					.collect::<Vec<_>>(),
+				["visible"]
+			);
+			assert!(!tree.to_string().contains("private-value"));
+		}
+	}
 
 	#[test]
 	fn a_markdown_views_classless_prose_is_dumped() {

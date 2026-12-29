@@ -1,5 +1,10 @@
 //! Windows Mint profile connections. SSH launch catalogs contain only the
-//! selected host and its pin. Passwords are entered in the client terminal.
+//! selected host and its pin. Secrets never enter a profile or launch
+//! arguments.
+
+mod credential;
+use credential::Action as VaultAction;
+pub(crate) use credential::Secret;
 
 pub(crate) mod device_shortcuts;
 pub(crate) mod peer;
@@ -44,9 +49,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v10.json";
-const GROUPS: &str = "groups-v10.json";
-const GROUP_MOVE: &str = "groups-move-v10.json";
+const ENTRIES: &str = "entries-v11.json";
+const GROUPS: &str = "groups-v11.json";
+const GROUP_MOVE: &str = "groups-move-v11.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -172,6 +177,11 @@ pub(crate) struct Connection {
 	pub(crate) forwards:    Vec<Forward>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(crate) login:       Vec<LoginStep>,
+
+	/// A fresh opaque edit token, unrelated to the secret. Detect concurrent
+	/// replacements even when every visible connection field is identical.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) credential_revision: String,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -387,32 +397,6 @@ impl Connection {
 		self.kind == Kind::Ssh && !self.id.is_empty() && !self.login.is_empty()
 	}
 
-	pub(crate) fn has_vault_scope(&self) -> bool {
-		self.kind == Kind::Ssh
-			&& self.password
-			&& !self.interactive
-			&& self.remember
-			&& !self.fingerprint.is_empty()
-			&& !self.id.is_empty()
-	}
-
-	pub(crate) fn same_vault(&self, other: &Self) -> bool {
-		other.has_vault_scope()
-			&& (
-				self.id.as_str(),
-				self.host.as_str(),
-				self.port,
-				self.user.as_str(),
-				self.fingerprint.as_str(),
-			) == (
-				other.id.as_str(),
-				other.host.as_str(),
-				other.port,
-				other.user.as_str(),
-				other.fingerprint.as_str(),
-			)
-	}
-
 	pub(crate) fn serial_frame(&self) -> &str {
 		if self.frame.is_empty() {
 			"8N1"
@@ -490,8 +474,11 @@ impl Connection {
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp) {
 			self.port = 0;
 		}
-		if self.kind != Kind::Ssh || !self.password || self.interactive {
+		if !self.can_remember() {
 			self.remember = false;
+		}
+		if !self.remember {
+			self.credential_revision.clear();
 		}
 		if self.kind != Kind::Ssh {
 			self.forwards.clear();
@@ -594,7 +581,9 @@ impl Connection {
 			&stencil_i18n::tr!("mint_settings.receive_hint"),
 		)?;
 		require(
-			!self.remember || (self.kind == Kind::Ssh && self.password && !self.interactive),
+			(!self.remember || self.can_remember())
+				&& (self.credential_revision.is_empty()
+					|| (self.remember && valid_id(&self.credential_revision))),
 			CORRUPT,
 		)?;
 		require(
@@ -699,35 +688,48 @@ impl Connection {
 				require(header.starts_with(b"SQLite format 3\0"), error)
 			},
 			Kind::Ssh if self.password => Ok(()),
-			Kind::Ssh | Kind::Sftp => self.check_key(),
+			Kind::Ssh | Kind::Sftp => self.check_key().map(|_| ()),
 			_ => Ok(()),
 		}
 	}
 
-	fn check_key(&self) -> Result<(), String> {
-		let data = read(Path::new(&self.identity), 65536)
-			.map_err(|_| KEY)?
-			.ok_or(KEY)?;
+	/// Return whether the selected OpenSSH key needs a passphrase.
+	fn check_key(&self) -> Result<bool, String> {
+		let data = zeroize::Zeroizing::new(
+			read(Path::new(&self.identity), 65536)
+				.map_err(|_| KEY)?
+				.ok_or(KEY)?,
+		);
 		let pem = std::str::from_utf8(&data).map_err(|_| KEY)?;
 		let public = PublicKey::from_private(pem).map_err(|_| KEY)?;
 		require(public.algorithm() == "ssh-ed25519", KEY)?;
 		match PrivateKey::from_openssh(pem) {
-			Ok(_) => Ok(()),
+			Ok(_) => Ok(false),
 			Err(stencil_sshkey::Error::Encrypted) if self.kind == Kind::Sftp => {
 				Err("SFTP 需要未加密的 Ed25519 私钥 / SFTP requires an unencrypted Ed25519 key".into())
 			},
 			Err(stencil_sshkey::Error::Encrypted) => {
-				require(self.prompt, "请启用密钥口令提示 / Enable the key passphrase prompt")
+				require(self.prompt, "请启用密钥口令 / Enable the key passphrase")?;
+				Ok(true)
 			},
 			Err(_) => Err(KEY.into()),
 		}
 	}
 }
 
+fn valid_id(id: &str) -> bool {
+	id.len() == 32
+		&& id
+			.bytes()
+			.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v10.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v9.json"), LIMIT)? {
 		(data, false)
@@ -763,14 +765,7 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 		let mut normalized = row.clone();
 		normalized.normalize();
 		require(
-			&normalized == row
-				&& row.id.len() == 32
-				&& row
-					.id
-					.bytes()
-					.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-				&& ids.insert(&row.id)
-				&& row.validate().is_ok(),
+			&normalized == row && valid_id(&row.id) && ids.insert(&row.id) && row.validate().is_ok(),
 			CORRUPT,
 		)?;
 	}
@@ -833,6 +828,16 @@ fn check_routes(rows: &[Connection]) -> Result<(), String> {
 	Ok(())
 }
 
+// A hop uses transport settings only. Turning local password storage on or
+// off has no effect on other profiles that reference the same host.
+fn jump_transport(e: &Connection) -> serde_json::Value {
+	let mut host = transport(e);
+	if let Some(map) = host.as_object_mut() {
+		map.remove("remember");
+	}
+	host
+}
+
 fn transport(e: &Connection) -> serde_json::Value {
 	let mut host = serde_json::json!({
 	"id": e.id, "group": "manager", "host": e.host, "port": e.port,
@@ -869,7 +874,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v9.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v10.json"),
+		None if file == "groups-v10.json" => group_bytes(dir, "groups-v9.json"),
 		None if file == "groups-v9.json" => group_bytes(dir, "groups-v8.json"),
 		None if file == "groups-v8.json" => group_bytes(dir, "groups-v7.json"),
 		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
@@ -915,6 +921,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
 	recover_move_at(dir, "groups-move-v8.json", "entries-v8.json", "groups-v8.json")?;
 	recover_move_at(dir, "groups-move-v9.json", "entries-v9.json", "groups-v9.json")?;
+	recover_move_at(dir, "groups-move-v10.json", "entries-v10.json", "groups-v10.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -1002,7 +1009,16 @@ impl Store {
 	fn save_locked(
 		&mut self,
 		previous: Option<&Connection>,
+		edited: Connection,
+	) -> Result<Connection, String> {
+		self.save_with_secret(previous, edited, None)
+	}
+
+	fn save_with_secret(
+		&mut self,
+		previous: Option<&Connection>,
 		mut edited: Connection,
+		secret: Option<Secret>,
 	) -> Result<Connection, String> {
 		let index = previous.map(|old| self.index(old)).transpose()?;
 		edited.id = if let Some(old) = previous {
@@ -1011,6 +1027,7 @@ impl Store {
 			format!("{:032x}", crate::random().ok_or(IO)?)
 		};
 		edited.normalize();
+		edited.bind_revision(previous, secret.is_some())?;
 		edited.validate()?;
 		if edited.route == "jump" {
 			Jumps::new(&self.rows).route(&edited)?;
@@ -1030,12 +1047,16 @@ impl Store {
 			}),
 			"分组内同协议名称重复 / Name already used for this protocol in this group",
 		)?;
-		edited.check_resources()?;
+		if secret.is_some() && !edited.password {
+			require(edited.check_key()?, &stencil_i18n::tr!("mint_settings.unencrypted_key"))?;
+		} else if !previous.is_some_and(|old| old.only_forgets(&edited)) {
+			edited.check_resources()?;
+		}
 		if let Some(i) = index {
 			let old = &self.rows[i];
 			if dependents(&self.rows, &old.id).next().is_some() {
 				require(
-					transport(old) == transport(&edited)
+					jump_transport(old) == jump_transport(&edited)
 						&& old.kind == edited.kind
 						&& old.route == edited.route
 						&& old.jump == edited.jump,
@@ -1043,25 +1064,36 @@ impl Store {
 					 before changing jump transport",
 				)?;
 			}
-			if old.has_vault_scope() && !old.same_vault(&edited) {
-				self.credential(old, true)?;
-			}
 			self.rows[i] = edited.clone();
 		} else {
 			self.rows.push(edited.clone());
 		}
 		self.commit(&edited.id)?;
+		// The profile lock covers both stores. Invalidate the launch snapshot
+		// before a credential change, and restore the list on a helper error.
+		if let Err(error) = self.update_credential(previous, &edited, secret.as_ref()) {
+			if let (Some(i), Some(old)) = (index, previous) {
+				self.rows[i] = old.clone();
+			} else {
+				self.rows.pop();
+			}
+			self.commit(&edited.id)?;
+			return Err(error);
+		}
 		Ok(edited)
 	}
 
 	fn delete(mut self, previous: &Connection) -> Result<(), String> {
 		let i = self.index(previous)?;
 		self.rows.remove(i);
-		check_routes(&self.rows)?;
-		if previous.has_vault_scope() {
-			self.credential(previous, true)?;
-		}
 		self.commit(&previous.id)?;
+		if previous.has_vault_scope()
+			&& let Err(error) = self.credential(previous, VaultAction::Forget)
+		{
+			self.rows.insert(i, previous.clone());
+			self.commit(&previous.id)?;
+			return Err(error);
+		}
 		// History is advisory. Only prune after the actual deletion committed.
 		let mut ids = history(&self.dir);
 		if ids.contains(&previous.id) {
@@ -1246,36 +1278,6 @@ impl Store {
 		self.launch(e, exe, false)
 	}
 
-	// The helper never returns a password. Removal uses the old identity and
-	// does not depend on the continued availability of its jump host or key.
-	fn credential(&self, e: &Connection, forget: bool) -> Result<bool, String> {
-		use std::{os::windows::process::CommandExt as _, process::Command};
-
-		use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-		const ERROR: &str = "无法管理 Windows 凭据，请重试 / Cannot manage the Windows credential";
-		require(e.has_vault_scope(), STALE)?;
-		let exe = env::current_exe().map_err(|_| IO)?;
-		let mut argv = if forget {
-			self.catalog(e, client(&exe)?, transport(e), "credential-forget")?
-		} else {
-			let mut args = self.launch(e, &exe, false)?;
-			*args.last_mut().ok_or(IO)? = "credential-status".into();
-			args
-		};
-		let result = Command::new(argv.remove(0))
-			.args(argv)
-			.creation_flags(CREATE_NO_WINDOW)
-			.output()
-			.map_err(|_| ERROR)?;
-		require(result.status.success(), ERROR)?;
-		match std::str::from_utf8(&result.stdout).map(str::trim) {
-			Ok("saved") => Ok(true),
-			Ok("missing") => Ok(false),
-			Ok("") if forget => Ok(false),
-			_ => Err(ERROR.into()),
-		}
-	}
-
 	fn interactive_route(&self, e: &Connection) -> bool {
 		match e.route.as_str() {
 			"jump" => Jumps::new(&self.rows)
@@ -1306,11 +1308,7 @@ impl Store {
 				let mut cursor = &mut host;
 				for jump in Jumps::new(&self.rows).route(e)? {
 					jump.check_resources()?;
-					let mut endpoint = transport(jump);
-					if let Some(map) = endpoint.as_object_mut() {
-						map.remove("remember");
-					}
-					cursor["jump"] = endpoint;
+					cursor["jump"] = jump_transport(jump);
 					cursor = &mut cursor["jump"];
 				}
 			},
@@ -1342,7 +1340,12 @@ impl Store {
 		host: serde_json::Value,
 		command: &str,
 	) -> Result<Vec<String>, String> {
-		let catalog = self.dir.join(format!("shell-{}.json", e.id));
+		let prefix = if command.starts_with("credential-") {
+			"credential"
+		} else {
+			"shell"
+		};
+		let catalog = self.dir.join(format!("{prefix}-{}.json", e.id));
 		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
 			write(&catalog, &data)?;
@@ -1616,23 +1619,26 @@ pub(crate) fn load() -> Result<Vec<Connection>, String> {
 pub(crate) fn credential_saved(previous: &Connection) -> Result<bool, String> {
 	let store = Store::open(profile()?)?;
 	store.index(previous)?;
-	store.credential(previous, false)
+	store.credential(previous, VaultAction::Status)
 }
 
 pub(crate) fn save(
 	previous: Option<&Connection>,
 	edited: Connection,
 	expected: &[Connection],
+	secret: Option<Secret>,
 ) -> Result<Connection, String> {
-	let store = Store::open(profile()?)?;
+	let mut store = Store::open(profile()?)?;
 	if edited.route == "jump" {
 		let hops = Jumps::new(&store.rows).route(&edited)?;
 		require(hops.iter().copied().eq(expected.iter()), STALE)?;
-		for hop in hops {
-			hop.check_resources()?;
+		if !previous.is_some_and(|old| old.only_forgets(&edited)) {
+			for hop in hops {
+				hop.check_resources()?;
+			}
 		}
 	}
-	store.save(previous, edited)
+	store.save_with_secret(previous, edited, secret)
 }
 
 /// Resolve the current snapshot when showing the impact. Delete independently
@@ -1722,6 +1728,7 @@ pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 	require(
 		entry.id.is_empty()
 			&& !entry.remember
+			&& entry.credential_revision.is_empty()
 			&& entry.route.is_empty()
 			&& entry.login.is_empty()
 			&& entry.forwards.is_empty()
@@ -1800,13 +1807,6 @@ pub(crate) fn downloads() -> Result<PathBuf, String> {
 	fs::create_dir_all(&downloads).map_err(|_| IO)?;
 	local(&downloads)?;
 	Ok(downloads)
-}
-
-pub(crate) fn prepare(previous: &Connection) -> Result<(Vec<String>, bool), String> {
-	let store = Store::open(profile()?)?;
-	let args = store.prepare(previous, &env::current_exe().map_err(|_| IO)?)?;
-	let interactive = previous.password || previous.prompt || store.interactive_route(previous);
-	Ok((args, interactive))
 }
 
 pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {

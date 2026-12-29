@@ -570,6 +570,10 @@
 		transition: box-shadow 0.15s;
 	}
 
+}
+
+/* switch_frame is also used in dialogs outside the preferences page. */
+@scope (.pf-sw) {
 	/* switch: the knob travels on a transform (spring) and swells with a scale from its leading edge while held */
 	.pf-sw {
 		position: relative;
@@ -620,6 +624,9 @@
 		}
 	}
 
+}
+
+@scope (.pf) {
 	/* stepper */
 	.pf-step {
 		display: flex;

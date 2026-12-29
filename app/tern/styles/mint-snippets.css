@@ -302,6 +302,15 @@
 	.ms-visible {
 		flex: none;
 	}
+	.ms-direct-actions .ms-delete {
+		margin-left: 0;
+		color: var(--bad-ink);
+	}
+	.ms-direct-actions .ms-cancel { margin-left: auto; }
+}
+
+/* Shared by the shortcut and scene editors. */
+@scope (.ms-swatches) {
 	.ms-swatches, .ms-tone, .ms-spot {
 		display: flex;
 		flex: none;
@@ -334,9 +343,4 @@
 		height: 14px;
 	}
 	.ms-tone[aria-checked="false"] .ico { display: none; }
-	.ms-direct-actions .ms-delete {
-		margin-left: 0;
-		color: var(--bad-ink);
-	}
-	.ms-direct-actions .ms-cancel { margin-left: auto; }
 }

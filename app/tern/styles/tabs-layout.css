@@ -9,10 +9,6 @@
    three are px at the frame's zoom (layouts.css): the zoomed #sidebar and
    #tabbar take them as they are, the unzoomed panel and stage multiply
    them by --tn-zoom */
-/* Contextual controls only occupy space beside a compatible terminal. */
-@scope (:root) {
-	#tabbar .tb-mint-off { display: none; }
-}
 
 @layer defaults {
 	@scope (:root) {
@@ -325,14 +321,6 @@
 	}
 	html.lay-rail.tabs-v.tabs-auto #panel {
 		top: var(--tn-band);
-	}
-
-	/* ---------- split drag and drop (a pane's grip, the handle, is a pane
-   element: stage.css). The pane held dims; the drop's label sits on pane
-   content and follows the font size (view/zoom.rs) */
-	.tn-pane.lifted .tn-body {
-		opacity: 0.5;
-		transition: opacity 0.2s var(--ease);
 	}
 
 	html.csd {

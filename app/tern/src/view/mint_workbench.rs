@@ -5,10 +5,13 @@ mod actions;
 mod controls;
 mod dock;
 mod quick;
+mod scenes;
 mod sections;
+mod snapshot;
 
 use std::collections::BTreeMap;
 
+pub(super) use controls::copy_text;
 use controls::*;
 pub(super) use dock::{install, sync, toggle};
 use stencil_i18n::tr;
@@ -19,7 +22,8 @@ use tern_icons::Icon;
 use super::{Tern, defer, menus, mint_blocks, mint_channels, mint_snippets, stage};
 use crate::mint_store::snippets::{
 	self, Library,
-	quick::{Layout, Settings, Tone},
+	quick::{Layout, Mode, Settings, Tone},
+	scenes::{Badge, Edit as SceneEdit, Scenes, Symbol},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,6 +51,7 @@ impl Section {
 struct Catalog {
 	library:  Library,
 	settings: Settings,
+	scenes:   Scenes,
 	groups:   Vec<String>,
 	by_scene: BTreeMap<String, Vec<usize>>,
 }
@@ -55,6 +60,7 @@ impl Catalog {
 	fn open(root: String) -> Result<Self, String> {
 		let library = Library::open(root)?;
 		let settings = Settings::open(&library)?;
+		let scenes = Scenes::open(&library)?;
 		let mut groups = BTreeMap::new();
 		let mut by_scene = BTreeMap::<String, Vec<usize>>::new();
 		for (i, entry) in library.rows.iter().enumerate() {
@@ -66,10 +72,15 @@ impl Catalog {
 				.entry(entry.group.to_lowercase())
 				.or_insert_with(|| entry.group.clone());
 		}
+		for name in scenes.groups() {
+			groups
+				.entry(name.to_lowercase())
+				.or_insert_with(|| name.to_owned());
+		}
 		if groups.is_empty() {
 			groups.insert(String::new(), String::new());
 		}
-		Ok(Self { library, settings, by_scene, groups: groups.into_values().collect() })
+		Ok(Self { library, settings, scenes, by_scene, groups: groups.into_values().collect() })
 	}
 }
 
@@ -108,6 +119,8 @@ impl Address {
 #[derive(Default)]
 pub(super) struct Workbench {
 	host:        NodeId,
+	status:      NodeId,
+	ready:       bool,
 	grip:        NodeId,
 	toggle:      Option<NodeId>,
 	open:        bool,
@@ -122,8 +135,8 @@ pub(super) struct Workbench {
 	error:       Option<String>,
 	root:        String,
 	group:       String,
-	// The scratchpad is private to the window. Do not persist incidental
-	// terminal text in the profile, or in any run history.
+	// Session edits stay private to this window. Only an explicit Save
+	// writes a scene draft. Never include scratch text in run history.
 	drafts:      BTreeMap<(String, String), String>,
 	search:      String,
 	editor:      Option<DialogHandle>,
@@ -154,9 +167,11 @@ impl Workbench {
 			.catalog
 			.as_ref()
 			.and_then(|c| {
-				c.library
-					.draft(&self.group)
-					.map(|i| c.library.rows[i].text.as_str())
+				c.scenes.draft(&self.group).or_else(|| {
+					c.library
+						.draft(&self.group)
+						.map(|i| c.library.rows[i].text.as_str())
+				})
 			})
 			.unwrap_or_default()
 	}
@@ -195,8 +210,15 @@ fn reload(app: &mut Tern, root: String) {
 				w.loading = false;
 				w.remember(&app.ui);
 				match result {
-					Ok(catalog) => {
+					Ok(mut catalog) => {
 						w.root = catalog.library.root.clone();
+						// Keep a temporary scene reachable when its last shortcut is
+						// deleted, or the first named scene replaces the empty list.
+						for ((scope, name), text) in &w.drafts {
+							if *scope == w.root && !text.is_empty() && !catalog.groups.contains(name) {
+								catalog.groups.push(name.clone());
+							}
+						}
 						if !catalog.groups.contains(&w.group) {
 							w.group = catalog.groups[0].clone();
 						}
@@ -238,15 +260,8 @@ fn draw(app: &mut Tern) {
 	clear(d, root);
 	let header = node(d, root, "mw-header");
 	let target = tap(d, header, "mw-target", actions::targets);
-	let status = node(
-		d,
-		target,
-		if address.is_some() {
-			"mw-dot ready"
-		} else {
-			"mw-dot"
-		},
-	);
+	let status = node(d, target, if w.ready { "mw-dot ready" } else { "mw-dot" });
+	w.status = status;
 	d.set_attr(status, "aria-hidden", "true");
 	text(
 		d,
@@ -301,7 +316,7 @@ fn draw(app: &mut Tern) {
 			}
 		},
 		Section::Sync => sections::sync(app, body),
-		Section::Log => sections::log(app, body),
+		Section::Log => snapshot::draw(app, body),
 		Section::Tools => sections::tools(app, body),
 	}
 }
@@ -327,7 +342,7 @@ fn name(app: &Tern, id: u64) -> String {
 		|| label.trim().is_empty()
 		|| crate::daemon::wire::Broadcast::sensitive(&label)
 	{
-		format!("{} #{}", tr!("mint_filter.block"), crate::session::hosts::native(id))
+		format!("{} #{}", tr!("workbench.terminal"), crate::session::hosts::native(id))
 	} else {
 		label.chars().take(84).collect()
 	}

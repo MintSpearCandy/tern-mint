@@ -47263,14 +47263,14 @@ zh-Hans = "选择…"
 zh-Hant = "選擇⋯"
 
 [mint_settings.prompt]
-en = "Prompt for key passphrase"
-zh-Hans = "连接时提示输入私钥口令"
-zh-Hant = "連線時提示輸入私鑰密碼"
+en = "Use a key passphrase"
+zh-Hans = "使用私钥口令"
+zh-Hant = "使用私鑰密碼"
 
 [mint_settings.prompt_hint]
-en = "Enter the passphrase in the new terminal."
-zh-Hans = "口令在新终端输入，不会保存。"
-zh-Hant = "密碼請在新終端機輸入，不會儲存。"
+en = "For encrypted private keys. Keep the key file on this PC."
+zh-Hans = "用于加密的私钥，连接时仍需本机私钥文件。"
+zh-Hant = "用於加密的私鑰，連線時仍需本機私鑰檔案。"
 
 [mint_settings.fingerprint]
 en = "Host fingerprint (SHA256)"
@@ -47782,30 +47782,85 @@ en = "Add step"
 zh-Hans = "添加步骤"
 zh-Hant = "新增步驟"
 
+[mint_settings.unencrypted_key]
+en = "This key has no passphrase. Clear the passphrase field or choose an encrypted key."
+zh-Hans = "此私钥未加密，请清空口令或选择加密的私钥。"
+zh-Hant = "此私鑰未加密，請清除密碼或選擇加密的私鑰。"
+
+[mint_settings.secret_invalid]
+en = "Use 1 to 2048 UTF-8 bytes with no line breaks or NUL characters."
+zh-Hans = "请输入 1 至 2048 字节的 UTF-8 文本，不能含换行或空字符。"
+zh-Hant = "請輸入 1 至 2048 位元組的 UTF-8 文字，不能含換行或空字元。"
+
+[mint_settings.login_password]
+en = "Login password"
+zh-Hans = "登录密码"
+zh-Hant = "登入密碼"
+
+[mint_settings.clear_credential]
+en = "Clear saved credential"
+zh-Hans = "清除已存凭据"
+zh-Hant = "清除已存認證"
+
+[mint_settings.passphrase]
+en = "Key passphrase"
+zh-Hans = "私钥口令"
+zh-Hant = "私鑰密碼"
+
+[mint_settings.set_secret]
+en = "Optional, saved with this connection"
+zh-Hans = "可选，输入后随连接保存"
+zh-Hant = "選填，輸入後隨連線儲存"
+
+[mint_settings.keep_secret]
+en = "Leave blank to keep the saved value"
+zh-Hans = "留空保留原凭据，输入新值可更换"
+zh-Hant = "留空保留原認證，輸入新值可更換"
+
+[mint_settings.secret_write]
+en = "Saving the connection also saves this value in Windows Credential Manager."
+zh-Hans = "保存连接时写入 Windows 凭据管理器。"
+zh-Hant = "儲存連線時寫入 Windows 認證管理員。"
+
+[mint_settings.secret_changed]
+en = "The login changed. Saving removes the old credential."
+zh-Hans = "登录信息已变更，保存后清除旧凭据。"
+zh-Hant = "登入資訊已變更，儲存後清除舊認證。"
+
+[mint_settings.secret_reenter]
+en = "Login details changed. Enter the value again or turn off saving."
+zh-Hans = "登录信息已变更，请重新输入或关闭本机保存。"
+zh-Hant = "登入資訊已變更，請重新輸入或關閉本機儲存。"
+
+[mint_settings.vault_pending]
+en = "Saved on this PC. Confirm the host fingerprint before the first login."
+zh-Hans = "已保存在本机，首次登录前需确认主机指纹。"
+zh-Hant = "已儲存在本機，首次登入前需確認主機指紋。"
+
 [mint_settings.remember]
-en = "Remember password on this PC"
-zh-Hans = "在这台电脑上记住密码"
-zh-Hant = "在這台電腦上記住密碼"
+en = "Save on this PC"
+zh-Hans = "保存在本机"
+zh-Hant = "儲存在本機"
 
 [mint_settings.ask_each_time]
-en = "Enter the password in the terminal each time you connect."
-zh-Hans = "每次连接时在终端输入密码。"
-zh-Hant = "每次連線時在終端機輸入密碼。"
+en = "Leave blank to enter it each time you connect."
+zh-Hans = "留空则每次连接时输入。"
+zh-Hant = "留空則每次連線時輸入。"
 
 [mint_settings.remember_hint]
-en = "Enter it in the terminal. Windows saves it only after a successful login."
-zh-Hans = "连接时在终端输入密码，登录成功后存入 Windows 凭据管理器。"
-zh-Hant = "連線時在終端機輸入密碼，登入成功後存入 Windows 認證管理員。"
+en = "Leave blank to save it after the next successful login."
+zh-Hans = "留空则在下次登录成功后记住。"
+zh-Hant = "留空則在下次登入成功後記住。"
 
 [mint_settings.forget]
-en = "Forget password"
-zh-Hans = "忘记密码"
-zh-Hant = "忘記密碼"
+en = "Clear"
+zh-Hans = "清除"
+zh-Hant = "清除"
 
 [mint_settings.forgetting]
-en = "Saving will remove the stored password. Cancel to keep it."
-zh-Hans = "保存后清除已存密码，取消则保留。"
-zh-Hant = "儲存後清除已存密碼，取消則保留。"
+en = "Saving removes the stored credential. Cancel to keep it."
+zh-Hans = "保存后清除已存凭据，取消则保留。"
+zh-Hant = "儲存後清除已存認證，取消則保留。"
 
 [mint_settings.vault_check]
 en = "Checking Windows Credential Manager…"
@@ -47813,14 +47868,14 @@ zh-Hans = "正在检查 Windows 凭据…"
 zh-Hant = "正在檢查 Windows 認證…"
 
 [mint_settings.vault_saved]
-en = "Password saved for this account. Reconnect to sign in automatically."
-zh-Hans = "此账号已保存密码，再次连接时自动登录。"
-zh-Hant = "此帳號已儲存密碼，再次連線時自動登入。"
+en = "Saved in Windows Credential Manager for automatic sign-in."
+zh-Hans = "已存入 Windows 凭据管理器，连接时自动登录。"
+zh-Hant = "已存入 Windows 認證管理員，連線時自動登入。"
 
 [mint_settings.vault_unavailable]
-en = "Could not check the saved password. Reopen to retry."
-zh-Hans = "暂时无法查询密码状态，请重新打开连接设置。"
-zh-Hant = "暫時無法查詢密碼狀態，請重新開啟連線設定。"
+en = "Could not check the saved credential. Reopen to retry."
+zh-Hans = "暂时无法查询凭据状态，请重新打开连接设置。"
+zh-Hant = "暫時無法查詢認證狀態，請重新開啟連線設定。"
 
 [mint_settings.regex]
 en = "Regex"
@@ -47963,134 +48018,194 @@ zh-Hans = "每项限一行。等待文本最多 256 字节，发送内容必填�
 zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必填，最多 1024 位元組。"
 
 [mint_settings.session_sftp]
-en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
-zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
-zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
+en = "In the connected terminal, click SFTP or press Ctrl+] to browse files."
+zh-Hans = "点击终端右上角的 SFTP 管理远程文件，也可按 Ctrl+]。"
+zh-Hant = "點選終端機右上角的 SFTP 管理遠端檔案，也可按 Ctrl+]。"
 
-[mint_filter.title]
-en = "Filter output"
-zh-Hans = "输出筛选"
-zh-Hant = "輸出篩選"
+[mint_ssh.ports]
+en = "Ports"
+zh-Hans = "端口"
+zh-Hant = "連接埠"
 
-[mint_filter.block]
-en = "Block"
-zh-Hans = "终端块"
-zh-Hant = "終端區塊"
+[mint_ssh.short_retry]
+en = "Reconnect"
+zh-Hans = "重连"
+zh-Hant = "重新連線"
 
-[mint_filter.keyword]
-en = "Keyword · case-sensitive"
-zh-Hans = "输入关键字，区分大小写"
-zh-Hant = "輸入關鍵字，區分大小寫"
+[mint_ssh.placeholder]
+en = "Enter your response"
+zh-Hans = "请输入验证信息"
+zh-Hant = "請輸入驗證資訊"
 
-[mint_filter.pause]
-en = "Pause view"
-zh-Hans = "暂停显示"
-zh-Hant = "暫停顯示"
+[mint_ssh.connecting]
+en = "Connecting"
+zh-Hans = "连接中"
+zh-Hant = "連線中"
 
-[mint_filter.resume]
-en = "Resume"
-zh-Hans = "恢复显示"
-zh-Hant = "恢復顯示"
+[mint_ssh.checking]
+en = "Checking host"
+zh-Hans = "核验主机"
+zh-Hant = "驗證主機"
 
-[mint_filter.record]
-en = "Record matches…"
-zh-Hans = "录制匹配行…"
-zh-Hant = "錄製符合行…"
+[mint_ssh.pending]
+en = "Awaiting login"
+zh-Hans = "等待登录"
+zh-Hant = "等待登入"
 
-[mint_filter.stop]
-en = "Stop recording"
-zh-Hans = "停止录制"
-zh-Hant = "停止錄製"
+[mint_ssh.verifying]
+en = "Authenticating"
+zh-Hans = "验证中"
+zh-Hant = "驗證中"
 
-[mint_filter.start]
-en = "Start recording"
-zh-Hans = "开始录制"
-zh-Hant = "開始錄製"
+[mint_ssh.shell]
+en = "Starting session"
+zh-Hans = "启动会话"
+zh-Hant = "啟動工作階段"
 
-[mint_filter.retry]
-en = "Subscribe again"
-zh-Hans = "重新订阅"
-zh-Hant = "重新訂閱"
+[mint_ssh.online]
+en = "Connected"
+zh-Hans = "已连接"
+zh-Hant = "已連線"
 
-[mint_filter.missing]
-en = "Cannot open this local recording."
-zh-Hans = "无法打开此本地记录。"
-zh-Hant = "無法開啟此本機記錄。"
+[mint_ssh.terminal]
+en = "Terminal login"
+zh-Hans = "终端登录"
+zh-Hant = "終端機登入"
 
-[mint_filter.open]
-en = "Open log"
-zh-Hans = "打开记录"
-zh-Hant = "開啟記錄"
+[mint_ssh.closed]
+en = "Disconnected"
+zh-Hans = "已断开"
+zh-Hant = "已中斷連線"
 
-[mint_filter.matches]
-en = "Matches"
-zh-Hans = "匹配"
-zh-Hant = "符合"
+[mint_ssh.cancelled]
+en = "Login cancelled"
+zh-Hans = "已取消登录"
+zh-Hant = "已取消登入"
 
-[mint_filter.gap]
-en = "Missing"
-zh-Hans = "缺口"
-zh-Hant = "遺失"
+[mint_ssh.failed]
+en = "Connection failed"
+zh-Hans = "连接失败"
+zh-Hant = "連線失敗"
 
-[mint_filter.cuts]
-en = "Truncated at 4096 B"
-zh-Hans = "超 4096 字节截断行数"
-zh-Hant = "超過 4096 位元組截斷行數"
+[mint_ssh.rejected]
+en = "Authentication failed"
+zh-Hans = "身份验证失败"
+zh-Hant = "身分驗證失敗"
 
-[mint_filter.tail]
-en = "Latest lines only"
-zh-Hans = "仅显示最近内容"
-zh-Hant = "僅顯示最近內容"
+[mint_ssh.network_error]
+en = "Host unreachable"
+zh-Hans = "无法连接主机"
+zh-Hant = "無法連線至主機"
 
-[mint_filter.generation]
-en = "Generation"
-zh-Hans = "代次"
-zh-Hant = "代次"
+[mint_ssh.host_error]
+en = "Host key verification failed"
+zh-Hans = "主机指纹核验失败"
+zh-Hant = "主機指紋驗證失敗"
 
-[mint_filter.connecting]
-en = "Subscribing…"
-zh-Hans = "正在订阅…"
-zh-Hant = "正在訂閱…"
+[mint_ssh.key_error]
+en = "Unable to unlock private key"
+zh-Hans = "无法解锁私钥"
+zh-Hant = "無法解鎖私鑰"
 
-[mint_filter.live]
-en = "Receiving"
-zh-Hans = "接收中"
-zh-Hant = "接收中"
+[mint_ssh.device]
+en = "Device"
+zh-Hans = "设备终端"
+zh-Hant = "裝置終端機"
 
-[mint_filter.ended]
-en = "Connection ended. Reconnect the source before subscribing again."
-zh-Hans = "连接已结束，请先在源终端重连。"
-zh-Hant = "連線已結束，請先在來源終端重新連線。"
+[mint_ssh.password]
+en = "SSH password"
+zh-Hans = "SSH 登录密码"
+zh-Hant = "SSH 登入密碼"
 
-[mint_filter.lost]
-en = "Stream interrupted. The last lines may be incomplete."
-zh-Hans = "订阅中断，末尾可能不完整。"
-zh-Hant = "訂閱中斷，末尾可能不完整。"
+[mint_ssh.passphrase]
+en = "Private key passphrase"
+zh-Hans = "私钥口令"
+zh-Hant = "私鑰密碼"
 
-[mint_filter.unavailable]
-en = "Cannot subscribe. Check the connection and finish signing in first."
-zh-Hans = "无法订阅，请检查连接并先完成登录。"
-zh-Hant = "無法訂閱，請檢查連線並先完成登入。"
+[mint_ssh.proxy]
+en = "Proxy password"
+zh-Hans = "代理密码"
+zh-Hant = "代理密碼"
 
-[mint_filter.failed]
-en = "Recording stopped. Check storage or the 16 MiB file limit."
-zh-Hans = "录制未完成，请检查存储空间或 16 MiB 文件上限。"
-zh-Hant = "錄製未完成，請檢查儲存空間或 16 MiB 檔案上限。"
+[mint_ssh.jump]
+en = "Jump host password"
+zh-Hans = "跳板机密码"
+zh-Hant = "跳板主機密碼"
 
-[mint_filter.recording]
-en = "Recording matches"
-zh-Hans = "正在录制匹配行"
-zh-Hant = "正在錄製符合行"
+[mint_ssh.interactive]
+en = "Keyboard-interactive login"
+zh-Hans = "交互式验证"
+zh-Hant = "互動式驗證"
 
-[mint_filter.wait]
-en = "Waiting for matching lines…"
-zh-Hans = "等待匹配行…"
-zh-Hant = "等待符合行…"
+[mint_ssh.dynamic]
+en = "Temporary SOCKS5 password"
+zh-Hans = "临时 SOCKS5 密码"
+zh-Hant = "臨時 SOCKS5 密碼"
 
-[mint_filter.warning]
-en = "Save new matching lines as plain text? A blank keyword records every line. Output may contain secrets. Pausing the view does not stop recording. Closing the filter stops recording."
-zh-Hans = "将后续匹配行保存为明文？留空关键字会录制全部行，输出可能包含敏感信息。暂停显示时仍会录制，关闭筛选即停止。"
-zh-Hant = "將後續符合行儲存為純文字？關鍵字留空會錄製所有行，輸出可能含有敏感資訊。暫停顯示時仍會錄製，關閉篩選即停止。"
+[mint_ssh.skip]
+en = "Skip forwarding"
+zh-Hans = "跳过转发"
+zh-Hant = "略過轉送"
+
+[mint_ssh.enable]
+en = "Enable forwarding"
+zh-Hans = "启用转发"
+zh-Hant = "啟用轉送"
+
+[mint_ssh.invalid_dynamic]
+en = "Use 12–128 visible ASCII characters without spaces."
+zh-Hans = "请输入 12–128 个可见 ASCII 字符，不含空格。"
+zh-Hant = "請輸入 12–128 個可見 ASCII 字元，不含空白。"
+
+[mint_ssh.invalid]
+en = "Enter a valid single-line response."
+zh-Hans = "请输入有效的单行内容。"
+zh-Hant = "請輸入有效的單行內容。"
+
+[mint_ssh.again]
+en = "Authentication failed. Try again."
+zh-Hans = "验证未通过，请重试。"
+zh-Hant = "驗證未通過，請重試。"
+
+[mint_ssh.login]
+en = "Log in"
+zh-Hans = "登录"
+zh-Hant = "登入"
+
+[mint_ssh.remember]
+en = "Save on this device after login"
+zh-Hans = "登录成功后保存在本机"
+zh-Hant = "登入成功後儲存在本機"
+
+[mint_ssh.retry]
+en = "Retry"
+zh-Hans = "重新连接"
+zh-Hant = "重新連線"
+
+[mint_ssh.reconnect]
+en = "Reconnect in this block"
+zh-Hans = "在当前块重新连接"
+zh-Hant = "在目前區塊重新連線"
+
+[mint_ssh.replace]
+en = "Reconnect in this block? This will end the current SSH session and its forwards. Unsent input will be discarded."
+zh-Hans = "在当前块重新连接？将断开当前 SSH 会话和端口转发，未发送的输入会被丢弃。"
+zh-Hant = "在目前區塊重新連線？將中斷目前 SSH 工作階段及連接埠轉送，捨棄未送出的輸入。"
+
+[mint_ssh.in_place]
+en = "Reconnect in this block without replaying previous input or login steps."
+zh-Hans = "在当前块重新连接，不重发之前的输入，也不执行登录步骤。"
+zh-Hant = "在目前區塊重新連線，不重送先前的輸入，也不執行登入步驟。"
+
+[mint_ssh.once]
+en = "Reconnect in this block and run these login steps once. No previous input will be sent."
+zh-Hans = "在当前块重新连接，仅执行一次上述登录步骤，不重发之前的输入。"
+zh-Hant = "在目前區塊重新連線，僅執行一次以上登入步驟，不重送先前的輸入。"
+
+[mint_ssh.transfer]
+en = "Finish or cancel the file transfer before reconnecting."
+zh-Hans = "请等文件传输完成或取消传输后再重新连接。"
+zh-Hant = "請等檔案傳輸完成或取消傳輸後再重新連線。"
 
 [mint_debug.title]
 en = "Device inspector"
@@ -49222,6 +49337,11 @@ en = "Refresh"
 zh-Hans = "刷新"
 zh-Hant = "重新整理"
 
+[workbench.select_line]
+en = "Select one line at a time. The next line could reach a password prompt. Nothing was sent."
+zh-Hans = "请每次选中一行执行，避免下一行误入密码提示。本次未发送。"
+zh-Hant = "請每次選取一行執行，避免下一行誤入密碼提示。本次未送出。"
+
 [workbench.single_line]
 en = "This terminal could run a line break. Select one line to fill."
 zh-Hans = "此终端可能将换行当作回车执行。请选择一行填充。"
@@ -49246,6 +49366,51 @@ zh-Hant = "草稿區"
 en = "Manage snippets"
 zh-Hans = "管理片段"
 zh-Hant = "管理片段"
+
+[workbench.new_scene]
+en = "New scene"
+zh-Hans = "新建场景"
+zh-Hant = "新增情境"
+
+[workbench.remove_scene]
+en = "Remove empty scene"
+zh-Hans = "移除空场景"
+zh-Hant = "移除空白情境"
+
+[workbench.scene_invalid]
+en = "Enter a unique scene name."
+zh-Hans = "请输入未使用的场景名称。"
+zh-Hant = "請輸入未使用的情境名稱。"
+
+[workbench.save_draft]
+en = "Save draft locally as plain text"
+zh-Hans = "将草稿以明文保存在本机"
+zh-Hant = "將草稿以純文字儲存在本機"
+
+[workbench.load_draft]
+en = "Restore saved draft"
+zh-Hans = "恢复已保存的草稿"
+zh-Hant = "還原已儲存的草稿"
+
+[workbench.forget_draft]
+en = "Delete saved copy only"
+zh-Hans = "仅删除已保存的草稿副本"
+zh-Hant = "僅刪除已儲存的草稿副本"
+
+[workbench.draft_invalid]
+en = "Save a nonempty text draft up to 64 KB. Control sequences are not supported."
+zh-Hans = "草稿需为非空文本，最多 64 KB，不能含终端控制序列。"
+zh-Hant = "草稿需為非空白文字，最多 64 KB，不能含終端控制序列。"
+
+[workbench.draft_saved]
+en = "Saved this scene’s draft locally"
+zh-Hans = "已在本机保存当前场景的草稿"
+zh-Hant = "已在本機儲存目前情境的草稿"
+
+[workbench.draft_forgotten]
+en = "Deleted the saved copy. This window keeps its draft."
+zh-Hans = "已删除保存的副本，本窗口仍保留草稿"
+zh-Hant = "已刪除儲存的副本，本視窗仍保留草稿"
 
 [workbench.scenes]
 en = "Scenes"
@@ -49403,14 +49568,119 @@ zh-Hans = "停止同步"
 zh-Hant = "停止同步"
 
 [workbench.split]
-en = "Split the terminal in this tab, then refresh to choose recipients."
-zh-Hans = "在当前标签页分屏打开其他终端，刷新后选择接收端。"
-zh-Hant = "在目前分頁分割畫面開啟其他終端，重新整理後選擇接收端。"
+en = "Open another terminal in a split in this tab. Local shells, signed-in SSH sessions and connected devices appear here."
+zh-Hans = "请在当前标签页分屏打开另一终端。这里会列出本机终端、已登录的 SSH 和在线设备。"
+zh-Hant = "請在目前分頁分割畫面開啟另一個終端。這裡會列出本機終端、已登入的 SSH 和連線中的裝置。"
 
-[workbench.recording]
-en = "Leaving this view ends capture."
-zh-Hans = "离开此页将停止记录。"
-zh-Hant = "離開此頁將停止記錄。"
+[workbench.wait_login]
+en = "Waiting for connection or sign-in"
+zh-Hans = "等待连接或登录"
+zh-Hant = "等待連線或登入"
+
+[workbench.busy]
+en = "Check the prompt and clear any pending input"
+zh-Hans = "请检查提示并清空未提交的输入"
+zh-Hant = "請檢查提示並清空未送出的輸入"
+
+[workbench.terminal]
+en = "Terminal"
+zh-Hans = "终端"
+zh-Hant = "終端"
+
+[workbench.make_button]
+en = "Create shortcut from draft"
+zh-Hans = "将草稿存为快捷按钮"
+zh-Hant = "將草稿存為快速按鈕"
+
+[workbench.pick_command]
+en = "Select a single command up to 4096 bytes to create a shortcut."
+zh-Hans = "请选择单行命令作为快捷按钮，最多 4096 字节。"
+zh-Hant = "請選取單行命令作為快速按鈕，最多 4096 位元組。"
+
+[workbench.appearance]
+en = "Scene appearance"
+zh-Hans = "场景外观"
+zh-Hant = "場景外觀"
+
+[workbench.icon]
+en = "Scene icon"
+zh-Hans = "场景图标"
+zh-Hant = "場景圖示"
+
+[workbench.icon_folder]
+en = "Folder"
+zh-Hans = "文件夹"
+zh-Hant = "資料夾"
+
+[workbench.icon_terminal]
+en = "Terminal"
+zh-Hans = "终端"
+zh-Hant = "終端機"
+
+[workbench.icon_server]
+en = "Server"
+zh-Hans = "服务器"
+zh-Hant = "伺服器"
+
+[workbench.icon_chip]
+en = "Chip"
+zh-Hans = "芯片"
+zh-Hant = "晶片"
+
+[workbench.icon_port]
+en = "Port"
+zh-Hans = "接口"
+zh-Hant = "介面"
+
+[workbench.icon_web]
+en = "Network"
+zh-Hans = "网络"
+zh-Hant = "網路"
+
+[workbench.file_value]
+en = "Enter a path or browse…"
+zh-Hans = "输入路径或浏览…"
+zh-Hant = "輸入路徑或瀏覽…"
+
+[workbench.to_clipboard]
+en = "Copy to clipboard only"
+zh-Hans = "仅复制到剪贴板"
+zh-Hant = "僅複製到剪貼簿"
+
+[workbench.copy_text]
+en = "Copy as written"
+zh-Hans = "复制原文"
+zh-Hant = "複製原文"
+
+[workbench.copy]
+en = "Copy selection or all"
+zh-Hans = "复制选中内容或全文"
+zh-Hant = "複製選取內容或全文"
+
+[workbench.copied]
+en = "Copied"
+zh-Hans = "已复制"
+zh-Hant = "已複製"
+
+[workbench.export]
+en = "Export screen to a new text file"
+zh-Hans = "将屏幕快照导出为新文本文件"
+zh-Hant = "將畫面快照匯出為新文字檔"
+
+[workbench.exported]
+en = "Snapshot saved"
+zh-Hans = "已保存屏幕快照"
+zh-Hant = "已儲存畫面快照"
+
+[workbench.export_failed]
+en = "Could not save this snapshot. Choose a new .txt file on a local drive."
+zh-Hans = "无法保存快照。请选择本机磁盘上未使用的 .txt 文件名。"
+zh-Hant = "無法儲存快照。請選擇本機磁碟上未使用的 .txt 檔名。"
+
+[workbench.no_screen]
+en = "Select a terminal and finish signing in to view its screen."
+zh-Hans = "请选择终端，完成登录后查看屏幕内容。"
+zh-Hant = "請選擇終端，完成登入後查看畫面內容。"
 
 [workbench.snapshot]
 en = "Current screen only. Refresh for new output."
@@ -51993,9 +52263,9 @@ zh-Hans = "目标已变化或暂不可用。请重新打开并选择。"
 zh-Hant = "目標已變更或暫時無法使用。請重新開啟並選擇。"
 
 [sync_input.unavailable]
-en = "Focus a local terminal and show at least two ready terminals in this tab."
-zh-Hans = "请聚焦本机终端，当前标签页需同时显示至少两个就绪的本机终端。"
-zh-Hant = "請聚焦本機終端，目前分頁需同時顯示至少兩個就緒的本機終端。"
+en = "Focus a ready terminal. Show at least two idle local, SSH or device terminals in this tab. Complete sign-in and clear any pending input first."
+zh-Hans = "请聚焦已就绪的终端，并在当前标签页分屏显示至少两个本机、SSH 或设备终端。先完成登录并清空未提交的输入。"
+zh-Hant = "請聚焦已就緒的終端，並在目前分頁分割畫面顯示至少兩個本機、SSH 或裝置終端。先完成登入並清空未送出的輸入。"
 
 [sync_input.update]
 en = "Update the local daemon before copying input."

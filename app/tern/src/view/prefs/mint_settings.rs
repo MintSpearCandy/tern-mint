@@ -25,6 +25,7 @@ use crate::{
 
 mod import;
 mod login;
+mod password;
 mod templates;
 mod terminal;
 
@@ -65,6 +66,7 @@ impl Screen {
 }
 
 struct Draft {
+	vault:    password::Status,
 	quick:    bool,
 	previous: Option<Connection>,
 	current:  Target,
@@ -432,7 +434,7 @@ impl Target {
 			value.keepalive = 0;
 			value.timeout = 0;
 		}
-		if !value.password || value.interactive || value.kind != Kind::Ssh {
+		if !value.can_remember() {
 			value.remember = false;
 		}
 		if value.password {
@@ -450,7 +452,13 @@ fn seconds(input: &str, max: u16) -> Option<u16> {
 
 impl Draft {
 	fn open(current: Target, previous: Option<Connection>) -> Screen {
-		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), quick: false }))
+		Screen::Edit(Box::new(Self {
+			previous,
+			current,
+			others: Vec::new(),
+			quick: false,
+			vault: password::Status::Unstored,
+		}))
 	}
 
 	fn existing(mut value: Connection, copy: bool, entries: &[Connection]) -> Screen {
@@ -460,6 +468,7 @@ impl Draft {
 			// A duplicate may point to an entirely different server.
 			value.fingerprint.clear();
 			value.remember = false;
+			value.credential_revision.clear();
 			value.forwards.clear();
 			value.login.clear();
 			None
@@ -493,6 +502,7 @@ impl Draft {
 impl State {
 	pub(super) fn reset(&mut self, doc: &mut Document) {
 		if let Some(handle) = self.dialog.take() {
+			password::clear(doc, handle);
 			handle.close(doc);
 		}
 		*self = Self::default();
@@ -513,6 +523,9 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 		.cancel(tr!("mint_settings.cancel"))
 		.primary(tr!("mint_settings.save"), move |doc| submit(doc, prefs))
 		.on_close(move |doc| {
+			if let Some(handle) = with_model(doc, prefs, |model| model.mint.dialog) {
+				password::clear(doc, handle);
+			}
 			with_model(doc, prefs, |model| {
 				model.mint.dialog = None;
 				model.mint.screen = Screen::List;
@@ -535,22 +548,23 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 		model.mint.screen = Screen::Edit(draft);
 	});
 	rebuild(doc, prefs, "tn-mint-name");
+	password::check(doc, prefs, handle);
 }
 
 fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
-	let Some((handle, mut target, quick)) = with_model(doc, prefs, |m| {
+	let Some((handle, mut target, quick, vault)) = with_model(doc, prefs, |m| {
 		let Screen::Edit(draft) = &m.mint.screen else {
 			return None;
 		};
-		Some((m.mint.dialog?, draft.current.clone(), draft.quick))
+		Some((m.mint.dialog?, draft.current.clone(), draft.quick, draft.vault))
 	}) else {
 		return;
 	};
 	handle.set_error(doc, None);
-	if let Some(save) = handle.primary {
-		doc.remove_attr(save, "disabled");
-	}
+	handle.set_primary_enabled(doc, vault != password::Status::Checking);
+	let field = password::take(doc, handle, &target);
 	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body, quick));
+	password::restore(doc, prefs, handle, field, &target);
 	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
 		&& let Some(&node) = nodes.first()
 	{
@@ -580,7 +594,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 	{
 		return;
 	}
-	let value = match result {
+	let mut value = match result {
 		Ok(value) => value,
 		Err(issue) => {
 			rebuild(doc, prefs, &issue.focus);
@@ -588,16 +602,32 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			return;
 		},
 	};
-	let needs_helper = value.route == "jump"
+	let secret = match password::read(doc, handle) {
+		Ok(secret) => secret,
+		Err(issue) => {
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					draft.current.network.tab = Tab::Basic;
+				}
+			});
+			rebuild(doc, prefs, "tn-mint-secret");
+			password::invalid(doc, handle, &issue);
+			return;
+		},
+	};
+	value.remember |= secret.is_some();
+	let needs_helper = secret.is_some()
+		|| value.route == "jump"
 		|| value.kind.local_terminal()
 		|| previous.as_ref().is_some_and(Connection::has_vault_scope);
-	let save = move || mint_store::save(previous.as_ref(), value, &jumps);
+	let save = move || mint_store::save(previous.as_ref(), value, &jumps, secret);
 	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
 		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
 			return;
 		}
 		match result {
 			Ok(saved) => {
+				password::clear(doc, handle);
 				with_model(doc, prefs, |model| {
 					model.mint.dialog = None;
 					model.mint.browser.reveal(&saved.group);
@@ -678,12 +708,15 @@ pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
 
 pub(super) fn prefill(doc: &mut Document, prefs: Prefs, mut value: Connection) {
 	value.id.clear();
+	value.remember = false;
+	value.credential_revision.clear();
 	let quick = !value.kind.local_terminal();
 	show(
 		doc,
 		prefs,
 		Screen::Edit(Box::new(Draft {
 			current: Target::from_entry(value),
+			vault: password::Status::Unstored,
 			previous: None,
 			others: Vec::new(),
 			quick,
@@ -1612,7 +1645,11 @@ impl Form<'_> {
 		hint: &str,
 		value: fn(&mut Target) -> &mut String,
 	) -> NodeId {
-		let ctl = self.slot(label, hint);
+		let ctl = if class == "tn-mint-identity" && self.target.value.kind == Kind::Ssh {
+			password::identity(self.doc, self.prefs, self.sec, label, self.target.value.prompt)
+		} else {
+			self.slot(label, hint)
+		};
 		if matches!(class, "tn-mint-port" | "tn-mint-baud" | "tn-mint-proxy-port") {
 			let item = self.doc.parent(ctl).unwrap();
 			self.doc.add_class(item, "tn-mint-number");
@@ -1633,6 +1670,12 @@ impl Form<'_> {
 				doc.set_attr(input, "placeholder", "https://example.org");
 				None
 			},
+			"tn-mint-fingerprint" => {
+				let hint = tr!("mint_settings.verify");
+				doc.set_attr(input, "placeholder", hint.to_string());
+				doc.set_attr(input, "aria-description", hint.into_owned());
+				None
+			},
 			"tn-mint-baud" => Some(Suggestions::Baud),
 			"tn-mint-frame" => {
 				doc.set_attr(input, "placeholder", "8N1");
@@ -1643,12 +1686,24 @@ impl Form<'_> {
 		if let Some(which) = suggest {
 			suggestions(doc, prefs, input, which, label, value);
 		}
+		let identity = self.target.value.kind == Kind::Ssh
+			&& matches!(
+				class,
+				"tn-mint-host"
+					| "tn-mint-port"
+					| "tn-mint-user"
+					| "tn-mint-identity"
+					| "tn-mint-fingerprint"
+			);
 		doc.on_event(input, EventKind::Input, move |doc, _| {
 			with_model(doc, prefs, |model| {
 				if let Screen::Edit(draft) = &mut model.mint.screen {
 					doc.input_value(input).clone_into(value(&mut draft.current));
 				}
 			});
+			if identity {
+				password::identity_changed(doc, prefs);
+			}
 		});
 		ctl
 	}
@@ -2173,69 +2228,6 @@ impl Form<'_> {
 		}
 	}
 
-	fn password_memory(&mut self) {
-		let prefs = self.prefs;
-		let doc = &mut *self.doc;
-		let enabled = self.target.value.remember;
-		let original = with_model(doc, prefs, |m| match &m.mint.screen {
-			Screen::Edit(draft) => draft
-				.previous
-				.as_ref()
-				.filter(|v| v.has_vault_scope())
-				.cloned(),
-			_ => None,
-		});
-		let row = part(doc, self.sec, "tn-mint-toggle");
-		let text = part(doc, row, "tn-mint-switch-text");
-		caption(doc, text, "tn-mint-label", &tr!("mint_settings.remember"));
-		let help = part(doc, text, "tn-mint-help");
-		let pending = original.is_some() && !enabled;
-		let hint = if pending {
-			tr!("mint_settings.forgetting")
-		} else if !enabled {
-			tr!("mint_settings.ask_each_time")
-		} else {
-			tr!("mint_settings.remember_hint")
-		};
-		let message = doc.append_text(help, &hint);
-		let switch = kit::switch_frame(doc, row, enabled, &tr!("mint_settings.remember"));
-		doc.add_class(switch, "tn-mint-remember");
-		let change = move |doc: &mut Document| {
-			with_model(doc, prefs, |m| {
-				if let Screen::Edit(draft) = &mut m.mint.screen {
-					draft.current.value.remember = !enabled;
-				}
-			});
-			rebuild(doc, prefs, "tn-mint-remember");
-		};
-		doc.on_event(switch, EventKind::Click, move |doc, _| change(doc));
-		if let Some(entry) = original
-			&& enabled
-		{
-			let checking = tr!("mint_settings.vault_check");
-			doc.set_text(message, &checking);
-			background(
-				doc,
-				help,
-				move || mint_store::credential_saved(&entry),
-				move |doc, saved| {
-					let hint = match saved {
-						Ok(true) => {
-							let forget =
-								button(doc, row, "tn-mint-forget", &tr!("mint_settings.forget"), change);
-							doc.add_class(forget, "quiet");
-							doc.insert_before(row, forget, Some(switch));
-							tr!("mint_settings.vault_saved")
-						},
-						Ok(false) => tr!("mint_settings.remember_hint"),
-						Err(_) => tr!("mint_settings.vault_unavailable"),
-					};
-					doc.set_text(message, &hint);
-				},
-			);
-		}
-	}
-
 	fn step_options(&mut self, head: NodeId, index: usize, count: usize) {
 		let prefs = self.prefs;
 		let doc = &mut *self.doc;
@@ -2362,8 +2354,12 @@ impl Form<'_> {
 					&label,
 					password == use_password && interactive == ask,
 					move |d| {
+						let remember = d.previous.as_ref().is_some_and(|old| {
+							old.remember && old.password == use_password && old.interactive == ask
+						});
 						d.current.value.password = use_password;
 						d.current.value.interactive = ask;
+						d.current.value.remember = remember;
 					},
 				);
 				let icon = if ask {
@@ -2378,9 +2374,6 @@ impl Form<'_> {
 				self.doc.insert_before(option, glyph, first);
 			}
 		}
-		if ssh && self.target.value.password && !self.target.value.interactive {
-			self.password_memory();
-		}
 		if !ssh || !self.target.value.password {
 			let hint = if ssh {
 				"".into()
@@ -2390,21 +2383,13 @@ impl Form<'_> {
 			self.file("tn-mint-identity", &tr!("mint_settings.identity"), &hint, |d| {
 				&mut d.value.identity
 			});
-			if ssh {
-				self.toggle(
-					"tn-mint-prompt",
-					&tr!("mint_settings.prompt"),
-					&tr!("mint_settings.prompt_hint"),
-					|d| &mut d.prompt,
-				);
-			}
 		}
-		self.field(
-			"tn-mint-fingerprint",
-			&tr!("mint_settings.fingerprint"),
-			&tr!("mint_settings.verify"),
-			|d| &mut d.value.fingerprint,
-		);
+		if self.target.value.can_remember() {
+			password::row(self.doc, self.prefs, self.sec, self.target.value.password);
+		}
+		self.field("tn-mint-fingerprint", &tr!("mint_settings.fingerprint"), "", |d| {
+			&mut d.value.fingerprint
+		});
 	}
 
 	fn advanced(&mut self) {
@@ -2472,6 +2457,17 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, q
 	form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
 	form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
 	let kind = form.target.value.kind;
+	if !form.target.value.can_remember()
+		&& with_model(
+			form.doc,
+			prefs,
+			|m| matches!(&m.mint.screen, Screen::Edit(draft) if draft.vault == password::Status::Saved),
+		) {
+		caption(form.doc, meta, "tn-mint-help", &tr!("mint_settings.forgetting"));
+	}
+	if kind == Kind::Ssh {
+		caption(form.doc, meta, "tn-mint-help", &tr!("mint_settings.session_sftp"));
+	}
 	let detail = part(form.doc, sec, "tn-mint-detail");
 	form.sec = detail;
 	if matches!(kind, Kind::Ssh | Kind::Sftp) {
@@ -2511,9 +2507,6 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, q
 			} else if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
-				if kind == Kind::Ssh {
-					caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.session_sftp"));
-				}
 			}
 		},
 		Kind::Serial => {
@@ -2569,11 +2562,20 @@ fn choose_file(
 				if !app.ui.contains(ctl) || prefs.page::<Page>(&app.ui) != Some(Page::Mint) {
 					return;
 				}
-				with_model(&app.ui, prefs, |m| {
+				let changed = with_model(&app.ui, prefs, |m| {
 					if let Screen::Edit(draft) = &mut m.mint.screen {
-						*value(&mut draft.current) = path.to_string_lossy().into_owned();
+						let entry = value(&mut draft.current);
+						let chosen = path.to_string_lossy();
+						if entry.as_str() != chosen.as_ref() {
+							*entry = chosen.into_owned();
+							return draft.current.value.kind == Kind::Ssh;
+						}
 					}
+					false
 				});
+				if changed {
+					password::identity_changed(&mut app.ui, prefs);
+				}
 				rebuild(&mut app.ui, prefs, "tn-mint-browse");
 				app.render();
 			});
@@ -2747,6 +2749,8 @@ mod tests {
 			fingerprint: "SHA256:old".into(),
 			identity: "test-key".into(),
 			prompt: true,
+			remember: true,
+			credential_revision: "a".repeat(32),
 			port: 22,
 			..Connection::default()
 		};
@@ -2755,6 +2759,9 @@ mod tests {
 		};
 		assert!(draft.previous.is_none());
 		assert!(draft.current.value.name.is_empty());
+		assert!(!draft.current.value.remember);
+		assert!(draft.current.value.credential_revision.is_empty());
+		assert!(draft.vault == password::Status::Unstored);
 		draft.current.value.host = "other.example".into();
 		draft.current.value.password = true;
 		let copy = draft.current.edited().unwrap();

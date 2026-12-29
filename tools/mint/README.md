@@ -79,18 +79,20 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   desktop in the original block, hide sensitive content and select
   **Read-only block preview** in that window after login. Press **Q** in
   the block to end the host. No credentials are stored in the profile.
-- SSH defaults to password authentication. Save the host, port, username
-  and display name. Enter the password at the hidden terminal prompt.
-  A blank response cancels. Enable **Remember password** to save it in
-  Windows Credential Manager after successful authentication. The first
-  login still requires host verification and a password. To remove a saved
-  password, choose **Forget password** in the profile and save the edit.
-  Temporary connections and duplicates never inherit the saved password.
+- For password login, choose **Password** in **Settings → Connections** and
+  enter the host, port, username and display name. No private key is required.
+  Enable local storage to enter the password now or save it at the next login.
+  Windows Credential Manager holds the secret. When a host is new, verify its
+  fingerprint through a trusted source before confirming. The password stays
+  pending until then. You can replace or forget it in the connection editor.
+  A temporary connection or a duplicate never inherits this password.
   To use an OpenSSH Ed25519 private key, select **Private key**
-  and enable the passphrase prompt for an encrypted key. For servers that
-  use keyboard-interactive prompts (such as a one-time code), select the
-  interactive login method. Answers are hidden. This does not automatically
-  combine an SSH key with a second authentication method. Advanced settings
+  and enable the passphrase prompt for an encrypted key. You can save the
+  passphrase in the same way. The key file itself must stay available.
+  For servers that use keyboard-interactive prompts (such as a one-time
+  code), select the interactive login method. Answers are hidden. This
+  does not automatically combine an SSH key with a second authentication
+  method. Advanced settings
   let you change keepalive (30 seconds by default, 0 disables it) and timeout
   (0 uses the built-in defaults of 8 seconds for a probe and 15 for login).
 - **Route** selects direct access, a pinned SSH jump profile, SOCKS5 or
@@ -110,7 +112,14 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   a regular expression. Set a timeout for each step. An optional step skips
   ahead on timeout. Typing in the terminal cancels the remaining steps. These lines are stored as plain text. Never use secrets.
   Duplicating a profile clears forwarding and login steps.
-- Open **SFTP files** from the folder button or the command palette in a
+- Each SSH block has a status light at the left of its address. Hover to read
+  the current state. Enter credentials in the block's sign-in dialog. Press
+  **Esc** to cancel, then **Reconnect** to retry in the same split. A dynamic
+  SOCKS5 forward has a separate temporary password and can be skipped.
+  Reconnecting an active block requires confirmation and closes its old shell
+  and forwards. Finish or cancel transfers first. Review any login steps
+  before running them again. No previous terminal input is replayed.
+- Open **SFTP files** from the folder button in the SSH block or the command palette in a
   connected SSH terminal. Browse the local and remote folders side by side.
   Double-click a folder to enter it. Filter the current page, preview a
   UTF-8 file up to 64 KiB, create a folder or rename an entry. The default
@@ -175,8 +184,8 @@ keeps the terminal history without rerunning the program.
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v10.json`. Explicit groups use
-`groups-v10.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v11.json`. Explicit groups use
+`groups-v11.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced
@@ -300,18 +309,21 @@ On Windows, use the right sidebar button on the tab bar or choose
 follows the focused terminal. Select its name to switch terminals.
 Drag the divider to resize the sidebar. Double-click to restore its width.
 
-- **Quick** groups buttons by scene. Choose **+** to create one. Use the
-  grid button to select automatic, list, two, three or four columns for
-  this scene. Drag to reorder or right-click for more actions.
+- **Quick** groups buttons by scene. Use the scene menu to create a scene
+  or change its icon and color. Choose **+** to add a button. Use the grid
+  button for automatic sizing, a list or two to four columns per scene.
+  Drag to reorder or right-click for more actions. See [Quick commands](snippets.md).
 - **Snippets** searches names, groups and command text. Pin or unpin a
   button here without deleting its snippet. Select the folder for the
   global library or a specific local project.
-- **Sync** mirrors manual input to selected terminals in the current
-  split. Quick commands stay unavailable until you stop synchronizing.
-- **Logs** opens a live filter on supported device and SSH channels.
-  Leaving this view stops its recording. Other terminals show a screen
-  snapshot you can refresh.
+- **Sync** mirrors manual typing to selected terminals in the current split.
+  Each SSH connection authenticates separately. Wait for login to finish.
+  Switching focus stops the group. Stop syncing before entering secrets.
+- **Logs** shows a read-only snapshot of the selected screen. Refresh it on
+  demand, copy text or export to a new text file. Review it for secrets first.
+  The old live filter and its toolbar button are retired.
 - **Tools** opens the tool picker, run history and Agent context actions.
+  A connected SSH shell also offers its SFTP page here.
 
 See [quick commands and scratchpad behavior](snippets.md#quick-commands).
 

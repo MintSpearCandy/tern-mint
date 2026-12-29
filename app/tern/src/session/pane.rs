@@ -162,6 +162,9 @@ pub struct Pane {
 	/// Optional local helper channel for this launch in its originating window.
 	#[cfg(windows)]
 	pub(crate) mint_channel:  Option<crate::mint_channel::Launch>,
+	/// Installed only after a matching, confirmed daemon replacement.
+	#[cfg(windows)]
+	pub(super) mint_restart:  Option<Box<crate::mint_channel::Launch>>,
 	#[cfg(windows)]
 	pub(crate) mint_purpose:  Option<super::mint_keep::Purpose>,
 	/// Window-local return address only. Never restored or used as run
@@ -606,6 +609,10 @@ impl Pane {
 
 	/// Keep all input for the surviving program if replacement did not commit.
 	pub(super) fn cancel_restart(&mut self) -> bool {
+		#[cfg(windows)]
+		{
+			self.mint_restart = None;
+		}
 		if !std::mem::take(&mut self.restarting) {
 			return false;
 		}
@@ -666,6 +673,7 @@ impl Pane {
 		#[cfg(windows)]
 		{
 			self.mint_channel = None;
+			self.mint_restart = None;
 			self.mint_purpose = None;
 			self.mint_tool = None;
 			self.mint_reports = None;
@@ -1219,6 +1227,8 @@ impl Pane {
 			#[cfg(windows)]
 			mint_channel: None,
 			#[cfg(windows)]
+			mint_restart: None,
+			#[cfg(windows)]
 			mint_purpose: None,
 			#[cfg(windows)]
 			mint_tool: None,
@@ -1629,6 +1639,12 @@ impl Pane {
 
 	/// [`Self::title`] of a pane running a program.
 	pub(super) fn program_title(&self) -> Option<Cow<'_, str>> {
+		#[cfg(windows)]
+		if let Some(channel) = &self.mint_channel
+			&& !channel.title.is_empty()
+		{
+			return Some(Cow::Borrowed(&channel.title));
+		}
 		let title = self.title.trim();
 		// Asleep, an omp's title (the one its daemon showed it with) names
 		// its session, as its surface did awake, though no surface listens.

@@ -140,7 +140,7 @@ mod mint_context;
 mod mint_debug;
 #[cfg(windows)]
 mod mint_files;
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 mod mint_filter;
 #[cfg(windows)]
 mod mint_forward;
@@ -154,6 +154,8 @@ mod mint_rejoin;
 pub(crate) mod mint_services;
 #[cfg(windows)]
 pub(crate) mod mint_snippets;
+#[cfg(windows)]
+mod mint_ssh;
 #[cfg(windows)]
 mod mint_tool;
 #[cfg(windows)]

@@ -16,6 +16,9 @@ use tokio::{
 	io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
 	sync::oneshot,
 };
+use zeroize::Zeroizing;
+
+pub(crate) mod login;
 
 const MAX_REQUEST: usize = 32 * 1024;
 const MAX_EVENT: u64 = 256 * 1024;
@@ -24,6 +27,10 @@ const INVALID: &str = "无法识别此连接 / Invalid connection";
 const BUSY: &str = "操作队列已满，请稍后重试 / Request queue full";
 
 pub(crate) struct Launch {
+	/// Stable user-facing name. A terminal title can be set by the remote.
+	pub(crate) title:         String,
+	/// The GUI login exchange is scoped to one live, local helper process.
+	pub(crate) login:         Option<Box<login::Login>>,
 	/// Only saved SSH shells opened in this window. No command or session
 	/// credentials.
 	pub(crate) rejoin:        Option<crate::mint_store::rejoin::Ticket>,
@@ -68,16 +75,21 @@ impl Launch {
 		let shell = kind == "files"
 			&& (args.first().is_some_and(|a| a == "--quick-shell")
 				|| args.last().is_some_and(|a| a == "shell"));
+		let login =
+			(kind == "files" && login::supported(program)).then(|| Box::new(login::Login::new(args)));
 		let mut bytes = [0; 16];
 		getrandom::fill(&mut bytes).ok()?;
 		let id = stencil_encoding::hex::encode(&bytes);
 		let endpoint = format!("{id}:{}", std::process::id());
 		if kind == "files" {
 			argv.splice(1..1, ["--files-channel".to_owned(), endpoint]);
+			if login.is_some() {
+				argv.insert(3, "--gui-login".into());
+			}
 		} else {
 			argv.extend(["--debug-channel".to_owned(), endpoint]);
 		}
-		Some(Self { kind, shell, id, quick_address: None, rejoin: None })
+		Some(Self { kind, shell, id, title: String::new(), login, quick_address: None, rejoin: None })
 	}
 }
 
@@ -92,6 +104,10 @@ fn valid_id(id: &str) -> bool {
 /// IPC coordinates in snapshots, the inspection API or cold restore.
 pub(crate) fn forget(program: &str, mut args: Vec<String>) -> Vec<String> {
 	if file_name(program, "mint-ssh.exe") {
+		if matches!(args.as_slice(), [flag, _, gui, ..] if flag == "--files-channel" && gui == "--gui-login")
+		{
+			args.remove(2);
+		}
 		let launch = match args.as_slice() {
 			[flag, _, rest @ ..] if flag == "--files-channel" => rest,
 			other => other,
@@ -151,7 +167,7 @@ impl Mailbox {
 }
 
 pub(crate) struct Client {
-	request: Sender<Vec<u8>>,
+	request: Sender<Zeroizing<Vec<u8>>>,
 	events:  Receiver<Result<Value, String>>,
 	signal:  Receiver<()>,
 	wake:    Arc<OnceLock<Wake>>,
@@ -163,6 +179,10 @@ pub(crate) struct Client {
 impl Client {
 	pub(crate) fn open(kind: &str, id: &str) -> Result<Self, String> {
 		Self::wait(kind, id, if kind == "trust" { 15 } else { 2 }, None)
+	}
+
+	pub(crate) fn authentication(id: &str, child: u32) -> Result<Self, String> {
+		Self::wait("auth", id, 15, Some(child))
 	}
 
 	pub(crate) fn forwarding(id: &str, child: u32) -> Result<Self, String> {
@@ -179,13 +199,14 @@ impl Client {
 	fn wait(kind: &str, id: &str, seconds: u64, child: Option<u32>) -> Result<Self, String> {
 		let (component, file) = match kind {
 			"files" | "trust" => ("ssh", "mint-ssh.exe"),
-			"forward" if child.is_some_and(|pid| pid != 0) => ("ssh", "mint-ssh.exe"),
+			"forward" | "auth" if child.is_some_and(|pid| pid != 0) => ("ssh", "mint-ssh.exe"),
 			"debug" => ("device", "mint-device.exe"),
 			_ => return Err(INVALID.into()),
 		};
 		if !valid_id(id) {
 			return Err(INVALID.into());
 		}
+		let forwarding = kind == "forward";
 		let path = PathBuf::from(format!(r"\\.\pipe\tern-mint-{kind}-{id}"));
 		let (tx, rx) = flume::bounded(8);
 		let (inbox, events) = flume::bounded(16);
@@ -227,7 +248,7 @@ impl Client {
 						},
 					}
 				};
-				pump(pipe, rx, &mailbox, child.is_some()).await
+				pump(pipe, rx, &mailbox, forwarding).await
 			};
 			tokio::select! {
 				_ = dropped=>{},
@@ -238,7 +259,10 @@ impl Client {
 	}
 
 	pub(crate) fn send(&self, req: Value) -> Result<(), String> {
-		let mut line = serde_json::to_vec(&req).map_err(|_| INVALID)?;
+		self.enqueue(Zeroizing::new(serde_json::to_vec(&req).map_err(|_| INVALID)?))
+	}
+
+	fn enqueue(&self, mut line: Zeroizing<Vec<u8>>) -> Result<(), String> {
 		line.push(b'\n');
 		if line.len() > MAX_REQUEST {
 			return Err("请求过长 / Request too large".into());
@@ -276,7 +300,7 @@ impl Client {
 
 async fn pump(
 	pipe: impl AsyncRead + AsyncWrite + Unpin,
-	rx: Receiver<Vec<u8>>,
+	rx: Receiver<Zeroizing<Vec<u8>>>,
 	out: &Mailbox,
 	forwarding: bool,
 ) -> Result<(), String> {
@@ -319,6 +343,44 @@ async fn pump(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn auth_is_never_restored_or_armed_without_a_child() {
+		let id = "a".repeat(32);
+		assert!(Client::wait("auth", &id, 1, None).is_err());
+		assert!(Client::wait("auth", &id, 1, Some(0)).is_err());
+		for (option, expected) in
+			[("--skip-login", "--mint-expired-rejoin"), ("--first-route", "--mint-expired-route")]
+		{
+			let args = [
+				"--files-channel",
+				&format!("{id}:1"),
+				"--gui-login",
+				option,
+				"--expected-sha256",
+				"digest",
+				"catalog",
+				"p",
+				"shell",
+			]
+			.map(str::to_owned)
+			.to_vec();
+			assert_eq!(forget("mint-ssh.exe", args), [expected]);
+		}
+		let args = [
+			"--files-channel",
+			&format!("{id}:1"),
+			"--gui-login",
+			"--quick-shell",
+			"host",
+			"22",
+			"alice",
+			"pin",
+		]
+		.map(str::to_owned)
+		.to_vec();
+		assert_eq!(forget("mint-ssh.exe", args.clone()), args[3..]);
+	}
 
 	#[test]
 	fn passive_devices_have_no_debug_channel() {
