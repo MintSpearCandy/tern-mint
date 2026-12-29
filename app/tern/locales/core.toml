@@ -49802,6 +49802,81 @@ en = "Local package created"
 zh-Hans = "本地变更包已生成"
 zh-Hant = "本機變更套件已產生"
 
+[checkout.compare]
+en = "Compare checkouts"
+zh-Hans = "比较副本"
+zh-Hant = "比較副本"
+
+[checkout.choose_a]
+en = "Choose checkout A"
+zh-Hans = "选择副本 A"
+zh-Hant = "選擇副本 A"
+
+[checkout.choose_b]
+en = "Choose checkout B to compare"
+zh-Hans = "选择副本 B 开始比较"
+zh-Hant = "選擇副本 B 開始比較"
+
+[checkout.local_scan]
+en = "Read-only local Git scan. Matches exact relative paths. No sync or session changes."
+zh-Hans = "只读扫描本地 Git 仓库，按相对路径精确匹配。不会同步或切换会话。"
+zh-Hant = "唯讀掃描本機 Git 儲存庫，按相對路徑精確比對。不會同步或切換工作階段。"
+
+[checkout.reselect]
+en = "Change pair"
+zh-Hans = "重新选择"
+zh-Hant = "重新選擇"
+
+[checkout.snapshot]
+en = "Local scan. Matching HEADs can still have different files. Rescan after edits."
+zh-Hans = "本地扫描结果。HEAD 相同也可能有文件差异，编辑后请重新扫描。"
+zh-Hant = "本機掃描結果。HEAD 相同仍可能有檔案差異，編輯後請重新掃描。"
+
+[checkout.excluded]
+en = "Skipped entries  A {left} · B {right}  (ignored, excluded or outside Git). Counts cover scanned files only."
+zh-Hans = "跳过条目 A {left} · B {right}（忽略、排除或仓库外）。仅统计已扫描文件。"
+zh-Hant = "略過項目 A {left} · B {right}（忽略、排除或儲存庫外）。僅統計已掃描檔案。"
+
+[checkout.only_a]
+en = "Found only in A"
+zh-Hans = "仅 A 扫描到"
+zh-Hant = "僅 A 掃描到"
+
+[checkout.only_b]
+en = "Found only in B"
+zh-Hans = "仅 B 扫描到"
+zh-Hant = "僅 B 掃描到"
+
+[checkout.same]
+en = "Same HEAD"
+zh-Hans = "HEAD 相同"
+zh-Hant = "HEAD 相同"
+
+[checkout.different]
+en = "Different HEADs"
+zh-Hans = "HEAD 不同"
+zh-Hant = "HEAD 不同"
+
+[checkout.no_base]
+en = "Missing HEAD"
+zh-Hans = "缺少提交基线"
+zh-Hant = "缺少提交基準"
+
+[checkout.edits]
+en = "Uncommitted {tracked} · Untracked {new}"
+zh-Hans = "未提交 {tracked} · 未跟踪 {new}"
+zh-Hant = "未提交 {tracked} · 未追蹤 {new}"
+
+[checkout.both]
+en = "Changed on both sides · {n}  (first path: {path})"
+zh-Hans = "两端均有变动 · {n} 个路径（首项 {path}）"
+zh-Hant = "兩端均有變動 · {n} 個路徑（首項 {path}）"
+
+[checkout.overlap]
+en = "Choose separate folders. These checkouts are identical or nested."
+zh-Hans = "两个副本指向相同或嵌套目录，请选择互相独立的目录。"
+zh-Hant = "兩個副本指向相同或巢狀目錄，請選擇互相獨立的目錄。"
+
 [checkout.title]
 en = "Code checkouts"
 zh-Hans = "代码副本"
