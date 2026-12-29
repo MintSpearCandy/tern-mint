@@ -52306,3 +52306,48 @@ zh-Hant = "新增"
 en = "Select at least one change."
 zh-Hans = "请至少选择一项更改。"
 zh-Hant = "請至少選取一項變更。"
+
+[mint_tool_agent.review]
+en = "Review Agent tool suggestion"
+zh-Hans = "核对 Agent 工具建议"
+zh-Hant = "核對 Agent 工具建議"
+
+[mint_tool_agent.terminal]
+en = "Start from a local terminal in the same session. Turn off broadcast first."
+zh-Hans = "请先关闭广播，再从同一会话中的本地终端核对建议。"
+zh-Hant = "請先關閉廣播，再從同一工作階段的本機終端機核對建議。"
+
+[mint_tool_agent.hint]
+en = "Choose a chat to read its latest completed reply. Only a saved tool with one sandboxed Luau action in the current project, or in the global library outside a project, is eligible."
+zh-Hans = "选择聊天后，仅读取最新一条已完成的回复。仅支持已保存且只有一个沙箱 Luau 动作的工具。项目内只查本项目，项目外只查全局库。"
+zh-Hant = "選擇聊天後，僅讀取最新一則已完成的回覆。僅支援已儲存且只有一個沙箱 Luau 動作的工具。專案內只查本專案，專案外只查全域工具庫。"
+
+[mint_tool_agent.show]
+en = "Show Agent reference"
+zh-Hans = "查看 Agent 引用"
+zh-Hant = "查看 Agent 參照"
+
+[mint_tool_agent.reference_hint]
+en = "You can share this reference manually. Ask the Agent to return only this JSON on one line. It contains no path, code or arguments."
+zh-Hans = "可自行将此引用交给 Agent，要求它仅原样回复这一行 JSON。引用不含路径、代码或参数。"
+zh-Hant = "可自行將此參照交給 Agent，要求它僅原樣回覆這一行 JSON。參照不含路徑、程式碼或參數。"
+
+[mint_tool_agent.copy]
+en = "Copy reference"
+zh-Hans = "复制引用"
+zh-Hant = "複製參照"
+
+[mint_tool_agent.invalid]
+en = "No matching tool. Check the saved tool’s version and scope. The reply must contain only its one-line JSON reference."
+zh-Hans = "没有匹配的工具。请核对已保存工具的版本和作用域，回复中只能包含该工具的单行 JSON 引用。"
+zh-Hant = "沒有相符的工具。請核對已儲存工具的版本和範圍，回覆中只能包含該工具的單行 JSON 參照。"
+
+[mint_tool_agent.stale]
+en = "Cannot verify the reply, tool version or active session. Close this review and check again."
+zh-Hans = "无法确认回复、工具版本或当前会话。请关闭后重新核对。"
+zh-Hant = "無法確認回覆、工具版本或目前工作階段。請關閉後重新核對。"
+
+[mint_tool_agent.restrictions]
+en = "Check this untrusted suggestion. Luau runs in a sandbox with no file, network, command or terminal access. No results go back to the Agent."
+zh-Hans = "请核实这条未经信任的建议。Luau 沙箱不能访问文件、网络或终端，也不能执行系统命令。结果不会回传给 Agent。"
+zh-Hant = "請核實這則尚未信任的建議。Luau 沙箱無法存取檔案、網路或終端機，也無法執行系統命令。結果不會回傳給 Agent。"

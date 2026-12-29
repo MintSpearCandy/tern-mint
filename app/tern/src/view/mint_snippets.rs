@@ -7,6 +7,7 @@ mod history;
 pub(super) use history::tool_history;
 mod receipts;
 mod suggest;
+pub(super) use suggest::ReplySource;
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 
@@ -145,6 +146,10 @@ struct Approval;
 struct VisibleApproval {
 	owner:  NodeId,
 	dialog: DialogHandle,
+}
+
+pub(super) fn focus_epoch(doc: &Document) -> u64 {
+	binding::epoch(doc)
 }
 
 // Losing focus does not cause a render. Revoke even if the original window

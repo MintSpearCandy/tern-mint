@@ -98,6 +98,28 @@ Each `group` is plain text up to 48 printable characters. Styles,
 control identifiers and event handlers cannot be supplied by the file.
 Older hosts require removing these optional keys before opening a copy.
 
+## Review a tool suggested by an Agent
+
+From a local terminal, open the Mint tool chooser and select a saved tool
+with exactly one Luau action. Choose **Show Agent reference**. The one-line
+JSON identifies that saved entry and its version without including its
+path, code or arguments. You can copy it and share it manually with a chat.
+Ask the Agent to return the reference unchanged, with nothing else.
+
+In the same session, return to the local terminal, choose **Review Agent
+tool suggestion** in the tool chooser and select a chat. Only its latest
+completed reply is read. In a project, only tools saved to that project
+qualify. Outside a project, only global tools qualify. A changed reply,
+definition or script requires another review. After editing a tool,
+review and save it again before sharing the new reference.
+
+Verify the source, version, action and permissions. Opening a block is
+read-only by default. **Enable Run for this instance** grants permission
+only to that block. Review the inputs and click **Run** yourself. Use
+**Cancel** to stop the action. This flow never submits inputs to the
+terminal or sends results back to the Agent. It accepts no arguments,
+permissions, Python actions, commands or tools with multiple actions.
+
 ## Interactive Luau in a Mint tool block
 
 In the Mint tool chooser open [sandbox.json](sandbox.json). Check its

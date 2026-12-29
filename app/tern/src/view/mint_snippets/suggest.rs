@@ -1,6 +1,7 @@
 //! A tool, chat reply or pasted request can suggest a saved snippet. The user
 //! still owns the library, the target list, Enter and the final approval.
 mod agent;
+pub(in crate::view) use agent::Agent as ReplySource;
 
 use super::*;
 use crate::mint_actions::RunId;

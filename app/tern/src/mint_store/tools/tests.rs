@@ -1,6 +1,82 @@
 use super::*;
 
 #[test]
+fn mint_tool_agent_reference_is_opaque_scoped_and_versioned() {
+	let root = tempfile::tempdir().unwrap();
+	let file = root.path().join("fixture.json");
+	let script = root.path().join("check.luau");
+	fs::write(&script, "return 'body'").unwrap();
+	fs::write(&file,r#"{"version":1,"title":"Private","actions":[{"label":"Check","luau":"check.luau","args":["private-value"]}],"fields":[]}"#).unwrap();
+	let review = inspect(&file).unwrap();
+	let entry = Entry::new(file.clone(), &review, None);
+	let mut lib = Library {
+		current: None,
+		project: String::new(),
+		catalog: Catalog { entries: vec![entry.clone()] },
+	};
+	let raw = lib.reference(&entry, &review).unwrap();
+	assert_eq!(lib.suggested(&raw), Some(&entry));
+	let mut msg: Value = serde_json::from_str(&raw).unwrap();
+	assert_eq!(msg.as_object().unwrap().len(), 2);
+	assert_eq!(msg["v"], 1);
+	let token = msg["tool"].as_str().unwrap().to_owned();
+	assert!(token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()));
+	for field in ["args", "path", "command", "action", "allow_run", "target", "scope"] {
+		msg[field] = serde_json::json!("unexpected");
+		assert!(lib.suggested(&msg.to_string()).is_none());
+		msg.as_object_mut().unwrap().remove(field);
+	}
+	assert!(
+		lib.suggested(&format!(r#"{{"tool":"{token}","v":1,"v":1}}"#))
+			.is_none()
+	);
+	msg["v"] = 2.into();
+	assert!(lib.suggested(&msg.to_string()).is_none());
+	let scope = Scope { id: "project".into(), root: root.path().to_owned() };
+	lib.current = Some(scope.clone());
+	assert!(lib.suggested(&raw).is_none());
+	assert!(lib.reference(&entry, &review).is_none());
+	let project = Entry::new(file.clone(), &review, Some(scope));
+	lib.catalog.entries.push(project.clone());
+	let other = lib.reference(&project, &review).unwrap();
+	assert_ne!(raw, other);
+	assert_eq!(lib.suggested(&other), Some(&project));
+	lib.current = None;
+	assert!(lib.suggested(&other).is_none());
+	fs::write(script, "return 'changed'").unwrap();
+	let changed = inspect(&file).unwrap();
+	assert!(lib.reference(&entry, &changed).is_none());
+	lib.catalog.entries[0].stamp = changed.stamp;
+	assert!(lib.suggested(&raw).is_none());
+}
+
+#[test]
+fn mint_tool_agent_grants_cannot_cover_commands_python_or_sibling_actions() {
+	let root = tempfile::tempdir().unwrap();
+	let file = definition(root.path(), "fixture.json");
+	fs::write(root.path().join("check.luau"), "return 'body'").unwrap();
+	let mut doc: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+	let sandbox = serde_json::json!({"label":"A","luau":"check.luau","args":[]});
+	let python = doc["actions"][0].clone();
+	let command = serde_json::json!({"label":"B","command":"echo","args":[]});
+	for actions in [vec![python], vec![command.clone()], vec![sandbox.clone(), command], vec![
+		sandbox.clone(),
+		sandbox,
+	]] {
+		doc["actions"] = actions.into();
+		fs::write(&file, doc.to_string()).unwrap();
+		let review = inspect(&file).unwrap();
+		let entry = Entry::new(file.clone(), &review, None);
+		let lib = Library {
+			current: None,
+			project: String::new(),
+			catalog: Catalog { entries: vec![entry.clone()] },
+		};
+		assert!(lib.reference(&entry, &review).is_none());
+	}
+}
+
+#[test]
 fn mint_tool_luau_review_tracks_exact_source() {
 	let tmp = tempfile::tempdir().unwrap();
 	let file = tmp.path().join("tool.json");
