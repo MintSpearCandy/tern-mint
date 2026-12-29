@@ -77,6 +77,17 @@ confirmation. Stopping a dispatch cannot recall input already accepted.
 Recent actions identify the source as an Agent suggestion and keep only
 a redacted dispatch summary. An acknowledged write is not an exit code.
 
+When you review the same reply again, a run number beside a terminal
+means Mint already tried to write there. Check it before choosing
+**Confirm repeat**. An attempt can include a lost reply. Use the target
+picker to leave out any terminals you want to skip.
+
+This reminder covers the last 32 Agent snippet runs that attempted input
+in this window. It matches the chat revision, library, session and live
+terminal instance across Fill and Send. Clearing the action list leaves
+these temporary reminders in place. Closing the window drops them.
+Pasting text manually starts a separate review without this reminder.
+
 ### Suggest the same snippet from Luau
 
 A reviewed Luau tool can return one suggestion as its final result. Copy
