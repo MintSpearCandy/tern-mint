@@ -1,0 +1,291 @@
+"""Run only synthetic, local scripts using the real reviewed tool host."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import mint_rpc as rpc
+from mint_block import Panel
+from mint_tool import HERE, open_tool
+
+HEADER = "# mint-tool: rpc-v1\nimport mint_run as run\n"
+
+
+def frame(serial, method, **params):
+    return json.dumps({"jsonrpc": "2.0", "method": method, "id": serial,
+                       "params": params}).encode() + b"\n"
+
+
+class Protocol(unittest.TestCase):
+    def test_only_explicit_version_and_exact_capabilities(self):
+        hello = frame(1, "run.hello", version=1, capabilities=rpc.METHODS)
+        self.assertEqual(rpc.request(hello, 1), ("run.hello", None))
+        for bad in (
+                frame(1, "run.hello", version=2, capabilities=rpc.METHODS),
+                frame(1, "run.hello", version=True, capabilities=rpc.METHODS),
+                frame(1, "run.hello", version=1, capabilities=rpc.METHODS + ["terminal.send"]),
+                frame(1, "run.hello", version=1, capabilities=[]),
+                frame(1, "run.progress", percent=0),
+                hello.replace(b'"id": 1', b'"id": 1, "id": 1'),
+                hello.rstrip(), hello + hello, b"\xff\n"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                rpc.request(bad, 1)
+
+    def test_reject_forbidden_fields_out_of_order_controls_and_limits(self):
+        for bad in (
+                frame(2, "run.hello", version=1, capabilities=rpc.METHODS),
+                frame(2, "terminal.send", text="x"),
+                frame(2, "run.progress", percent=0, target="other"),
+                frame(2, "run.progress", percent=True), frame(2, "run.progress", percent=101),
+                frame(1, "run.ask", question="ok?"), frame(2, "run.ask", question="x"*161),
+                frame(2, "run.result", text="x"*513), frame(2, "run.result", text=" "),
+                frame(2, "run.result", text="\x1b]52;"), frame(2, "run.ask", question="\u202e"),
+                frame(2, "run.ask", question="a\nb"), frame(2, "run.ask", question=None),
+                b" " * rpc.FRAME + frame(2, "run.progress", percent=1)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                rpc.request(bad, 2)
+        with self.assertRaises(ValueError):
+            rpc.request(frame(129, "run.progress", percent=0), 129)
+
+
+class Interactive(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory(prefix="Mint 工具 & ")
+        self.addCleanup(root.cleanup)
+        self.directory = Path(root.name).resolve()
+        self.script = self.directory / "script.py"
+        self.path = self.directory / "demo.json"
+        self.path.write_text(json.dumps({
+            "version": 1, "title": "Fixture", "fields": [],
+            "actions": [{"label": "Run", "python": "script.py", "args": ["two words", "&"]}],
+        }), encoding="utf-8")
+
+    def panel(self, script, **kwargs):
+        self.script.write_text(HEADER + script, encoding="utf-8")
+        return open_tool(self.path, **kwargs)
+
+    def start(self, panel):
+        panel.on_action(panel.action("run"))
+        child = panel.process
+        self.assertIsInstance(child, rpc.Invocation)
+
+        def cleanup():
+            child.revoke()
+            self.assertTrue(child._done.wait(4))
+            self.assertIsNotNone(child._job.child.poll())
+            self.assertTrue(child._job.child.stdout.closed)
+            self.assertTrue(child._job.child.stdin.closed)
+        self.addCleanup(cleanup)
+        return child
+
+    def wait(self, panel, prompt=False):
+        end = time.monotonic() + 6
+        while time.monotonic() < end:
+            panel.poll()
+            if not panel.process:
+                self.assertFalse(prompt, panel.status)
+                return
+            if prompt and panel.frame and panel.frame.prompt:
+                return panel.frame.prompt[0]
+            time.sleep(0.02)
+        self.fail("Run did not settle")
+
+    def test_no_implicit_launch_or_downgrade(self):
+        ready = self.directory / "ready"
+        panel = self.panel("open('ready','w').close()", read_only=True)
+        panel.on_action(panel.action("run"))
+        self.assertIsNone(panel.process)
+        legacy = Panel(self.path, "Local", True)
+        legacy.dispatch("run")
+        self.assertIsNone(legacy.process)
+        panel = open_tool(self.path)
+        self.script.write_text("open('ready','w').close()", encoding="utf-8")
+        panel.on_action(panel.action("run"))
+        self.assertTrue(panel.receipt.endswith(".denied.0"))
+        self.assertFalse(ready.exists())
+        self.script.write_text("# mint-tool: rpc-v8\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            open_tool(self.path)
+
+    def test_exact_script_bytes_after_process_creation(self):
+        panel = self.panel("open('wrong-data','w').close()")
+        # Simulate changed source between the last parent verification and bootstrap.
+        with patch.object(panel, "recheck"):
+            self.script.write_text(HEADER + "open('replacement','w').close()", encoding="utf-8")
+            self.start(panel)
+            self.wait(panel)
+        self.assertFalse((self.directory / "replacement").exists())
+        self.assertNotEqual(panel.status, "Completed")
+
+    def test_decisions_belong_to_one_run_and_one_question(self):
+        panel = self.panel("""
+import os, sys
+assert sys.argv[1:] == ["two words", "&"]
+assert not os.getenv("MINT_SYNTHETIC")
+assert sys.stdin is None and os.read(0, 1) == b''
+print("PRIVATE_DIAGNOSTIC")
+sys.stderr.write("z"*150000)
+run.progress(37)
+a = run.ask("包含范围？")
+b = run.ask("Question 2?")
+run.result(f"{run.run_id} {a} {b}")
+""")
+        with patch("mint_job.os.environ", dict(os.environ, MINT_SYNTHETIC="private")):
+            self.start(panel)
+        first = self.wait(panel, True)
+        self.assertIn("37%", panel.status)
+        self.assertEqual(panel.view()["main"][2].props["role"], "mint.rpc")
+        panel.on_action("yes-" + first)
+        second = self.wait(panel, True)
+        self.assertNotEqual(first, second)
+        panel.on_action("yes-" + first)
+        self.assertEqual(panel.process.snapshot().prompt[0], second)
+        panel.on_action("no-" + second)
+        self.wait(panel)
+        self.assertEqual(panel.output, f"{panel.run_id} True False")
+        self.assertTrue(panel.receipt.endswith(".p.exit.0"))
+        self.assertNotIn("PRIVATE_DIAGNOSTIC", str(panel.view()))
+        self.assertNotIn("True", panel.receipt)
+
+    def test_abandoned_request_cannot_control_a_new_process(self):
+        panel = open_tool(HERE / "interactive.json")
+        old = self.start(panel)
+        token = self.wait(panel, True)
+        cancel = panel.action("cancel")
+        panel.on_action(cancel)
+        self.assertTrue(old._done.wait(3))
+        self.assertTrue(panel.receipt.endswith(".cancel.0"))
+        self.start(panel)
+        current = self.wait(panel, True)
+        panel.on_action(cancel)
+        panel.on_action("yes-" + token)
+        self.assertEqual(panel.process.snapshot().prompt[0], current)
+        panel.on_action("no-" + current)
+        self.wait(panel)
+        self.assertEqual(panel.output, "Mean 2.0")
+
+    def test_timeout_is_independent_of_surface_refresh(self):
+        for body in ("run.ask('Continue?')", "import time; time.sleep(30)"):
+            with self.subTest(body=body), patch.object(rpc, "TIMEOUT", 0.7):
+                panel = self.panel(body)
+                child = self.start(panel)
+                self.assertTrue(child._done.wait(4))
+                panel.poll()
+                self.assertTrue(panel.receipt.endswith(".timeout.0"))
+                self.assertIsNone(panel.frame)
+
+    def test_no_handshake_times_out_without_rendering(self):
+        with patch.object(rpc, "HELLO_TIMEOUT", 0.5):
+            child = rpc.Invocation(
+                [sys.executable, "-I", "-S", "-c", "import time; time.sleep(10)"],
+                self.directory, "demo", bytes(32))
+            self.addCleanup(child.revoke)
+            self.assertTrue(child._done.wait(4))
+            self.assertEqual(child.snapshot().stopped, "Timed out")
+
+    @unittest.skipUnless(os.name == "nt", "Windows job lifetime")
+    def test_abrupt_viewer_exit_reaps_the_script(self):
+        self.panel("""
+import time
+open("started", "w").close()
+time.sleep(1.2)
+open("still-running", "w").close()
+""")
+        parent = """
+import os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from mint_tool import open_tool
+panel = open_tool(Path(sys.argv[2]))
+panel.on_action(panel.action("run"))
+deadline = time.monotonic() + 5
+while not Path("started").is_file():
+    if time.monotonic() > deadline:
+        os._exit(1)
+    time.sleep(0.01)
+os._exit(0)
+"""
+        subprocess.run([sys.executable, "-I", "-B", "-c", parent, str(HERE), str(self.path)],
+                       cwd=self.directory, check=True, timeout=10)
+        time.sleep(1.4)
+        self.assertFalse((self.directory / "still-running").exists())
+
+    def test_bad_or_over_budget_messages_never_become_output(self):
+        for body in (
+                "import os; os.write(1,b'PRIVATE_RAW\\n')",
+                "import os; os.write(1,b'x'*200000)",
+                "run.result('first'); run.result('second')",
+                "run.result('bad\\x1b')",
+                "for i in range(130): run.progress(42)",
+                "pass"):
+            with self.subTest(body=body):
+                panel = self.panel(body)
+                self.start(panel)
+                self.wait(panel)
+                self.assertEqual(panel.status, "Protocol error")
+                self.assertFalse(panel.output)
+                self.assertNotIn("PRIVATE_RAW", str(panel.view()))
+
+    def test_question_budget_and_exit_status(self):
+        panel = self.panel("for i in range(5): run.ask('Question?')")
+        self.start(panel)
+        for _ in range(4):
+            panel.on_action("no-" + self.wait(panel, True))
+        self.wait(panel)
+        self.assertEqual(panel.status, "Protocol error")
+        panel = self.panel("run.result('discard'); raise SystemExit(11)")
+        self.start(panel)
+        self.wait(panel)
+        self.assertTrue(panel.receipt.endswith(".exit.11"))
+        self.assertEqual(panel.output, "")
+
+    def test_partial_and_coalesced_wire_frames(self):
+        packet = frame(2, "run.progress", percent=45) + frame(3, "run.result", text="ok")
+        panel = self.panel(f"""
+import os, sys
+data = {packet!r}
+os.write(1, data[:13])
+os.write(1, data[13:])
+run._reader.readline()
+run._reader.readline()
+""")
+        self.start(panel)
+        self.wait(panel)
+        self.assertEqual(panel.output, "ok")
+
+    @unittest.skipUnless(os.name == "nt", "Windows job ownership")
+    def test_unassignable_job_never_admits_user_code(self):
+        panel = self.panel("open('unexpected','w').close()")
+        with patch("mint_job._windows_job", side_effect=OSError("synthetic")):
+            panel.on_action(panel.action("run"))
+        self.assertTrue(panel.receipt.endswith(".denied.0"))
+        self.assertFalse((self.directory / "unexpected").exists())
+
+    def test_cancel_reaps_a_descendant_holding_the_pipes(self):
+        panel = self.panel("""
+import subprocess, sys
+subprocess.Popen([sys.executable,"-I","-S","-c",
+    "import time; open('ready','w').close(); time.sleep(1.5); open('leftover','w').close()"],
+    stdout=sys.__stdout__, stderr=sys.__stderr__)
+run.ask("Continue?")
+""")
+        child = self.start(panel)
+        self.wait(panel, True)
+        deadline = time.monotonic() + 4
+        while not (self.directory / "ready").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        panel.finish("Cancelled")
+        self.assertTrue(child._done.wait(3))
+        time.sleep(1.7)
+        self.assertFalse((self.directory / "leftover").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

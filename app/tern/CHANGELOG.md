@@ -15,6 +15,10 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Interactive Python tools.** Reviewed local tools can opt into a versioned progress, question and result channel. Each run has its own reply pipe, time and message limits, and cancellation. No terminal access is granted by this channel.
+- **Choose terminal targets in Snippets.** Follow the focused terminal, pin one device or explicitly select several. A changed target invalidates the review. Losing a member pauses further writes to the group.
+- **Verify a portable Windows kit.** Release builds can now carry the native desktop launcher, three helpers, Python SDK, console host and matching notices in one manifest. Keep the extracted folder separate from development and older kits.
+- **Copy the most recent WebView2 interruption in a window.** When a page loses its controller, the web profile menu offers a summary with runtime, failure category, exit code and relative timings. It omits website data and process IDs.
 - **Run a local service in a session terminal.** Review the command and directory before opening it. Find it from Services, keep it when closing a tab, or run a separate background service as before.
 - **Read long plain-text terminal histories with less memory.** Capture now visits packed history one page at a time when no live surface is present. Wrapped lines, styled spaces and the existing output format are preserved.
 - **Prepare a local Agent handoff.** Pick up to eight sources in the current session, review the exact summary and copy it yourself. Including an existing terminal selection requires a separate choice. Changing sources or losing focus invalidates the preview. Mint never sends the summary automatically.

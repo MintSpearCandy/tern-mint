@@ -215,6 +215,29 @@ pub(in crate::view) fn menu(app: &Tern, pane: Option<u64>) -> Vec<MenuItem> {
 		})
 		.collect();
 	if let Some(id) = pane.filter(|id| s.pane(*id).is_some_and(|p| p.mint_reports.is_some())) {
+		if let Some(origin) = s
+			.pane(id)
+			.and_then(|p| p.mint_tool.clone())
+			.filter(|o| o.available(s, id))
+		{
+			items.push(
+				MenuItem::new(format!("{} · #{}", tr!("snip_target.open"), origin.terminal))
+					.lead(Icon::Terminal)
+					.on_click(move |doc: &mut Document| {
+						let expected = origin.clone();
+						defer(doc, move |app| {
+							app.stage.reclaim_terms(&mut app.session);
+							let s = &app.session;
+							if !matches!(s.focus_id(),Some(f) if f==id||f==expected.terminal)
+								|| !expected.available(s, id)
+							{
+								return unavailable(app);
+							}
+							crate::view::mint_snippets::open(app);
+						});
+					}),
+			);
+		}
 		items.push(
 			MenuItem::new(tr!("action_run.history").into_owned())
 				.lead(Icon::History)

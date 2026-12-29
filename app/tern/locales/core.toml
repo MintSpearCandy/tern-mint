@@ -51181,3 +51181,78 @@ zh-Hant = "返回選擇"
 en = "Copy text"
 zh-Hans = "复制全文"
 zh-Hant = "複製全文"
+
+[snip_target.title]
+en = "Targets"
+zh-Hans = "目标"
+zh-Hant = "目標"
+
+[snip_target.from]
+en = "From"
+zh-Hans = "来源"
+zh-Hant = "來源"
+
+[snip_target.tool]
+en = "Tool"
+zh-Hans = "工具"
+zh-Hant = "工具"
+
+[snip_target.follow]
+en = "Follow focus"
+zh-Hans = "跟随焦点"
+zh-Hant = "跟隨焦點"
+
+[snip_target.pin]
+en = "Pin"
+zh-Hans = "固定"
+zh-Hant = "固定"
+
+[snip_target.many]
+en = "Multiple"
+zh-Hans = "多选"
+zh-Hant = "多選"
+
+[snip_target.again]
+en = "Choose targets again"
+zh-Hans = "请重新选择目标"
+zh-Hant = "請重新選擇目標"
+
+[snip_target.paused]
+en = "Targets paused · Open from a terminal"
+zh-Hans = "已暂停 · 请从终端打开"
+zh-Hant = "已暫停 · 請從終端開啟"
+
+[snip_target.apply]
+en = "Use targets"
+zh-Hans = "使用所选目标"
+zh-Hant = "使用所選目標"
+
+[snip_target.hint]
+en = "This window, session and library only"
+zh-Hans = "仅用于本窗口、会话和片段库"
+zh-Hant = "僅用於此視窗、工作階段與片段庫"
+
+[snip_target.pin_hint]
+en = "Pick one terminal. Closing or restarting it invalidates the pin."
+zh-Hans = "固定一个终端。关闭或重启后需重新选择。"
+zh-Hant = "固定一個終端。關閉或重新啟動後需重新選擇。"
+
+[snip_target.multi_hint]
+en = "Choose up to 16 terminals. Review all targets together before sending."
+zh-Hans = "最多选 16 个终端。发送前需核对全部目标。"
+zh-Hant = "最多選 16 個終端。傳送前需核對所有目標。"
+
+[snip_target.focus_hint]
+en = "Use the focused terminal when opening snippets. A tool keeps its original terminal."
+zh-Hans = "打开片段时取当前终端。工具沿用打开它的终端。"
+zh-Hant = "開啟片段時使用目前終端。工具沿用開啟它的終端。"
+
+[snip_target.review]
+en = "Direct input is off. Check the targets and foreground processes before sending."
+zh-Hans = "已停用直接输入。请先核对目标与前台进程。"
+zh-Hant = "已停用直接輸入。請先核對目標與前景程序。"
+
+[snip_target.open]
+en = "Terminal snippets from"
+zh-Hans = "来自此终端的片段"
+zh-Hant = "來自此終端的片段"

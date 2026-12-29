@@ -49,6 +49,13 @@ The JSON file's parent folder is the working directory.
   Combined output goes to a temporary file. The view shows the first 8 KiB
   decoded as UTF-8. Avoid programs with unbounded output or background jobs.
 
+## Interactive Python in a Mint tool block
+
+Open [interactive.json](interactive.json) through the native Mint tool chooser
+to try progress, a yes/no question and a sample report. Read the
+[interactive Python guide](interactive.md) before enabling Run. The optional
+mode uses a dedicated child process with a private protocol and separate limits.
+
 ## Check the example from a checkout
 
 ```powershell

@@ -54,6 +54,28 @@ pub(super) fn label(session: &Session, store: &Store) -> String {
 	}
 }
 
+/// The fault belongs to the window, even if its page is paused or closed.
+fn diagnostic(items: &mut Vec<MenuItem>, app: &Tern) {
+	type Fault = Option<stencil_platform::WebFailure>;
+	if app.ui.ext_ref::<Fault>().is_some_and(Option::is_some) {
+		items.push(
+			MenuItem::new(tr!("stage.mint_web.copy_failure"))
+				.detail(tr!("stage.mint_web.failure_scope"))
+				.on_click(|doc| {
+					if let Some(failure) = doc.ext_ref::<Fault>().and_then(Option::as_ref) {
+						doc.copy(failure.to_string());
+						stencil_kit::toast_level(
+							doc,
+							stencil_kit::ToastLevel::Info,
+							&tr!("stage.mint_web.failure_copied"),
+							&tr!("stage.mint_web.failure_scope"),
+						);
+					}
+				}),
+		);
+	}
+}
+
 pub(super) fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 	if !mint::enabled() {
 		return;
@@ -74,6 +96,7 @@ pub(super) fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 	{
 		items.push(MenuItem::section(label(&app.session, &current)));
 		items.push(MenuItem::new(tr!("stage.mint_web.resolve")).disabled(true));
+		diagnostic(&mut items, app);
 		menus::toggle_below(app, chip, items);
 		return;
 	}
@@ -122,6 +145,7 @@ pub(super) fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 		);
 	}
 	items.push(MenuItem::separator());
+	diagnostic(&mut items, app);
 	if let Some(page) = page
 		&& !automated(&current.profile())
 	{

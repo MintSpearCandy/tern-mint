@@ -98,6 +98,19 @@
 	.ms-row .ghost:hover {
 		background: var(--fill-2);
 	}
+	.ms-row .ms-binding, .ms-row .ms-pin-target {
+		flex: 1 1 0;
+		min-width: 0;
+		justify-content: flex-start;
+		white-space: nowrap;
+	}
+	.ms-row .ms-binding {
+		color: var(--accent-ink);
+		font-size: 12px;
+	}
+	.ms-row .ms-bind-apply {
+		margin-left: auto;
+	}
 	.ms-row .btn[aria-pressed="true"] {
 		background: var(--row-cur);
 		color: var(--t1);

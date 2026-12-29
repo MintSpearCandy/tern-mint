@@ -27,16 +27,45 @@ if ($data.profile -eq 'release' -and $data.version -eq '0.1.0' -and
         $data.files.PSObject.Properties['tools/mint/Start-MintWorkbench.ps1']) {
     throw 'This is the 0.1.0 kit. Keep it for rollback. Extract the current kit into a new folder and launch TernMint.exe. Keep existing catalogs for selective import.'
 }
-if ($data.format -ne 1 -or $data.profile -ne 'dev' -or $data.target -ne 'x86_64-pc-windows-msvc' -or
+$portable = $data.profile -ceq 'release'
+if ($data.format -ne 1 -or $data.profile -isnot [string] -or $data.target -isnot [string] -or
+    $data.commit -isnot [string] -or $data.tree -isnot [string] -or $data.files -isnot [pscustomobject] -or
+    $data.profile -cnotin 'dev','release' -or $data.target -cne 'x86_64-pc-windows-msvc' -or
     $data.commit -notmatch '\A[0-9a-f]{40}\z' -or $data.tree -notmatch '\A[0-9a-f]{40}\z') {
-    throw 'Invalid Mint development package manifest.'
+    throw 'Invalid Mint package manifest.'
+}
+if ($portable -and ($data.version -isnot [string] -or $data.version.Length -gt 48 -or
+        $data.version -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:alpha|beta|rc)\.[1-9][0-9]*)?\z' -or
+        $data.version -eq '0.1.0' -or $data.surface.conptyVersion -isnot [string] -or
+        $data.surface.conptyVersion -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or
+        $data.surface.nugetSha256 -isnot [string] -or
+        $data.surface.nugetSha256 -notmatch '\A[0-9a-f]{64}\z')) {
+    throw 'Invalid portable version or ConPTY record.'
 }
 $remaining = @{}
 foreach ($file in $data.files.PSObject.Properties) {
+    if ($file.Value -isnot [string] -or $file.Value -notmatch '\A[0-9a-f]{64}\z') {
+        throw 'Expected a SHA-256 digest for every file.'
+    }
+    if (($portable -and $file.Name -match '(^|/)target/debug/') -or
+            (!$portable -and $file.Name -match '(^|/)target/release/')) {
+        throw 'Mixed development and portable files.'
+    }
     $remaining.Add($file.Name, $file.Value)
 }
-foreach ($name in 'target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/Start-Mint.ps1', 'tools/mint/Test-MintPackage.ps1',
-                  'tools/mint/PILOT.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt') {
+$required = @('tools/mint/Start-Mint.ps1', 'tools/mint/Test-MintPackage.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.txt')
+if ($portable) {
+    $required += @('target/release/tern.exe', 'target/release/tern.com', 'TernMint.exe',
+        'tools/mint/PORTABLE.md', 'THIRD-PARTY-MINT.txt', 'tools/mint/device/target/release/mint-device.exe',
+        'tools/mint/luau/target/release/mint-luau.exe', 'tools/mint/ssh/target/release/mint-ssh.exe',
+        'target/release/conpty.dll', 'target/release/OpenConsole.exe', 'sdk/python/src/tern_sdk/__init__.py',
+        'tools/mint/blocks/mint_block.py', 'tools/mint/blocks/mint_review.py', 'tools/mint/blocks/mint_tool.py',
+        'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_run.py',
+        'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md')
+} else {
+    $required += @('target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/PILOT.md')
+}
+foreach ($name in $required) {
     if (-not $remaining.ContainsKey($name)) { throw "Missing manifest entry for $name." }
 }
 $retired = @(
