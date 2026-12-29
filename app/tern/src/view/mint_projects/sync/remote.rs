@@ -438,7 +438,12 @@ impl Builder {
 				},
 			}
 			let status = node(doc, body, Tag::Div, "pj-bar");
-			text(doc, status, "pj-label", &tr!("mint_sync.size", n = count, bytes = package.size));
+			text(
+				doc,
+				status,
+				"pj-label",
+				&tr!("mint_build.package_size", n = count, bytes = package.size),
+			);
 			if !p.skipped.is_empty() {
 				text(doc, status, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
 			}

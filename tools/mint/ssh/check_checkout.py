@@ -86,6 +86,7 @@ class Service(asyncssh.SSHServer):
         self.tamper = False
         self.damage = None
         self.conflict = None
+        self.handshake = None
 
     def begin_auth(self, username):
         self.connections += 1
@@ -138,6 +139,14 @@ class Service(asyncssh.SSHServer):
                 or any(r["path"] not in data.REPOS for r in package["repositories"])
                 or any(f["path"] not in data.CHANGES for f in package["files"])):
             raise ValueError("Fixture-only paths and command required")
+        if self.handshake is not None:
+            # A mismatched readiness frame must not elicit file bytes or
+            # a launch decision. Stop here without starting a worker.
+            frame, received = self.handshake
+            proc.stdout.write(frame + bytes(4))
+            await proc.stdout.drain()
+            received.set_result(await asyncio.wait_for(proc.stdin.read(1), 10))
+            return
         run_id = cfg["run_id"]
         publish(self.status, dict(phase="running", run_id=run_id))
         child = await ubuntu(self.home, "-c", TEST_BOOT)
@@ -400,6 +409,21 @@ async def verify(service, binary):
                    upload_bytes=sum(f["bytes"] for f in ahead["files"] if f["origin"] != "commit"))
         publish(service.plan, cfg)
         return cfg
+
+    for use_strict, frame in [(True, b"B"), (False, b"V"), (True, b"G")]:
+        if use_strict:
+            strict()
+        else:
+            service.new()
+        received = asyncio.get_running_loop().create_future()
+        service.handshake = frame, received
+        try:
+            await launch(1, visible=(("Invalid build response" if frame == b"G"
+                                      else "Unexpected verification mode"),))
+            assert received.done() and received.result() == b""
+        finally:
+            service.handshake = None
+    print("PASS incompatible verification and premature launch frames send no file or launch bytes", flush=True)
 
     cfg = strict()
     before = service.connections
