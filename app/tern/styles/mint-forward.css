@@ -45,6 +45,18 @@
 		padding-top: 6px;
 		border-top: 1px solid var(--l2);
 	}
+	.fw-choice {
+		border-top: 0;
+		padding: 4px 0;
+	}
+	.fw-choice .fw-desc, .fw-change {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.fw-select[aria-pressed="true"] {
+		color: var(--accent);
+	}
 	.fw-desc {
 		min-width: 154px;
 		flex: 1 1 270px;
