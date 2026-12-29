@@ -63,6 +63,7 @@ struct Browser {
 	focus_side:     Side,
 	file_ops:       bool,
 	transfer_pause: bool,
+	download_mtime: bool,
 	paused:         bool,
 	waiting_pause:  Option<bool>,
 	pending:        VecDeque<Preview>,
@@ -151,6 +152,7 @@ impl Browser {
 			focus_side: Side::Remote,
 			file_ops: false,
 			transfer_pause: false,
+			download_mtime: false,
 			paused: false,
 			waiting_pause: None,
 			pending: VecDeque::new(),
@@ -254,6 +256,7 @@ impl Browser {
 		self.upload_stamp = false;
 		self.file_ops = false;
 		self.transfer_pause = false;
+		self.download_mtime = false;
 		self.pending.clear();
 		self.detail = None;
 		self.job = Some(Job::Open);
@@ -385,6 +388,7 @@ impl Browser {
 			self.upload_stamp = msg["upload_stamp"] == 1;
 			self.file_ops = msg["file_ops"] == 1;
 			self.transfer_pause = msg["transfer_pause"] == 1;
+			self.download_mtime = msg["download_mtime"] == 1;
 			self.host = format!(
 				"{}@{}:{}",
 				msg["user"].as_str().unwrap_or_default(),

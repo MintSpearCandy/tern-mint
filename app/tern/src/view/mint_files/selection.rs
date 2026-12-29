@@ -157,7 +157,7 @@ impl Browser {
 			self.message(tr!("mint_files.update_helper"), true);
 			return;
 		}
-		let Some(request) = t.request(self.serial + 1) else {
+		let Some(request) = t.request(self.serial + 1, self.download_mtime) else {
 			self.pending.clear();
 			self.message(tr!("mint_files.source_changed"), true);
 			return;
