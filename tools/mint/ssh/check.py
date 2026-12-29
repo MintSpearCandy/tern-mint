@@ -25,6 +25,7 @@ async def check(binary, count, desktop):
     ready = asyncio.Event()
     connections = 0
     logins = 0
+    rejected_keys = []
     secret = secrets.token_hex(16)
     attempts = []
     otp = secrets.token_hex(4)
@@ -79,6 +80,8 @@ async def check(binary, count, desktop):
             return attempts[-1]
 
         def validate_public_key(self, username, key):
+            if username != "tester" and key == identity.convert_to_public():
+                rejected_keys.append(username)
             return username == "tester" and key == identity.convert_to_public()
 
     class FileServer(asyncssh.SFTPServer):
@@ -339,7 +342,8 @@ async def check(binary, count, desktop):
             assert keepalives.is_set()
             print("PASS: configured handshake and fingerprint timeouts, SSH keepalive")
             catalog.write_text(json.dumps([dict(item, user="other")]))
-            assert b"authentication failed" in (await call("one", "run", "build", expected=1))[1]
+            out, err = await call("one", "run", "build", expected=1)
+            assert "other" in rejected_keys and not out and err and str(key).encode() not in err
             catalog.write_text(json.dumps([item]))
             assert b"lab/test/one" in (await call())[0]
             assert b"Unknown task" in (await call("one", "run", "missing", expected=1))[1]
