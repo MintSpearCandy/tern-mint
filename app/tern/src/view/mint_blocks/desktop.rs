@@ -21,7 +21,7 @@ use windows_sys::{
 			DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
 			DwmUpdateThumbnailProperties,
 		},
-		System::Threading::GetExitCodeProcess,
+		System::{SystemInformation::GetTickCount64, Threading::GetExitCodeProcess},
 		UI::{
 			Input::KeyboardAndMouse::IsWindowEnabled,
 			WindowsAndMessaging::{
@@ -39,6 +39,7 @@ struct Launch {
 	pane:       u64,
 	instance:   u64,
 	seek_after: f64,
+	recheck:    f64,
 	exe:        String,
 	name:       String,
 	source:     Option<Source>,
@@ -81,6 +82,7 @@ pub(super) fn remember(app: &mut Tern, exe: String, name: String) {
 		pane: p.id,
 		instance: p.handoff_instance(),
 		seek_after: 0.0,
+		recheck: 0.0,
 		exe,
 		name,
 		source: None,
@@ -108,6 +110,14 @@ fn owns(hwnd: HWND, pid: u32) -> bool {
 	unsafe { GetWindowThreadProcessId(hwnd, &mut id) != 0 && id == pid }
 }
 
+// Windows boot ticks cross the process boundary. UI scheduling stays on
+// document time. The source STA drops its opt-in at the same deadline.
+fn remaining(pulse: u64, tick: u64) -> Option<u64> {
+	const LIMIT_MS: u64 = 1200;
+	let elapsed = tick.checked_sub(pulse)?;
+	(pulse != 0 && elapsed < LIMIT_MS).then(|| LIMIT_MS - elapsed)
+}
+
 impl Launch {
 	// A directly launched terminal starts at instance zero. Only replacement
 	// or reattachment installs a snapshot generation. Keep the original OS
@@ -125,7 +135,7 @@ impl Launch {
 		true
 	}
 
-	fn viewer(&mut self, pid: u32, now: f64) -> Result<(HWND, HWND), &'static str> {
+	fn viewer(&mut self, pid: u32, now: f64) -> Result<(HWND, HWND, u64), &'static str> {
 		let source = self.source.as_mut().ok_or("starting")?;
 		let process = source.process.as_ref().ok_or("identity")?;
 		if source.window.is_null() {
@@ -149,7 +159,7 @@ impl Launch {
 		let mut cloak = 0u32;
 		// SAFETY: query-only handle pinned for this instance, correctly sized
 		// outputs. The published handle is opaque and is never dereferenced.
-		let child = unsafe {
+		let (child, due) = unsafe {
 			if pid != source.pid
 				|| GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
 				|| code != STILL_ACTIVE as u32
@@ -161,6 +171,8 @@ impl Launch {
 			if child.is_null() {
 				return Err("off");
 			}
+			let pulse = GetPropW(window, w!("Tern.Mint.Rdp.Pulse.1")) as usize as u64;
+			let due = remaining(pulse, GetTickCount64()).ok_or("expired")?;
 			if IsWindowVisible(window) == 0
 				|| IsWindowEnabled(window) == 0
 				|| IsIconic(window) != 0
@@ -169,7 +181,7 @@ impl Launch {
 			{
 				return Err("hidden");
 			}
-			child
+			(child, due)
 		};
 		// SAFETY: these read-only ancestry/visibility queries reject stale
 		// handles.
@@ -179,7 +191,7 @@ impl Launch {
 					&& IsWindowVisible(child) != 0
 					&& IsWindowEnabled(child) != 0
 			})
-		.then_some((window, child))
+		.then_some((window, child, due))
 		.ok_or("viewer")
 	}
 }
@@ -229,7 +241,15 @@ pub(in crate::view) fn sync(app: &mut Tern, host: &Host) {
 			.copied()
 			.find(|&id| app.ui.has_class(id, "tn-body"))
 			.ok_or("layout")?;
-		let (window, viewer) = l.viewer(s.local_child_pid(p).ok_or("starting")?, app.ui.now)?;
+		let (window, viewer, remaining_ms) =
+			l.viewer(s.local_child_pid(p).ok_or("starting")?, app.ui.now)?;
+		// A still desktop may have no other reason to render. Keep one
+		// deadline even when many ordinary frames see the same pulse.
+		let now = app.ui.now;
+		if l.recheck <= now {
+			l.recheck = now + remaining_ms as f64;
+			app.ui.wake_at(l.recheck);
+		}
 		Ok((p.id, window, viewer, body))
 	})();
 	let doc = &mut app.ui;
@@ -452,6 +472,18 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn preview_needs_a_recent_monotonic_pulse() {
+		assert_eq!(remaining(0, 0), None);
+		assert_eq!(remaining(1, 0), None);
+		assert_eq!(remaining(u64::MAX, 1), None);
+		let tick = u64::from(u32::MAX) + 999;
+		assert_eq!(remaining(tick, tick), Some(1200));
+		assert_eq!(remaining(tick, tick + 1199), Some(1));
+		assert_eq!(remaining(tick, tick + 1200), None);
+		assert_eq!(remaining(1, u64::MAX), None);
+	}
+
+	#[test]
 	fn destination_is_inside_the_clip_at_fractional_dpi() {
 		let clip = Rect { x: 1.2, y: 30.5, w: 364.5, h: 630.0 };
 		for scale in [1.0, 1.25, 1.5, 2.0] {
@@ -473,6 +505,7 @@ mod tests {
 			pane:       7,
 			instance:   0,
 			seek_after: 0.0,
+			recheck:    0.0,
 			exe:        String::new(),
 			name:       String::new(),
 			source:     None,

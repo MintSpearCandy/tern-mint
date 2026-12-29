@@ -59,6 +59,14 @@ namespace Mint {
     // No window messages, input forwarding, screenshots or credentials.
     public sealed class Preview : IDisposable {
         const string Name = "Tern.Mint.Rdp.Viewer.1";
+        const string Pulse = "Tern.Mint.Rdp.Pulse.1";
+        // Same boot-relative clock and limit as the block. Renew on the
+        // ActiveX apartment only, after reading the current connection state.
+        [DllImport("kernel32.dll")]
+        static extern ulong GetTickCount64();
+        const ulong LimitMs = 1200;
+        ulong lastPulse;
+        public bool Expired { get; private set; }
         static readonly Guid Events = new Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
         [DllImport("user32", CharSet=CharSet.Unicode)]
         static extern bool SetProp(IntPtr hwnd,string key,IntPtr value);
@@ -117,24 +125,50 @@ namespace Mint {
         void Toggle(object sender,EventArgs e) {
             if (Published) { Hide(); return; }
             if (!Available || !button.Enabled || !window.ContainsFocus) return;
-            if (SetProp(window.Handle, Name, viewer.Handle)) {
-                published = window.Handle;
-                button.Checked = true;
+            ShowPreview();
+        }
+        void ShowPreview() {
+            Expired = false;
+            IntPtr hwnd = window.Handle;
+            ulong now = GetTickCount64();
+            if (now == 0 || !SetProp(hwnd, Pulse, new IntPtr((long)now))) return;
+            if (!SetProp(hwnd, Name, viewer.Handle)) {
+                RemoveProp(hwnd, Pulse);
+                return;
             }
+            published = hwnd;
+            lastPulse = now;
+            button.Checked = true;
         }
         void Hide() {
-            if (Published) RemoveProp(published, Name);
+            if (Published) {
+                RemoveProp(published, Name);
+                RemoveProp(published, Pulse);
+            }
             published = IntPtr.Zero;
+            lastPulse = 0;
             button.Checked = false;
         }
         public void Reset() {
+            Expired = false;
             loggedIn = false;
             button.Enabled = false;
             Hide();
         }
         public void Refresh(int state) {
-            if (state != 1) Reset();
-            else button.Enabled = Available;
+            if (state != 1) { Reset(); return; }
+            button.Enabled = Available;
+            if (!Published) return;
+            ulong now = GetTickCount64();
+            if (!Available || published != window.Handle || now < lastPulse ||
+                now - lastPulse >= LimitMs ||
+                !SetProp(published, Pulse, new IntPtr((long)now))) {
+                // Never renew an opt-in after a stall. A fresh click is needed.
+                Expired = true;
+                Hide();
+                return;
+            }
+            lastPulse = now;
         }
         public void Dispose() {
             Reset();
@@ -230,10 +264,10 @@ try {
         throw 'The expected Windows Remote Desktop module is not loaded.'
     }
     if ($Panel -or $Probe) {
-        $caption, $warning, $off = switch ($Locale) {
-            'zh-Hans' { '块内只读预览', '预览会显示远程桌面内容。请先隐藏敏感信息。', '已停止预览' }
-            'zh-Hant' { '區塊唯讀預覽', '預覽會顯示遠端桌面內容。請先隱藏敏感資訊。', '已停止預覽' }
-            default { 'Read-only block preview', 'Hide sensitive content before previewing your remote desktop.', 'Preview off' }
+        $caption, $warning, $off, $expired = switch ($Locale) {
+            'zh-Hans' { '块内只读预览', '预览会显示远程桌面内容。请先隐藏敏感信息。', '已停止预览', '预览已过期。请在独立窗口重新开启只读预览。' }
+            'zh-Hant' { '區塊唯讀預覽', '預覽會顯示遠端桌面內容。請先隱藏敏感資訊。', '已停止預覽', '預覽已過期。請在獨立視窗重新開啟唯讀預覽。' }
+            default { 'Read-only block preview', 'Hide sensitive content before previewing your remote desktop.', 'Preview off', 'Preview expired. Enable it again in the separate window.' }
         }
         $item = [Windows.Forms.ToolStripButton]::new($caption)
         $item.AutoToolTip = $false
@@ -319,6 +353,7 @@ try {
                         if ($bar.Tag -ne $preview.Published) {
                             $bar.Tag = $preview.Published
                             if ($bar.Tag) { [Console]::WriteLine($caption) }
+                            elseif ($preview.Expired) { [Console]::WriteLine($expired) }
                             else { [Console]::WriteLine($off) }
                         }
                     }

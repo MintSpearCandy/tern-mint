@@ -57,6 +57,11 @@ Use **F** to interact with the desktop in its separate window. The block
 doesn't forward keyboard or mouse input. Choose **Read-only block preview**
 again to stop showing the image. Minimizing the remote window or
 disconnecting clears the selection. Each new login requires a new choice.
+
+The host checks the control every 300 ms. After a gap of 1.2 seconds,
+Mint withdraws the preview on the next UI update. Select it again in
+the separate window once the host responds. This checks the local
+window only. A remote session can still be slow or disconnected.
 Leaving this block, covering the image with a Mint menu, or switching away
 from Mint pauses the preview. It can resume when you return.
 
