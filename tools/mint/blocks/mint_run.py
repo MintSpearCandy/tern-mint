@@ -50,6 +50,41 @@ def result(text: str) -> None:
     _call("run.result", text=text)
 
 
+def propose(reference: str, values: dict[str, str]) -> None:
+    """Offer a saved snippet for human review. This never sends input."""
+    def unique(pairs):
+        data = dict(pairs)
+        if len(pairs) != len(data):
+            raise ValueError("Duplicate field.")
+        return data
+
+    if not isinstance(reference, str) or len(reference.encode()) > 4096:
+        raise ValueError("Invalid reference.")
+    data = json.loads(reference, object_pairs_hook=unique)
+    if (type(data) is not dict or set(data) != {"v", "action", "args"}
+            or type(data["v"]) is not int or data["v"] != 1
+            or type(data["action"]) is not str or len(data["action"]) != 64
+            or any(c not in "0123456789abcdef" for c in data["action"])
+            or type(data["args"]) is not list or len(data["args"]) > 8
+            or type(values) is not dict):
+        raise ValueError("Expected a version 1 snippet reference.")
+    keys = []
+    for item in data["args"]:
+        if (type(item) is not list or len(item) != 2 or item[1] != ""
+                or type(item[0]) is not str or not item[0] or len(item[0]) > 64
+                or not all(c.isalnum() or c in "_.-" for c in item[0]) or item[0] in keys):
+            raise ValueError("Expected unique empty snippet parameters.")
+        keys.append(item[0])
+    if set(keys) != set(values) or any(type(v) is not str or not v.strip() or not v.isprintable()
+                                      for v in values.values()):
+        raise ValueError("Fill each parameter with a short single-line value.")
+    data["args"] = [[k, values[k]] for k in keys]
+    payload = "mint-action:" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(payload) > 512 or len(json.dumps(payload, ensure_ascii=False).encode()) > 3900:
+        raise ValueError("Suggestion exceeds the interactive result limit.")
+    result(payload)
+
+
 def _main():
     global _reader, _writer, run_id
     # Hold the private reply pipe on a non-inheritable descriptor. Programs

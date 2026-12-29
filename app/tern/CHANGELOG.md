@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Review a snippet suggestion before sending.** Copy a saved text snippet reference without values. Paste a filled suggestion or review an interactive Python result in Snippets. Choose the terminals and confirm the exact text yourself. Session receipts link the run and snippet revision without recording values.
 - **Track WebView2 setup and preview failures.** Stop pending navigation when required event handlers cannot be installed. Ignore late errors from retired controllers and include visibility and capture timing in the anonymous diagnostic summary.
 - **Use a second SSH jump host.** Choose a saved, pinned jump chain with separate credentials on each hop. Verify the route before starting a shell, opening files or building. A failed hop never triggers a direct connection.
 - **Build with local commits.** Pick an earlier linear ancestor per repository and review the net file changes alongside selected working edits. The temporary remote build checks its baseline and leaves the repository history alone.

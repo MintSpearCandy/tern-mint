@@ -95,13 +95,17 @@ impl fmt::Display for RunId {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Report {
-	pub id:       RunId,
-	pub source:   Source,
-	pub action:   Action,
-	pub result:   Outcome,
-	pub location: Option<Location>,
-	pub targets:  usize,
-	pub tally:    Tally,
+	/// Short revision for display only. A request is always matched with all 32
+	/// bytes.
+	pub snippet:     Option<u32>,
+	pub proposed_by: Option<RunId>,
+	pub id:          RunId,
+	pub source:      Source,
+	pub action:      Action,
+	pub result:      Outcome,
+	pub location:    Option<Location>,
+	pub targets:     usize,
+	pub tally:       Tally,
 }
 
 #[derive(Clone)]
@@ -151,6 +155,8 @@ impl Journal {
 
 	fn run(&self, id: RunId, source: Source, action: Action, targets: usize) -> Run {
 		let report = Report {
+			snippet: None,
+			proposed_by: None,
 			id,
 			source,
 			action,
@@ -194,6 +200,12 @@ pub(crate) struct Run {
 }
 
 impl Run {
+	pub fn snippet(mut self, revision: Option<u32>, parent: Option<RunId>) -> Self {
+		self.report.snippet = revision;
+		self.report.proposed_by = parent;
+		self
+	}
+
 	pub fn id(&self) -> RunId {
 		self.report.id
 	}

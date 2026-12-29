@@ -1,5 +1,6 @@
 //! Per-profile data, never executable files in a checkout. The full existing
 //! snapshot is checked under a file lock before an atomic replacement.
+pub(crate) mod action;
 pub(crate) mod plan;
 
 use std::collections::BTreeSet;
