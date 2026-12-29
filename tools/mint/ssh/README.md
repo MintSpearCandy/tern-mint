@@ -537,6 +537,22 @@ Unselected edits are excluded. Review the final file list before approving.
 The original format still applies without a range. A diverged remote HEAD,
 unsupported path, mode change or invalid range requires a new review.
 
+Select **Check remote edits on listed paths** for a single build if you
+also edit the host checkout. This adds `compare_disk: true` to the
+reviewed plan. After receiving metadata, the worker checks only manifest
+paths against the earlier base and the selected inputs, including deletions
+and the owner execute bit. A match with either is allowed. A conflict or
+unreadable path stops the build before file upload. The check runs again
+before launch, when uploads can already be on disk. Compare the reported
+path on both machines and review a new build to proceed. Neither check
+returns remote file contents or hashes, imports edits or updates the checkout.
+
+This uses Linux `/proc/self/fd` and reads up to 128 MiB per file and
+256 MiB per pass. Missing parent directories, links and non-regular files
+stop the check. The samples exclude the index, unsaved edits and unlisted
+files. They cannot detect changes outside the samples or prove the entire
+checkout matches. Leave the option off to skip reading host working files.
+
 When the host already has the newer commits, select **Require commits
 on host** in **Review remote build**. This applies to all selected ranges
 for this run only. The host must still have each earlier base checked out.
@@ -586,6 +602,10 @@ Limits include 64 KiB for the plan, 1 MiB for the manifest, 32 repositories,
 128 selected files (8 MiB each, 64 MiB total), 100,000 baseline files
 (128 MiB each, 2 GiB total), 64 single-line arguments of up to 4096 UTF-8
 bytes each and 16 relative artifact paths (512 MiB per ordinary file).
+
+To check the worker offline on Linux, run `uv run check_checkout_disk.py`
+as a non-root user with Git in `/usr/bin/git`. It uses disposable repositories
+and local pipes without an SSH server.
 
 For a local test, run `uv run --python 3.12 check_checkout.py target/debug/mint-ssh.exe`
 on Windows with Git for Windows and non-root WSL Ubuntu. The fixture binds
