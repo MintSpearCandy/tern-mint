@@ -227,6 +227,20 @@ impl Plan {
 		Ok(Self::from_ops(ops, def.snippets, None, vec![])?)
 	}
 
+	pub(super) fn suggested(entry: &Entry) -> Result<Self> {
+		// Parsing a suggestion must never touch a path or invoke a compiler.
+		// Accept only definitions already present in full in this library.
+		let invalid = tr!("step_ref.invalid");
+		require(!entry.name.is_empty() && entry.text.len() <= 4096, &invalid)?;
+		let mut def = parse(entry, &entry.text).map_err(|_| invalid.to_string())?;
+		require(def.session.is_none() && def.luau.is_none(), &invalid)?;
+		let ops = def.steps.take().ok_or(invalid.as_ref())?;
+		require(!ops.iter().any(|op| matches!(op, Op::Capture {})), &invalid)?;
+		let plan =
+			Self::from_ops(ops, def.snippets, None, vec![]).map_err(|_| invalid.to_string())?;
+		Ok(plan)
+	}
+
 	pub fn prepare(entry: &Entry) -> Checked<Self> {
 		let mut pins = vec![];
 		let def = if entry.linked() {

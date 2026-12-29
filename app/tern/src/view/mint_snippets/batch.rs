@@ -55,6 +55,22 @@ fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
 	}
 }
 
+pub(super) fn review_steps(
+	doc: &mut Document,
+	body: NodeId,
+	plan: Plan,
+	expanded: &[Action],
+	args: Vec<(String, String)>,
+	context: suggest::Context,
+) {
+	text(doc, body, "ms-meta", &tr!("step_ref.review"));
+	describe(doc, body, expanded);
+	let row = part(doc, body, "ms-row");
+	button(doc, row, body, "ms-review-steps", &tr!("snips.targets"), move |doc, p| {
+		choose(doc, p, plan.clone(), args.clone(), false, Some(context.clone()))
+	});
+}
+
 pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 	if !Plan::supported(entry) {
 		if let Some(location) = Plan::invalid_step(entry) {
@@ -73,6 +89,14 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 	}
 	text(doc, body, "ms-meta", &tr!("snips.compile_hint"));
 	let row = part(doc, body, "ms-row");
+	if entry.can_suggest_steps() {
+		let status = part(doc, body, "ms-meta");
+		doc.add_class(status, "ms-copy-status");
+		doc.set_attr(status, "hidden", true);
+		button(doc, row, body, "ms-copy-ref", &tr!("step_ref.copy"), move |doc, p| {
+			suggest::copy(doc, p, status)
+		});
+	}
 	button(doc, row, body, "ms-plan", &tr!("snips.plan"), |doc, p| {
 		let journal = history::Journal::for_library(doc, &p.library);
 		let library = p.library.clone();
