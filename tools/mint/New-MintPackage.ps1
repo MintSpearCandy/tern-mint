@@ -171,7 +171,8 @@ if ($IncludeSurface) {
     foreach ($file in 'mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','mint_job.py','mint_rpc.py','mint_display.py','mint_text.py','mint_run.py','mint_report.py','report.json','report.md','demo.json') {
         $paths += "tools/mint/blocks/$file"
     }
-    foreach ($file in 'README.md','mint_block.py','sandbox.json','sandbox.luau','interactive.json','interactive.py','interactive.md','count_lines.py','example.json','exercise.txt','fallback.txt') {
+    foreach ($file in 'README.md','mint_block.py','sandbox.json','sandbox.luau','interactive.json','interactive.py','interactive.md','count_lines.py','example.json','exercise.txt','fallback.txt',
+                      'detail-python.json','detail-luau.json','detail.py','detail.luau') {
         $paths += "tools/mint/blocks/$file"
     }
     if (!$portable) { $paths += 'tools/mint/blocks/test_mint_block.py' }

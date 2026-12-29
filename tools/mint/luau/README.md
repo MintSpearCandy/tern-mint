@@ -5,6 +5,14 @@ For a separate interactive Surface tool, use the
 The private `--tool rpc-v1` entry takes its input from Mint through a pipe.
 It exposes no action-generation functions.
 
+## Show details for a row
+
+[The offline firmware example](../blocks/detail.luau) uses `mint.view`
+to expand a row and hide unchanged records. Open `detail-luau.json` in
+the tool chooser with a matching host and helper. The [small view
+contract](../blocks/README.md#write-a-small-view) describes the node
+keys, supported events and limits. Only plain tables are accepted.
+
 ## Adjust a filter during a tool run
 
 In an interactive Luau tool, a host that grants `form_version = 1` exposes

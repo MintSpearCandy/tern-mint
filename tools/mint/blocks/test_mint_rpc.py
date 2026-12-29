@@ -35,6 +35,44 @@ EXE = "mint-luau.exe" if os.name == "nt" else "mint-luau"
 @unittest.skipUnless(any((HELPER / flavor / EXE).exists() for flavor in ("release", "debug")),
                      "Build mint-luau first")
 class Sandboxed(unittest.TestCase):
+    def test_luau_view_example(self):
+        panel = open_tool(HERE / "detail-luau.json")
+        self.run_panel(panel)
+        first = self.wait(panel, True)
+        panel.on_action(f"view-2-{first}")
+        second = self.wait(panel, True)
+        panel.on_action(f"view-0-{second}")
+        third = self.wait(panel, True)
+        rows = panel.frame.view.nodes
+        self.assertEqual([n.key for n in rows], ["base", "board02", "slots02", "board03"])
+        self.assertIn("2.3.9", rows[2].text)
+        panel.on_action(f"finish-{third}")
+        self.wait(panel)
+        self.assertEqual(panel.output, "Check slots: 02 B, 03 A")
+
+    def test_view_reply_and_cancel_are_private_to_one_of_two_live_tools(self):
+        a = open_tool(HERE / "detail-luau.json")
+        b = open_tool(HERE / "detail-python.json")
+        self.run_panel(a)
+        self.run_panel(b)
+        child = a.process
+        old, active = self.wait(a, True), self.wait(b, True)
+        self.assertNotEqual(old, active)
+        cancel = a.action("cancel")
+        for wrong in ("view-2-" + old, "finish-" + old, cancel):
+            b.on_action(wrong)
+        self.assertEqual(b.frame.prompt[0], active)
+        b.on_action("view-2-" + active)
+        next_prompt = self.wait(b, True)
+        self.assertIn("slots02", [n.key for n in b.frame.view.nodes])
+        self.assertEqual(child.snapshot().prompt[0], old)
+        a.on_action(cancel)
+        self.assertTrue(child._done.wait(4))
+        self.assertIn(".l.cancel.", a.receipt)
+        b.on_action("finish-" + next_prompt)
+        self.wait(b)
+        self.assertIn(".p.exit.0", b.receipt)
+
     def run_panel(self, panel):
         panel.on_action(panel.action("run"))
         self.assertIsInstance(panel.process, rpc.Invocation)
@@ -257,6 +295,49 @@ class Display(unittest.TestCase):
 
 
 class Protocol(unittest.TestCase):
+    def test_view_bounds_identity_and_node_properties(self):
+        text = dict(kind="text", key="info", text="Example")
+        button = dict(kind="button", key="toggle", text="Show")
+        row = dict(kind="row", key="entry", children=[text, button])
+
+        def decode(nodes):
+            return rpc.request(frame(2, "run.view", nodes=nodes), 2)[1]
+
+        model = decode([row])
+        identities = {}
+        model.bind(identities)
+        self.assertEqual(model.buttons, ("toggle",))
+        decode([dict(row, children=[button])]).bind(identities)
+        for other in ([button], [dict(row, key="changed")], [dict(text, key="entry")]):
+            with self.assertRaises(ValueError):
+                decode(other).bind(identities.copy())
+        for bad in ([], {}, [row, text], [dict(row, children=[])], [dict(row, children=[row])],
+                    [dict(row, children=[dict(text, key=f"b{i}") for i in range(4)])],
+                    [dict(text, key="a.b")], [dict(text, key="A")], [dict(text, text="x"*97)],
+                    [dict(text, text="\u202e")], [dict(button, text=" ")], [dict(button, text="x"*17)],
+                    [dict(button, kind="input")], [dict(button, role="mint.run")],
+                    [dict(button, actions={"click": "run"})], [dict(text, key=f"a{i}") for i in range(9)],
+                    [dict(button, key=f"a{i}") for i in range(7)],
+                    [dict(row, key=f"r{i}", children=[dict(text, key=f"t{i}_{j}") for j in range(3)])
+                     for i in range(6)]):
+            with self.subTest(nodes=bad), self.assertRaises(ValueError):
+                decode(bad)
+
+    def test_view_sdk_only_accepts_granted_clicks_or_finish(self):
+        import mint_run
+        nodes = [dict(kind="button", key="show", text="Info")]
+        with patch.object(mint_run, "_call") as call:
+            for version in (None, 2, True, 1.0):
+                with patch.object(mint_run, "_view_version", version), self.assertRaises(RuntimeError):
+                    mint_run.view(nodes)
+            call.assert_not_called()
+            with patch.object(mint_run, "_view_version", 1):
+                for reply in ({"event": "click", "key": "unknown"}, {"event": "finish", "key": "show"},
+                              {"event": "click", "key": "show", "args": []}, {"event": "run"}, None):
+                    call.return_value = reply
+                    with self.assertRaises(ValueError):
+                        mint_run.view(nodes)
+
     def test_choose_is_plain_bounded_text_not_an_action(self):
         labels = ["Left", "右侧", "A" * 16, "One", "Two", "3"]
         self.assertEqual(rpc.request(frame(2, "run.choose", question="Test?", labels=labels), 2),
@@ -360,6 +441,120 @@ class Protocol(unittest.TestCase):
 
 
 class Interactive(unittest.TestCase):
+    def test_view_keyboard_and_reordering_preserve_the_same_board(self):
+        from tern_sdk import Key
+        from tern_sdk.reconcile import View
+
+        panel = open_tool(HERE / "detail-python.json", project=True)
+        job = self.start(panel)
+        first = self.wait(panel, True)
+        run = panel.run_id
+        self.assertIsNone(panel.on_key(Key("enter")))
+        self.assertIsNone(panel.on_key(Key("paste", text="\t\r")))
+        panel.on_key(Key("tab"))
+        panel.on_key(Key("tab"))
+        target = panel.on_key(Key("tab"))
+        self.assertEqual(target, f"main.view-{run}.board02.toggle02")
+        self.assertTrue(View.build(panel.view()).nodes()[target].props["on"])
+        self.assertEqual(panel.on_key(Key("enter")), "")
+        second = self.wait(panel, True)
+        self.assertIsNone(panel.on_key(Key("enter")))
+        before = View.build(panel.view())
+        self.assertNotEqual(first, second)
+        panel.on_action("view-0-" + second)
+        third = self.wait(panel, True)
+        after = View.build(panel.view())
+        root = f"main.view-{run}"
+        rows = after.nodes()[root].children
+        self.assertEqual([n.id for n in rows], [root+"."+k for k in
+                         ("base", "board02", "slots02", "board03")])
+        self.assertIn("2.3.9", after.nodes()[root+".slots02"].props["text"])
+        ops = before.ops(after, "tool")
+        self.assertIn(["del", root+".board01"], ops)
+        self.assertFalse(any(op[0] in ("add", "del") and op[1] != root+".board01" for op in ops))
+        for old in first, second:
+            panel.on_action("view-2-" + old)
+            panel.on_action("finish-" + old)
+        self.assertEqual(job.snapshot().prompt[0], third)
+        panel.on_action("view-2-" + third)
+        fourth = self.wait(panel, True)
+        self.assertNotEqual(third, fourth)
+        self.assertFalse(panel.frame.view.buttons)
+        self.assertIn("slots03", [n.key for n in panel.frame.view.nodes])
+        self.assertEqual(panel.on_key(Key("tab", shift=True)), "main.view-finish")
+        panel.on_key(Key("enter"))
+        self.wait(panel)
+        self.assertEqual(panel.output, "Check slots: 02 B, 03 A")
+        self.assertEqual(panel.run_id, run)
+        self.assertNotIn("slots", panel.receipt)
+        self.assertTrue(panel.receipt.endswith(".p.exit.0"))
+
+    def test_view_reply_keeps_disabled_tree_until_replaced_or_cancelled(self):
+        from tern_sdk.reconcile import View
+        panel = self.panel("""
+answer = run.view([dict(kind="button", key="item", text="Details")])
+assert answer == {"event":"click","key":"item"}
+import time
+time.sleep(15)
+""")
+        child = self.start(panel)
+        token = self.wait(panel, True)
+        for bad in (True, -1, 1, "item", {"event": "finish"}):
+            child.answer(token, bad)
+        self.assertEqual(child.snapshot().prompt[0], token)
+        panel.on_action("view-0-" + token)
+        self.assertIsNone(panel.frame.prompt)
+        entry = View.build(panel.view()).nodes()[f"main.view-{panel.run_id}.item"]
+        self.assertTrue(entry.props["disabled"])
+        self.assertFalse(entry.props.get("actions"))
+        cancel = panel.action("cancel")
+        panel.on_action(cancel)
+        self.assertTrue(child._done.wait(4))
+        self.assertIsNone(panel.frame)
+        self.assertIn(".p.cancel.", panel.receipt)
+        self.start(panel)
+        next_token = self.wait(panel, True)
+        for old in ("view-0-" + token, "finish-" + token, cancel):
+            panel.on_action(old)
+        self.assertEqual(panel.frame.prompt[0], next_token)
+
+    def test_view_timeout_and_bad_followup_leave_no_interactive_controls(self):
+        view = 'run.view([dict(kind="text", key="item", text="Details")])'
+        with patch.object(rpc, "TIMEOUT", 1):
+            panel = self.panel(view)
+            child = self.start(panel)
+            token = self.wait(panel, True)
+            self.assertTrue(child._done.wait(4))
+            panel.on_action("finish-" + token)
+            self.assertIn(".p.timeout.", panel.receipt)
+            self.assertIsNone(panel.frame)
+        for script, event in (
+                (view + '\nrun.ask("again?")', 'finish-'),
+                ('run.view([dict(kind="button", key="item", text="More")])\n' + view, 'view-0-')):
+            panel = self.panel(script)
+            self.start(panel)
+            panel.on_action(event + self.wait(panel, True))
+            self.wait(panel)
+            self.assertIn(".p.protocol.", panel.receipt)
+            self.assertFalse(panel.output)
+            self.assertIsNone(panel.frame)
+
+    def test_view_shares_the_budget_with_other_questions(self):
+        panel = self.panel("""
+run.ask("Inspect?")
+run.choose("Pick", ["One", "Two"])
+run.form("Adjust", [dict(id="mode", label="Mode", choices=["A", "B"], value="B")])
+for _ in range(2):
+    run.view([dict(kind="button", key="more", text="More")])
+run.result("Unreachable")
+""")
+        self.start(panel)
+        for prefix in ("yes-", "choose-0-", "apply-", "view-0-"):
+            panel.on_action(prefix + self.wait(panel, True))
+        self.wait(panel)
+        self.assertIn(".p.protocol.", panel.receipt)
+        self.assertFalse(panel.output)
+
     def setUp(self):
         root = tempfile.TemporaryDirectory(prefix="Mint 工具 & ")
         self.addCleanup(root.cleanup)

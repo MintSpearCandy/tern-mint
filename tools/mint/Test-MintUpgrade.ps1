@@ -84,6 +84,8 @@ try {
             'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_display.py','tools/mint/blocks/mint_text.py','tools/mint/blocks/mint_run.py',
             'tools/mint/blocks/mint_report.py', 'tools/mint/blocks/report.json', 'tools/mint/blocks/report.md',
             'tools/mint/blocks/sandbox.json', 'tools/mint/blocks/sandbox.luau',
+            'tools/mint/blocks/detail-python.json', 'tools/mint/blocks/detail.py',
+            'tools/mint/blocks/detail-luau.json', 'tools/mint/blocks/detail.luau',
             'tools/build/conpty/LICENSE','tools/build/conpty/NOTICE.md','tools/build/conpty/terminal-NOTICE.md',
             'sdk/python/src/tern_sdk/__init__.py') {
         Add-FixtureFile $name
@@ -92,6 +94,11 @@ try {
     Add-FixtureFile 'THIRD-PARTY-MINT.txt'
     $kit | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding UTF8
     if ((& $check -Directory $folder).Tree -ne $kit.tree) { throw 'Portable fixture rejected.' }
+    $example = 'tools/mint/blocks/detail.luau'
+    $exampleDigest = $kit.files[$example]
+    $kit.files.Remove($example)
+    Test-RejectedKit 'Missing manifest entry for tools/mint/blocks/detail.luau*'
+    $kit.files[$example] = $exampleDigest
     $receiver = 'tools/mint/blocks/mint_report.py'
     $receiverDigest = $kit.files[$receiver]
     $kit.files.Remove($receiver)

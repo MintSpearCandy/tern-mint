@@ -93,6 +93,7 @@ class ReviewedPanel(Panel):
         self.completed_display = None
         self.run_id = None
         self.receipt = self.progress_role = None
+        self.view_focus = None
         self.result_label = None
 
     def preview(self):
@@ -119,7 +120,14 @@ class ReviewedPanel(Panel):
         # A delayed cancel must not stop the next invocation.
         if isinstance(self.process, mint_rpc.Invocation) and self.frame and self.frame.prompt:
             token, prompt = self.frame.prompt
-            if isinstance(prompt, mint_rpc.Form):
+            if isinstance(prompt, mint_rpc.View):
+                for i in range(len(prompt.buttons)):
+                    if event == f"view-{i}-{token}":
+                        self.process.answer(token, i)
+                        break
+                if event == f"finish-{token}":
+                    self.process.answer(token, mint_rpc.Submit.FINISH)
+            elif isinstance(prompt, mint_rpc.Form):
                 self.form_event(token, prompt, event)
             elif isinstance(prompt, mint_rpc.Choice):
                 for i in range(len(prompt.labels)):
@@ -130,7 +138,7 @@ class ReviewedPanel(Panel):
                 self.process.answer(token, event == f"yes-{token}")
             # An answer can race the watchdog. Only poll may adopt a terminal
             # snapshot, or the next refresh will skip the final receipt.
-            if event.startswith(("choose-", "yes-", "no-", "form-pick-", "apply-", "finish-")):
+            if event.startswith(("choose-", "yes-", "no-", "form-pick-", "apply-", "finish-", "view-")):
                 self.poll()
                 return
         if super().on_action(event):
@@ -192,6 +200,63 @@ class ReviewedPanel(Panel):
                 yield ui.section(receipt, head=tr("Run details"), key="receipt",
                                  collapsible=True, collapsed=True, role="mint.details")
 
+    def on_key(self, key):
+        if key.ctrl or key.meta or key.alt or not self.frame or not self.frame.prompt:
+            return None
+        token, prompt = self.frame.prompt
+        if not isinstance(prompt, mint_rpc.View):
+            return None
+        index = self.focused_button(token)
+        if key.name == "tab":
+            count = len(prompt.buttons)
+            if index is None:
+                index = count if key.shift else 0
+            else:
+                index = (index + (-1 if key.shift else 1)) % (count + 1)
+            self.view_focus = token, index
+            if index == count:
+                return "main.view-finish"
+            item = prompt.buttons[index]
+            parent = next((row.key + "." for row in prompt.nodes
+                           if any(child.key == item for child in row.children)), "")
+            return f"main.view-{self.run_id}.{parent}{item}"
+        if key.name == "enter" and not key.shift and index is not None:
+            # Enter alone (including a repeat from the previous prompt) has
+            # no default action. A fresh Tab is required for each reply.
+            self.view_focus = None
+            self.on_action(f"finish-{token}" if index == len(prompt.buttons)
+                           else f"view-{index}-{token}")
+            return ""
+
+    def focused_button(self, token):
+        if self.view_focus and self.view_focus[0] == token:
+            return self.view_focus[1]
+
+    def inline_view(self, view):
+        token = self.frame.prompt[0] if self.frame.prompt else None
+        selected = self.focused_button(token)
+
+        def render(node, context=""):
+            if node.kind == "row":
+                context = " ".join(c.text for c in node.children if c.kind == "text")
+                return ui.row(*(render(child, context) for child in node.children), key=node.key,
+                              align="center", justify="between", wrap=True, gap="xs")
+            if node.kind == "text":
+                return ui.text(node.text, key=node.key, wrap="char", role="mint.view-text")
+            index = view.buttons.index(node.key)
+            return ui.button(node.text, key=node.key, size="sm", on=index == selected,
+                             aria=f"{node.text} · {context}" if context else None,
+                             disabled=not token, role=f"mint.view-{index}",
+                             actions={"click": f"view-{index}-{token}"} if token else None)
+
+        yield ui.text([ui.span(tr("Tool view · Click to reply or use Tab and Enter."), "muted")],
+                      wrap="word", key="view-label", role="mint.origin")
+        yield ui.col(*(render(node) for node in view.nodes), key=f"view-{self.run_id}",
+                     role="mint.view", gap="sm")
+        yield ui.button(tr("Finish"), key="view-finish", role="mint.finish",
+                        disabled=not token, on=selected == len(view.buttons),
+                        actions={"click": f"finish-{token}"} if token else None)
+
     def form_event(self, token, prompt, event):
         # Only match events built for this exact question. Never parse
         # option labels, field IDs, or values out of an event.
@@ -251,7 +316,9 @@ class ReviewedPanel(Panel):
             yield ui.text(scope, key="scope", role="mint.rpc")
         if self.frame and self.frame.progress is not None:
             yield ui.progress(self.frame.progress / 100, key="progress", role="mint.progress")
-        if self.frame and self.frame.prompt:
+        if self.frame and self.frame.view:
+            yield from self.inline_view(self.frame.view)
+        elif self.frame and self.frame.prompt:
             token, prompt = self.frame.prompt
             if isinstance(prompt, mint_rpc.Form):
                 yield from self.form_view(token, prompt)
@@ -350,6 +417,7 @@ class ReviewedPanel(Panel):
             progress = self.process.progress_report()
             self.completed_display = frame.display if frame.code == 0 and not frame.stopped else None
             self.frame = self.process = None
+            self.view_focus = None
             if frame.stopped:
                 self.status = tr(frame.stopped)
                 # A broken RPC stream is neither a user stop nor a clean exit.
