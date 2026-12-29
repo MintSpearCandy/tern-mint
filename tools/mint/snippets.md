@@ -1,5 +1,28 @@
 # Reviewed terminal snippets
 
+## Quick commands
+
+Open **Terminal Workbench** from the tab bar. In **Quick**, choose **+**
+and enter a name, a scene and a command. For example, give `echo ready`
+the name `Check`. New buttons fill the terminal input by default. To
+execute the command on a click, explicitly select **Send + Enter** in its
+editor. Review the target first, especially when working with raw devices.
+
+- Changing the command resets the button to fill only. The layout, order
+  and colors are stored per library separately from the snippet text.
+- For a parameterized button, enter values, preview the expanded command
+  and confirm. Changing the values requires a new preview.
+- Type in the scratchpad to keep temporary notes for the current scene.
+  Select part of the text to use only that part. **Fill** places it at
+  the prompt. **Send** or Ctrl+Enter appends Enter. Esc returns focus
+  to the terminal. Multi-line input requires review, and multi-line fill
+  requires bracketed paste support. Placeholders in a draft remain literal.
+- Switching scenes or closing the sidebar keeps temporary edits in this
+  window. They disappear when the window closes. To keep a draft across
+  launches, save it explicitly in the snippet library.
+
+## Snippet library
+
 In Tern Mint on Windows, open **Terminal snippets** from the command
 palette or a terminal's context menu. Global entries and entries for an
 explicitly chosen local project directory are separate. Project selection

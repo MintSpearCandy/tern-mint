@@ -112,14 +112,21 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   Duplicating a profile clears forwarding and login steps.
 - Open **SFTP files** from the folder button or the command palette in a
   connected SSH terminal. Browse the local and remote folders side by side.
-  Select a file, check its direction and size, optionally change the destination
-  name, then choose **Upload** or **Download**. The default local folder is
-  Downloads inside the current Mint profile. Use the local folder button
-  to choose another location. Existing files are kept.
-- **Back to terminal** or Esc hides the file page. A transfer in progress
-  can finish in the background. **Cancel** stops the transfer. **Open in split**
-  keeps the same login and folders in a separate block. After a normal shell
-  exit, an attached file view keeps its transport until the last view closes.
+  Double-click a folder to enter it. Filter the current page, preview a
+  UTF-8 file up to 64 KiB, create a folder or rename an entry. The default
+  local folder is Downloads inside the current Mint profile. Select one
+  or more files and choose **Upload** or **Download**, or drag a file to the
+  other side. Check the direction, names and sizes before confirming.
+  If a name is taken, choose a different name. Folders do not transfer
+  recursively.
+- Choose **Back to terminal** at the top right to return to the SSH shell.
+  Esc closes a preview or a filter before leaving the page. You can reopen
+  the same file page from the folder button. Transfers can continue while
+  hidden. Pause and resume work within the same connection. Check the
+  queue for the final result after cancellation. Keep the file view in a
+  separate tab or use **Open in split** to see it alongside the shell.
+  After the shell exits normally, an attached file view keeps its
+  transport until the last view closes.
   Force-closing the transport or ending its process also disconnects the file view.
 - **Device inspector** appears on a serial or TCP terminal. Review received
   bytes with timestamps, preview a HEX or text message and send it explicitly.
@@ -285,6 +292,28 @@ in the desktop app without installing Python.
 | Read one [device stream](automation/streams.md) from multiple scripts in a process | `mint_streams.py` |
 | Define an interactive [tool](toolbox.md) | `mint_block.py` |
 | Preview [repository metadata](handoff.md) for a local handoff | `New-MintHandoff.ps1` |
+
+## Terminal Workbench
+
+On Windows, use the right sidebar button on the tab bar or choose
+**Terminal Workbench** in the command palette. The target at the top
+follows the focused terminal. Select its name to switch terminals.
+Drag the divider to resize the sidebar. Double-click to restore its width.
+
+- **Quick** groups buttons by scene. Choose **+** to create one. Use the
+  grid button to select automatic, list, two, three or four columns for
+  this scene. Drag to reorder or right-click for more actions.
+- **Snippets** searches names, groups and command text. Pin or unpin a
+  button here without deleting its snippet. Select the folder for the
+  global library or a specific local project.
+- **Sync** mirrors manual input to selected terminals in the current
+  split. Quick commands stay unavailable until you stop synchronizing.
+- **Logs** opens a live filter on supported device and SSH channels.
+  Leaving this view stops its recording. Other terminals show a screen
+  snapshot you can refresh.
+- **Tools** opens the tool picker, run history and Agent context actions.
+
+See [quick commands and scratchpad behavior](snippets.md#quick-commands).
 
 ## Tools and snippets
 
