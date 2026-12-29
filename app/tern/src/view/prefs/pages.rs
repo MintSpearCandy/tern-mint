@@ -82,6 +82,19 @@ fn browser(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) {
 	let scoped = crate::view::mint::enabled();
 	#[cfg(not(windows))]
 	let scoped = false;
+	#[cfg(windows)]
+	if scoped {
+		switch(
+			doc,
+			prefs,
+			model,
+			sec,
+			&tr!("prefs.pages.defer_web_restore"),
+			&tr!("prefs.pages.defer_web_restore_hint"),
+			|s| s.browser_defer_restore,
+			|s, v| s.browser_defer_restore = v,
+		);
+	}
 	if !crate::view::webdata::STORES && !scoped {
 		return;
 	}

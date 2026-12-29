@@ -203,6 +203,9 @@ pub struct Page {
 	/// Recovery requires an explicit decision. A suspended page has no live
 	/// controller.
 	pub paused:       bool,
+	/// The host restored this page but has not requested its first load yet.
+	/// Unlike a paused page it needs no recovery decision.
+	pub deferred:     bool,
 	/// The address shown: what the page reports, else what was asked for
 	/// (empty: a blank page).
 	pub url:          String,
@@ -251,6 +254,7 @@ impl Default for Page {
 	fn default() -> Self {
 		Self {
 			paused:       false,
+			deferred:     false,
 			url:          String::new(),
 			title:        String::new(),
 			loading:      None,
@@ -337,7 +341,7 @@ impl Page {
 	/// A blank page's `about:blank` keeps the address empty (a page that
 	/// went there shows it); a navigation starting clears the last failure.
 	pub fn apply(&mut self, event: &WebEvent) -> bool {
-		if self.paused {
+		if self.paused || self.deferred {
 			return false;
 		}
 		let before = self.clone();
@@ -713,6 +717,11 @@ impl Browser {
 	pub fn adopt(self, ui: &mut Document, from: Self, key: u64, new: u64) {
 		self.with(ui, |ui, target| {
 			from.with(ui, |ui, source| {
+				// An unseen tab has no native view to move. Let the destination
+				// render it as new, even when the transfer also reveals it.
+				if source.tabs.get(key)?.deferred {
+					return None;
+				}
 				let at = source.views.iter().position(|tab| tab.key == key)?;
 				let mut tab = source.views.remove(at);
 				tab.key = new;
@@ -1877,14 +1886,14 @@ impl TabView {
 	/// of the page it leaves and draws its new address's kept still until
 	/// its first frame.
 	fn render(&mut self, ui: &mut Document, page: &Page, was: Option<&Page>, frozen: bool) {
-		let sent = was.is_none_or(|was| was.sent != page.sent);
+		let sent = was.is_none_or(|was| was.sent != page.sent || was.deferred && !page.deferred);
 		if let Some(was) = was.filter(|_| sent) {
 			// Kept as it last showed, while its frame still does.
 			self.leave(ui, was);
 		}
 		// The store is chosen as the web view is made: set before the address.
 		ui.set_web_profile(self.el, &page.profile);
-		ui.suspend_web(self.el, page.paused);
+		ui.suspend_web(self.el, page.paused || page.deferred);
 		ui.toggle_class(self.el, "interrupted", page.paused);
 		if page.paused {
 			let title = stencil_i18n::tr!("browser.interrupted");
@@ -1901,7 +1910,9 @@ impl TabView {
 			ui.toggle_class(self.head, "loading", false);
 			return;
 		}
-		ui.embed_web(self.el, &page.url);
+		if !page.deferred {
+			ui.embed_web(self.el, &page.url);
+		}
 		let title = heading(page);
 		set_text(ui, self.title, &title);
 		set_text(ui, self.label, &title);
@@ -1931,7 +1942,7 @@ impl TabView {
 		if page.media_hint.is_none() {
 			self.hint_shut = false;
 		}
-		if sent {
+		if sent && !page.deferred {
 			self.recall(ui, page, frozen);
 		}
 	}
@@ -2018,6 +2029,7 @@ impl TabView {
 	fn keepable(&self, ui: &Document, page: &Page) -> bool {
 		let shown = ui.rect_now(self.el).raw();
 		!page.paused
+			&& !page.deferred
 			&& page.profile != WebProfile::Private
 			&& page.loading.is_none()
 			&& page.error.is_none()
@@ -2110,7 +2122,8 @@ impl TabView {
 	/// Has the tile draw the still kept of `page` ([`PageStills`]), if any.
 	fn shoot(&self, ui: &mut Document, page: &Page) {
 		self.unshoot(ui);
-		if page.paused || page.url.is_empty() || page.profile == WebProfile::Private {
+		if page.paused || page.deferred || page.url.is_empty() || page.profile == WebProfile::Private
+		{
 			return;
 		}
 		let Some(image) = stills(ui).and_then(|s| s.recall(&page.url, &page.profile)) else {
