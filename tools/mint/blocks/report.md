@@ -63,14 +63,55 @@ The final acknowledgement means the tool host accepted the totals.
 Cancelling or closing the tool may still clear its display. There is no
 automatic retry.
 
+## Pause for a device check
+
+When the test reaches the observation, start a new receiver. Use the
+same pairing steps as above, with `mint_report.py --demo-check` to try
+the indicator check. Verify the process, code suffix, test step and
+physical device. **Allow once** only permits the next question and one
+report. The second prompt sends exactly one answer to that PID.
+
+```python
+import mint_report
+
+def check_device(code):
+    try:
+        with mint_report.attach_check(code, step="serial_ready") as report:
+            decision = report.decision
+            report.summary(passed=int(decision == "pass"),
+                           failed=int(decision == "fail"),
+                           skipped=int(decision == "skip"))
+            return decision
+    except mint_report.ReportDeclined:
+        return "declined"
+    except mint_report.ReportError:
+        return "unconfirmed"
+```
+
+Use `indicator_on` for a lit indicator, `display_ok` for an expected
+screen or `serial_ready` for the expected serial startup message. These
+are observations by a person. Mint does not inspect the device. The
+receiver supplies all questions and labels. Skip is an explicit answer.
+Decline sends no observation. A timeout or a closed connection can leave
+delivery uncertain. Do not infer a pass or automatically retry. Closing
+the block cannot recall a delivered answer. Your program decides what to
+do with it. The result shows the observation separately from the totals
+reported by that program.
+
+The reporting thread waits inside `attach_check` until both prompts are
+answered. Keep the test and receiver within the same 60-second window.
+The original `attach` calls never request an answer. Use a matching
+Mint kit for the receiver. Older receivers reject version 2.
+
 ## Limits and trust
 
 - One client per run, with a new code each time. Up to 32 progress
   updates from 0 to 100 and one final set of counts from 0 to 999,999
   each. All values are integers. The client waits for approval and each
   acknowledgement, so avoid calling it on an IDE's UI thread.
-- The local message pipe accepts only version 1 and fixed JSON fields,
-  at most 256 bytes per message. The receiver issues a fresh ticket for
+- The local message pipe accepts version 1 (counts) or 2 (one fixed
+  check and counts). It uses fixed JSON fields and at most 256 bytes
+  per message. The receiver issues a fresh ticket for
   each permitted message after approval. No names, paths, logs, questions,
   commands, snippet references or terminal input are accepted.
 - Both sides check Windows process identity, user, login, session and
