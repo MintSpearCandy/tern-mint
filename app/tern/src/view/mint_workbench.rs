@@ -121,6 +121,7 @@ pub(super) struct Workbench {
 	drafts:      BTreeMap<(String, String), String>,
 	search:      String,
 	editor:      Option<DialogHandle>,
+	saved_scene: mint_snippets::SavedScene,
 	last:        Option<Address>,
 	pane:        Option<u64>,
 	locale:      u64,

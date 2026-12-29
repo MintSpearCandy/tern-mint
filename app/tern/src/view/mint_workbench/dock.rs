@@ -221,6 +221,9 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 		&& !editor.is_open(&app.ui)
 	{
 		w.editor = None;
+		if let Some(group) = w.saved_scene.take() {
+			w.select(&app.ui, group);
+		}
 		let root = w.root.clone();
 		reload(app, root);
 		return;

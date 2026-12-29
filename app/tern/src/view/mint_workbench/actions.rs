@@ -72,7 +72,8 @@ pub(super) fn edit(app: &mut Tern, at: Option<usize>) {
 	let Some(c) = &w.catalog else { return };
 	let group = w.group.clone();
 	let library = c.library.clone();
-	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group);
+	let saved = w.saved_scene.clone();
+	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group, saved);
 }
 pub(super) fn manager(app: &mut Tern) {
 	let Some(c) = &app.workbench.catalog else {
