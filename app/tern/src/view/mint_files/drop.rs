@@ -130,35 +130,63 @@ pub(super) fn attach(doc: &mut Document, root: NodeId, panel: NodeId, key: &str)
 	});
 }
 
-fn review(app: &mut Tern, b: &mut Browser, mut target: Target, path: PathBuf) {
+fn review(app: &mut Tern, b: &mut Browser, target: Target, path: PathBuf) {
 	if !target.current(app, b) {
 		return;
 	}
 	b.ticket += 1;
-	target.ticket = b.ticket;
-	let key = b.key.clone();
 	let remote = b.remote.clone();
+	inspect(app, b, stencil_i18n::tr!("mint_files.drop_invalid").into_owned(), move || {
+		Preview::dropped(&path, &remote)
+	});
+}
+
+/// A row click, drag or retry can only prepare a preview. Discard late
+/// metadata when its owner, selection or either directory has changed.
+pub(super) fn inspect(
+	app: &mut Tern,
+	b: &mut Browser,
+	failure: String,
+	read: impl FnOnce() -> Option<Preview> + Send + 'static,
+) {
+	let Some(root) = b.view.as_ref().map(|v| v.root) else {
+		return;
+	};
+	if !b.upload_stamp {
+		b.message(stencil_i18n::tr!("mint_files.update_helper"), true);
+		return;
+	}
+	let ticket = (b.ticket, b.local_seq, b.serial);
+	let key = b.key.clone();
 	let (tx, rx) = flume::bounded(1);
-	let wake = app.ui.receive(target.panel, rx, move |doc, result| {
+	let wake = app.ui.receive(root, rx, move |doc, result| {
+		let failure = failure.clone();
 		let key = key.clone();
 		defer(doc, move |app| {
 			update(app, &key, |app, b| {
-				if target.current(app, b) {
+				if ticket == (b.ticket, b.local_seq, b.serial)
+					&& b.view.as_ref().is_some_and(|v| v.root == root)
+					&& b.active(app)
+					&& b.job.is_none()
+					&& !b.loading
+					&& b.client.is_some()
+					&& b.preview.is_none()
+				{
 					b.preview = result;
 					if b.preview.is_none() {
-						b.message(stencil_i18n::tr!("mint_files.drop_invalid"), true);
+						b.message(failure, true);
 					}
 				}
 			})
 		});
 	});
 	if stencil_thread::blocking::run(Qos::User, move || {
-		if tx.send(Preview::dropped(&path, &remote)).is_ok() {
+		if tx.send(read()).is_ok() {
 			wake.wake();
 		}
 	})
 	.is_err()
 	{
-		b.message(stencil_i18n::tr!("mint_files.drop_invalid"), true);
+		b.message(stencil_i18n::tr!("mint_files.source_changed"), true);
 	}
 }
