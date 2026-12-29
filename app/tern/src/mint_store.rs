@@ -383,6 +383,10 @@ fn under(path: &str, parent: &str) -> bool {
 }
 
 impl Connection {
+	pub(crate) fn can_skip_login(&self) -> bool {
+		self.kind == Kind::Ssh && !self.id.is_empty() && !self.login.is_empty()
+	}
+
 	pub(crate) fn has_vault_scope(&self) -> bool {
 		self.kind == Kind::Ssh
 			&& self.password
@@ -1382,6 +1386,19 @@ pub(crate) struct FirstRoute {
 }
 
 impl FirstRoute {
+	// The catalog and route proof must describe the full saved profile.
+	// Only the in-memory launch command can request a one-time omission.
+	pub(crate) fn skip_login(&mut self) -> Result<(), String> {
+		require(
+			self.entry.can_skip_login()
+				&& self.argv.get(1).is_some_and(|v| v == "--first-route")
+				&& self.argv.last().is_some_and(|v| v == "shell"),
+			STALE,
+		)?;
+		self.argv[1] = "--first-route-skip-login".into();
+		Ok(())
+	}
+
 	pub(crate) fn start(entry: &Connection, files: bool) -> Result<Option<Self>, String> {
 		if entry.id.is_empty() || entry.route.is_empty() {
 			return Ok(None);
@@ -1419,7 +1436,10 @@ impl FirstRoute {
 			store.interactive_route(&self.entry)
 				&& RouteProof::capture(store, &self.entry)? == self.proof
 				&& client(exe)? == Path::new(program)
-				&& first == "--first-route"
+				&& (first == "--first-route"
+					|| first == "--first-route-skip-login"
+						&& command == "shell"
+						&& self.entry.can_skip_login())
 				&& flag == "--expected-sha256"
 				&& path == Path::new(catalog)
 				&& id == &self.entry.id
@@ -1830,6 +1850,23 @@ mod tests {
 	}
 
 	#[test]
+	fn skip_once_requires_saved_ssh_with_steps() {
+		let mut entry = Connection {
+			kind: Kind::Ssh,
+			login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+			..Connection::default()
+		};
+		assert!(!entry.can_skip_login());
+		entry.id = "a".repeat(32);
+		assert!(entry.can_skip_login());
+		entry.kind = Kind::Sftp;
+		assert!(!entry.can_skip_login());
+		entry.kind = Kind::Ssh;
+		entry.login.clear();
+		assert!(!entry.can_skip_login());
+	}
+
+	#[test]
 	fn pinned_jump_survives_rename_and_is_bound_to_probe_and_launch() {
 		let root = tempfile::tempdir().unwrap();
 		let dir = root.path().join("profile");
@@ -1992,7 +2029,16 @@ mod tests {
 				..base
 			})
 			.unwrap();
-		let route = FirstRoute::launch(&open(), &target, &exe, true).unwrap();
+		let mut once = FirstRoute::launch(&open(), &target, &exe, false).unwrap();
+		let regular = once.argv.clone();
+		once.skip_login().unwrap();
+		assert_eq!(once.argv[1], "--first-route-skip-login");
+		assert_eq!(once.argv[2..], regular[2..]);
+		once.check(&open(), &exe).unwrap();
+		once.argv[6] = "files".into();
+		assert!(once.check(&open(), &exe).is_err());
+		let mut route = FirstRoute::launch(&open(), &target, &exe, true).unwrap();
+		assert!(route.skip_login().is_err());
 		assert_eq!(route.argv[1], "--first-route");
 		assert_eq!(route.argv[6], "files");
 		let catalog = &route.argv[4];

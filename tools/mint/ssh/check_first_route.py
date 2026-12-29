@@ -46,10 +46,11 @@ async def check(binary, root, stack):
 
     def save(entry):
         data = json.dumps([entry], ensure_ascii=False).encode()
-        catalog.write_bytes(data)
+        (root / f"shell-{entry['id']}.json").write_bytes(data)
         return hashlib.sha256(data).hexdigest()
 
-    async def run(entry, secret, outcome, action="shell"):
+    async def run(entry, secret, outcome, action="shell", skip=False):
+        profile = root / f"shell-{entry['id']}.json"
         release.clear()
         success = outcome == "saved"
         nonce = secrets.token_hex(16)
@@ -67,9 +68,10 @@ async def check(binary, root, stack):
         save(entry)
         steps = [(b"sftp>", b"exit\r")] if action == "files" and success else None
         process = asyncio.create_task(console(
-            binary, catalog, attempts, success, action=action, steps=steps, checked=True,
-            files_channel=nonce, first_route=True, started=pid.set_result, prompted=prompted,
-            absent=(pin, secret, target.secret),
+            binary, profile, attempts, success, action=action, steps=steps, checked=True,
+            files_channel=nonce, first_route=not skip, started=pid.set_result, prompted=prompted,
+            host_id=entry["id"], rejoin="--first-route-skip-login" if skip else None,
+            absent=(pin, secret, target.secret, "must-not-run"),
         ))
         async with attach(name, await pid) as (pipe, reader):
             if outcome == "disconnect-input":
@@ -77,7 +79,7 @@ async def check(binary, root, stack):
             elif outcome != "wrong-jump-pin":
                 data = await asyncio.to_thread(reader.readline, 4096)
                 assert data.endswith(b"\n") and secret.encode() not in data
-                assert json.loads(data) == dict(event="verified", version=1, id="one", host=LOCAL,
+                assert json.loads(data) == dict(event="verified", version=1, id=entry["id"], host=LOCAL,
                                                 port=target.port, user="one", fingerprint=pin)
                 assert target.logins == before
                 if success and "jump" in entry and action == "shell":
@@ -118,7 +120,9 @@ async def check(binary, root, stack):
             release.set()
         await asyncio.wait_for(process, 5)
         assert target.logins == before + int(success)
-        assert secret.encode() not in catalog.read_bytes() and target.secret.encode() not in catalog.read_bytes()
+        assert secret.encode() not in profile.read_bytes() and target.secret.encode() not in profile.read_bytes()
+        if skip and success:
+            assert json.loads(profile.read_bytes()) == [dict(entry, fingerprint=pin)]
 
     for invalid in [base, dict(routed, fingerprint=pin), dict(base, jump=key)]:
         save(invalid)
@@ -142,6 +146,24 @@ async def check(binary, root, stack):
         assert (len(gateway.attempts), target.connections) == (prior[0] + 1, prior[1] + 1)
     assert all(gateway.attempts) and target.attempts == [True]
     print("PASS: one bastion login and one target connection across desktop approval, shell and files")
+    saved = dict(routed, id=secrets.token_hex(16), group="manager",
+                 login=[dict(send="must-not-run")])
+    profile = root / f"shell-{saved['id']}.json"
+    for entry, action in [(saved, "files"), (dict(saved, fingerprint=pin), "shell"),
+                          (dict(saved, login=[]), "shell")]:
+        save(entry)
+        prior = gateway.connections
+        await console(binary, profile, [], False, checked=True, action=action,
+                      rejoin="--first-route-skip-login", host_id=saved["id"],
+                      files_channel=secrets.token_hex(16))
+        assert gateway.connections == prior
+    await run(saved, gateway.secret, "changed", skip=True)
+    prior = len(gateway.attempts), target.connections
+    # The shell echoes the first line. The console requires 'pty hello'
+    # from manual input, so an unexpected immediate step fails the test.
+    await run(saved, gateway.secret, "saved", skip=True)
+    assert (len(gateway.attempts), target.connections) == (prior[0] + 1, prior[1] + 1)
+    print("PASS: skip once retains reviewed steps, rejects edits and takes manual input")
     inner = PasswordEndpoint("inner", root)
     inner.allowed = target.port
     second = dict(await inner.start(stack), jump=jump)

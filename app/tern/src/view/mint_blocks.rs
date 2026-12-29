@@ -230,11 +230,32 @@ fn fingerprint(entry: &Connection) -> Result<(String, mint_store::RouteProof), S
 	Ok((pin.to_owned(), proof))
 }
 
+#[derive(Clone, Copy)]
+enum Login {
+	Normal,
+	SkipOnce(u64),
+}
+
+impl Login {
+	fn current(self, app: &Tern) -> bool {
+		match self {
+			Self::Normal => true,
+			Self::SkipOnce(epoch) => {
+				app.ui.window_focused()
+					&& app.session.window_focused
+					&& super::mint_snippets::focus_epoch(&app.ui) == epoch
+			},
+		}
+	}
+}
+
 fn prepare(
 	entry: Connection,
 	target: Target,
+	login: Login,
 	confirmed: Option<(String, mint_store::RouteProof)>,
 ) -> Result<Prepared, String> {
+	let skip = matches!(login, Login::SkipOnce(_));
 	let entry = if entry.id.is_empty() {
 		let entry = mint_store::quick(entry)?;
 		if entry.kind == Kind::Ssh && confirmed.is_some() {
@@ -260,14 +281,20 @@ fn prepare(
 		Kind::Ssh | Kind::Sftp => {
 			let files = target.kind == Some(Kind::Sftp) || entry.kind == Kind::Sftp;
 			if entry.fingerprint.is_empty() {
-				if let Some(route) = mint_store::FirstRoute::start(&entry, files)? {
+				if let Some(mut route) = mint_store::FirstRoute::start(&entry, files)? {
+					if skip {
+						route.skip_login()?;
+					}
 					return Ok(Prepared::First(Box::new(route)));
 				}
 				let (pin, proof) = fingerprint(&entry)?;
 				return Ok(Prepared::Verify(entry, pin, proof));
 			}
 			if !files {
-				let (argv, ticket) = mint_store::rejoin::Ticket::start(&entry)?;
+				let (mut argv, ticket) = mint_store::rejoin::Ticket::start(&entry)?;
+				if skip {
+					argv.insert(1, "--skip-login".into());
+				}
 				mint_store::remember(&entry);
 				return Ok(Prepared::Saved(argv, entry.name, ticket));
 			}
@@ -346,9 +373,9 @@ pub(super) fn question(
 	}
 }
 
-fn present(app: &mut Tern, target: Target, prepared: Prepared) {
+fn present(app: &mut Tern, target: Target, login: Login, prepared: Prepared) {
 	use stencil_window::system::DialogResult;
-	if !target.matches(app) {
+	if !target.matches(app) || !login.current(app) {
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;
 	}
@@ -390,7 +417,7 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 			let question = question(&entry, &pin, false, &proof);
 			super::ask::drawn(app, question, move |app, answer| {
 				if matches!(answer, DialogResult::Message { button: 1, .. }) {
-					start(app, entry, target, Some((pin, proof)));
+					start(app, entry, target, login, Some((pin, proof)));
 				}
 			});
 		},
@@ -421,7 +448,7 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 pub(super) fn quick(app: &mut Tern, entry: Connection, target: Target) {
 	match mint_store::quick(entry) {
 		Ok(entry) if target.kind.is_none_or(|kind| kind == entry.kind) => {
-			start(app, entry, target, None)
+			start(app, entry, target, Login::Normal, None)
 		},
 		Ok(_) => error(app, &tr!("core.commands.mint_target_changed")),
 		Err(message) => error(app, &message),
@@ -429,16 +456,25 @@ pub(super) fn quick(app: &mut Tern, entry: Connection, target: Target) {
 }
 
 pub(super) fn open(app: &mut Tern, entry: Connection, target: Target) {
-	start(app, entry, target, None);
+	start(app, entry, target, Login::Normal, None);
+}
+
+pub(super) fn open_without_login(app: &mut Tern, entry: Connection, target: Target) {
+	let login = Login::SkipOnce(super::mint_snippets::focus_epoch(&app.ui));
+	start(app, entry, target, login, None);
 }
 
 fn start(
 	app: &mut Tern,
 	entry: Connection,
 	target: Target,
+	login: Login,
 	confirmed: Option<(String, mint_store::RouteProof)>,
 ) {
-	if !target.matches(app) {
+	if !target.matches(app)
+		|| !login.current(app)
+		|| (matches!(login, Login::SkipOnce(_)) && (!entry.can_skip_login() || target.kind.is_some()))
+	{
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;
 	}
@@ -451,12 +487,12 @@ fn start(
 	let (tx, rx) = flume::bounded::<Result<Prepared, String>>(1);
 	let wake = app.ui.receive(app.stage.root(), rx, move |doc, result| {
 		super::defer(doc, move |app| match result {
-			Ok(prepared) => present(app, target, prepared),
+			Ok(prepared) => present(app, target, login, prepared),
 			Err(message) => error(app, &message),
 		});
 	});
 	if let Err(reason) = stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
-		if tx.send(prepare(entry, target, confirmed)).is_ok() {
+		if tx.send(prepare(entry, target, login, confirmed)).is_ok() {
 			wake.wake();
 		}
 	}) {

@@ -30,7 +30,7 @@ struct Pending {
 	id:        String,
 	route:     Arc<FirstRoute>,
 	client:    RefCell<Option<Arc<Client>>>,
-	challenge: Cell<Option<Instant>>,
+	challenge: Cell<Option<(Instant, u64)>>,
 	dialog:    Cell<Option<DialogHandle>>,
 }
 
@@ -104,10 +104,10 @@ impl Pending {
 				.is_some_and(|pane| pane.term.is_some())
 			&& app.stage.pane_root(self.pane) == Some(self.owner)
 			&& mint_channels::focused(app, "files").as_ref() == Some(&self.id)
-			&& self
-				.challenge
-				.get()
-				.is_some_and(|t| t.elapsed() < Duration::from_secs(120))
+			&& self.challenge.get().is_some_and(|(t, epoch)| {
+				t.elapsed() < Duration::from_secs(120)
+					&& epoch == super::mint_snippets::focus_epoch(&app.ui)
+			})
 			&& self
 				.client
 				.borrow()
@@ -127,7 +127,9 @@ impl Pending {
 		let Some(pin) = pin else {
 			return self.stop(app);
 		};
-		self.challenge.set(Some(Instant::now()));
+		self
+			.challenge
+			.set(Some((Instant::now(), super::mint_snippets::focus_epoch(&app.ui))));
 		self.run(
 			app,
 			|route, _| route.current(),

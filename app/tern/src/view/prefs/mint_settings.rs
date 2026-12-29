@@ -1273,6 +1273,22 @@ impl Tree {
 					}),
 			);
 		}
+		let skip = self.entries[index].can_skip_login();
+		if skip {
+			let entry = self.entries[index].clone();
+			menu = menu.item(
+				MenuItem::new(tr!("mint_tree.skip_login").into_owned())
+					.lead(Icon::Terminal)
+					.on_click(move |doc| {
+						let entry = entry.clone();
+						defer(doc, move |app| {
+							let target = mint_blocks::Target::capture(app);
+							super::close(app);
+							mint_blocks::open_without_login(app, entry, target);
+						});
+					}),
+			);
+		}
 		let entries = self.entries.clone();
 		let handle = menu
 			.item(
@@ -1285,11 +1301,11 @@ impl Tree {
 			)
 			.open_below(doc, anchor);
 		if let Ok(items) = doc.query_all_in(handle.root, ".mi") {
-			for (node, class) in
-				items
-					.into_iter()
-					.zip(["tn-mint-edit", "tn-mint-copy", "tn-mint-delete"])
-			{
+			let classes = ["tn-mint-edit", "tn-mint-copy"]
+				.into_iter()
+				.chain(skip.then_some("tn-mint-skip-login"))
+				.chain(["tn-mint-delete"]);
+			for (node, class) in items.into_iter().zip(classes) {
 				doc.add_class(node, class);
 			}
 		}
