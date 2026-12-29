@@ -92,7 +92,7 @@ class ReviewedPanel(Panel):
         self.sequence = 0
         self.completed_display = None
         self.run_id = None
-        self.receipt = None
+        self.receipt = self.progress_role = None
         self.result_label = None
 
     def preview(self):
@@ -219,7 +219,12 @@ class ReviewedPanel(Panel):
         tree = super().view()
         if self.receipt:
             # Keep the last typed receipt even while editing the next invocation.
-            tree["dock"][0].props["role"] = self.receipt
+            controls = tree["dock"][0]
+            controls.props["role"] = self.receipt
+            if self.progress_role:
+                # An optional companion on the close-button group. Old observers
+                # still read the unchanged receipt from the controls row.
+                controls.children[1] = ui.row(controls.children[1], key="end", role=self.progress_role)
         return tree
 
     def verify(self, expected):
@@ -232,6 +237,7 @@ class ReviewedPanel(Panel):
     def _start(self):
         self.completed_display = None
         self.frame = None
+        self.progress_role = None
         self.sequence += 1
         self.run_id = secrets.token_hex(6)
         try:
@@ -284,6 +290,7 @@ class ReviewedPanel(Panel):
             frame = self.process.snapshot()
             if frame.code is None and not frame.stopped:
                 return
+            progress = self.process.progress_report()
             self.completed_display = frame.display if frame.code == 0 and not frame.stopped else None
             self.frame = self.process = None
             if frame.stopped:
@@ -295,6 +302,10 @@ class ReviewedPanel(Panel):
                 self.status = tr("Completed") if frame.code == 0 else tr("Exited with code {code}", code=frame.code)
                 self.output = frame.result if frame.code == 0 else ""
                 self._report("exit", frame.code)
+            # Correlate with the complete terminal receipt. The digest only
+            # prevents mismatches. It is not proof that the report is true.
+            tag = hashlib.sha256(self.receipt.encode("ascii")).hexdigest()
+            self.progress_role = f"mint.q1.{tag}.{progress}"
             return frame.code, frame.stopped
         result = super().finish(stop)
         if result is not None:
