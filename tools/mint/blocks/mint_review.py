@@ -8,6 +8,7 @@ import secrets
 import stat
 from pathlib import Path
 
+import mint_rpc
 from mint_block import Panel, entries, keys, text, ui, unique
 
 
@@ -55,11 +56,23 @@ class ReviewedPanel(Panel):
         snapshot = [str(self.path), hashlib.sha256(raw).hexdigest(), stamps,
                     [digest.hex() for digest in self.scripts.values()]]
         self.digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+        self.interactive = {
+            i for i, digest in self.scripts.items()
+            if mint_rpc.interactive(self.actions[i][1][-1], digest)
+        }
+        self.frame = None
         self.sequence = 0
         self.review_token = secrets.token_hex(6)
         self.run_id = None
         self.receipt = None
         self.result_label = None
+
+    def argv(self):
+        argv = super().argv()
+        if self.index in self.interactive:
+            prefix = self.actions[self.index][1]
+            return mint_rpc.command(prefix[-1], argv[len(prefix):])
+        return argv
 
     def action(self, event):
         if event == "run":
@@ -71,6 +84,12 @@ class ReviewedPanel(Panel):
     def on_action(self, event):
         # Compare the identity shown in the frame that supplied the click.
         # A delayed cancel must not stop the next invocation.
+        if isinstance(self.process, mint_rpc.Invocation) and self.frame and self.frame.prompt:
+            token, _ = self.frame.prompt
+            if event in (f"yes-{token}", f"no-{token}"):
+                self.process.answer(token, event == f"yes-{token}")
+                self.frame = self.process.snapshot()
+                return
         if event in ("run", "cancel"):
             return
         if event == self.action("run"):
@@ -81,6 +100,7 @@ class ReviewedPanel(Panel):
         elif event.startswith(("pick-", "action-")) and not self.process:
             self.review_token = secrets.token_hex(6)
             self.dispatch(event)
+            self.frame = None
             self.result_label = None
 
     def _report(self, state, code=0):
@@ -99,6 +119,29 @@ class ReviewedPanel(Panel):
         if self.result_label:
             tree["main"].insert(-2 if self.output else -1,
                                 ui.text(self.result_label, key="correlation"))
+        if self.index in self.interactive:
+            main = tree["main"]
+            main.insert(2, ui.text(
+                f"Interactive Python · {mint_rpc.TIMEOUT} s limit. Runs as you, without a sandbox. "
+                "Mint shares no terminal access. Only run trusted scripts.",
+                key="scope", role="mint.rpc"))
+            # Keep decisions visible even above a long program and argument preview.
+            live = [node for node in main if node.props.get("key") in {"correlation", "status"}]
+            main[:] = [node for node in main if node.props.get("key") not in
+                       {"correlation", "status", "output"}]
+            if self.frame and self.frame.prompt:
+                token, question = self.frame.prompt
+                live.append(ui.text("Tool question · Your answer goes to this script only. "
+                                    "It does not grant Mint permissions.", key="origin"))
+                live.append(ui.code(question, wrap=True, key="question"))
+                live.append(ui.row(
+                    ui.button("No", key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                    ui.button("Yes", key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+                    key=f"reply-{token}", gap="sm"))
+            if self.output:
+                live.append(ui.text("Tool result", key="result-origin"))
+                live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
+            main[3:3] = live
         return tree
 
     def verify(self, expected):
@@ -109,6 +152,7 @@ class ReviewedPanel(Panel):
         ReviewedPanel(self.path, self.scope).verify(self.digest)
 
     def _start(self):
+        self.frame = None
         self.sequence += 1
         self.run_id = secrets.token_hex(6)
         try:
@@ -118,10 +162,47 @@ class ReviewedPanel(Panel):
             self.status = str(error)
             self._report("denied")
             return
-        super()._start()
+        if self.index in self.interactive:
+            self.output = ""
+            try:
+                self.process = mint_rpc.Invocation(
+                    self.argv(), self.path.parent, self.run_id, self.scripts[self.index])
+                self.status = "Running · Interactive Python"
+            except (OSError, RuntimeError, ValueError):
+                self.status = "Could not start a managed Python process."
+        else:
+            super()._start()
         self._report("running" if self.process else "denied")
 
+    def poll(self):
+        if not isinstance(self.process, mint_rpc.Invocation):
+            return super().poll()
+        frame = self.process.snapshot()
+        if frame == self.frame:
+            return False
+        self.frame = frame
+        if frame.code is not None or frame.stopped:
+            self.finish()
+        elif frame.progress is not None:
+            self.status = f"Tool progress · {frame.progress}%"
+        return True
+
     def finish(self, stop=None):
+        if isinstance(self.process, mint_rpc.Invocation):
+            if stop:
+                self.process.revoke(stop)
+            frame = self.process.snapshot()
+            if frame.code is None and not frame.stopped:
+                return
+            self.frame = self.process = None
+            if frame.stopped:
+                self.status = frame.stopped
+                self._report("timeout" if frame.stopped == "Timed out" else "cancel")
+            else:
+                self.status = "Completed" if frame.code == 0 else f"Exited with code {frame.code}"
+                self.output = frame.result if frame.code == 0 else ""
+                self._report("exit", frame.code)
+            return frame.code, frame.stopped
         result = super().finish(stop)
         if result is not None:
             code, stopped = result

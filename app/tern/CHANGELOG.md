@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Interactive Python tools.** Reviewed local tools can opt into a versioned progress, question and result channel. Each run has its own reply pipe, time and message limits, and cancellation. No terminal access is granted by this channel.
 - **Choose terminal targets in Snippets.** Follow the focused terminal, pin one device or explicitly select several. A changed target invalidates the review. Losing a member pauses further writes to the group.
 - **Verify a portable Windows kit.** Release builds can now carry the native desktop launcher, three helpers, Python SDK, console host and matching notices in one manifest. Keep the extracted folder separate from development and older kits.
 - **Copy the most recent WebView2 interruption in a window.** When a page loses its controller, the web profile menu offers a summary with runtime, failure category, exit code and relative timings. It omits website data and process IDs.
