@@ -569,7 +569,10 @@ class Interactive(unittest.TestCase):
         self.assertFalse((self.directory / "replacement").exists())
         self.assertNotEqual(panel.status, "Completed")
 
+    @patch.object(display, "INTERVAL", 120)
     def test_documented_form_filters_in_the_same_process(self):
+        # No normal sample can occur before the run times out. A new
+        # question must publish its updated table alongside the controls.
         example = (HERE / "interactive.md").read_text(encoding="utf-8").split(
             "### Adjust more than one parameter", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
         panel = self.panel(example)

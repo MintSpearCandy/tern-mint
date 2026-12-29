@@ -214,7 +214,9 @@ class Invocation:
             if self._pending_since is not None and self._code is None and not self._stopped:
                 self._peak_wait = max(self._peak_wait or 0, now - self._pending_since)
                 self._pending_since = None
-            data = self._display.read(now, final=self._code == 0)
+            # A question pauses the writer. Show the data behind that
+            # decision in the same frame, even within the sampling interval.
+            data = self._display.read(now, final=self._code == 0 or self._prompt is not None)
             return State(self._progress, self._prompt, self._result, self._stopped, self._code, data)
 
     def progress_report(self):
