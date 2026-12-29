@@ -9,10 +9,6 @@
    three are px at the frame's zoom (layouts.css): the zoomed #sidebar and
    #tabbar take them as they are, the unzoomed panel and stage multiply
    them by --tn-zoom */
-/* Contextual controls only occupy space beside a compatible terminal. */
-@scope (:root) {
-	#tabbar .tb-mint-off { display: none; }
-}
 
 @layer defaults {
 	@scope (:root) {

@@ -48007,130 +48007,175 @@ en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
 
-[mint_filter.title]
-en = "Filter output"
-zh-Hans = "输出筛选"
-zh-Hant = "輸出篩選"
+[mint_ssh.connecting]
+en = "Connecting"
+zh-Hans = "连接中"
+zh-Hant = "連線中"
 
-[mint_filter.block]
-en = "Block"
-zh-Hans = "终端块"
-zh-Hant = "終端區塊"
+[mint_ssh.checking]
+en = "Checking host"
+zh-Hans = "核验主机"
+zh-Hant = "驗證主機"
 
-[mint_filter.keyword]
-en = "Keyword · case-sensitive"
-zh-Hans = "输入关键字，区分大小写"
-zh-Hant = "輸入關鍵字，區分大小寫"
+[mint_ssh.pending]
+en = "Awaiting login"
+zh-Hans = "等待登录"
+zh-Hant = "等待登入"
 
-[mint_filter.pause]
-en = "Pause view"
-zh-Hans = "暂停显示"
-zh-Hant = "暫停顯示"
+[mint_ssh.verifying]
+en = "Authenticating"
+zh-Hans = "验证中"
+zh-Hant = "驗證中"
 
-[mint_filter.resume]
-en = "Resume"
-zh-Hans = "恢复显示"
-zh-Hant = "恢復顯示"
+[mint_ssh.shell]
+en = "Starting session"
+zh-Hans = "启动会话"
+zh-Hant = "啟動工作階段"
 
-[mint_filter.record]
-en = "Record matches…"
-zh-Hans = "录制匹配行…"
-zh-Hant = "錄製符合行…"
+[mint_ssh.online]
+en = "Connected"
+zh-Hans = "已连接"
+zh-Hant = "已連線"
 
-[mint_filter.stop]
-en = "Stop recording"
-zh-Hans = "停止录制"
-zh-Hant = "停止錄製"
+[mint_ssh.terminal]
+en = "Terminal login"
+zh-Hans = "终端登录"
+zh-Hant = "終端機登入"
 
-[mint_filter.start]
-en = "Start recording"
-zh-Hans = "开始录制"
-zh-Hant = "開始錄製"
+[mint_ssh.closed]
+en = "Disconnected"
+zh-Hans = "已断开"
+zh-Hant = "已中斷連線"
 
-[mint_filter.retry]
-en = "Subscribe again"
-zh-Hans = "重新订阅"
-zh-Hant = "重新訂閱"
+[mint_ssh.cancelled]
+en = "Login cancelled"
+zh-Hans = "已取消登录"
+zh-Hant = "已取消登入"
 
-[mint_filter.missing]
-en = "Cannot open this local recording."
-zh-Hans = "无法打开此本地记录。"
-zh-Hant = "無法開啟此本機記錄。"
+[mint_ssh.failed]
+en = "Connection failed"
+zh-Hans = "连接失败"
+zh-Hant = "連線失敗"
 
-[mint_filter.open]
-en = "Open log"
-zh-Hans = "打开记录"
-zh-Hant = "開啟記錄"
+[mint_ssh.rejected]
+en = "Authentication failed"
+zh-Hans = "身份验证失败"
+zh-Hant = "身分驗證失敗"
 
-[mint_filter.matches]
-en = "Matches"
-zh-Hans = "匹配"
-zh-Hant = "符合"
+[mint_ssh.network_error]
+en = "Host unreachable"
+zh-Hans = "无法连接主机"
+zh-Hant = "無法連線至主機"
 
-[mint_filter.gap]
-en = "Missing"
-zh-Hans = "缺口"
-zh-Hant = "遺失"
+[mint_ssh.host_error]
+en = "Host key verification failed"
+zh-Hans = "主机指纹核验失败"
+zh-Hant = "主機指紋驗證失敗"
 
-[mint_filter.cuts]
-en = "Truncated at 4096 B"
-zh-Hans = "超 4096 字节截断行数"
-zh-Hant = "超過 4096 位元組截斷行數"
+[mint_ssh.key_error]
+en = "Unable to unlock private key"
+zh-Hans = "无法解锁私钥"
+zh-Hant = "無法解鎖私鑰"
 
-[mint_filter.tail]
-en = "Latest lines only"
-zh-Hans = "仅显示最近内容"
-zh-Hant = "僅顯示最近內容"
+[mint_ssh.device]
+en = "Device"
+zh-Hans = "设备终端"
+zh-Hant = "裝置終端機"
 
-[mint_filter.generation]
-en = "Generation"
-zh-Hans = "代次"
-zh-Hant = "代次"
+[mint_ssh.password]
+en = "SSH password"
+zh-Hans = "SSH 登录密码"
+zh-Hant = "SSH 登入密碼"
 
-[mint_filter.connecting]
-en = "Subscribing…"
-zh-Hans = "正在订阅…"
-zh-Hant = "正在訂閱…"
+[mint_ssh.passphrase]
+en = "Private key passphrase"
+zh-Hans = "私钥口令"
+zh-Hant = "私鑰密碼"
 
-[mint_filter.live]
-en = "Receiving"
-zh-Hans = "接收中"
-zh-Hant = "接收中"
+[mint_ssh.proxy]
+en = "Proxy password"
+zh-Hans = "代理密码"
+zh-Hant = "代理密碼"
 
-[mint_filter.ended]
-en = "Connection ended. Reconnect the source before subscribing again."
-zh-Hans = "连接已结束，请先在源终端重连。"
-zh-Hant = "連線已結束，請先在來源終端重新連線。"
+[mint_ssh.jump]
+en = "Jump host password"
+zh-Hans = "跳板机密码"
+zh-Hant = "跳板主機密碼"
 
-[mint_filter.lost]
-en = "Stream interrupted. The last lines may be incomplete."
-zh-Hans = "订阅中断，末尾可能不完整。"
-zh-Hant = "訂閱中斷，末尾可能不完整。"
+[mint_ssh.interactive]
+en = "Keyboard-interactive login"
+zh-Hans = "交互式验证"
+zh-Hant = "互動式驗證"
 
-[mint_filter.unavailable]
-en = "Cannot subscribe. Check the connection and finish signing in first."
-zh-Hans = "无法订阅，请检查连接并先完成登录。"
-zh-Hant = "無法訂閱，請檢查連線並先完成登入。"
+[mint_ssh.dynamic]
+en = "Temporary SOCKS5 password"
+zh-Hans = "临时 SOCKS5 密码"
+zh-Hant = "臨時 SOCKS5 密碼"
 
-[mint_filter.failed]
-en = "Recording stopped. Check storage or the 16 MiB file limit."
-zh-Hans = "录制未完成，请检查存储空间或 16 MiB 文件上限。"
-zh-Hant = "錄製未完成，請檢查儲存空間或 16 MiB 檔案上限。"
+[mint_ssh.skip]
+en = "Skip forwarding"
+zh-Hans = "跳过转发"
+zh-Hant = "略過轉送"
 
-[mint_filter.recording]
-en = "Recording matches"
-zh-Hans = "正在录制匹配行"
-zh-Hant = "正在錄製符合行"
+[mint_ssh.enable]
+en = "Enable forwarding"
+zh-Hans = "启用转发"
+zh-Hant = "啟用轉送"
 
-[mint_filter.wait]
-en = "Waiting for matching lines…"
-zh-Hans = "等待匹配行…"
-zh-Hant = "等待符合行…"
+[mint_ssh.invalid_dynamic]
+en = "Use 12–128 visible ASCII characters without spaces."
+zh-Hans = "请输入 12–128 个可见 ASCII 字符，不含空格。"
+zh-Hant = "請輸入 12–128 個可見 ASCII 字元，不含空白。"
 
-[mint_filter.warning]
-en = "Save new matching lines as plain text? A blank keyword records every line. Output may contain secrets. Pausing the view does not stop recording. Closing the filter stops recording."
-zh-Hans = "将后续匹配行保存为明文？留空关键字会录制全部行，输出可能包含敏感信息。暂停显示时仍会录制，关闭筛选即停止。"
-zh-Hant = "將後續符合行儲存為純文字？關鍵字留空會錄製所有行，輸出可能含有敏感資訊。暫停顯示時仍會錄製，關閉篩選即停止。"
+[mint_ssh.invalid]
+en = "Enter a valid single-line response."
+zh-Hans = "请输入有效的单行内容。"
+zh-Hant = "請輸入有效的單行內容。"
+
+[mint_ssh.again]
+en = "Authentication failed. Try again."
+zh-Hans = "验证未通过，请重试。"
+zh-Hant = "驗證未通過，請重試。"
+
+[mint_ssh.login]
+en = "Log in"
+zh-Hans = "登录"
+zh-Hant = "登入"
+
+[mint_ssh.remember]
+en = "Save on this device after login"
+zh-Hans = "登录成功后保存在本机"
+zh-Hant = "登入成功後儲存在本機"
+
+[mint_ssh.retry]
+en = "Retry"
+zh-Hans = "重新连接"
+zh-Hant = "重新連線"
+
+[mint_ssh.reconnect]
+en = "Reconnect in this block"
+zh-Hans = "在当前块重新连接"
+zh-Hant = "在目前區塊重新連線"
+
+[mint_ssh.replace]
+en = "Reconnect in this block? This will end the current SSH session and its forwards. Unsent input will be discarded."
+zh-Hans = "在当前块重新连接？将断开当前 SSH 会话和端口转发，未发送的输入会被丢弃。"
+zh-Hant = "在目前區塊重新連線？將中斷目前 SSH 工作階段及連接埠轉送，捨棄未送出的輸入。"
+
+[mint_ssh.in_place]
+en = "Reconnect in this block without replaying previous input or login steps."
+zh-Hans = "在当前块重新连接，不重发之前的输入，也不执行登录步骤。"
+zh-Hant = "在目前區塊重新連線，不重送先前的輸入，也不執行登入步驟。"
+
+[mint_ssh.once]
+en = "Reconnect in this block and run these login steps once. No previous input will be sent."
+zh-Hans = "在当前块重新连接，仅执行一次上述登录步骤，不重发之前的输入。"
+zh-Hant = "在目前區塊重新連線，僅執行一次以上登入步驟，不重送先前的輸入。"
+
+[mint_ssh.transfer]
+en = "Finish or cancel the file transfer before reconnecting."
+zh-Hans = "请等文件传输完成或取消传输后再重新连接。"
+zh-Hant = "請等檔案傳輸完成或取消傳輸後再重新連線。"
 
 [mint_debug.title]
 en = "Device inspector"
