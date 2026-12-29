@@ -1642,6 +1642,35 @@ fn a_lowered_undo_limit_drops_the_oldest_steps() {
 }
 
 #[test]
+fn delayed_paste_ends_on_escape_replacement_or_loss_of_focus() {
+	let (mut app, first) = field_app();
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.focus(first);
+	send(&mut app, InputEvent::WindowFocus(true), None);
+	assert!(asked.is_current(&app.ui), "same target and repeated focus report");
+	send(&mut app, key(Key::Escape, false), None);
+	assert!(!asked.is_current(&app.ui));
+	let asked = PasteFocus::capture(&app.ui);
+	send(&mut app, InputEvent::WindowFocus(false), None);
+	assert!(!asked.is_current(&app.ui));
+	let background = PasteFocus::capture(&app.ui);
+	send(&mut app, InputEvent::WindowFocus(true), None);
+	assert!(!asked.is_current(&app.ui) && !background.is_current(&app.ui));
+	let body = app.ui.body();
+	let second = el(&mut app, body, Tag::Input);
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.focus(second);
+	app.ui.focus(first);
+	assert!(!asked.is_current(&app.ui), "returning cannot revive an earlier paste");
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.remove(first);
+	let replacement = el(&mut app, body, Tag::Input);
+	app.ui.focus(replacement);
+	assert!(!asked.is_current(&app.ui));
+	assert!(PasteFocus::capture(&app.ui).is_current(&app.ui));
+}
+
+#[test]
 fn field_select_all_copy_cut_and_paste() {
 	let (mut app, input) = field_app();
 	send(&mut app, InputEvent::Text("abc".into()), None);

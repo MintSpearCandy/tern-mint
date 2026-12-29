@@ -1021,6 +1021,26 @@ enum Loupe {
 	Hide,
 }
 
+/// The destination of a focus-dependent paste while its clipboard read is
+/// pending. A focus round trip must not revive an old paste.
+#[derive(Clone, Copy, Debug)]
+pub struct PasteFocus {
+	node:  Option<NodeId>,
+	epoch: u64,
+}
+
+impl PasteFocus {
+	/// Capture the target before handing a clipboard read to a worker.
+	pub fn capture(doc: &Document) -> Self {
+		Self { node: doc.focused(), epoch: doc.input.paste_epoch }
+	}
+
+	/// Whether the same document still accepts this paste at its target.
+	pub fn is_current(self, doc: &Document) -> bool {
+		doc.window_focused() && doc.input.paste_epoch == self.epoch && doc.focused() == self.node
+	}
+}
+
 /// Document-wide input state (hovered chain, pressed node, focus, capture,
 /// cursor, tooltip, gestures, touch).
 #[derive(Default)]
@@ -1044,6 +1064,8 @@ pub struct InputState {
 	pub(crate) caret: Option<gfx::Rect>,
 	/// The focused element.
 	pub(crate) focused: Option<NodeId>,
+	/// Changes when focus moves, the window changes focus or Escape cancels.
+	paste_epoch: u64,
 	/// Current document text selection.
 	pub(crate) selection: Option<Selection>,
 	/// The elements painting text the selection runs through
@@ -2165,6 +2187,9 @@ fn handle(doc: &mut Document, event: InputEvent, hit_test: HitTest<'_>) -> bool 
 			ran
 		},
 		InputEvent::KeyDown { key, mods, physical, repeat } => {
+			if key == Key::Escape {
+				doc.input.paste_epoch = doc.input.paste_epoch.wrapping_add(1);
+			}
 			let handled = keys::down(doc, key, mods, physical, repeat);
 			doc.input.menus_next = false;
 			handled
@@ -2183,6 +2208,9 @@ fn handle(doc: &mut Document, event: InputEvent, hit_test: HitTest<'_>) -> bool 
 			host_text::focus_field(doc, node, gfx::Vec2::new(x, y))
 		},
 		InputEvent::WindowFocus(focused) => {
+			if focused != doc.window_focused() {
+				doc.input.paste_epoch = doc.input.paste_epoch.wrapping_add(1);
+			}
 			doc.input.window_blurred = !focused;
 			if !focused {
 				doc.input.space_button = None;
