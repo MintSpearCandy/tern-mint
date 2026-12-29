@@ -2,6 +2,7 @@
 //! selected host and its pin. Passwords are entered in the client terminal.
 
 pub(crate) mod device_shortcuts;
+pub(crate) mod rejoin;
 
 use std::{
 	env,

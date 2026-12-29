@@ -25,6 +25,27 @@ pub struct InputLease {
 }
 
 impl Client {
+	/// A separate foreground edge, never an implicit takeover. Enrol when a
+	/// window first acts after attaching, then send only changes in focus.
+	#[cfg(windows)]
+	pub(crate) fn viewer_focus(&self, front: bool) {
+		if self.level() < wire::VIEW_FOCUS_LEVEL {
+			return;
+		}
+		let state = if front { 1 } else { 2 };
+		if self
+			.shared
+			.meta
+			.viewer_focus
+			.swap(state, std::sync::atomic::Ordering::Relaxed)
+			!= state
+		{
+			self
+				.shared
+				.send(&Request::InputLease { id: 0, action: InputAction::ViewerFocus(front) });
+		}
+	}
+
 	fn lease_request(&self, action: InputAction) -> io::Result<u64> {
 		if self.level() < wire::INPUT_LEASE_LEVEL {
 			return Err(io::Error::new(

@@ -928,6 +928,10 @@ const fn front(_app: &Tern, _id: u64) -> Option<Front> {
 /// Restarts pane `id`'s ended program (Restart shell, Retry, Reconnect in
 /// the exited bar): a success haptic.
 pub fn restart(app: &mut Tern, id: u64) {
+	#[cfg(windows)]
+	if super::mint_rejoin::intercept(app, id) {
+		return;
+	}
 	app.session.retry(id);
 	touch::haptic(app, Haptic::Success);
 	app.render();

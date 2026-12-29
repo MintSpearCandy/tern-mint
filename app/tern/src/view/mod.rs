@@ -135,6 +135,8 @@ mod mint_channels;
 #[cfg(windows)]
 mod mint_close;
 #[cfg(windows)]
+mod mint_context;
+#[cfg(windows)]
 mod mint_debug;
 #[cfg(windows)]
 mod mint_files;
@@ -144,6 +146,8 @@ mod mint_filter;
 mod mint_keep;
 #[cfg(windows)]
 pub(crate) mod mint_projects;
+#[cfg(windows)]
+mod mint_rejoin;
 #[cfg(windows)]
 pub(crate) mod mint_services;
 #[cfg(windows)]

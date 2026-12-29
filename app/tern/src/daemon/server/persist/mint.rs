@@ -199,6 +199,9 @@ pub(super) fn notice(
 	pane: &super::PaneState,
 ) -> Option<std::borrow::Cow<'static, str>> {
 	use stencil_i18n::tr;
+	if pane.args == ["--mint-expired-rejoin"] && executable(&pane.program, "mint-ssh.exe") {
+		return Some(tr!("daemon.server_persist.mint_rejoin_expired"));
+	}
 	if !pane.resume.is_empty() || pane.acp_session.is_some() || pane.omp_session_file.is_some() {
 		return None;
 	}
@@ -259,6 +262,26 @@ mod tests {
 		pane.program = program.into();
 		pane.args = prefix.iter().chain(tail).map(|s| (*s).to_owned()).collect();
 		pane
+	}
+
+	#[test]
+	fn mint_rejoin_authorization_never_survives_the_process() {
+		let program = r"C:\Mint\mint-ssh.exe";
+		for choice in ["--skip-login", "--run-login"] {
+			let mut cmd = [program, choice, "--expected-sha256", HASH, JSON, "test", "shell"]
+				.map(str::to_owned)
+				.to_vec();
+			let first = crate::mint_channel::Launch::attach(&mut cmd).unwrap();
+			assert_eq!(cmd[1], "--files-channel");
+			assert_eq!(cmd[3], choice);
+			assert_eq!(first.kind, "files");
+			let mut saved = pane(program, &[], &[]);
+			saved.args = crate::mint_channel::forget(program, cmd[1..].to_vec());
+			assert_eq!(saved.args, ["--mint-expired-rejoin"]);
+			assert!(notice(Path::new(PIPE), &saved).is_some());
+			saved.program = UV.into();
+			assert!(notice(Path::new(PIPE), &saved).is_none());
+		}
 	}
 
 	#[test]

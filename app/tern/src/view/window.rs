@@ -1615,6 +1615,12 @@ impl Doc for Tern {
 			event,
 			Event::Key { down: true, repeat: false, .. } | Event::PointerDown { .. } | Event::Text(_)
 		) {
+			#[cfg(windows)]
+			if super::mint::enabled()
+				&& let Some(local) = self.session.screen_client(crate::session::hosts::LOCAL)
+			{
+				local.viewer_focus(self.session.window_focused);
+			}
 			self.session.acted();
 			// The host's Paste was not what the user did next: nothing waits
 			// for it any longer.
@@ -1700,6 +1706,12 @@ impl Doc for Tern {
 	}
 
 	fn window_focus(&mut self, focused: bool) {
+		#[cfg(windows)]
+		if super::mint::enabled()
+			&& let Some(local) = self.session.screen_client(crate::session::hosts::LOCAL)
+		{
+			local.viewer_focus(focused);
+		}
 		self.stage.reclaim_terms(&mut self.session);
 		self.drain_deferred();
 		self.session.set_window_focused(focused);
@@ -1736,6 +1748,8 @@ impl Doc for Tern {
 			super::file::window_blurred(self);
 			#[cfg(windows)]
 			super::mint_snippets::window_blurred(self);
+			#[cfg(windows)]
+			super::mint_context::window_blurred(self);
 			super::carly::dictate::window_blurred(self);
 			super::surface::hold::window_blurred(self);
 			// The lock badge goes with the window's focus, as do the

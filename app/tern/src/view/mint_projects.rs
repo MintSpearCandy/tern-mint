@@ -65,7 +65,7 @@ fn start(app: &mut Tern, selected: Option<u64>) {
 	app.render();
 }
 
-fn job<T: Send + 'static>(
+pub(super) fn job<T: Send + 'static>(
 	doc: &mut Document,
 	h: DialogHandle,
 	work: impl FnOnce() -> Result<T, String> + Send + 'static,

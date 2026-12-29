@@ -136,6 +136,7 @@ impl From<&Request> for pb::Request {
 						text:     text.clone(),
 						enter:    *enter,
 					}),
+					&InputAction::ViewerFocus(on) => Action::ViewerFocus(on),
 					&InputAction::Release(grant) => Action::Release(grant),
 					&InputAction::Inspect(pane) => Action::Inspect(pane),
 					&InputAction::Takeover { pane, grant } => Action::Takeover(Takeover { pane, grant }),
@@ -507,6 +508,7 @@ impl TryFrom<pb::Request> for Request {
 					},
 					Action::Release(grant) => InputAction::Release(grant),
 					Action::Inspect(pane) => InputAction::Inspect(pane),
+					Action::ViewerFocus(on) => InputAction::ViewerFocus(on),
 					Action::Takeover(m) => InputAction::Takeover { pane: m.pane, grant: m.grant },
 				};
 				Self::InputLease { id: m.id, action }

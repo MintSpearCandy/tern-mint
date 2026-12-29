@@ -4444,8 +4444,24 @@ fn sync_card(ui: &mut Document, view: &PaneView, pane: &Pane, place: &Place, pho
 	ui.toggle_class(view.root, "ta-exited", phone && ended);
 	let id = view.id;
 	let host = card_host(ui, view.inner);
+	#[cfg(windows)]
+	let saved_ssh = pane
+		.mint_channel
+		.as_ref()
+		.filter(|_| super::mint_rejoin::ended(pane))
+		.and_then(|channel| channel.rejoin.as_ref())
+		.map(|ticket| ticket.label.as_str());
+	#[cfg(not(windows))]
+	let saved_ssh: Option<&str> = None;
 	let desktop = if phone {
 		None
+	} else if let Some(label) = saved_ssh {
+		let title = if let Some(code) = pane.exited {
+			std::borrow::Cow::Owned(tr!("mint_rejoin.exited", status = code))
+		} else {
+			tr!("mint_rejoin.failed")
+		};
+		Some((title, label, tr!("mint_rejoin.title")))
 	} else if let Some(error) = &pane.error {
 		Some((
 			if pane.plugin.is_some() {
@@ -4481,6 +4497,8 @@ fn sync_card(ui: &mut Document, view: &PaneView, pane: &Pane, place: &Place, pho
 					<div class="tn-card-s">{detail}</div>
 					<div class="tn-card-row">
 						<button class="btn sm" on:click={move |doc, _| super::defer(doc, move |app| {
+							#[cfg(windows)]
+							if super::mint_rejoin::intercept(app,id){return;}
 							app.session.retry(id);
 							app.render();
 						})}>

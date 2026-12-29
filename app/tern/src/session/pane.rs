@@ -555,6 +555,11 @@ impl WakeQueue {
 }
 
 impl Pane {
+	#[cfg(windows)]
+	pub(crate) const fn handoff_instance(&self) -> u64 {
+		self.instance
+	}
+
 	/// The chat identity associated with this pane's hibernated or live program.
 	pub(crate) fn wake_target(&self) -> Option<shell_events::SessionHandle> {
 		self.reported_chat().or_else(|| {

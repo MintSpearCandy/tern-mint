@@ -703,6 +703,8 @@ impl Daemon {
 			return;
 		}
 		client.key.closed = true;
+		self.leases.focus.leave(from, &client.key.window);
+		self.groups.leave(from);
 		let every = client.key.every;
 		let window = client.key.window.clone();
 		self.refresh_terminal_themes();
