@@ -137,7 +137,8 @@ pub(super) fn log(app: &mut Tern, body: NodeId) {
 		return;
 	};
 	let screen = term.screen();
-	let lines = (0..i64::from(screen.rows()))
+	let offset = screen.display_offset() as i64;
+	let lines = (-offset..i64::from(screen.rows()) - offset)
 		.map(|row| {
 			screen
 				.runs_at_range(row)

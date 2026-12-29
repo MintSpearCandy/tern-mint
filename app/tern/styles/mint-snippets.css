@@ -21,6 +21,16 @@
 		max-width: 440px;
 		height: 416px;
 	}
+	:scope.ms-quick-review .mdl {
+		height: 284px;
+		max-width: 480px;
+	}
+	:scope.ms-quick-review.many .mdl { height: 410px; }
+	.ms-quick-actions {
+		margin-top: auto;
+		padding-top: 8px;
+		justify-content: flex-end;
+	}
 	.mdl-head {
 		flex: none;
 		padding: 14px 12px 12px 16px;

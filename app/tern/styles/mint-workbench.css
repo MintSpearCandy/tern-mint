@@ -48,7 +48,7 @@
 		&:focus-visible { box-shadow: inset 0 0 0 1px var(--row-focus); }
 		&[disabled] { opacity: 0.45; }
 	}
-	.mw-glyph, .icon-btn, .mw-header, .mw-head, .mw-nav, .mw-row, .mw-compose,
+	.mw-glyph, :scope .icon-btn, .mw-header, .mw-head, .mw-nav, .mw-row, .mw-compose,
 	.mw-scenes, .mw-strip, .mw-target, .mw-scene, .mw-scope, .mw-tool, .mw-member,
 	.mw-peer, .mw-empty, .mw-filter .mf-row {
 		display: flex;
@@ -61,7 +61,7 @@
 		color: inherit;
 	}
 	.mw-glyph .ico { width: 15px; height: 15px; }
-	.icon-btn {
+	:scope .icon-btn {
 		justify-content: center;
 		width: 26px;
 		height: 26px;
@@ -142,7 +142,7 @@
 		gap: 4px;
 		min-height: 48px;
 	}
-	.mw-count { flex: none; }
+	.mw-count { flex: none; color: var(--t2); font-weight: 600; }
 	.mw-grid {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -182,11 +182,15 @@
 		&.moving { opacity: 0.55; }
 	}
 	.mw-key-label { font-weight: 600; }
+	.mw-mode .ico { width: 11px; height: 11px; }
 	.mw-mode {
+		display: flex;
+		align-items: center;
+		gap: 3px;
 		position: absolute;
 		top: 4px;
 		right: 6px;
-		font: 500 10px/12px var(--sans);
+		font: 600 10px/12px var(--sans);
 		text-box: trim-both cap alphabetic;
 		color: color-mix(in oklab, var(--tone) 70%, var(--t1));
 	}
@@ -257,7 +261,14 @@
 		flex: none;
 		height: 30px;
 		margin-bottom: 8px;
-		font-size: 13px;
+		padding: 4px 9px;
+		font: 13px/18px var(--sans);
+		color: var(--t1);
+		background: var(--bg-1);
+		border: 1px solid var(--l2);
+		border-radius: var(--r-ctl);
+		&::placeholder { color: var(--t3); }
+		&:focus { border-color: var(--row-focus); }
 	}
 	.mw-list {
 		flex: 1 1 0;
@@ -287,6 +298,7 @@
 		gap: 6px;
 		padding: 8px 2px;
 	}
+	.mw-row { min-height: 46px; }
 	.mw-command > .mw-cut, .mw-reference > .mw-cut { max-width: 100%; }
 	.mw-preview { color: var(--t3); font: 12px/16px var(--mono); }
 	.mw-group { flex: none; padding: 10px 6px 6px; color: var(--t2); font-weight: 600; }
@@ -313,6 +325,8 @@
 	@container workbench (width < 310px) {
 		.mw-grid.auto { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		.mw-head .mw-tip { display: none; }
+		.mw-compose { gap: 3px; padding: 6px; }
+		.mw-compose .btn { padding: 0 6px; }
 		.mw-scene { padding: 0 4px; }
 	}
 	@container workbench (width >= 444px) {

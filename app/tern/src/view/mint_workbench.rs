@@ -48,6 +48,7 @@ struct Catalog {
 	library:  Library,
 	settings: Settings,
 	groups:   Vec<String>,
+	by_scene: BTreeMap<String, Vec<usize>>,
 }
 
 impl Catalog {
@@ -55,7 +56,12 @@ impl Catalog {
 		let library = Library::open(root)?;
 		let settings = Settings::open(&library)?;
 		let mut groups = BTreeMap::new();
-		for entry in &library.rows {
+		let mut by_scene = BTreeMap::<String, Vec<usize>>::new();
+		for (i, entry) in library.rows.iter().enumerate() {
+			by_scene
+				.entry(entry.group.to_lowercase())
+				.or_default()
+				.push(i);
 			groups
 				.entry(entry.group.to_lowercase())
 				.or_insert_with(|| entry.group.clone());
@@ -63,7 +69,7 @@ impl Catalog {
 		if groups.is_empty() {
 			groups.insert(String::new(), String::new());
 		}
-		Ok(Self { library, settings, groups: groups.into_values().collect() })
+		Ok(Self { library, settings, by_scene, groups: groups.into_values().collect() })
 	}
 }
 
@@ -71,7 +77,7 @@ impl Catalog {
 struct Address {
 	space:    u64,
 	pane:     u64,
-	instance: Option<u64>,
+	instance: u64,
 }
 
 impl Address {
@@ -82,16 +88,16 @@ impl Address {
 			|| pane.shows_chat()
 			|| pane.mint_tool.is_some()
 			|| pane.mint_reports.is_some()
-			|| pane.exited.is_some()
-			|| pane.error.is_some()
-			|| pane.hibernated
+			|| pane.tmux.is_some()
+			|| pane.waking
+			|| app.session.is_locked(app.session.space)
 			|| app.session.pane_space(id) != Some(app.session.space)
 			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
 			|| crate::session::mint_keep::reserved(&app.session.current_space().name)
 		{
 			return None;
 		}
-		Some(Self { space: app.session.space, pane: id, instance: pane.snippet_instance() })
+		Some(Self { space: app.session.space, pane: id, instance: pane.snippet_instance()? })
 	}
 
 	fn focused(app: &Tern) -> Option<Self> {
@@ -125,7 +131,7 @@ pub(super) struct Workbench {
 	last:        Option<Address>,
 	pane:        Option<u64>,
 	locale:      u64,
-	was_syncing: bool,
+	sync_state:  (bool, bool, usize),
 	dirty:       bool,
 	draft:       Option<NodeId>,
 }
@@ -304,7 +310,19 @@ fn name(app: &Tern, id: u64) -> String {
 	let Some(p) = app.session.pane(id) else {
 		return tr!("workbench.none").into_owned();
 	};
-	let label = p.label();
+	// A command line can include arguments that do not belong in the
+	// target picker. Prefer the configured connection title or shell.
+	let label = p
+		.title()
+		.filter(|title| {
+			p.mint_channel.is_some() || !std::path::Path::new(title.as_ref()).is_absolute()
+		})
+		.map(|s| s.into_owned())
+		.or_else(|| {
+			p.command_word()
+				.map(|word| word.rsplit(['/', '\\']).next().unwrap_or(word).to_owned())
+		})
+		.unwrap_or_default();
 	if !snippets::safe(&label)
 		|| label.trim().is_empty()
 		|| crate::daemon::wire::Broadcast::sensitive(&label)

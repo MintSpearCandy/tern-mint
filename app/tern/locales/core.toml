@@ -49347,6 +49347,11 @@ en = "From snippets"
 zh-Hans = "从片段库选择"
 zh-Hant = "從片段庫選取"
 
+[workbench.literal]
+en = "The draft contains placeholders. The terminal will receive them as written."
+zh-Hans = "草稿中还有占位符，将按原文输入终端。"
+zh-Hant = "草稿中還有預留位置，將按原文輸入終端。"
+
 [workbench.draft_tip]
 en = "Kept per scene in this window"
 zh-Hans = "本窗口按场景保留"
@@ -49366,6 +49371,16 @@ zh-Hant = "輸入指令或暫存文字，可選取部分內容單獨填入或傳
 en = "Selected"
 zh-Hans = "已选"
 zh-Hant = "已選"
+
+[workbench.review_send]
+en = "Review before sending"
+zh-Hans = "确认后发送"
+zh-Hant = "確認後傳送"
+
+[workbench.line]
+en = "line"
+zh-Hans = "行"
+zh-Hant = "行"
 
 [workbench.lines]
 en = "lines"

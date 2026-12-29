@@ -74,10 +74,21 @@ pub(super) fn draw(d: &mut Document, body: NodeId, w: &Workbench, c: &Catalog) -
 			} else {
 				tr!("workbench.fill")
 			};
-			d.set_attr(button, "aria-label", format!("{} · {}", entry.name, mode));
+			let warn = opts.send && mint_snippets::quick_input::review(&entry.text, true);
+			let title = if warn {
+				format!("{} · {}", entry.name, tr!("workbench.review_send"))
+			} else {
+				format!("{} · {}", entry.name, mode)
+			};
+			d.set_attr(button, "aria-label", title.clone());
+			d.set_attr(button, "title", title);
 			d.set_attr(button, "data-mode", if opts.send { "send" } else { "fill" });
 			text(d, button, "mw-key-label mw-cut", &entry.name);
-			text(d, button, "mw-mode", &mode);
+			let badge = node(d, button, "mw-mode");
+			if warn {
+				glyph(d, badge, Icon::Warn);
+			}
+			d.append_text(badge, &mode);
 			drag(d, button, i);
 		}
 	}
@@ -114,6 +125,9 @@ fn drag(d: &mut Document, n: NodeId, index: usize) {
 		}
 	});
 	d.on_event(n, EventKind::KeyDown, move |d, e| {
+		if matches!(e.key, Some(Key::Enter | Key::Space)) {
+			d.remove_class(n, "dragged");
+		}
 		if matches!(e.key, Some(Key::F(10))) && e.mods.shift {
 			e.prevent();
 			e.stop();
@@ -205,6 +219,8 @@ fn scratch(d: &mut Document, body: NodeId, w: &Workbench) -> NodeId {
 		labeled(d, bar, "btn sm accent mw-send", Icon::Send, &tr!("workbench.send"), |app, _| {
 			actions::run(app, None, true)
 		});
+	d.set_attr(send, "title", format!("{} · Ctrl+Enter", tr!("workbench.send")));
+	d.set_attr(send, "aria-keyshortcuts", "Control+Enter");
 	let update = move |d: &mut Document| {
 		let input = d.node(field).input();
 		let draft = input.value();
@@ -214,7 +230,17 @@ fn scratch(d: &mut Document, body: NodeId, w: &Workbench) -> NodeId {
 			let range = input.caret().min(input.anchor())..input.caret().max(input.anchor());
 			format!("{} {}", tr!("workbench.selection"), draft[range].chars().count())
 		} else {
-			format!("{} {}", draft.lines().count(), tr!("workbench.lines"))
+			let n = if draft.is_empty() {
+				0
+			} else {
+				1 + draft.bytes().filter(|&b| b == b'\n').count()
+			};
+			let unit = if n == 1 {
+				tr!("workbench.line")
+			} else {
+				tr!("workbench.lines")
+			};
+			format!("{n} {unit}")
 		};
 		d.set_text(label, &value);
 		for b in [fill, send] {
@@ -296,10 +322,12 @@ fn results(d: &mut Document, rows: NodeId, c: &Catalog, search: &str) {
 	let mut matches = 0;
 	for group in &c.groups {
 		let mut labeled = false;
-		for (i, entry) in c.library.rows.iter().enumerate() {
+		let Some(indices) = c.by_scene.get(&group.to_lowercase()) else {
+			continue;
+		};
+		for &i in indices {
+			let entry = &c.library.rows[i];
 			if entry.name.is_empty()
-				|| !entry.group.eq_ignore_ascii_case(group)
-					&& entry.group.to_lowercase() != group.to_lowercase()
 				|| ![&entry.name, &entry.group, &entry.text]
 					.into_iter()
 					.any(|t| t.to_lowercase().contains(&search))

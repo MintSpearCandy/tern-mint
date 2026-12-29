@@ -163,7 +163,10 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 	if !w.open && w.visible == 0 {
 		return;
 	}
-	let show = w.open && !inspector && super::super::inspector_dock::supported(app);
+	let show = w.open
+		&& !inspector
+		&& !app.session.is_locked(app.session.space)
+		&& super::super::inspector_dock::supported(app);
 	let (visible, room) = if show { fit(full, w.width) } else { (0, 0) };
 	let focused = w.has_focus(&app.ui);
 	let w = &mut app.workbench;
@@ -179,6 +182,7 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 			doc.set_attr(w.grip, "aria-valuenow", u32::from(visible));
 		} else {
 			w.remember(doc);
+			w.dirty = true;
 			clear(doc, w.host);
 			w.drag = None;
 			doc.remove_class(w.grip, "dragging");
@@ -215,7 +219,15 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 	let addr = Address::focused(app);
 	let pane = app.session.focus_id();
 	let locale = stencil_i18n::revision();
-	let syncing = app.session.broadcasting();
+	let syncing = (
+		app.session.broadcasting(),
+		app.session
+			.nav
+			.sync_input
+			.as_ref()
+			.is_some_and(|g| g.active),
+		app.session.panes.len(),
+	);
 	let w = &mut app.workbench;
 	if let Some(editor) = w.editor
 		&& !editor.is_open(&app.ui)
@@ -228,12 +240,16 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 		reload(app, root);
 		return;
 	}
-	if w.dirty || w.last != addr || w.locale != locale || w.pane != pane || w.was_syncing != syncing
+	if w.dirty
+		|| w.last != addr
+		|| w.locale != locale
+		|| w.pane != pane
+		|| (w.section == Section::Sync && w.sync_state != syncing)
 	{
 		w.last = addr;
 		w.locale = locale;
 		w.pane = pane;
-		w.was_syncing = syncing;
+		w.sync_state = syncing;
 		draw(app);
 	}
 }
