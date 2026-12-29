@@ -15,6 +15,7 @@
 	}
 	:scope.ms-direct {
 		justify-content: center;
+		background: var(--modal-dim);
 	}
 	:scope.ms-direct .mdl {
 		max-width: 440px;
@@ -301,15 +302,16 @@
 		width: 30px;
 		height: 30px;
 		padding: 0;
-		border-radius: var(--ctl-r);
+		border-radius: 50%;
 	}
 	.ms-tone:hover { background: var(--fill-2); }
 	.ms-tone:active { background: var(--fill-3); }
+	.ms-tone[aria-checked="true"] { border: 1.5px solid var(--t2); }
 	.ms-spot {
 		width: 20px;
 		height: 20px;
 		border-radius: 50%;
-		color: var(--bg-1);
+		color: var(--bg-6);
 	}
 	.ms-tone[data-tone="blue"] .ms-spot { background: var(--data-0); }
 	.ms-tone[data-tone="cyan"] .ms-spot { background: var(--data-4); }
