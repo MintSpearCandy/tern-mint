@@ -1088,6 +1088,12 @@ impl Host {
 		self.shared.webviews.snapshot(&self.shared, id);
 	}
 
+	/// The last WebView2 process failure that interrupted a page in this window.
+	#[cfg(feature = "webview")]
+	pub fn webview_failure(&self) -> Option<crate::WebFailure> {
+		self.shared.webviews.fault.borrow().clone()
+	}
+
 	/// Starts metadata-only diagnostics on a ready WebView2 controller.
 	#[cfg(feature = "webview")]
 	pub fn trace_webview(&mut self, id: WebViewId) -> Option<crate::WebTrace> {

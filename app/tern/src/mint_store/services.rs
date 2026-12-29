@@ -13,7 +13,7 @@ use std::{
 pub(crate) use runtime::{
 	Action, Snapshot, State, control,
 	input::{Input, InputState, submit},
-	inspect,
+	inspect, session_plan,
 };
 use serde::{Deserialize, Serialize};
 use stencil_i18n::tr;

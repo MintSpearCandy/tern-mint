@@ -77,6 +77,30 @@ impl Plan {
 		app.mint_files.copying() && Self::for_targets(app, targets).copying()
 	}
 
+	pub(super) fn interrupts_service(app: &Tern, targets: &[Target]) -> bool {
+		super::mint::enabled()
+			&& app
+				.session
+				.panes
+				.iter()
+				.any(|p| matches!(p.mint_purpose, Some(Purpose::Service(_))))
+			&& Self::for_targets(app, targets).services().next().is_some()
+	}
+
+	pub(super) fn services(&self) -> impl Iterator<Item = u64> + '_ {
+		self
+			.owners
+			.iter()
+			.filter(|o| matches!(o.purpose, Some(Purpose::Service(_))))
+			.map(|o| o.pane)
+	}
+
+	pub(super) fn keep_candidate(&self) -> Option<u64> {
+		let mut services = self.services();
+		let id = services.next()?;
+		services.next().is_none().then_some(id)
+	}
+
 	pub(super) fn copying(&self) -> bool {
 		self.owners.iter().any(|o| o.copy.is_some())
 	}
@@ -114,6 +138,10 @@ impl Plan {
 		}
 		if builds > 0 {
 			types.push(tr!("mint_close.builds", n = builds));
+		}
+		let services = self.services().count();
+		if services > 0 {
+			types.push(tr!("mint_services.service_count", n = services));
 		}
 		if !types.is_empty() {
 			out.push(types.join(" · "));
@@ -184,6 +212,31 @@ mod tests {
 			.unwrap()
 			.id = "replacement".into();
 		assert_ne!(live, Plan::capture(&app, &[tab]));
+	}
+
+	#[test]
+	fn mint_session_service_review_follows_live_owner_only() {
+		let mut app = app();
+		let id = app.session.focus_id().unwrap();
+		let all = Target::Space(app.session.space);
+		app.session.pane_mut(id).unwrap().mint_purpose = Some(Purpose::service("api"));
+		let one = Plan::capture(&app, &[all, Target::Pane(id)]);
+		assert_eq!(one.keep_candidate(), Some(id));
+		app.session.new_tab();
+		let other = app.session.focus_id().unwrap();
+		assert_eq!(
+			Plan::capture(&app, &[Target::Pane(other)])
+				.services()
+				.count(),
+			0
+		);
+		app.session.pane_mut(other).unwrap().mint_purpose = Some(Purpose::service("app"));
+		let both = Plan::capture(&app, &[all]);
+		assert_eq!(both.services().count(), 2);
+		assert_eq!(both.keep_candidate(), None);
+		app.session.pane_mut(id).unwrap().mint_purpose = None;
+		assert_ne!(both, Plan::capture(&app, &[all]));
+		assert_eq!(Plan::capture(&app, &[all]).keep_candidate(), Some(other));
 	}
 
 	#[test]

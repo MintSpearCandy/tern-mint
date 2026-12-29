@@ -2055,6 +2055,66 @@ en = "Output / errors · last 16 / 8 KiB"
 zh-Hans = "输出 / 错误 · 末尾 16 / 8 KiB"
 zh-Hant = "輸出 / 錯誤 · 末端 16 / 8 KiB"
 
+[mint_services.independent]
+en = "Background service"
+zh-Hans = "独立服务"
+zh-Hant = "獨立服務"
+
+[mint_services.session]
+en = "Run in session…"
+zh-Hans = "在本会话运行…"
+zh-Hant = "在此工作階段執行…"
+
+[mint_services.run_session]
+en = "Open terminal"
+zh-Hans = "启动临时终端"
+zh-Hant = "啟動臨時終端機"
+
+[mint_services.temporary]
+en = "Session service"
+zh-Hans = "临时服务"
+zh-Hant = "臨時服務"
+
+[mint_services.local_only]
+en = "Choose an unlocked local session in the main window and a local foreground program. WSL is unsupported."
+zh-Hans = "请在主窗口选用未锁定的本机会话和本机前台程序。暂不支持 WSL 和保留区。"
+zh-Hant = "請在主視窗選用未鎖定的本機工作階段及前景程式。暫不支援 WSL 和保留區。"
+
+[mint_services.session_hint]
+en = "Run a foreground program once in a new terminal. Input and output stay there, without service log rotation. Closing the terminal or session ends the program. A detached session may keep running. Check other windows for duplicates."
+zh-Hans = "仅限前台程序。在新终端运行一次，输入和输出都在终端中，无独立服务日志轮转。关闭终端或会话会结束程序，仅断开窗口可能继续运行。请检查其他窗口，避免重复启动。"
+zh-Hant = "僅限前景程式。在新終端機執行一次，輸入與輸出都在終端機中，無獨立服務日誌輪替。關閉終端機或工作階段會結束程式，僅中斷視窗可能繼續執行。請檢查其他視窗，避免重複啟動。"
+
+[mint_services.show_session]
+en = "Show session terminal"
+zh-Hans = "查看临时服务终端"
+zh-Hant = "查看臨時服務終端機"
+
+[mint_services.locate]
+en = "Check the service terminal or retained terminals before starting another instance."
+zh-Hans = "请先检查临时服务终端或已保留终端，避免重复启动。"
+zh-Hant = "請先檢查臨時服務終端機或已保留終端機，避免重複啟動。"
+
+[mint_services.service_count]
+en = "Session services × {n}"
+zh-Hans = "临时服务 × {n}"
+zh-Hant = "臨時服務 × {n}"
+
+[mint_services.restart_blocked]
+en = "Close or move the service terminal before restarting."
+zh-Hans = "重启前请先关闭或移走临时服务终端。"
+zh-Hant = "重新啟動前請先關閉或移走臨時服務終端機。"
+
+[mint_services.close_hint]
+en = "Closing ends these session services. Cancel to move terminals first. Background services are unaffected."
+zh-Hans = "关闭会结束这些临时服务。可先取消并移动终端。独立服务不受影响。"
+zh-Hant = "關閉會結束這些臨時服務。可先取消並移動終端機。獨立服務不受影響。"
+
+[mint_services.keep]
+en = "Keep instead"
+zh-Hans = "改为保留终端"
+zh-Hant = "改為保留終端機"
+
 [mint_services.lifetime]
 en = "Runs in the background after you close the pane or window. Stop it here when finished."
 zh-Hans = "关闭分栏或窗口后仍在后台运行。使用完毕请在这里停止服务。"
