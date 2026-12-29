@@ -406,6 +406,17 @@ impl Picker {
 					});
 				}
 			}
+			let tasks = node(doc, body, Tag::Div, "pj-bar pj-vector");
+			text(doc, tasks, "pj-label", &tr!("mint_env.local"));
+			if chosen.as_ref() == Some(&self.current)
+				&& !self.current.locked
+				&& self.book.bound(&self.current) == Some(p)
+			{
+				let ui = self.clone();
+				button(doc, tasks, "pj-environments", &tr!("mint_env.title"), move |doc| {
+					ui.build_environments(doc)
+				});
+			}
 			let list = node(doc, body, Tag::Div, "pj-list");
 			if p.tasks.is_empty() {
 				text(doc, list, "pj-note", &tr!("projects.no_tasks"));
@@ -531,7 +542,7 @@ impl Picker {
 						if !p.tasks.contains(&task) || Launch::prepare(&p.root, &task)? != plan {
 							return Err(projects::stale());
 						}
-						Some((task.name, plan.encode()?))
+						Some((task.name, plan.encode()?, crate::session::mint_keep::Purpose::Task))
 					} else {
 						None
 					};

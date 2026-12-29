@@ -162,6 +162,8 @@ pub struct Pane {
 	/// Optional local helper channel for this launch in its originating window.
 	#[cfg(windows)]
 	pub(crate) mint_channel:  Option<crate::mint_channel::Launch>,
+	#[cfg(windows)]
+	pub(crate) mint_purpose:  Option<super::mint_keep::Purpose>,
 	/// Window-local return address only. Never restored or used as run
 	/// permission.
 	#[cfg(windows)]
@@ -647,6 +649,7 @@ impl Pane {
 		#[cfg(windows)]
 		{
 			self.mint_channel = None;
+			self.mint_purpose = None;
 			self.mint_tool = None;
 			self.mint_reports = None;
 		}
@@ -1152,6 +1155,8 @@ impl Pane {
 			id,
 			#[cfg(windows)]
 			mint_channel: None,
+			#[cfg(windows)]
+			mint_purpose: None,
 			#[cfg(windows)]
 			mint_tool: None,
 			#[cfg(windows)]

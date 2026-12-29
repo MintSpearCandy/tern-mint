@@ -134,9 +134,14 @@ enum Ask {
 		tab:    u64,
 		/// Its new limits.
 		limits: Limits,
+		#[cfg(windows)]
+		plan:   super::mint_close::Plan,
 	},
 	/// Quitting Tern: button 0 quits.
+	#[cfg(not(windows))]
 	QuitTern,
+	#[cfg(windows)]
+	QuitTern(super::mint_close::Plan),
 	/// Erasing the website data `profile` names: button 0 erases it.
 	ClearWebData(WebProfile),
 	/// Deleting the website data profile the user made named this, with
@@ -528,7 +533,11 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 	#[cfg(windows)]
 	let held = std::rc::Rc::new(super::mint_keep::impact(app, &targets));
 	#[cfg(windows)]
-	let ends = ends || !held.is_empty();
+	let plan = std::rc::Rc::new(super::mint_close::Plan::for_targets(app, &targets));
+	#[cfg(windows)]
+	plan.details(&mut details);
+	#[cfg(windows)]
+	let ends = ends || !held.is_empty() || plan.copying();
 	#[cfg(windows)]
 	if !held.is_empty() {
 		let examples = held
@@ -552,9 +561,20 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 			let (targets, fate) = (targets.clone(), fate.clone());
 			#[cfg(windows)]
 			let held = held.clone();
+			#[cfg(windows)]
+			let plan = plan.clone();
 			crate::view::defer(doc, move |app| {
 				if let Some(open) = app.asks.closing.take() {
 					open.close(&mut app.ui);
+				}
+				#[cfg(windows)]
+				if !plan.accept(app, &targets) {
+					return;
+				}
+				#[cfg(windows)]
+				if targets.iter().any(|t| guard::locked(app, *t).is_some()) {
+					super::mint_close::changed(app);
+					return;
 				}
 				#[cfg(windows)]
 				if super::mint_keep::impact(app, &targets) != *held {
@@ -631,7 +651,14 @@ pub fn limit(app: &mut Tern, tab: u64, limits: Limits, running: &[String]) {
 		cancel: Some(1),
 		checkbox: None,
 	};
-	ask(app, question, Ask::Limit { tab, limits });
+	#[cfg(windows)]
+	let plan = super::mint_close::Plan::for_targets(app, &[guard::Target::Tab(tab)]);
+	ask(app, question, Ask::Limit {
+		tab,
+		limits,
+		#[cfg(windows)]
+		plan,
+	});
 }
 
 /// Asks whether to quit Tern while the window's `running` programs (labels)
@@ -648,6 +675,14 @@ pub fn quit_tern(app: &mut Tern, running: &[String]) {
 	} else {
 		tr!("stage.ask.programs_on_this_machine_end_at_once")
 	};
+	#[cfg(windows)]
+	let plan = super::mint_close::Plan::for_targets(app, &[guard::Target::Window]);
+	#[cfg(windows)]
+	let detail = {
+		let mut lines = vec![detail.into_owned()];
+		plan.details(&mut lines);
+		std::borrow::Cow::<'static, str>::Owned(lines.join("\n"))
+	};
 	let question = MessageBox {
 		kind: MessageKind::Warning,
 		title: Some(tr!("stage.ask.quit_tern").into_owned()),
@@ -658,6 +693,9 @@ pub fn quit_tern(app: &mut Tern, running: &[String]) {
 		cancel: Some(1),
 		checkbox: None,
 	};
+	#[cfg(windows)]
+	ask(app, question, Ask::QuitTern(plan));
+	#[cfg(not(windows))]
 	ask(app, question, Ask::QuitTern);
 }
 
@@ -1094,8 +1132,26 @@ fn answer(app: &mut Tern, ask: Ask, result: &DialogResult) {
 			};
 			super::procs::confirmed(app, host, targets, signal);
 		},
-		Ask::Limit { tab, limits } if button == 0 => app.session.limit_tab(tab, limits),
+		Ask::Limit {
+			tab,
+			limits,
+			#[cfg(windows)]
+			plan,
+		} if button == 0 => {
+			#[cfg(windows)]
+			if !plan.accept(app, &[guard::Target::Tab(tab)]) || !guard::can_restart(app, tab) {
+				return;
+			}
+			app.session.limit_tab(tab, limits);
+		},
+		#[cfg(not(windows))]
 		Ask::QuitTern if button == 0 => app.quit = true,
+		#[cfg(windows)]
+		Ask::QuitTern(plan) if button == 0 => {
+			if plan.accept(app, &[guard::Target::Window]) {
+				app.quit = true;
+			}
+		},
 		Ask::ClearWebData(profile) if button == 0 => app.ui.clear_web_data(&profile),
 		Ask::DeleteProfile(name) if button == 0 => super::webdata::delete_profile(app, &name),
 		#[cfg(desktop)]

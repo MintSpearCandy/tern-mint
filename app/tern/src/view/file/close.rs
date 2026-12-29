@@ -171,7 +171,19 @@ pub fn guard_close(app: &mut Tern, target: guard::Target) -> bool {
 		cancel: Some(2),
 		checkbox: None,
 	};
-	ask_message(app, message, Ask::CloseAll { blocks: unsaved, target });
+	#[cfg(windows)]
+	let plan = {
+		let review = crate::view::mint_close::Plan::for_targets(app, &[target]);
+		let ticket = std::sync::Arc::new(review);
+		app.files.settling.closing = Some((target, ticket.clone()));
+		ticket
+	};
+	ask_message(app, message, Ask::CloseAll {
+		blocks: unsaved,
+		target,
+		#[cfg(windows)]
+		plan,
+	});
 	true
 }
 
@@ -248,10 +260,29 @@ pub(super) fn save_then(app: &mut Tern, block: u64, leave: Leave) {
 	}
 }
 
+#[cfg(windows)]
+fn current(app: &mut Tern, target: guard::Target) -> bool {
+	// A later close request replaces the first. Neither an old file dialog
+	// nor a delayed save may end another terminal or an intervening copy.
+	let Some((expected, plan)) = app.files.settling.closing.clone() else {
+		crate::view::mint_close::changed(app);
+		return false;
+	};
+	if expected != target || guard::locked(app, target).is_some() {
+		crate::view::mint_close::changed(app);
+		return false;
+	}
+	plan.accept(app, &[target])
+}
+
 /// The question about closing `target` answered `button` for `blocks`:
 /// Save writes them and the close goes on once they are written
 /// ([`poll_close`]); Don't Save drops their text and the close goes on.
 pub(super) fn answer_close(app: &mut Tern, blocks: &[u64], target: guard::Target, button: usize) {
+	#[cfg(windows)]
+	if button < 2 && !current(app, target) {
+		return;
+	}
 	match button {
 		0 => {
 			let saving: Vec<u64> = blocks
@@ -280,6 +311,10 @@ pub(super) fn answer_close(app: &mut Tern, blocks: &[u64], target: guard::Target
 
 /// Goes on with closing `target` once its question was settled.
 pub(super) fn go_on(app: &mut Tern, target: guard::Target) {
+	#[cfg(windows)]
+	if !current(app, target) {
+		return;
+	}
 	app.files.settling.continuing = true;
 	guard::perform(app, target);
 	app.files.settling.continuing = false;
@@ -384,10 +419,52 @@ pub(super) fn answer(app: &mut Tern, ask: Ask, result: &DialogResult) {
 		(Ask::Overwrite(block, _), DialogResult::Message { button: 1, .. }) => {
 			action(app, block, FileAction::Compare);
 		},
-		(Ask::CloseAll { blocks, target }, DialogResult::Message { button, .. }) => {
+		(
+			Ask::CloseAll {
+				blocks,
+				target,
+				#[cfg(windows)]
+				plan,
+			},
+			DialogResult::Message { button, .. },
+		) => {
+			// The same tab may have another pending question by the time a
+			// dialog completes. Even identical owner lists must not match it.
+			#[cfg(windows)]
+			if !app
+				.files
+				.settling
+				.closing
+				.as_ref()
+				.is_some_and(|(_, current)| std::sync::Arc::ptr_eq(current, &plan))
+			{
+				return;
+			}
 			answer_close(app, &blocks, target, *button);
 		},
 		_ => {},
 	}
 	app.render();
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn close_ticket_rejects_a_late_discard_for_the_same_tab() {
+	let root = tempfile::tempdir().unwrap();
+	let mut app = Tern::new(crate::session::Session::new(
+		crate::settings::Settings::default(),
+		root.path().to_owned(),
+		true,
+	));
+	let tab = app.session.tab().unwrap().id;
+	let target = guard::Target::Tab(tab);
+	let old = std::sync::Arc::new(crate::view::mint_close::Plan::for_targets(&app, &[target]));
+	let fresh = std::sync::Arc::new((*old).clone());
+	app.files.settling.closing = Some((target, fresh.clone()));
+	let discard = DialogResult::Message { button: 1, checked: false };
+	let answer = |plan| Ask::CloseAll { blocks: vec![], target, plan };
+	close::answer(&mut app, answer(old), &discard);
+	assert!(app.session.tabs.iter().any(|t| t.id == tab));
+	close::answer(&mut app, answer(fresh), &discard);
+	assert!(!app.session.tabs.iter().any(|t| t.id == tab));
 }

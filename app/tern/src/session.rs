@@ -2115,7 +2115,7 @@ impl Session {
 		target: &crate::mint_store::projects::Identity,
 		new: bool,
 		root: PathBuf,
-		task: Option<(String, Vec<String>)>,
+		task: Option<(String, Vec<String>, mint_keep::Purpose)>,
 	) -> bool {
 		if !self.project_ready()
 			|| (target.locked && (new || task.is_some()))
@@ -2142,9 +2142,13 @@ impl Session {
 			return false;
 		}
 		self.switch_space(target.id);
-		if let Some((title, args)) = task {
+		if let Some((title, args, purpose)) = task {
 			let id = self.id_on(hosts::LOCAL);
-			self.push_pane(Pane { title: title.clone(), ..Pane::new(id, root, None) });
+			self.push_pane(Pane {
+				title: title.clone(),
+				mint_purpose: Some(purpose),
+				..Pane::new(id, root, None)
+			});
 			self.start_process(
 				id,
 				None,

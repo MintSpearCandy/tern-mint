@@ -673,6 +673,11 @@ fn on_block(app: &mut Tern, to: &To, block: u64, name: &str, op: &Json) -> Optio
 	else {
 		return Some(Err(no_block(host_of_caller(to), block)));
 	};
+	if app.ui.web_slot(node).is_some_and(|s| s.suspended)
+		&& !matches!(name, "close" | "release" | "state" | "events")
+	{
+		return Some(Err(Fail::new("failed", tr!("stage.mint_web.paused"))));
+	}
 	let target = Target { to, block, node };
 	match name {
 		"close" => Some(Ok(close(app, block))),
@@ -1449,7 +1454,7 @@ fn shown(app: &Tern, visible: &[u64], block: u64) -> bool {
 
 /// The address `page` shows (`about:blank` while blank).
 fn shown_url(page: &Page) -> &str {
-	if page.url.is_empty() {
+	if page.paused || page.url.is_empty() {
 		"about:blank"
 	} else {
 		&page.url
@@ -1556,7 +1561,7 @@ fn state(app: &mut Tern, block: u64, node: NodeId) -> Json {
 		"height": height,
 		"shown": shown,
 		"focused": focused,
-		"error": page.error,
+		"error": if page.paused { Some(tr!("stage.mint_web.paused").into_owned()) } else { page.error.clone() },
 	})
 }
 

@@ -318,6 +318,25 @@ impl Session {
 		true
 	}
 
+	/// Explicitly reopen just this window's interrupted tab. Do not increment
+	/// sent: other windows may have reached different pages via redirects.
+	pub(crate) fn recover_page(&mut self, id: u64, tab: u64, sent: u64) -> bool {
+		let Some(tabs) = self.pane_mut(id).and_then(Pane::tabs_mut) else {
+			return false;
+		};
+		if tabs.shown_key() != tab {
+			return false;
+		}
+		let page = tabs.shown_mut();
+		if !page.paused || page.sent != sent {
+			return false;
+		}
+		page.paused = false;
+		page.loading = (!page.url.is_empty()).then_some(0.0);
+		self.touch();
+		true
+	}
+
 	/// Applies what the web view of browser block `id`'s tab `tab` reported;
 	/// whether anything shown changed.
 	pub fn web_event(&mut self, id: u64, tab: u64, event: &WebEvent) -> bool {
@@ -325,7 +344,17 @@ impl Session {
 			.pane_mut(id)
 			.and_then(Pane::tabs_mut)
 			.and_then(|tabs| tabs.get_mut(tab))
-			.is_some_and(|page| page.apply(event));
+			.is_some_and(|page| {
+				#[cfg(windows)]
+				if matches!(event, WebEvent::Gone(_)) && crate::view::mint::enabled() {
+					if page.paused {
+						return false;
+					}
+					page.pause();
+					return true;
+				}
+				page.apply(event)
+			});
 		if changed {
 			self.touch();
 		}
