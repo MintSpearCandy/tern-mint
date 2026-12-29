@@ -107,6 +107,12 @@ impl<D: Doc> Extension<D> for WebViews {
 	) -> Result<bool, Event> {
 		match event {
 			Event::WebView { id, event } => {
+				#[cfg(windows)]
+				if matches!(&event, WebViewEvent::ControllerLost(_) | WebViewEvent::Gone(_))
+					&& let Some(window) = host.as_ref()
+				{
+					*doc.ui().ext::<Option<stencil_platform::WebFailure>>() = window.webview_failure();
+				}
 				// A page's frame draws with the window's next; the still a
 				// cover waits for covers the page in the frame after.
 				let redraw = match &event {
