@@ -70,14 +70,11 @@ use webview2_com::{
 		COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
 		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
 		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
-		COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_ERROR_STATUS,
-		COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED,
-		COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
-		COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-		COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, CreateCoreWebView2EnvironmentWithOptions,
-		GetAvailableCoreWebView2BrowserVersionString, ICoreWebView2, ICoreWebView2_2,
-		ICoreWebView2_15, ICoreWebView2Controller, ICoreWebView2Environment,
-		ICoreWebView2EnvironmentOptions, ICoreWebView2NavigationCompletedEventArgs2,
+		COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_RESOURCE_CONTEXT,
+		COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+		CreateCoreWebView2EnvironmentWithOptions, GetAvailableCoreWebView2BrowserVersionString,
+		ICoreWebView2, ICoreWebView2_2, ICoreWebView2_15, ICoreWebView2Controller,
+		ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
 		ICoreWebView2ProcessFailedEventArgs2,
 	},
 	NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
@@ -125,6 +122,7 @@ use crate::{
 use crate::{WebAnswer, WebCall};
 
 mod lifecycle;
+mod navigation;
 pub use lifecycle::WebFailure;
 use lifecycle::{Life, Step};
 pub(super) mod profile;
@@ -1566,66 +1564,55 @@ fn subscribe(
 		Ok(())
 	}));
 	let w = weak.clone();
-	let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+	let navigation = Rc::new(navigation::Navigation::default());
+	let start = navigation.clone();
+	let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {
 		start_life.observe(Step::NavStart);
-		report(&w, id, WebViewEvent::Progress(0.1));
+		let mut nav = 0;
+		let mut redirect = BOOL::default();
+		let Some(args) = args else {
+			start.forget();
+			return Ok(());
+		};
+		// SAFETY: both reads are on this callback's base event interface.
+		unsafe {
+			if args.NavigationId(&mut nav).is_err() || args.IsRedirected(&mut redirect).is_err() {
+				start.forget();
+				return Ok(());
+			}
+		}
+		if let Some(event) = start.start(nav, redirect.as_bool()) {
+			report(&w, id, event);
+		}
 		Ok(())
 	}));
 	let w = weak.clone();
-	let loading = ContentLoadingEventHandler::create(Box::new(move |_, _| {
+	let content = navigation.clone();
+	let loading = ContentLoadingEventHandler::create(Box::new(move |_, args| {
 		loading_life.observe(Step::Content);
-		report(&w, id, WebViewEvent::Progress(0.5));
+		if let Some(args) = args {
+			let mut nav = 0;
+			// SAFETY: a plain read on the live event arguments.
+			unsafe { args.NavigationId(&mut nav)? };
+			if let Some(event) = content.content(nav) {
+				report(&w, id, event);
+			}
+		}
 		Ok(())
 	}));
 	let w = weak.clone();
 	let completed = NavigationCompletedEventHandler::create(Box::new(move |web, args| {
 		completion_life.observe(Step::NavEnd);
-		let mut failed = false;
 		if let Some(args) = args {
-			let mut success = BOOL::default();
-			let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-			// SAFETY: plain reads of the event's arguments.
-			unsafe {
-				args.IsSuccess(&mut success)?;
-				args.WebErrorStatus(&mut status)?;
-			}
-			// A server's error page (HTTP 4xx, 5xx) still loads and shows,
-			// though WebView2 calls it unsuccessful; WebKit fails no load on
-			// its status either.
-			let mut http = 0_i32;
-			if status == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN
-				&& let Ok(args) = args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()
-			{
-				// SAFETY: a plain read on a newer runtime's interface.
-				let _ = unsafe { args.HttpStatusCode(&mut http) };
-			}
-			// Cancelled: another navigation replaced it. Aborted: the
-			// response became a download, and the page it would have
-			// replaced stays.
-			let quiet = status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
-				|| status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED
-				|| http >= 400;
-			if !success.as_bool() && !quiet {
-				failed = true;
-				tracing::debug!(id = id.0, status = status.0, "web view navigation failed to load");
-				report(
-					&w,
-					id,
-					WebViewEvent::Failed(stencil_i18n::tr!(
-						"webview.windows_load_failed",
-						status = status.0,
-					)),
-				);
-			}
-		}
-		// WebView2 says nothing of a navigation's first paint: its load
-		// finishing stands in.
-		if !failed {
-			report(&w, id, WebViewEvent::Painted);
-		}
-		report(&w, id, WebViewEvent::Progress(1.0));
-		if let Some(web) = web {
-			report(&w, id, history(&web)?);
+			let mut nav = 0;
+			// SAFETY: a plain read on the live event arguments.
+			unsafe { args.NavigationId(&mut nav)? };
+			navigation.finish(
+				nav,
+				|| navigation::outcome(id, &args),
+				|| web.as_ref().and_then(|web| history(web).ok()),
+				|event| report(&w, id, event),
+			);
 		}
 		Ok(())
 	}));
