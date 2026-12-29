@@ -113,12 +113,22 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 						fields.push((key, id));
 					}
 					let row = part(doc, body, "ms-row");
+					let label = p.binding.label();
+					let saved = plan.clone();
+					let inputs = fields.clone();
+					button(doc, row, body, "ms-plan-target", &label, move |doc, p| {
+						let args = inputs
+							.iter()
+							.map(|(k, id)| (k.clone(), doc.input_value(*id).to_owned()))
+							.collect();
+						choose(doc, p, saved.clone(), args, true)
+					});
 					button(doc, row, body, "ms-many", &tr!("snips.targets"), move |doc, p| {
 						let args = fields
 							.iter()
 							.map(|(k, id)| (k.clone(), doc.input_value(*id).to_string()))
 							.collect();
-						choose(doc, p, plan.clone(), args)
+						choose(doc, p, plan.clone(), args, false)
 					});
 				});
 			},
@@ -129,30 +139,41 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(String, String)>) {
 	button(doc, bar, body, "ms-many", &tr!("snips.targets"), move |doc, _| {
 		// Do not infer Enter from a text snippet.
-		let row = part(doc, body, "ms-row");
 		doc.remove(bar);
-		for enter in [false, true] {
-			let args = args.clone();
-			let (class, label) = if enter {
-				("ms-all-send", tr!("snips.send"))
-			} else {
-				("ms-all-fill", tr!("snips.fill"))
-			};
-			button(doc, row, body, class, &label, move |doc, p| {
-				choose(doc, p, Plan::text(&p.entry, enter)?, args.clone())
-			});
-		}
-		text(doc, body, "ms-meta", &tr!("snips.intent"));
+		intent(doc, body, args.clone(), false);
 		Ok(())
 	});
 }
 
-fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>) -> Result {
+pub(super) fn intent(doc: &mut Document, body: NodeId, args: Vec<(String, String)>, saved: bool) {
+	let row = part(doc, body, "ms-row");
+	for enter in [false, true] {
+		let args = args.clone();
+		let (class, label) = if enter {
+			("ms-all-send", tr!("snips.send"))
+		} else {
+			("ms-all-fill", tr!("snips.fill"))
+		};
+		button(doc, row, body, class, &label, move |doc, p| {
+			choose(doc, p, Plan::text(&p.entry, enter)?, args.clone(), saved)
+		});
+	}
+	text(doc, body, "ms-meta", &tr!("snips.intent"));
+}
+
+fn choose(
+	doc: &mut Document,
+	p: &Panel,
+	plan: Plan,
+	args: Vec<(String, String)>,
+	saved: bool,
+) -> Result {
 	let steps = plan
 		.expand(&args)
 		.map_err(|issue| history::Journal::for_library(doc, &p.library).review(issue))?;
 	let dialog = p.dialog;
-	let original = p.pane;
+	let binding = p.binding.clone();
+	let epoch = binding::epoch(doc);
 	let library = p.library.clone();
 	let anchor = doc.children(dialog.body)[0];
 	defer(doc, move |app| {
@@ -162,8 +183,9 @@ fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>
 		app.stage.reclaim_terms(&mut app.session);
 		let session = &app.session;
 		let name = session.current_space().name.clone();
-		let Some(focus) = session.focus_id().filter(|id| {
-			Some(*id) == original
+		let Some(origin) = binding.origin.clone().filter(|origin| {
+			epoch == binding::epoch(&app.ui)
+				&& origin.current(app)
 				&& session.current_host() == crate::session::hosts::LOCAL
 				&& !super::holding(&name)
 				&& snippets::safe(&name)
@@ -172,13 +194,8 @@ fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>
 			dialog.set_error(&mut app.ui, Some(&tr!("snips.scope")));
 			return;
 		};
-		let targets = session
-			.panes
-			.iter()
-			.filter_map(|p| Target::at(app, p.id))
-			.collect::<Vec<_>>();
-		let req = Request {
-			focus,
+		let mut req = Request {
+			origin,
 			window: session.window_key().to_owned(),
 			space: session.space,
 			name,
@@ -188,6 +205,18 @@ fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>
 			library,
 			targets: vec![],
 		};
+		if saved {
+			let Some(chosen) = binding.targets(app) else {
+				dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
+				return;
+			};
+			req.targets = chosen;
+			if let Err(e) = preview(&mut app.ui, dialog, req, None) {
+				dialog.set_error(&mut app.ui, Some(&e));
+			}
+			return;
+		}
+		let targets = binding::candidates(app);
 		dialog.set_body(&mut app.ui, |doc, body| {
 			let row = part(doc, body, "ms-row");
 			button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
@@ -243,6 +272,7 @@ fn preview(
 	req: Request,
 	expected: Option<Vec<Front>>,
 ) -> Result {
+	let epoch = binding::epoch(doc);
 	background(
 		doc,
 		dialog,
@@ -253,7 +283,13 @@ fn preview(
 			}
 			Ok((req, front))
 		},
-		|doc, p, (req, front)| confirm(doc, p, req, front),
+		move |doc, p, (req, front)| {
+			if binding::epoch(doc) != epoch {
+				dialog.set_error(doc, Some(&tr!("snips.blocked")));
+				return;
+			}
+			confirm(doc, p, req, front);
+		},
 	)
 }
 
@@ -288,9 +324,24 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 		}
 		let bar = part(doc, body, "ms-row");
 		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
-		reactive::install::<Approval>(doc, bar, (dialog, req.focus));
+		reactive::install::<Approval>(doc, bar, (dialog, req.origin.focus));
 		button(doc, bar, body, "ms-confirm", &tr!("snips.confirm"), move |doc, _| {
-			run(doc, dialog, req.clone(), front.clone())
+			let (req, front) = (req.clone(), front.clone());
+			defer(doc, move |app| {
+				if !dialog.is_open(&app.ui) || !app.ui.contains(bar) {
+					return;
+				}
+				app.stage.reclaim_terms(&mut app.session);
+				if req.steps.is_empty() || !matches!(gate(app, &req, 0, 0), Gate::Allow) {
+					revoke(&mut app.ui, bar);
+					dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
+					return;
+				}
+				if let Err(e) = run(&mut app.ui, dialog, req, front) {
+					dialog.set_error(&mut app.ui, Some(&e));
+				}
+			});
+			Ok(())
 		});
 	});
 }
@@ -314,7 +365,7 @@ impl Drop for Stop {
 }
 
 fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
-	if app.session.focus_id() != Some(req.focus)
+	if !req.origin.current(app)
 		|| app.session.space != req.space
 		|| app.session.current_space().name != req.name
 		|| app.session.window_key() != req.window
@@ -322,7 +373,7 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 		return Gate::WindowChanged;
 	}
 	let allowed = |t: &Target, first: bool| {
-		Target::at(app, t.pane).is_some_and(|now| now.pid == t.pid && (!first || &now == t))
+		Target::at(app, t.pane).is_some_and(|now| now.key() == t.key() && (!first || &now == t))
 	};
 	// A leading wait or capture must not consume the initial prompt check.
 	// Check the full selection before the first write and identify the actual
@@ -332,6 +383,15 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 			.iter()
 			.any(|a| matches!(a, Action::Input(..)));
 	let first = i == 0 || first_input;
+	// Losing any member must stop subsequent writes to the rest. Do not
+	// require an unchanged prompt after our own first input.
+	if let Some(lost) = req
+		.targets
+		.iter()
+		.position(|t| !t.key().present(&app.session))
+	{
+		return Gate::TargetChanged(lost);
+	}
 	if first && n == 0 {
 		return req
 			.targets
@@ -382,7 +442,7 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 		let mut waiting = false;
 		let reviewed = front.clone();
 		doc.set_state(doc.root(), VisibleApproval { owner: row, dialog });
-		reactive::install::<Approval>(doc, row, (dialog, req.focus));
+		reactive::install::<Approval>(doc, row, (dialog, req.origin.focus));
 		doc.set_state(row, Stop(cancel.clone()));
 		let live = req.clone();
 		signal = Some(doc.receive(row, rx, move |doc, event| {
