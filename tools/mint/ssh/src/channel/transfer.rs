@@ -98,6 +98,7 @@ pub(super) async fn run(
 			progress.send_replace((bytes, total, false));
 			last = Instant::now();
 		}
+		paused
 	};
 	match request {
 		Request::List { remote, offset, .. } => tokio::select! {
@@ -174,24 +175,34 @@ pub(super) async fn run(
 					OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
 				)
 				.await?;
-			let copy = async {
-				browse::copy_exact(&mut source, &mut out, bytes, report).await?;
-				out.close().await?;
-				require(
-					sftp.symlink_metadata(stage.as_str()).await?.size == Some(bytes),
-					"远端大小不匹配",
-				)?;
-				absent(&sftp, &remote).await
-			};
 			let copied = tokio::select! {
 				biased;
-				_ = cancel => None,
-				result = copy => Some(result),
+				_ = &mut cancel => None,
+				// open_source excludes local writers for the handle's lifetime.
+				result = browse::copy_exact(&mut source, &mut out, bytes, report, async |_| Ok(())) => Some(result),
+			};
+			// Drop queues a CLOSE without waiting for the server. Wait for its
+			// reply even on cancellation before attempting to unlink the stage.
+			let closed = timeout(OPEN, out.close()).await;
+			let checked = match copied {
+				Some(Ok(())) => tokio::select! {
+					biased;
+					_ = cancel => None,
+					result = async {
+						closed.map_err(|_| TIMEOUT)??;
+						require(
+							sftp.symlink_metadata(stage.as_str()).await?.size == Some(bytes),
+							"远端大小不匹配",
+						)?;
+						absent(&sftp, &remote).await
+					} => Some(result),
+				},
+				other => other,
 			};
 			// SSH_FXP_RENAME v3 must fail if the destination exists. Never
 			// request the overwriting posix-rename extension. A commit in
 			// flight is allowed to finish, even if cancellation arrives late.
-			let outcome = match copied {
+			let outcome = match checked {
 				None => Ok(cancelled()),
 				Some(Err(error)) => Err(error),
 				Some(Ok(())) => match sftp.rename(stage.as_str(), remote.as_str()).await {
@@ -199,10 +210,11 @@ pub(super) async fn run(
 					Err(error) => Err(error.into()),
 				},
 			};
-			sftp
-				.remove_file(stage)
-				.await
-				.map_err(|_| Error::Message("请检查远端目录，临时文件可能未清除"))?;
+			// Keep CLOSE + REMOVE within the disconnected client's cleanup grace.
+			require(
+				matches!(timeout(Duration::from_secs(8), sftp.remove_file(stage)).await, Ok(Ok(()))),
+				"请检查远端目录，临时文件可能未清除",
+			)?;
 			outcome
 		},
 		Request::Cancel { .. } | Request::Pause { .. } | Request::Resume { .. } => unreachable!(),

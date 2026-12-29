@@ -398,6 +398,16 @@ cancel to discard the staged transfer. A terminal event takes precedence
 if the transfer finishes first. Interrupted transfers cannot resume after
 reconnecting.
 
+Downloads check the remote name and the open handle at startup, upon
+resuming and before publishing the staged file. Both must still refer to
+regular files of the expected size, with any previously available modification
+times unchanged. These checks can miss same-size replacements when the
+server omits timestamps or a file changes within one second. SFTP v3
+provides second-resolution timestamps. On cancelled or failed uploads the helper allows
+bounded time to close the remote writer before removing its temporary file.
+If cleanup cannot be confirmed, check the remote directory for a leftover
+`.mint-*.part` file.
+
 Transfers require a local absolute disk path and a remote path without
 traversal or links. Optional `size` checks the selected source length.
 The Windows desktop checks for `upload_stamp: 1` before previewing an

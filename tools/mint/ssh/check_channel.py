@@ -137,6 +137,11 @@ async def check(binary, root):
         (remote / "中文 目录" / str(i)).touch()
     payload = secrets.token_bytes(1024 * 1024)
     (remote / "data.bin").write_bytes(payload)
+    (remote / "new-version").write_bytes(secrets.token_bytes(len(payload)))
+    os.utime(remote / "data.bin", (1700000000, 1700000000))
+    os.utime(remote / "new-version", (1700000002, 1700000002))
+    (remote / "write-fault").mkdir()
+    (remote / "remove-fault").mkdir()
     (local / "upload.bin").write_bytes(payload)
     (local / "empty").touch()
     (remote / "empty").touch()
@@ -161,13 +166,31 @@ async def check(binary, root):
 
     write_opens = 0
     refused_attempts = []
+    replaced = set()
+    rechecked = {}
+    removed = []
 
     class Files(asyncssh.SFTPServer):
         def lstat(self, path):
             for name, kind in [(b"virtual-link", stat.S_IFLNK), (b"virtual-fifo", stat.S_IFIFO)]:
                 if path.endswith(name):
                     return asyncssh.SFTPAttrs(permissions=kind | 0o644, size=0)
+            # Model a name being replaced independently of an open handle,
+            # even on Windows where renaming an open file may be disallowed.
+            if path == b"no-time":
+                return asyncssh.SFTPAttrs(permissions=stat.S_IFREG | 0o600, size=len(payload))
+            if path in (b"at-open", b"at-resume", b"edited", b"before-commit"):
+                if path in replaced and path != b"edited":
+                    rechecked[path] = next(local.glob(".mint-*.part")).stat().st_size
+                    return super().lstat(b"new-version")
+                return super().lstat(b"data.bin")
             return super().lstat(path)
+
+        def fstat(self, file_obj):
+            if self.filename == b"edited" and self.filename in replaced:
+                rechecked[self.filename] = next(local.glob(".mint-*.part")).stat().st_size
+                return super().lstat(b"new-version")
+            return super().fstat(file_obj)
 
         def rename(self, oldpath, newpath):
             if oldpath.startswith(b"virtual-"):
@@ -190,7 +213,19 @@ async def check(binary, root):
                 (remote / "inspect" / "changed-at-open").write_bytes(b"other")
             if pflags & asyncssh.FXF_WRITE:
                 write_opens += 1
+                self.stage = path
+                self.writer = super().open(path, pflags, attrs)
+                return self.writer
+            if path in (b"at-open", b"at-resume", b"edited", b"before-commit", b"no-time"):
+                path = b"new-version" if path == b"at-open" else b"data.bin"
             return super().open(path, pflags, attrs)
+
+        def remove(self, path):
+            assert path == self.stage and self.writer.closed
+            removed.append(path)
+            if path.startswith(b"remove-fault/"):
+                raise asyncssh.SFTPPermissionDenied("private fixture message")
+            return super().remove(path)
 
         async def scandir(self, path):
             if dedicated and not listing.is_set():
@@ -200,6 +235,8 @@ async def check(binary, root):
                 yield entry
 
         async def read(self, file_obj, offset, size):
+            if self.filename == b"before-commit":
+                replaced.add(self.filename)
             if self.filename == b"extra-data" and offset == 0:
                 return b"abcd"
             if self.filename == b"missing-eof" and offset == 3:
@@ -216,6 +253,8 @@ async def check(binary, root):
         async def write(self, file_obj, offset, data):
             if offset == 0:
                 await asyncio.sleep(.12)
+                if self.stage.startswith(b"write-fault/"):
+                    raise asyncssh.SFTPFailure("private fixture message")
             return super().write(file_obj, offset, data)
 
     async def shell(proc):
@@ -258,12 +297,12 @@ async def check(binary, root):
         sequence = 0
 
         async def request(op, remote, expected_event, cancel=False, finish=False, race=None,
-                          after_pause=None, **fields):
+                          after_pause=None, replace_paused=False, **fields):
             nonlocal sequence
             sequence += 1
             await send(op=op, id=sequence, remote=remote, **fields)
             progress = []
-            held, released = False, False
+            held, released, paused_at = False, False, None
             while True:
                 event = await read()
                 assert event["id"] == sequence
@@ -271,6 +310,8 @@ async def check(binary, root):
                     assert event["event"] == expected_event, event
                     if after_pause:
                         assert held and (after_pause == "cancel" or released)
+                    if replace_paused:
+                        assert progress[-1] == paused_at and rechecked[remote.encode()] <= paused_at
                     if expected_event == "done":
                         assert event["bytes"] == event["total"]
                     if cancel or finish or race:
@@ -290,6 +331,9 @@ async def check(binary, root):
                             assert not Path(fields["local"]).exists()
                         if after_pause == "close":
                             return event
+                        if replace_paused:
+                            paused_at = event["bytes"]
+                            replaced.add(remote.encode())
                         await send(op=after_pause, id=sequence)
                     elif held:
                         assert after_pause == "resume"
@@ -344,7 +388,26 @@ async def check(binary, root):
             assert not Path(target).exists() and not (remote / "new").exists()
             await request("put", "suspended", "cancelled", after_pause="cancel", local=original)
             assert not (remote / "suspended").exists()
+            before = len(removed)
+            failure = await request("put", "write-fault/new", "error", local=original)
+            assert len(removed) == before + 1 and not list((remote / "write-fault").iterdir())
+            assert "private fixture" not in failure["message"]
+            failure = await request("put", "remove-fault/new", "error", after_pause="cancel", local=original)
+            residue = list((remote / "remove-fault").glob(".mint-*.part"))
+            assert len(residue) == 1 and not (remote / "remove-fault/new").exists()
+            assert failure["message"] and "private fixture" not in failure["message"]
+            residue[0].unlink()
             assert not list(root.rglob(".mint-*.part"))
+            for source in ("at-open", "before-commit", "at-resume", "edited"):
+                pause = source in ("at-resume", "edited")
+                await request("get", source, "error", after_pause="resume" if pause else None,
+                              replace_paused=pause, local=target, size=len(payload))
+                assert not Path(target).exists() and not list(local.glob(".mint-*.part"))
+            assert rechecked[b"before-commit"] == len(payload)
+            await request("get", "no-time", "done", local=str(local / "no-time"), size=len(payload))
+            assert (local / "no-time").read_bytes() == payload
+            print("PASS: close before staged cleanup, write and remove failures, same-size "
+                  "download changes at open, resume (name or handle), and final check")
             resumed = local / "resumed.bin"
             await request("get", "data.bin", "done", after_pause="resume", local=str(resumed))
             assert resumed.read_bytes() == payload

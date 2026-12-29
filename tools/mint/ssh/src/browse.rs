@@ -7,8 +7,8 @@ use std::{
 
 use russh::client;
 use russh_sftp::{
-	client::{RawSftpSession, SftpSession, error::Error as SftpError},
-	protocol::{FileType, StatusCode},
+	client::{RawSftpSession, SftpSession, error::Error as SftpError, fs::File},
+	protocol::{FileAttributes, FileType, StatusCode},
 };
 use serde_json::json;
 use tempfile::TempPath;
@@ -170,7 +170,7 @@ impl Request<'_> {
 				},
 				Self::Get { source, target, limit } => {
 					let sftp = SftpSession::new(channel.into_stream()).await?;
-					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, async |_, _| {})
+					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, async |_, _| false)
 						.await
 				},
 			}
@@ -266,22 +266,27 @@ pub(super) async fn page(
 	Ok((json!({"entries":entries,"truncated":truncated}), skipped))
 }
 
-pub(super) async fn copy_exact(
-	input: &mut (impl tokio::io::AsyncRead + Unpin),
+pub(super) async fn copy_exact<I: tokio::io::AsyncRead + Unpin>(
+	input: &mut I,
 	output: &mut (impl tokio::io::AsyncWrite + Unpin),
 	size: u64,
-	mut report: impl AsyncFnMut(u64, u64),
+	mut report: impl AsyncFnMut(u64, u64) -> bool,
+	mut on_resume: impl AsyncFnMut(&I) -> Result<()>,
 ) -> Result<()> {
 	let mut bytes = 0;
 	let mut buf = vec![0; 64 * 1024];
-	report(0, size).await;
-	while bytes < size {
+	loop {
+		if report(bytes, size).await {
+			on_resume(input).await?;
+		}
+		if bytes == size {
+			break;
+		}
 		let max = (size - bytes).min(buf.len() as u64) as usize;
 		let n = input.read(&mut buf[..max]).await?;
 		require(n != 0, "Source size mismatch")?;
 		output.write_all(&buf[..n]).await?;
 		bytes += n as u64;
-		report(bytes, size).await;
 	}
 	require(input.read(&mut [0]).await? == 0, "Source size mismatch")
 }
@@ -292,7 +297,7 @@ pub(super) async fn download(
 	target: PathBuf,
 	limit: u64,
 	expected: Option<u64>,
-	report: impl AsyncFnMut(u64, u64),
+	report: impl AsyncFnMut(u64, u64) -> bool,
 ) -> Result<Reply> {
 	for prefix in parents(source) {
 		require(
@@ -307,7 +312,29 @@ pub(super) async fn download(
 	require(expected.is_none_or(|n| n == size), "Remote source changed")?;
 	let mut input = sftp.open(source).await?;
 	let opened = input.metadata().await?;
-	require(opened.file_type().is_file() && opened.size == Some(size), "Remote source changed")?;
+	const CHANGED: &str = "远端文件已更改，请刷新目录";
+	require(
+		opened.file_type().is_file()
+			&& opened.size == Some(size)
+			&& attrs.mtime.zip(opened.mtime).is_none_or(|(a, b)| a == b),
+		CHANGED,
+	)?;
+	// LSTAT follows the name while FSTAT follows the original handle.
+	// Either can diverge during a pause. Some servers only supply a time
+	// on one of them. Require each available timestamp to remain stable.
+	let same = |initial: &FileAttributes, current: FileAttributes| {
+		current.file_type().is_file()
+			&& current.size == Some(size)
+			&& initial.mtime.is_none_or(|time| current.mtime == Some(time))
+	};
+	let check = async |file: &File| {
+		tokio::time::timeout(Duration::from_secs(15), async {
+			require(same(&opened, file.metadata().await?), CHANGED)?;
+			require(same(&attrs, sftp.symlink_metadata(source).await?), CHANGED)
+		})
+		.await
+		.map_err(|_| Error::Message("SFTP 请求超时"))?
+	};
 	let (file, staged) = tempfile::Builder::new()
 		.prefix(".mint-")
 		.suffix(".part")
@@ -318,13 +345,13 @@ pub(super) async fn download(
 		)?
 		.into_parts();
 	let mut output = tokio::fs::File::from_std(file);
-	copy_exact(&mut input, &mut output, size, report).await?;
-	require(input.metadata().await?.size == Some(size), "Remote size mismatch")?;
-	input.close().await?;
-	sftp.close().await?;
+	copy_exact(&mut input, &mut output, size, report, &check).await?;
 	output.flush().await?;
 	output.sync_all().await?;
 	drop(output);
+	check(&input).await?;
+	input.close().await?;
+	sftp.close().await?;
 	Ok(Reply::Download { staged, target, bytes: size })
 }
 
