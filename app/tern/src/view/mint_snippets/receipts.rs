@@ -71,7 +71,8 @@ impl Row {
 		let identity = format!("{number} · {}", target.position.label());
 		doc.set_attr(button, "title", format!("{number} · {}", target.summary()));
 		doc.append(log, button);
-		text(doc, button, "ms-r-position", &format!("{number}  {}", target.position.short()));
+		text(doc, button, "ms-r-number", &number);
+		text(doc, button, "ms-r-position", &target.position.short());
 		if !target.title.is_empty() {
 			text(doc, button, "ms-r-name", &target.title);
 		}
