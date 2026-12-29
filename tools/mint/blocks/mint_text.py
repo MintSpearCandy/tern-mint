@@ -76,6 +76,8 @@ _MESSAGES = {
         ("交互式 Python · 限时 {seconds} 秒。以当前用户权限运行，无沙箱。Mint 不授予终端权限。仅运行可信脚本。", "互動式 Python · 限時 {seconds} 秒。以目前使用者權限執行，無沙箱。Mint 不授予終端機權限。僅執行可信指令碼。"),
     "Apply": ("应用", "套用"),
     "Finish": ("完成", "完成"),
+    "Tool view · Click to reply or use Tab and Enter.":
+        ("工具视图 · 点击即回复，也可用 Tab 选择后按 Enter。", "工具檢視 · 按一下即回覆，也可用 Tab 選取後按 Enter。"),
     "Apply sends these choices to the script.":
         ("按「应用」将这些选项发送给脚本。", "按「套用」將這些選項傳送給指令碼。"),
     "Unapplied changes. Finish discards them.":

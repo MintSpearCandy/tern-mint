@@ -92,6 +92,7 @@ struct Channel {
 	display:   bool,
 	choose:    bool,
 	form:      bool,
+	view:      bool,
 	finished:  bool,
 	id:        u32,
 	questions: u8,
@@ -105,6 +106,7 @@ impl Default for Channel {
 			display:   false,
 			choose:    false,
 			form:      false,
+			view:      false,
 			finished:  false,
 			id:        0,
 			questions: 0,
@@ -119,6 +121,7 @@ impl Channel {
 		self.display = grant["display_version"] == 1;
 		self.choose = grant["choose_version"] == 1;
 		self.form = grant["form_version"].as_u64() == Some(1);
+		self.view = grant["view_version"].as_u64() == Some(1);
 	}
 
 	fn question(&mut self, method: &str, params: Json) -> Result<Json> {
@@ -138,7 +141,8 @@ impl Channel {
 		let start = Instant::now();
 		let mut reply = (self.exchange)(&msg)?;
 		*self.wait.borrow_mut() += start.elapsed();
-		if (method == "run.form" && reply.as_object().is_none_or(|o| o.len() != 3))
+		if (matches!(method, "run.form" | "run.view")
+			&& reply.as_object().is_none_or(|o| o.len() != 3))
 			|| reply["jsonrpc"] != "2.0"
 			|| reply["id"] != self.id
 			|| reply.get("result").is_none()
@@ -212,12 +216,8 @@ fn label(v: Value) -> Result<String> {
 	Ok(s)
 }
 
-fn field(v: Value) -> Result<Field> {
-	let t = plain_table(v)?;
-	if t.pairs::<Value, Value>().take(5).count() != 4 {
-		return Err(invalid());
-	}
-	let id = text(t.raw_get("id")?, 24)?;
+fn identifier(v: Value) -> Result<String> {
+	let id = text(v, 24)?;
 	if !id.starts_with(|c: char| c.is_ascii_lowercase())
 		|| !id
 			.bytes()
@@ -225,6 +225,15 @@ fn field(v: Value) -> Result<Field> {
 	{
 		return Err(invalid());
 	}
+	Ok(id)
+}
+
+fn field(v: Value) -> Result<Field> {
+	let t = plain_table(v)?;
+	if t.pairs::<Value, Value>().take(5).count() != 4 {
+		return Err(invalid());
+	}
+	let id = identifier(t.raw_get("id")?)?;
 	let name = label(t.raw_get("label")?)?;
 	let choices = dense(plain_table(t.raw_get("choices")?)?, 2, 4, label)?;
 	let value = label(t.raw_get("value")?)?;
@@ -281,6 +290,74 @@ fn form(lua: &Lua, ch: &RefCell<Channel>, mut args: mlua::MultiValue) -> Result<
 			}
 			event.raw_set("event", "apply")?;
 			event.raw_set("values", selected)?;
+		},
+		_ => return Err(invalid()),
+	}
+	Ok(event)
+}
+
+// Only one row level is legal. No generic Lua-to-JSON conversion, style
+// or handler properties cross the boundary, even on a cyclic input.
+fn view_node(value: Value, top: bool) -> Result<Json> {
+	let node = plain_table(value)?;
+	if node.pairs::<Value, Value>().take(4).count() != 3 {
+		return Err(invalid());
+	}
+	let key = identifier(node.raw_get("key")?)?;
+	let kind = text(node.raw_get("kind")?, 6)?;
+	if top && kind == "row" {
+		let children =
+			array(plain_table(node.raw_get("children")?)?, 1, 3, |child| view_node(child, false))?;
+		return Ok(json!({"kind":kind,"key":key,"children":children}));
+	}
+	let caption = match kind.as_str() {
+		"text" => text(node.raw_get("text")?, 96)?,
+		"button" => label(node.raw_get("text")?)?,
+		_ => return Err(invalid()),
+	};
+	Ok(json!({"kind":kind,"key":key,"text":caption}))
+}
+
+fn view(lua: &Lua, ch: &RefCell<Channel>, mut args: mlua::MultiValue) -> Result<mlua::Table> {
+	if args.len() != 1 {
+		return Err(invalid());
+	}
+	let nodes =
+		dense(plain_table(args.pop_front().ok_or_else(invalid)?)?, 1, 8, |n| view_node(n, true))?;
+	let mut keys = Vec::new();
+	let mut buttons = Vec::new();
+	for row in &nodes {
+		for node in std::iter::once(row).chain(row["children"].as_array().into_iter().flatten()) {
+			let key = node["key"].as_str().ok_or_else(invalid)?;
+			if keys.len() == 20 || keys.contains(&key) {
+				return Err(invalid());
+			}
+			keys.push(key);
+			if node["kind"] == "button" {
+				buttons.push(key);
+			}
+		}
+	}
+	if buttons.len() > 6 {
+		return Err(invalid());
+	}
+	let reply = ch
+		.borrow_mut()
+		.question("run.view", json!({"nodes":nodes}))?;
+	let answer = reply.as_object().ok_or_else(invalid)?;
+	let event = lua.create_table()?;
+	match (reply["event"].as_str(), answer.len()) {
+		(Some("finish"), 1) => {
+			ch.borrow_mut().finished = true;
+			event.raw_set("event", "finish")?;
+		},
+		(Some("click"), 2) => {
+			let key = reply["key"]
+				.as_str()
+				.filter(|key| buttons.contains(key))
+				.ok_or_else(invalid)?;
+			event.raw_set("event", "click")?;
+			event.raw_set("key", key)?;
 		},
 		_ => return Err(invalid()),
 	}
@@ -359,6 +436,10 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 		displays(&lua, &api, &ch)?;
 	}
 	api.set("propose", lua.create_function(propose)?)?;
+	if ch.borrow().view {
+		let views = ch.clone();
+		api.set("view", lua.create_function(move |lua, args| view(lua, &views, args))?)?;
+	}
 	if ch.borrow().form {
 		let forms = ch.clone();
 		api.set("form", lua.create_function(move |lua, args| form(lua, &forms, args))?)?;
@@ -449,6 +530,110 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	fn views(exchange: impl FnMut(&str) -> Result<Json> + 'static) -> Rc<RefCell<Channel>> {
+		let mut ch = Channel { exchange: Box::new(exchange), ..Channel::default() };
+		ch.grant(&json!({"view_version":1}));
+		Rc::new(RefCell::new(ch))
+	}
+
+	#[test]
+	fn view_example_expands_filters_and_finishes_without_an_extra_click() {
+		let ch = views(|msg| {
+			let req: Json = serde_json::from_str(msg).unwrap();
+			assert_eq!(req["method"], "run.view");
+			let id = req["id"].as_u64().unwrap();
+			let nodes = &req["params"]["nodes"];
+			let result = match id {
+				1 => {
+					assert_eq!(nodes[2]["children"][1]["key"], "toggle02");
+					json!({"event":"click", "key":"toggle02"})
+				},
+				2 => {
+					assert_eq!(nodes[3]["key"], "slots02");
+					json!({"event":"click", "key":"filter"})
+				},
+				3 => {
+					assert_eq!(nodes[2]["key"], "slots02");
+					assert_eq!(nodes[1]["key"], "board02");
+					json!({"event":"click", "key":"toggle03"})
+				},
+				4 => {
+					assert_eq!(nodes[3]["key"], "slots03");
+					assert_eq!(nodes[0]["children"].as_array().unwrap().len(), 1);
+					json!({"event":"finish"})
+				},
+				_ => panic!("extra question"),
+			};
+			Ok(json!({"jsonrpc":"2.0","id":id,"result":result}))
+		});
+		assert_eq!(
+			invoke(include_str!("../../blocks/detail.luau"), &[], ch).unwrap(),
+			"Check slots: 02 B, 03 A"
+		);
+	}
+
+	#[test]
+	fn view_needs_a_grant_and_rejects_untrusted_table_shapes_locally() {
+		for version in [Json::Null, json!(true), json!(1.0), json!(2)] {
+			let mut ch = Channel::default();
+			ch.grant(&json!({"view_version":version}));
+			assert_eq!(
+				invoke("return type(mint.view)", &[], Rc::new(RefCell::new(ch))).unwrap(),
+				"nil"
+			);
+		}
+		for args in [
+			"{}",
+			"{b}, 1",
+			"{b,b}",
+			"{[2]=b}",
+			"{b,more=b}",
+			"setmetatable({b},{})",
+			"{setmetatable(b,{})}",
+			"{r,r}",
+			"{cycle}",
+			"{bad}",
+			"{{kind='button',key='wrong.key',text='Run'}}",
+			"{{kind='button',key='btn',text='Run',role='mint.run'}}",
+			"{{kind='row',key='wrap',children={r}}}",
+		] {
+			let source = format!(
+				r#"
+                local b = {{kind="button", key="open", text="Details"}}
+                local r = {{kind="row", key="row", children={{b}}}}
+                local cycle = {{kind="row", key="loop"}}
+                cycle.children = {{cycle}}
+                local bad = {{kind="row", key="bad", children=setmetatable({{b}}, {{}})}}
+                mint.view({args})
+                return "unexpected"
+            "#
+			);
+			assert!(invoke(&source, &[], views(|_| panic!("invalid view sent"))).is_err(), "{args}");
+		}
+	}
+
+	#[test]
+	fn view_reply_only_selects_current_buttons_and_finish_closes_questions() {
+		let source = r#"
+			local v = {{kind="button",key="go",text="Open"},{kind="text",key="note",text="Data"}}
+			local answer = mint.view(v)
+			return answer.event
+		"#;
+		for result in [
+			json!({"event":"click","key":"note"}),
+			json!({"event":"click","key":"other"}),
+			json!({"event":"click","key":"go","extra":false}),
+			json!({"event":"finish","key":"go"}),
+			json!({"event":"apply"}),
+		] {
+			let ch = views(move |_| Ok(json!({"jsonrpc":"2.0","id":1,"result":result})));
+			assert!(invoke(source, &[], ch).is_err());
+		}
+		let ch = views(|_| Ok(json!({"jsonrpc":"2.0","id":1,"result":{"event":"finish"}})));
+		assert_eq!(invoke(source, &[], ch.clone()).unwrap(), "finish");
+		assert!(ch.borrow_mut().question("run.ask", json!({})).is_err());
+	}
 
 	const FORM: &str = r#"
 		local f = {id="window", label="窗口", choices={"Last 4","All"}, value="All"}

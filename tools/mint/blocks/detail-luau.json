@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Offline firmware check · Luau",
+  "fields": [],
+  "actions": [{"label": "Compare samples", "luau": "detail.luau", "args": []}]
+}

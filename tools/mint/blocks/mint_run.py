@@ -17,6 +17,7 @@ ui_language = "en"
 _display_version = None
 _choose_version = None
 _form_version = None
+_view_version = None
 
 
 def _call(method, **params):
@@ -34,6 +35,9 @@ def _call(method, **params):
     if len(line) > 4096 or not line.endswith(b"\n"):
         raise EOFError("Mint run closed.")
     reply = json.loads(line.decode("utf-8"))
+    if method == "run.view" and (not isinstance(reply, dict)
+            or set(reply) != {"jsonrpc", "id", "result"} or type(reply["id"]) is not int):
+        raise ValueError("Unexpected view reply.")
     if reply.get("jsonrpc") != "2.0" or reply.get("id") != _serial:
         raise ValueError("Unexpected reply.")
     return reply["result"]
@@ -74,6 +78,21 @@ def form(title: str, fields: list[dict]) -> dict:
             or any(values[f["id"]] not in f["choices"] for f in fields)):
         raise ValueError("Unexpected form values.")
     return answer
+
+
+def view(nodes: list[dict]) -> dict:
+    """Wait for one current button click or the host's Finish action."""
+    if type(_view_version) is not int or _view_version != 1:
+        raise RuntimeError("This Mint host does not support interactive views.")
+    answer = _call("run.view", nodes=nodes)
+    if answer == {"event": "finish"}:
+        return answer
+    if (isinstance(answer, dict) and set(answer) == {"event", "key"}
+            and answer["event"] == "click" and isinstance(answer["key"], str)
+            and any(n["kind"] == "button" and n["key"] == answer["key"]
+                    for row in nodes for n in row.get("children", [row]))):
+        return answer
+    raise ValueError("Unexpected view answer.")
 
 
 def _display(**data):
@@ -138,7 +157,7 @@ def propose(reference: str, values: dict[str, str]) -> None:
 
 
 def _main():
-    global _reader, _writer, run_id, _display_version, _choose_version, _form_version, ui_language
+    global _reader, _writer, run_id, _display_version, _choose_version, _form_version, _view_version, ui_language
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -161,6 +180,7 @@ def _main():
     _display_version = grant.get("display_version")
     _choose_version = grant.get("choose_version")
     _form_version = grant.get("form_version")
+    _view_version = grant.get("view_version")
     run_id = grant["run_id"]
     locale = grant.get("ui_language")
     ui_language = locale if locale in ("zh-Hans", "zh-Hant") else "en"

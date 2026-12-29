@@ -270,6 +270,10 @@ class Panel:
         self.dispatch(control)
         return control
 
+    def on_key(self, key):
+        """Optionally handle a key and return a surface node to reveal."""
+        return None
+
     def form(self, button, busy):
         gap = "xs" if self.compact else "sm"
         fields = groupby(enumerate(self.fields), lambda item: item[1].get("group", ""))
@@ -343,6 +347,10 @@ def show(panel):
                 if isinstance(item, tern_sdk.Key) and item.name in ("q", "escape"):
                     break
                 changed = False
+                reveal = None
+                if isinstance(item, tern_sdk.Key) and not surface.blocked:
+                    reveal = panel.on_key(item)
+                    changed = reveal is not None
                 if isinstance(item, tern_sdk.ActionEvent) and item.sf == surface.id:
                     if item.act == "close":
                         break
@@ -350,6 +358,8 @@ def show(panel):
                     changed = True
                 if panel.poll() or changed:
                     surface.render(panel.view())
+                    if reveal:
+                        surface.reveal(reveal)
         finally:
             panel.finish("Cancelled")
 

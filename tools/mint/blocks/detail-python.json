@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "title": "Offline firmware check · Python",
+  "fields": [],
+  "actions": [{"label": "Compare samples", "python": "detail.py", "args": []}]
+}

@@ -22,6 +22,7 @@ METHODS = ["run.progress", "run.ask", "run.result"]
 FRAME = 4096
 MESSAGES = 128
 QUESTIONS = 4
+QUESTION_METHODS = ("run.ask", "run.choose", "run.form", "run.view")
 HELLO_TIMEOUT = 5
 TIMEOUT = 60
 
@@ -107,6 +108,60 @@ class Submit(Enum):
     FINISH = "finish"
 
 
+@dataclass(frozen=True)
+class Node:
+    kind: str
+    key: str
+    text: str = ""
+    children: tuple["Node", ...] = ()
+
+
+@dataclass(frozen=True)
+class View:
+    nodes: tuple[Node, ...]
+    buttons: tuple[str, ...]
+
+    def bind(self, identities):
+        # Reordering or temporarily hiding a node is fine. Reassigning a
+        # key to another parent or widget during a run is not.
+        for row in self.nodes:
+            for node in (row, *row.children):
+                identity = (node.kind, None if node is row else row.key)
+                if identities.setdefault(node.key, identity) != identity:
+                    raise ValueError
+
+
+def _view(nodes):
+    keys, buttons = set(), []
+
+    def parse(item, top=False):
+        if not isinstance(item, dict) or len(keys) >= 20:
+            raise ValueError
+        key = _text(item.get("key"), 24)
+        if not re.fullmatch("[a-z][a-z0-9_]*", key) or key in keys:
+            raise ValueError
+        keys.add(key)
+        kind = item.get("kind")
+        if top and kind == "row" and set(item) == {"kind", "key", "children"}:
+            children = item["children"]
+            if not isinstance(children, list) or not 1 <= len(children) <= 3:
+                raise ValueError
+            return Node(kind, key, children=tuple(parse(child) for child in children))
+        if set(item) != {"kind", "key", "text"}:
+            raise ValueError
+        if kind == "text":
+            return Node(kind, key, _text(item["text"], 96))
+        if kind == "button" and len(buttons) < 6:
+            buttons.append(key)
+            return Node(kind, key, _label(item["text"], set()))
+        raise ValueError
+
+    if not isinstance(nodes, list) or not 1 <= len(nodes) <= 8:
+        raise ValueError
+    rows = tuple(parse(item, True) for item in nodes)
+    return View(rows, tuple(buttons))
+
+
 def _form(title, fields):
     if not isinstance(fields, list) or not 1 <= len(fields) <= 3:
         raise ValueError
@@ -152,6 +207,8 @@ def request(line, serial):
         return method, _choice(params["question"], params["labels"])
     elif method == "run.form" and set(params) == {"title", "fields"}:
         return method, _form(params["title"], params["fields"])
+    elif method == "run.view" and set(params) == {"nodes"}:
+        return method, _view(params["nodes"])
     elif method == "run.result" and set(params) == {"text"}:
         return method, _text(params["text"], 512)
     raise ValueError
@@ -160,11 +217,12 @@ def request(line, serial):
 @dataclass(frozen=True)
 class State:
     progress: int | None
-    prompt: tuple[str, str | Choice | Form] | None
+    prompt: tuple[str, str | Choice | Form | View] | None
     result: str | None
     stopped: str | None
     code: int | None
     display: mint_display.Output = mint_display.Output()
+    view: View | None = None
 
 
 class Invocation:
@@ -177,7 +235,7 @@ class Invocation:
     def __init__(self, argv, directory, run_id, digest, *, bootstrap=None):
         self._bootstrap = bootstrap
         self._grant = {
-            "display_version": 1, "choose_version": 1, "form_version": 1,
+            "display_version": 1, "choose_version": 1, "form_version": 1, "view_version": 1,
             "version": 1, "run_id": run_id, "sha256": digest.hex(),
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
             "max_questions": QUESTIONS, "timeout_seconds": TIMEOUT, "concurrency": 1,
@@ -194,6 +252,8 @@ class Invocation:
         self._stopped = self._code = None
         self._connected = False
         self._questions_closed = False
+        self._identities = {}
+        self._view = None
         # Only run.progress uses this single slot. Keep counts, not samples.
         self._writes = self._overwritten = 0
         self._pending_since = self._peak_wait = None
@@ -217,7 +277,8 @@ class Invocation:
             # A question pauses the writer. Show the data behind that
             # decision in the same frame, even within the sampling interval.
             data = self._display.read(now, final=self._code == 0 or self._prompt is not None)
-            return State(self._progress, self._prompt, self._result, self._stopped, self._code, data)
+            return State(self._progress, self._prompt, self._result, self._stopped, self._code,
+                         data, self._view)
 
     def progress_report(self):
         """Terminal snapshot only. A stop can precede the direct child's wait."""
@@ -249,7 +310,15 @@ class Invocation:
             prompt = self._current(key)
             if prompt is None:
                 return
-            if isinstance(prompt, Form):
+            if isinstance(prompt, View):
+                if value is Submit.FINISH:
+                    self._questions_closed = True
+                    value = {"event": "finish"}
+                elif type(value) is int and 0 <= value < len(prompt.buttons):
+                    value = {"event": "click", "key": prompt.buttons[value]}
+                else:
+                    return
+            elif isinstance(prompt, Form):
                 if value is Submit.APPLY:
                     value = {"event": "apply", "values": prompt.values()}
                 elif value is Submit.FINISH:
@@ -275,6 +344,7 @@ class Invocation:
             self._display = mint_display.Stream()
             self._stopped = reason
             self._prompt = self._answer = self._result = None
+            self._view = None
             self._changed.notify_all()
         self._job.close()
 
@@ -309,9 +379,14 @@ class Invocation:
                     self._overwritten += 1
                 self._pending_since = now
                 self._progress = value
-            elif method in ("run.ask", "run.choose", "run.form"):
+            elif method in QUESTION_METHODS:
                 if self._questions_closed:
                     raise ValueError
+                # Keep the previous tree (but no valid click) across the
+                # interval between answering and receiving the next view.
+                if isinstance(value, View):
+                    value.bind(self._identities)
+                self._view = value if isinstance(value, View) else None
                 self._prompt = secrets.token_hex(12), value
                 while self._answer is None:
                     if self._stopped or self._job.child.poll() is not None:
@@ -338,7 +413,7 @@ class Invocation:
             while line := child.stdout.readline(FRAME + 1):
                 serial += 1
                 method, value = request(line, serial)
-                if method in ("run.ask", "run.choose", "run.form"):
+                if method in QUESTION_METHODS:
                     questions += 1
                     if questions > QUESTIONS:
                         raise ValueError
