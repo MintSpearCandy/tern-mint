@@ -3,6 +3,7 @@ mod browse;
 #[cfg(windows)]
 mod channel;
 mod checkout;
+mod diagnostic;
 #[cfg(windows)]
 use channel::{raw_stream, sync_input};
 mod forward;
@@ -45,6 +46,10 @@ use zeroize::Zeroizing;
 enum Error {
 	#[error("{0}")]
 	Message(&'static str),
+	#[error("连接已停止 · {0}：{1}")]
+	Stage(&'static str, &'static str),
+	#[error("MINT-SSH/1 {0} {1}")]
+	Probe(&'static str, &'static str),
 	#[error("Invalid inventory at line {0}, column {1}")]
 	Inventory(usize, usize),
 	#[error(transparent)]
@@ -56,6 +61,20 @@ enum Error {
 }
 
 type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl Error {
+	// Endpoint labels and reasons must be local constants. Never include a
+	// server rejection, catalog fields, a fingerprint or a key path.
+	fn at(self, role: &'static str) -> Self {
+		match self {
+			Self::Stage(..) => self,
+			Self::Message(reason) => Self::Stage(role, reason),
+			_ => Self::Stage(role, "认证中断，请检查连接后手动重连"),
+		}
+	}
+}
+
+const TARGET: &str = "SSH 目标主机";
 
 fn require(ok: bool, msg: &'static str) -> Result<()> {
 	if ok { Ok(()) } else { Err(Error::Message(msg)) }
@@ -198,10 +217,10 @@ async fn routed_probe(h: &Host, desktop: bool) -> Result<String> {
 		let _ = client::connect_stream(Arc::default(), socket, Probe(pin.clone())).await;
 		pin.get()
 			.cloned()
-			.ok_or(Error::Message("无法通过指定路由获取 SSH 主机指纹"))
+			.ok_or(Error::Stage(TARGET, diagnostic::TARGET_PIN))
 	})
 	.await
-	.map_err(|_| Error::Message("获取 SSH 主机指纹超时"))?
+	.map_err(|_| Error::Stage(TARGET, diagnostic::TARGET_TIMEOUT))?
 }
 
 struct Pinned {
@@ -263,15 +282,27 @@ fn config(h: &Host) -> Arc<client::Config> {
 	Arc::new(cfg)
 }
 
+async fn pinned_stream(
+	h: &Host,
+	gate: forward::Gate,
+	socket: Box<dyn route::Stream>,
+	limit: Duration,
+) -> Result<client::Handle<Pinned>> {
+	timeout(limit, client::connect_stream(config(h), socket, Pinned::known(h, gate)))
+		.await
+		.map_err(|_| Error::Message(diagnostic::HANDSHAKE_TIMEOUT))?
+		.map_err(|err| match err {
+			russh::Error::UnknownKey => Error::Message(diagnostic::PIN),
+			_ => Error::Message(diagnostic::HANDSHAKE),
+		})
+}
+
 async fn handshake(h: &Host, gate: forward::Gate) -> Result<client::Handle<Pinned>> {
 	let limit = network_limit(h.timeout, 15);
 	let socket = route::dial(h, prompt::Mode::Terminal, limit).await?;
-	timeout(limit, client::connect_stream(config(h), socket, Pinned::known(h, gate)))
+	pinned_stream(h, gate, socket, limit)
 		.await
-		.map_err(|_| Error::Message("SSH 连接超时"))?
-		.map_err(|_| {
-			Error::Message("SSH 连接失败或主机指纹不匹配，请核对地址、端口和指纹 (host key)")
-		})
+		.map_err(|err| err.at(TARGET))
 }
 
 fn prompt(message: &str) -> Result<Zeroizing<String>> {
@@ -346,7 +377,8 @@ async fn connect(
 			password_login(h, session, vault).await
 		} else {
 			interactive::login(h, session).await
-		};
+		}
+		.map_err(|err| err.at(TARGET));
 	}
 	let pass = if h.prompt {
 		Some(Zeroizing::new(rpassword::prompt_password("Key passphrase: ")?))
@@ -354,22 +386,23 @@ async fn connect(
 		None
 	};
 	let key = load_secret_key(&h.identity, pass.as_ref().map(|p| p.as_str()))
-		.map_err(|_| Error::Message("Cannot load identity"))?;
+		.map_err(|_| Error::Stage(TARGET, "无法读取私钥，请检查密钥和口令"))?;
 	drop(pass);
 	let mut session = transport.await?;
 	timeout(network_limit(h.timeout, 15), async {
 		let auth = session
 			.authenticate_publickey(&h.user, PrivateKeyWithHashAlg::new(Arc::new(key), None))
-			.await?;
+			.await
+			.map_err(|_| Error::Stage(TARGET, diagnostic::KEY_LOST))?;
 		if !auth.success() {
 			let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
 			let _ = timeout(Duration::from_secs(2), session).await;
-			return Err(Error::Message("Public key authentication failed"));
+			return Err(Error::Stage(TARGET, "公钥认证未通过，请核对账号和公钥授权"));
 		}
 		Ok(session)
 	})
 	.await
-	.map_err(|_| Error::Message("SSH login timed out"))?
+	.map_err(|_| Error::Stage(TARGET, diagnostic::KEY_TIMEOUT))?
 }
 
 struct Console;
@@ -665,7 +698,18 @@ async fn start() -> Result<ExitCode> {
 	}
 	if probe {
 		require(!desktop || h.jump.is_some() || h.proxy.is_some(), "请先配置跳板或代理")?;
-		println!("{}", routed_probe(h, desktop).await?);
+		let pin = routed_probe(h, desktop).await.map_err(|err| {
+			if h.jump.is_some()
+				&& !std::io::stderr().is_terminal()
+				&& std::env::var_os("MINT_SSH_PROBE_DIAGNOSTIC").as_deref()
+					== Some(std::ffi::OsStr::new("1"))
+			{
+				diagnostic::for_probe(err)
+			} else {
+				err
+			}
+		})?;
+		println!("{pin}");
 		return Ok(ExitCode::SUCCESS);
 	}
 	let binding = if h.remember {
