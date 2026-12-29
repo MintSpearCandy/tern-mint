@@ -167,12 +167,31 @@ impl Broadcast {
 		if let Some(empty) = screen.shell_input_empty() {
 			return empty;
 		}
-		let row = screen.cursor_cell_range().0;
-		let line: String = screen
-			.runs_at_range(row)
-			.into_iter()
-			.map(|r| r.text)
-			.collect();
+		Self::unmarked_ready(screen)
+	}
+
+	// Include soft wraps so a long working directory cannot hide the part
+	// of a PowerShell/SSH prompt which identifies the command line.
+	fn unmarked_ready(screen: &stencil_term::Screen) -> bool {
+		let Some((row, _)) = screen.cursor_cell() else {
+			return false;
+		};
+		let mut first = row;
+		while first > 0 && screen.wrapped(first - 1) {
+			if row - first >= 7 {
+				return false;
+			}
+			first -= 1;
+		}
+		let mut line = String::new();
+		for n in first..=row {
+			for run in screen.runs_at_range(i64::from(n) - screen.display_offset() as i64) {
+				if line.len() + run.text.len() > 8192 {
+					return false;
+				}
+				line.push_str(&run.text);
+			}
+		}
 		!Self::unfinished(&line)
 	}
 
@@ -180,12 +199,15 @@ impl Broadcast {
 	// typed command lines without requiring a prompt from a device console.
 	fn unfinished(line: &str) -> bool {
 		let line = line.trim_start();
-		if (line.starts_with("PS ") || line.as_bytes().get(1) == Some(&b':'))
+		if (line.starts_with("PS ")
+			|| line.starts_with('>')
+			|| line.starts_with("=>")
+			|| line.as_bytes().get(1) == Some(&b':'))
 			&& let Some((_, rest)) = line.split_once('>')
 		{
 			return !rest.trim().is_empty();
 		}
-		["$ ", "# ", "% ", "❯ ", "➜ "].iter().any(|mark| {
+		["$ ", "# ", "% ", "❯ "].iter().any(|mark| {
 			line.split_once(mark).is_some_and(|(prompt, rest)| {
 				!rest.trim().is_empty()
 					&& (prompt.is_empty()
@@ -1338,5 +1360,10 @@ mod broadcast_tests {
 		assert_eq!(screen.shell_input_empty(), Some(true));
 		screen.feed(b"echo\x1b[4D");
 		assert_eq!(screen.shell_input_empty(), Some(false));
+		let mut wrapped = stencil_term::Screen::new(20, 5);
+		wrapped.feed(b"PS C:\\Folder\\LongTerminalPath> ");
+		assert!(Broadcast::unmarked_ready(&wrapped));
+		wrapped.feed(b"dir");
+		assert!(!Broadcast::unmarked_ready(&wrapped));
 	}
 }

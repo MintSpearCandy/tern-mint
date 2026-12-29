@@ -26,12 +26,9 @@ pub(super) fn dispatch(
 	let target = action.target.clone();
 	let pane = target.pane;
 	let pid = target.pid;
-	let channel = app
-		.session
-		.pane(pane)
-		.and_then(|p| p.mint_channel.as_ref())
-		.map(|m| m.id.clone())
-		.ok_or_else(stopped)?;
+	if target.channel.is_none() {
+		return Err(stopped());
+	}
 	let epoch = action.epoch;
 	let window = app.session.window_key().to_owned();
 	let expected = window.clone();
@@ -43,16 +40,10 @@ pub(super) fn dispatch(
 			Event::Check(allow) => {
 				let target = target.clone();
 				let expected = expected.clone();
-				let channel = channel.clone();
 				defer(doc, move |app| {
 					app.stage.reclaim_terms(&mut app.session);
 					let ok = focus_epoch(&app.ui) == epoch
 						&& app.session.window_key() == expected
-						&& app
-							.session
-							.pane(pane)
-							.and_then(|p| p.mint_channel.as_ref())
-							.is_some_and(|m| m.id == channel)
 						&& ready(app).as_ref() == Some(&target);
 					let _ = allow.try_send(ok);
 				});

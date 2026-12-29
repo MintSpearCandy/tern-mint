@@ -116,10 +116,7 @@ impl Input {
 			journal.single(self.send, false, tag);
 			return Err(tr!("snips.blocked").into_owned());
 		}
-		let helper = app
-			.session
-			.pane(self.target.pane)
-			.is_some_and(|p| p.mint_channel.is_some());
+		let helper = self.target.channel.is_some();
 		// Never queue a second line: the first could open an authentication
 		// prompt before the rest of a single PTY write is consumed.
 		if one_line_required(value, self.send, helper) {
@@ -263,7 +260,7 @@ fn present(
 			e.stop();
 			dialog.close(doc);
 		});
-		if !editing && one_line_required(&value, action.send, false) {
+		if !editing && one_line_required(&value, action.send, action.target.channel.is_some()) {
 			dialog.set_error(doc, Some(&tr!("workbench.select_line")));
 			return;
 		}

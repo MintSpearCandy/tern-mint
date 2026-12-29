@@ -73,6 +73,7 @@ struct Target {
 	position:   Position,
 	pid:        u32,
 	instance:   u64,
+	channel:    Option<String>,
 	generation: u64,
 	title:      String,
 	cwd:        String,
@@ -153,6 +154,7 @@ impl Target {
 			position,
 			pid: app.session.local_child_pid(p)?,
 			instance: p.snippet_instance()?,
+			channel: p.mint_channel.as_ref().map(|c| c.id.clone()),
 			generation: p.commands.generation,
 			title: p
 				.title()

@@ -95,7 +95,7 @@ struct Selection {
 #[derive(Clone, PartialEq, Eq)]
 struct Guard {
 	epoch:     u64,
-	instances: Vec<Option<u64>>,
+	instances: Vec<Option<(u64, Option<String>)>>,
 }
 
 impl Guard {
@@ -104,7 +104,10 @@ impl Guard {
 			epoch:     mint_snippets::focus_epoch(&app.ui),
 			instances: shown
 				.iter()
-				.map(|&id| app.session.pane(id)?.snippet_instance())
+				.map(|&id| {
+					let p = app.session.pane(id)?;
+					Some((p.snippet_instance()?, p.mint_channel.as_ref().map(|c| c.id.clone())))
+				})
 				.collect(),
 		}
 	}
