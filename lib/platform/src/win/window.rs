@@ -194,6 +194,10 @@ pub enum Deferred {
 	/// Mutations of native child windows may synchronously run app callbacks.
 	#[cfg(feature = "webview")]
 	Web(super::host::WebMutation),
+	/// Drain only after a nested pump returns to the client. Leave the
+	/// actual frames in their cancellable per-view slots until then.
+	#[cfg(feature = "webview")]
+	WebStills,
 	/// Move the window with the pointer (title-bar drag).
 	Drag,
 	/// Maximize or restore.
@@ -1676,7 +1680,19 @@ impl Shared {
 	/// web views removed meanwhile.
 	#[cfg(feature = "webview")]
 	fn web_pump(&self) {
-		self.webviews.deliver_stills(self);
+		if self.client.borrow().is_none() || in_web_callback() {
+			// A nested WM_WEBVIEW must not turn an old completion into a
+			// plain queued event that a newer capture cannot supersede.
+			let mut deferred = self.deferred.borrow_mut();
+			if !deferred
+				.iter()
+				.any(|action| matches!(action, Deferred::WebStills))
+			{
+				deferred.push(Deferred::WebStills);
+			}
+		} else {
+			self.webviews.deliver_stills(self);
+		}
 		if in_web_callback() {
 			return;
 		}
@@ -1751,6 +1767,8 @@ impl Shared {
 			Deferred::Decorations(decorations) => self.request_decorations(decorations),
 			#[cfg(feature = "webview")]
 			Deferred::Web(action) => action.apply(self),
+			#[cfg(feature = "webview")]
+			Deferred::WebStills => self.webviews.deliver_stills(self),
 			Deferred::Window(action) => {
 				if let Some(shared) = window_of(hwnd) {
 					action.apply(shared);
