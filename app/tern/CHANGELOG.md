@@ -22,7 +22,7 @@ versions (`src/changelog.rs`).
 - **Receive a local Python test report.** Open a read-only preview in the tool chooser, enable Run for this block and approve one local process. The report carries progress and test counts for up to 60 seconds. Cancelling leaves the external program running.
 - **Review a suggested Luau tool.** Match a reference in the latest completed Agent reply to a saved, single-action tool in the same scope. Inspect the source and permissions. Opening stays read-only unless you enable Run for that block.
 - **Check delays in a single run.** Run details distinguish host queue samples from tool-reported progress updates, wait times and child exit status. Counters never include command text or raw output.
-- **Compare local checkouts.** Review tracking status and files changed on both sides, including deletions and matching saved contents, without fetching or writing.
+- **Compare local checkouts.** See whether one HEAD includes the other or their histories diverged, alongside local tracking status and files changed on both sides.
 - **Only open requested web pages.** On Windows, a web page needs a user action before it can open another page. A click still opens an independent page with shared storage for the same site.
 - **Save selected forwarding changes.** Compare live SSH listeners with the original saved profile. Choose which changes to use on later logins without saving a temporary SOCKS5 password or interrupting this connection.
 - **Keep live tool results and questions in view.** Review the source, permissions and complete launch arguments before starting. Once a tool starts, expand Run details to inspect the command and receipt without losing the current question.

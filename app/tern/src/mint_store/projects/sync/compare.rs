@@ -2,8 +2,10 @@
 //! Raw file data and digests stay on the worker.
 use super::*;
 
+mod ancestry;
 mod graph;
 mod tracking;
+pub(crate) use ancestry::Relation;
 pub(crate) use tracking::{Status, Tracking};
 
 type Files = BTreeMap<String, [u8; 32]>;
@@ -12,17 +14,29 @@ type Files = BTreeMap<String, [u8; 32]>;
 pub(super) struct Snapshot {
 	budget: tracking::Budget,
 	names:  usize,
-	repos:  Vec<(Tracking, Files)>,
+	repos:  Vec<(Tracking, Files, Option<gix::Repository>)>,
 }
 
 impl Snapshot {
-	pub(super) fn repository(&mut self, repo: &gix::Repository, head: Option<&str>, ordinary: bool) {
-		let tracking = if ordinary {
-			self.budget.read(repo, head)
+	pub(super) fn repository(
+		&mut self,
+		repo: gix::Repository,
+		head: Option<&str>,
+		shallow: bool,
+		ordinary: bool,
+	) {
+		let tracking = if shallow {
+			Tracking { status: Status::Shallow, ..Tracking::default() }
+		} else if ordinary {
+			self.budget.read(&repo, head)
 		} else {
 			Tracking::default()
 		};
-		self.repos.push((tracking, Files::new()));
+		self.repos.push((
+			tracking,
+			Files::new(),
+			(ordinary && !shallow && head.is_some()).then_some(repo),
+		));
 	}
 
 	pub(super) fn file(&mut self, seq: usize, path: &str, data: &[u8]) -> Result<(), String> {
@@ -117,9 +131,10 @@ pub(crate) struct Side {
 
 #[derive(Default)]
 pub(crate) struct Row {
-	pub(crate) sides:   [Option<Side>; 2],
-	pub(crate) overlap: usize,
-	pub(crate) example: Option<String>,
+	pub(crate) relation: Option<Relation>,
+	pub(crate) sides:    [Option<Side>; 2],
+	pub(crate) overlap:  usize,
+	pub(crate) example:  Option<String>,
 }
 
 impl Row {
@@ -221,6 +236,7 @@ fn mint_sync_shared_requires_evidence_for_both_sides() {
 }
 
 fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
+	let mut sources = BTreeMap::<String, [Option<gix::Repository>; 2]>::new();
 	let mut disks = BTreeMap::<String, [Files; 2]>::new();
 	let mut rows = BTreeMap::<String, Row>::new();
 	let mut changed = BTreeMap::new();
@@ -230,7 +246,8 @@ fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
 	for (i, (p, snapshot)) in [(&first, a), (&second, b)].into_iter().enumerate() {
 		// Match exact project-relative names. Components/core and Libs/core
 		// are unrelated even if they share a commit. Do not fold case.
-		for (repo, (tracking, files)) in p.repos.iter().zip(snapshot.repos) {
+		for (repo, (tracking, files, source)) in p.repos.iter().zip(snapshot.repos) {
+			sources.entry(repo.path.clone()).or_default()[i] = source;
 			disks.entry(repo.path.clone()).or_default()[i] = files;
 			rows.entry(repo.path.clone()).or_default().sides[i] =
 				Some(Side { tracking, head: repo.head.clone(), ..Side::default() });
@@ -263,6 +280,14 @@ fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
 		}
 	}
 	let mut changes = Changes::default();
+	let mut budget = tracking::Budget::default();
+	for (repo, pair) in sources {
+		let row = rows.get_mut(&repo).expect("scanned repository");
+		if row.baseline() == Baseline::Different {
+			row.relation =
+				Some(ancestry::compare(row, pair, &mut budget).unwrap_or(Relation::Unknown));
+		}
+	}
 	for (repo, files) in disks {
 		changes.compare(&repo, files);
 	}
