@@ -1,5 +1,5 @@
 # mint-tool: rpc-v1
-"""One-shot Windows test counts. Importing the client never changes stdio."""
+"""One-shot Windows test counts and an optional device check. Importing the client never changes stdio."""
 
 import hashlib
 import json
@@ -43,6 +43,14 @@ _ANONYMOUS = 0x100000  # SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS (level 0)
 
 class ReportError(Exception):
     """The one-shot report was refused, interrupted or invalid."""
+
+
+class ReportDeclined(ReportError):
+    """The operator explicitly declined pairing or the observation."""
+
+
+_STEPS = ("indicator_on", "display_ok", "serial_ready")
+_ANSWERS = ("skip", "fail", "pass")
 
 
 def _require(ok):
@@ -203,19 +211,45 @@ def _percent(value):
     _require(type(value) is int and 0 <= value <= 100)
 
 
-def _ready(obj):
-    _require(set(obj) == {"version", "ready"} and type(obj["version"]) is int and obj["version"] == 1)
+def _ready(obj, version=1):
+    _require(set(obj) == {"version", "ready"}
+             and type(obj["version"]) is int and obj["version"] == version)
     _require(type(obj["ready"]) is str and re.fullmatch("[a-f0-9]{24}", obj["ready"]))
     return obj["ready"]
 
 
+def _observation(wire, step):
+    """Version 2 binds one fixed observation to this client before counts."""
+    wire.send({"hello": 2, "check": step})
+    reply = wire.read()
+    if reply == {"version": 2, "declined": True} and reply["declined"] is True:
+        raise ReportDeclined("Pairing declined.")
+    _require(reply.pop("check", None) == step)
+    ticket = _ready(reply, 2)
+    wire.send({"ticket": ticket, "check": step})
+    reply = wire.read()
+    _require(reply.pop("for", None) == ticket)
+    if reply == {"version": 2, "declined": True} and reply["declined"] is True:
+        raise ReportDeclined("Operator declined to answer.")
+    decision = reply.pop("decision", None)
+    _require(decision in _ANSWERS)
+    next_ticket = _ready(reply, 2)
+    _require(next_ticket != ticket)
+    return decision, next_ticket
+
+
 class _Client:
-    def __init__(self, wire):
+    def __init__(self, wire, step=None):
         self._wire = wire
         self._owner = threading.current_thread()
         self._remaining = _UPDATES
-        wire.send({"hello": 1})
-        self._ticket = _ready(wire.read())
+        if step is None:
+            self._version = 1
+            wire.send({"hello": 1})
+            self._ticket = _ready(wire.read())
+        else:
+            self._version = 2
+            self.decision, self._ticket = _observation(wire, step)
 
     def _exchange(self, data, final):
         _require(self._ticket and threading.current_thread() is self._owner)
@@ -228,7 +262,7 @@ class _Client:
         if final:
             _require(set(reply) == {"done"} and reply["done"] is True)
         else:
-            self._ticket = _ready(reply)
+            self._ticket = _ready(reply, self._version)
 
     def progress(self, percent):
         """Report at most 32 integer percentages, 0 through 100."""
@@ -244,9 +278,19 @@ class _Client:
         self._exchange(counts, True)
 
 
-@contextmanager
 def attach(code):
     """Connect once and wait for approval. Keep all calls on this thread."""
+    return _attach(code, None)
+
+
+def attach_check(code, *, step="indicator_on"):
+    """Request one fixed check. Read decision (pass, fail or skip) on entry."""
+    _require(type(step) is str and step in _STEPS)
+    return _attach(code, step)
+
+
+@contextmanager
+def _attach(code, step):
     if os.name != "nt":
         raise ReportError("Windows required.")
     pid = _pid(code)
@@ -260,7 +304,7 @@ def attach(code):
             _require(_pipe_pid(pipe, client=False) == pid)
             _alive(server)
             win.SetNamedPipeHandleState(pipe, win.PIPE_READMODE_MESSAGE, None, None)
-            client = _Client(_Wire(pipe, server, end))
+            client = _Client(_Wire(pipe, server, end), step)
         except OSError:
             raise ReportError("No matching receiver or approval.") from None
         try:
@@ -278,11 +322,15 @@ def _accept(stack, pipe, end):
     return pid, _Wire(pipe, process, end)
 
 
-def _collect(wire, run):
+def _collect(wire, run, observation=None):
+    version = 2 if observation else 1
     for step in range(_UPDATES + 1):
         # Admission and each acknowledgement enable exactly one request.
         ticket = secrets.token_hex(12)
-        wire.send({"version": 1, "ready": ticket})
+        ready = {"version": version, "ready": ticket}
+        if step == 0 and observation:
+            ready.update(observation)
+        wire.send(ready)
         obj = wire.read()
         _require(obj.pop("ticket", None) == ticket)
         _alive(wire.peer)
@@ -295,7 +343,51 @@ def _collect(wire, run):
             return obj
 
 
+def _observe(wire, run, text, pid, code, step):
+    # Only receiver-owned questions and labels can reach the operator.
+    _require(callable(getattr(run, "choose", None)))
+    choices = getattr(run, "_choose_version", None)
+    _require(type(choices) is int and choices == 1)
+    question = text(step)
+    prompt = text("allow_check").format(pid=pid, end=code[-4:], question=question)
+    if run.choose(prompt, [text("deny"), text("once")]) != text("once"):
+        wire.send({"version": 2, "declined": True})
+        return None
+    ticket = secrets.token_hex(12)
+    wire.send({"version": 2, "check": step, "ready": ticket})
+    _require(wire.read() == {"ticket": ticket, "check": step})
+    _alive(wire.peer)
+    # Keep Pass away from the previous Allow button.
+    labels = [text(k) for k in _ANSWERS]
+    reply = run.choose(text("confirm").format(pid=pid, question=question), [text("deny"), *labels])
+    if reply == text("deny"):
+        wire.send({"version": 2, "for": ticket, "declined": True})
+        return None
+    _require(reply in labels)
+    _alive(wire.peer)
+    return {"for": ticket, "decision": _ANSWERS[labels.index(reply)]}
+
+
 _TEXT = {
+    "indicator_on": ("Is the device indicator lit?", "设备指示灯亮起了吗？", "裝置指示燈亮起了嗎？"),
+    "display_ok": ("Does the display match the test?", "屏幕显示符合预期吗？", "螢幕顯示符合預期嗎？"),
+    "serial_ready": ("Did the expected serial startup message appear?",
+                     "串口出现预期的启动提示了吗？", "序列埠出現預期的啟動提示了嗎？"),
+    "allow_check": ("Allow PID {pid} (code ending {end}) one answer and one test report? {question}",
+                    "允许 PID {pid}（配对码末尾 {end}）获取一次答复并提交一份测试报告吗？{question}",
+                    "允許 PID {pid}（配對碼末尾 {end}）取得一次答覆並提交一份測試回報嗎？{question}"),
+    "deny": ("Decline", "拒绝", "拒絕"),
+    "once": ("Allow once", "仅允许这次", "僅允許這次"),
+    "pass": ("Pass", "通过", "通過"),
+    "fail": ("Fail", "未通过", "未通過"),
+    "skip": ("Skip", "跳过", "跳過"),
+    "check_declined": ("Operator check declined.", "已拒绝本次核对。", "已拒絕本次核對。"),
+    "recorded": ("Operator", "人工核对", "人工核對"),
+    "indicator_on_label": ("Indicator", "指示灯", "指示燈"),
+    "display_ok_label": ("Display", "屏幕", "螢幕"),
+    "serial_ready_label": ("Serial startup", "串口启动", "序列埠啟動"),
+    "confirm": ("Answer PID {pid} · {question}", "向 PID {pid} 发送答复 · {question}",
+                "向 PID {pid} 傳送答覆 · {question}"),
     "pair": ("Pairing code", "配对码", "配對碼"),
     "client": ("Local test process", "本机测试进程", "本機測試程序"),
     "ask": ("Allow PID {pid} (code ending {end}) to report progress and test counts once?",
@@ -330,22 +422,42 @@ def _receive(run):
             run.table([text("pair")], [[code]])
             pid, wire = _accept(stack, pipe, end)
             hello = wire.read()
-            _require(hello == {"hello": 1} and type(hello["hello"]) is int)
+            version = hello.get("hello")
+            _require(type(version) is int)
+            if version == 1:
+                _require(set(hello) == {"hello"})
+            else:
+                _require(version == 2 and set(hello) == {"hello", "check"}
+                         and hello["check"] in _STEPS)
             _alive(wire.peer)
             run.table([text("client")], [[f"PID {pid}"]])
-            if not run.ask(text("ask").format(pid=pid, end=code[-4:])):
+            observation = None
+            if version == 2:
+                observation = _observe(wire, run, text, pid, code, hello["check"])
+                if not observation:
+                    stop("check_declined")
+                    return
+            elif not run.ask(text("ask").format(pid=pid, end=code[-4:])):
                 stop("declined")
                 return
             _alive(wire.peer)
             run.table([text("status")], [[text("active")]])
-            counts = _collect(wire, run)
+            counts = _collect(wire, run, observation)
         except (OSError, ReportError):
             stop("closed")
             return
 
         keys = ("passed", "failed", "skipped")
-        run.table([text(k) for k in keys], [[str(counts[k]) for k in keys]])
-        run.result(" · ".join(f"{text(k)} {counts[k]}" for k in keys))
+        headers = [text(k) for k in keys]
+        values = [str(counts[k]) for k in keys]
+        if observation:
+            headers.insert(0, text("recorded"))
+            values.insert(0, text(observation["decision"]))
+        run.table(headers, [values])
+        result = " · ".join(f"{k} {v}" for k, v in zip(headers, values))
+        if observation:
+            result = text(hello["check"] + "_label") + " · " + result
+        run.result(result)
         # Confirm only after the tool host accepts the result. The client
         # may have gone away in the meantime. Never overwrite the result.
         try:
@@ -354,7 +466,7 @@ def _receive(run):
             pass
 
 
-def _demo():
+def _demo(check=False):
     print(f"PID {os.getpid()}", flush=True)
     try:
         if sys.stdin.isatty():
@@ -362,9 +474,18 @@ def _demo():
             code = getpass("Pairing code: ")
         else:
             code = sys.stdin.readline(27).rstrip("\r\n")
-        with attach(code.strip().upper()) as report:
+        connect = attach_check if check else attach
+        with connect(code.strip().upper()) as report:
             report.progress(50)
-            report.summary(passed=7, failed=1, skipped=2)
+            if check:
+                print(f"Operator: {report.decision}", flush=True)
+                report.summary(passed=int(report.decision == "pass"),
+                               failed=int(report.decision == "fail"),
+                               skipped=int(report.decision == "skip"))
+            else:
+                report.summary(passed=7, failed=1, skipped=2)
+    except ReportDeclined:
+        raise SystemExit("Operator check declined.") from None
     except (EOFError, OSError, ReportError):
         raise SystemExit("No report sent or confirmation unavailable.") from None
     print("Report submitted.")
@@ -374,7 +495,7 @@ if __name__ == "__main__":
     _host = sys.modules.get("mint_run")
     if os.name == "nt" and getattr(_host, "run_id", None):
         _receive(_host)
-    elif sys.argv[1:] == ["--demo"]:
-        _demo()
+    elif sys.argv[1:] in (["--demo"], ["--demo-check"]):
+        _demo(sys.argv[1] == "--demo-check")
     else:
-        raise SystemExit("Open report.json in Mint, then run mint_report.py --demo.")
+        raise SystemExit("Open report.json in Mint, then run mint_report.py --demo or --demo-check.")

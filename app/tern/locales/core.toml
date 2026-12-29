@@ -52463,9 +52463,9 @@ zh-Hans = "本机 · 单次"
 zh-Hant = "本機 · 單次"
 
 [mint_report.permission]
-en = "This block accepts progress and test counts for 60 seconds. It cannot send commands to a terminal."
-zh-Hans = "本块只接收进度和测试计数，有效期 60 秒，无法向终端发送命令。"
-zh-Hant = "本區塊只接收進度和測試計數，有效期 60 秒，無法向終端傳送命令。"
+en = "For 60 seconds this block can receive progress and counts. A device check needs your approval before it can return one answer."
+zh-Hans = "本块可在 60 秒内接收进度和测试计数。设备核对需单独授权，确认后向测试程序发送一次答复。"
+zh-Hant = "本區塊可在 60 秒內接收進度和測試計數。裝置核對需另行授權，確認後向測試程式傳送一次答覆。"
 
 [mint_report.steps]
 en = "Check Enable Run, then open the block and select Run. Enter the code in your test program and verify its process ID before accepting."

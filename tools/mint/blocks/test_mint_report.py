@@ -38,6 +38,64 @@ class Schema(unittest.TestCase):
             with self.assertRaises(report.ReportError):
                 report._ready(dict(ready="a" * 24, version=version))
 
+    def test_check_steps_are_fixed_and_client_will_not_downgrade(self):
+        for step in ("", "Indicator_on", "custom?", "pass", None, True, 1, [], {}):
+            with self.assertRaises(report.ReportError):
+                report.attach_check("unused", step=step)
+        from unittest.mock import Mock
+        ready = {"version": 2, "ready": "a" * 24, "check": "indicator_on"}
+        first = {"version": 2, "ready": "b" * 24, "for": ready["ready"], "decision": "pass"}
+        for replies in (
+            [{"version": 1, "ready": ready["ready"]}],
+            [dict(ready, question="PRIVATE")],
+            [dict(ready, check="display_ok")],
+            [ready, dict(first, version=1)],
+            [ready, dict(first, ready=ready["ready"])],
+            [ready, dict(first, decision="ok")],
+            [ready, dict(first, decision=True)],
+            [ready, dict(first, **{"for": "c" * 24})],
+            [ready, dict(first, command="PRIVATE")],
+        ):
+            wire = Mock()
+            wire.read.side_effect = [dict(obj) for obj in replies]
+            with self.assertRaises(report.ReportError):
+                report._Client(wire, "indicator_on")
+            self.assertEqual(wire.send.call_count, len(replies))
+
+    def test_invalid_check_requests_never_reach_the_operator(self):
+        from unittest.mock import Mock
+        for hello in ({"hello": True}, {"hello": 1, "check": "indicator_on"},
+                      {"hello": 2}, {"hello": 3}, {"hello": 2, "check": []},
+                      {"hello": 2, "check": "PRIVATE"},
+                      {"hello": 2, "check": "display_ok", "question": "PRIVATE"}):
+            wire, host = Mock(), Mock(ui_language="en", _choose_version=1)
+            wire.read.return_value = hello
+            with patch.object(report, "_listen"), patch.object(report, "_alive"), \
+                    patch.object(report, "_accept", return_value=(100, wire)):
+                report._receive(host)
+            host.choose.assert_not_called()
+            host.ask.assert_not_called()
+            wire.send.assert_not_called()
+            self.assertNotIn("PRIVATE", str(host.mock_calls))
+            self.assertIn("No report", host.result.call_args.args[0])
+
+    def test_choice_is_bound_to_the_first_step_and_ticket(self):
+        from unittest.mock import Mock
+        for second in ({"ticket": "wrong", "check": "display_ok"},
+                       {"ticket": "a" * 24, "check": "serial_ready"},
+                       {"ticket": "a" * 24, "check": "display_ok", "question": "PRIVATE"}):
+            wire, host = Mock(), Mock(ui_language="en", _choose_version=1)
+            host.choose.return_value = "Allow once"
+            wire.read.side_effect = [{"hello": 2, "check": "display_ok"}, second]
+            with patch.object(report, "_listen"), patch.object(report, "_alive"), \
+                    patch.object(report.secrets, "token_hex", return_value="a" * 24), \
+                    patch.object(report, "_accept", return_value=(100, wire)):
+                report._receive(host)
+            self.assertEqual(host.choose.call_count, 1)
+            self.assertEqual(wire.send.call_count, 1)
+            self.assertIn("No report", host.result.call_args.args[0])
+            self.assertNotIn("PRIVATE", str(host.mock_calls))
+
 
 @unittest.skipUnless(os.name == "nt", "Windows named pipes")
 class Pairing(unittest.TestCase):
@@ -87,6 +145,109 @@ class Pairing(unittest.TestCase):
         self.assertIsNone(child.poll())
         self.assertIsNone(self.panel.frame.progress)
         self.panel.on_action(("yes-" if yes else "no-") + token)
+
+    def pending_choice(self, child, previous=None):
+        self.wait(lambda: self.panel.frame and self.panel.frame.prompt and
+                  self.panel.frame.prompt[0] != previous)
+        token, choice = self.panel.frame.prompt
+        self.assertTrue(f"PID {child.pid}" in choice.question)
+        self.assertEqual(self.code[-4:] in choice.question, previous is None)
+        self.assertIsNone(child.poll())
+        self.assertIsNone(self.panel.frame.progress)
+        return token, choice
+
+    def test_checks_have_two_distinct_prompts_and_one_stable_answer(self):
+        from mint_text import language
+        for tag, step, answer, button, keyword, expected in (
+            ("en", "indicator_on", "pass", "Pass", "indicator", "Operator Pass"),
+            ("zh-Hans", "display_ok", "fail", "未通过", "屏幕", "人工核对 未通过"),
+            ("zh-Hant", "serial_ready", "skip", "跳過", "序列埠", "人工核對 跳過"),
+        ):
+            with self.subTest(tag=tag):
+                before = language.set(tag)
+                try:
+                    self.receive()
+                    child = self.client(f"""
+with r.attach_check(input(), step="{step}") as link:
+    print(link.decision)
+    link.progress(1)
+    link.summary(passed=1, failed=0)
+""")
+                    first, consent = self.pending_choice(child)
+                    self.assertEqual(len(consent.labels), 2)
+                    self.assertIn(keyword, consent.question)
+                    self.panel.on_action("choose-1-" + first)
+                    second, check = self.pending_choice(child, first)
+                    self.assertEqual(len(check.labels), 4)
+                    self.assertIn(keyword, check.question)
+                    self.panel.on_action("choose-1-" + first)
+                    self.panel.on_action("yes-" + second)
+                    self.assertEqual(self.panel.frame.prompt[0], second)
+                    self.panel.on_action(f"choose-{check.labels.index(button)}-" + second)
+                    self.wait(lambda: not self.panel.process)
+                    out, err = child.communicate(timeout=5)
+                    self.assertEqual((child.returncode, out.strip(), err), (0, answer, ""))
+                    self.assertIn(expected, self.panel.output)
+                    self.assertNotIn(self.code, str(self.panel.view()))
+                    self.assertNotIn(expected, self.panel.receipt)
+                finally:
+                    language.reset(before)
+
+    def test_denial_is_neither_a_decision_nor_a_report(self):
+        for approve in (False, True):
+            with self.subTest(approve=approve):
+                self.receive()
+                child = self.client("""
+try:
+    with r.attach_check(input()):
+        raise AssertionError
+except r.ReportDeclined:
+    print("declined")
+""")
+                token, _ = self.pending_choice(child)
+                if approve:
+                    self.panel.on_action("choose-1-" + token)
+                    token, _ = self.pending_choice(child, token)
+                self.panel.on_action("choose-0-" + token)
+                self.wait(lambda: not self.panel.process)
+                out, err = child.communicate(timeout=5)
+                self.assertEqual((child.returncode, out.strip(), err), (0, "declined", ""))
+                self.assertIn("declined", self.panel.output)
+                self.assertNotIn("Passed", self.panel.output)
+
+    def test_departed_client_cannot_receive_an_answer_or_submit_counts(self):
+        self.receive()
+        child = self.client("with r.attach_check(input()): raise AssertionError")
+        token, _ = self.pending_choice(child)
+        self.panel.on_action("choose-1-" + token)
+        second, _ = self.pending_choice(child, token)
+        child.kill()
+        child.communicate(timeout=4)
+        self.panel.on_action("choose-3-" + second)
+        self.wait(lambda: not self.panel.process)
+        self.assertIn("No report received", self.panel.output)
+        self.assertNotIn("Passed", self.panel.output)
+
+    def test_cancelled_check_cannot_accept_a_late_answer(self):
+        self.receive()
+        child = self.client("""
+try:
+    with r.attach_check(input()):
+        raise AssertionError
+except r.ReportDeclined:
+    raise AssertionError
+except r.ReportError:
+    print("disconnected")
+""")
+        token, _ = self.pending_choice(child)
+        self.panel.on_action("choose-1-" + token)
+        second, _ = self.pending_choice(child, token)
+        self.panel.on_action(self.panel.action("cancel"))
+        self.panel.on_action("choose-3-" + second)
+        self.wait(lambda: not self.panel.process)
+        out, err = child.communicate(timeout=5)
+        self.assertEqual((child.returncode, out.strip(), err), (0, "disconnected", ""))
+        self.assertNotIn("Passed", self.panel.output)
 
     def test_demo_asks_for_system_pid_and_cannot_be_reused(self):
         self.receive()
