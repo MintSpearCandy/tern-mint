@@ -915,7 +915,7 @@ impl WebDocument for Document {
 			slot.title.clear();
 			let _ = self.take_web_requests(node);
 			if suspended {
-				self.release_web_still(node);
+				discard_stills(self, node);
 			}
 			sync_keyboard(self, node);
 			self.mark_paint(node);
@@ -978,7 +978,7 @@ impl WebDocument for Document {
 	}
 
 	fn web_capture(&mut self, node: NodeId) {
-		if let Some(slot) = slot_mut(self, node) {
+		if let Some(slot) = slot_mut(self, node).filter(|s| !s.suspended) {
 			let shown = slot.load.as_ref().unwrap_or(&slot.url);
 			if !shown.is_empty() {
 				slot.capture = Some(shown.clone());
@@ -1116,6 +1116,17 @@ fn sync_keyboard(doc: &mut Document, node: NodeId) {
 		&& let Some(keyboard) = native.view.downcast_ref::<WebSlot>().map(WebSlot::keyboard)
 	{
 		native.keyboard = keyboard;
+	}
+}
+
+/// The slot outlives its native view. Neither queued nor delivered stills
+/// belong to its replacement, and the next still must not inherit an old URL.
+pub(crate) fn discard_stills(doc: &mut Document, node: NodeId) {
+	if let Some(slot) = slot_mut(doc, node) {
+		slot.snapshot = false;
+		slot.capture = None;
+		slot.captured = None;
+		doc.release_web_still(node);
 	}
 }
 
@@ -1424,6 +1435,34 @@ mod tests {
 			assert_eq!(image.pixel(50, 50), Rgba8([red, 0, 0, 255]));
 			assert!(!doc.node(screen).dirty().contains(Dirty::CONTENT));
 		}
+	}
+
+	#[test]
+	fn suspension_drops_delivered_and_pending_captures() {
+		let (mut doc, _, page) = scene("width:100px;height:100px");
+		let still = stencil_platform::WebViewSnapshot { width: 1, height: 1, rgba: vec![255; 4] };
+		assert!(doc.take_web_requests(page).load);
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+
+		doc.suspend_web(page, true);
+		assert!(doc.take_web_capture(page).is_none());
+		doc.web_capture(page);
+		assert!(!doc.take_web_requests(page).snapshot);
+		doc.suspend_web(page, false);
+		doc.embed_web(page, "https://next.example/");
+		doc.web_snapshot(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert!(doc.take_web_capture(page).is_none());
+
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		keep_capture(&mut doc, page, &still);
+		assert_eq!(doc.take_web_capture(page).unwrap().url, "https://next.example/");
 	}
 
 	#[test]

@@ -154,11 +154,23 @@
 	.ms-receipt:hover, .ms-receipt[aria-expanded="true"] {
 		background: var(--fill-2);
 	}
-	.ms-r-position {
+	.ms-review-name {
+		flex: none;
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--t2);
+	}
+	.ms-r-number, .ms-r-position {
 		flex: none;
 		color: var(--t1);
 		font-size: 12px;
 		white-space: nowrap;
+	}
+	.ms-r-position {
+		font-family: var(--mono);
+		color: var(--accent-ink);
 	}
 	.ms-r-name {
 		flex: 1 1 0;

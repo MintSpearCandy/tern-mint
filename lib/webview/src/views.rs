@@ -338,6 +338,42 @@ pub struct Views {
 }
 
 impl Views {
+	/// Retire obsolete native views before handing requests to their
+	/// replacements.
+	fn retire(&mut self, doc: &mut Document, mut destroy: impl FnMut(WebViewId)) {
+		let (awaited, orphans) = (&mut self.awaited, &mut self.orphans);
+		self.live.retain(|live| {
+			let slot = doc.web_slot(live.node);
+			let kept = slot.is_some_and(|s| {
+				!s.suspended
+					&& !(live.lost && s.restart_requested())
+					&& s.profile == live.profile
+					&& s.proxy == live.proxy
+					&& s.addresses == live.addresses
+					&& s.needs == live.needs
+			});
+			if !kept {
+				if slot.is_some() {
+					tracing::debug!(id = live.id.0, lost = live.lost, "remaking a web view");
+					slot::discard_stills(doc, live.node);
+					doc.set_web_stand_in(live.node, false);
+					doc.set_web_in_scene(live.node, false);
+				} else {
+					tracing::debug!(id = live.id.0, "destroying a web view");
+				}
+				destroy(live.id);
+				awaited.retain(|&(id, node, call)| {
+					let gone = id == live.id;
+					if gone {
+						orphans.push((node, call));
+					}
+					!gone
+				});
+			}
+			kept
+		});
+	}
+
 	/// Brings the host's web views in step with `doc`'s slots, geometry
 	/// aside ([`Self::stage`]): creates views once a slot has an address
 	/// (hidden until the next frame places them; the slot says whether its
@@ -353,44 +389,7 @@ impl Views {
 	/// views do not move with the frame, views the app hid hide now.
 	/// Returns whether a frame is needed to place new views.
 	pub fn sync(&mut self, host: &mut Host, doc: &mut Document) -> bool {
-		let slots: &Document = doc;
-		let (awaited, orphans) = (&mut self.awaited, &mut self.orphans);
-		// Elements whose page showed as a still when its view went to be
-		// made again: the new view starts showing itself.
-		let mut stood_in = Vec::new();
-		self.live.retain(|live| {
-			let slot = slots.web_slot(live.node);
-			let kept = slot.is_some_and(|s| {
-				!s.suspended
-					&& !(live.lost && s.restart_requested())
-					&& s.profile == live.profile
-					&& s.proxy == live.proxy
-					&& s.addresses == live.addresses
-					&& s.needs == live.needs
-			});
-			if !kept {
-				if slot.is_some() {
-					tracing::debug!(id = live.id.0, lost = live.lost, "remaking a web view");
-					if live.stand_in.is_some() {
-						stood_in.push(live.node);
-					}
-				} else {
-					tracing::debug!(id = live.id.0, "destroying a web view");
-				}
-				host.destroy_webview(live.id);
-				awaited.retain(|&(id, node, call)| {
-					let gone = id == live.id;
-					if gone {
-						orphans.push((node, call));
-					}
-					!gone
-				});
-			}
-			kept
-		});
-		for node in stood_in {
-			doc.set_web_stand_in(node, false);
-		}
+		self.retire(doc, |id| host.destroy_webview(id));
 		let mut placing = false;
 		for at in 0..doc.native_slots().len() {
 			let node = doc.native_slots()[at].node;
@@ -962,6 +961,64 @@ mod tests {
 			bytes:  vec![255; 16],
 		});
 		slot::take_in(doc, page, &WebEvent::Snapshot { key, size: [2, 2] });
+	}
+
+	#[test]
+	fn remaking_a_view_discards_its_stills_even_without_a_stand_in() {
+		let (mut doc, page, _, mut views) = scene();
+		let id = views.id_of(page).unwrap();
+		let pixels = stencil_platform::WebViewSnapshot { width: 1, height: 1, rgba: vec![255; 4] };
+		assert!(doc.take_web_requests(page).load);
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		doc.set_web_hidden(page, true);
+		let mut retired = Vec::new();
+		views.retire(&mut doc, |old| retired.push(old));
+		assert!(retired.is_empty());
+		slot::keep_capture(&mut doc, page, &pixels);
+		assert_eq!(doc.take_web_capture(page).unwrap().url, "https://a.dev/");
+
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		slot::keep_capture(&mut doc, page, &pixels);
+		still(&mut doc, page);
+		doc.web_capture(page);
+		doc.set_web_profile(page, &WebProfile::Private);
+		views.retire(&mut doc, |old| retired.push(old));
+		assert_eq!(retired, vec![id]);
+		assert_eq!(views.node(id), None);
+		assert!(doc.web_slot(page).unwrap().still.is_none());
+		assert!(doc.take_web_capture(page).is_none());
+		assert!(!doc.take_web_requests(page).snapshot);
+		slot::keep_capture(&mut doc, page, &pixels);
+		assert!(doc.take_web_capture(page).is_none());
+	}
+
+	#[test]
+	fn a_restart_after_controller_loss_drops_the_unanswered_capture() {
+		let (mut doc, page, _, mut views) = scene();
+		let id = views.id_of(page).unwrap();
+		assert!(doc.take_web_requests(page).load);
+		views.live[0].in_scene = true;
+		doc.set_web_in_scene(page, true);
+		let pixels = stencil_platform::WebViewSnapshot { width: 1, height: 1, rgba: vec![255; 4] };
+		screen::show(&mut doc, page, stencil_platform::WebPixels::Still(pixels));
+		assert!(doc.web_slot(page).unwrap().frame.is_some());
+		doc.web_capture(page);
+		assert!(doc.take_web_requests(page).snapshot);
+		views.controller_lost(id);
+		doc.web_nav(page, crate::WebNav::Reload);
+		let mut retired = Vec::new();
+		views.retire(&mut doc, |old| retired.push(old));
+		assert_eq!(retired, vec![id]);
+		doc.set_web_in_scene(page, true);
+		assert!(doc.web_slot(page).unwrap().frame.is_none());
+		slot::keep_capture(&mut doc, page, &stencil_platform::WebViewSnapshot {
+			width:  1,
+			height: 1,
+			rgba:   vec![255; 4],
+		});
+		assert!(doc.take_web_capture(page).is_none());
 	}
 
 	#[test]
