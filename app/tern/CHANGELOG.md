@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Review a suggested Luau tool.** Match a reference in the latest completed Agent reply to a saved, single-action tool in the same scope. Inspect the source and permissions. Opening stays read-only unless you enable Run for that block.
 - **Check delays in a single run.** Run details distinguish host queue samples from tool-reported progress updates, wait times and child exit status. Counters never include command text or raw output.
 - **Compare tracking status and file contents.** Compare two registered checkouts against their locally stored upstream refs. Inspect matching paths for different local edits without fetching or changing either checkout.
 - **Only open requested web pages.** On Windows, a web page needs a user action before it can open another page. A click still opens an independent page with shared storage for the same site.
