@@ -490,6 +490,17 @@ impl WebViews {
 		}
 	}
 
+	pub fn trace(&self, id: WebViewId) -> Option<super::trace::WebTrace> {
+		let web = self
+			.views
+			.borrow()
+			.iter()
+			.find(|e| e.id == id)?
+			.web
+			.clone()?;
+		Some(super::trace::WebTrace::start(&web))
+	}
+
 	/// Opens web view `id`'s `DevTools` in a window of their own
 	/// (`OpenDevToolsWindow`); a page whose controller is not made yet
 	/// cannot have them.

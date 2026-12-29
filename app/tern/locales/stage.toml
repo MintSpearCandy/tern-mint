@@ -55544,6 +55544,66 @@ en = "New sign-in environment…"
 zh-Hans = "新建登录环境…"
 zh-Hant = "新增登入環境…"
 
+[stage.mint_web.start]
+en = "Start page diagnostics"
+zh-Hans = "开始记录本页事件"
+zh-Hant = "開始記錄本頁事件"
+
+[stage.mint_web.stop]
+en = "Stop and review events…"
+zh-Hans = "停止并查看本页事件…"
+zh-Hant = "停止並檢視本頁事件…"
+
+[stage.mint_web.scope_events]
+en = "HTTP status and console levels only"
+zh-Hans = "只记录 HTTP 状态与控制台等级"
+zh-Hant = "僅記錄 HTTP 狀態與主控台等級"
+
+[stage.mint_web.limited]
+en = "Some events are unavailable"
+zh-Hans = "部分事件无法采集"
+zh-Hant = "部分事件無法擷取"
+
+[stage.mint_web.events]
+en = "Page events"
+zh-Hans = "本页事件"
+zh-Hant = "本頁事件"
+
+[stage.mint_web.started]
+en = "Stop here to review the latest 128 events. Hiding or leaving this page ends collection."
+zh-Hans = "在此菜单停止并查看最近 128 条。隐藏或离开本页会结束记录。"
+zh-Hant = "在此選單停止並檢視最近 128 筆。隱藏或離開本頁會結束記錄。"
+
+[stage.mint_web.summary]
+en = "Stopped · {count} events · {skipped} omitted"
+zh-Hans = "已停止 · {count} 条事件 · 已略过 {skipped} 条"
+zh-Hant = "已停止 · {count} 筆事件 · 已略過 {skipped} 筆"
+
+[stage.mint_web.empty]
+en = "No events received. Start again before interacting with the page."
+zh-Hans = "未收到事件。请先开启记录，再操作网页。"
+zh-Hant = "未收到事件。請先開啟記錄，再操作網頁。"
+
+[stage.mint_web.privacy]
+en = "JSON includes elapsed time, HTTP status or console level only. No URLs or message text."
+zh-Hans = "JSON 仅含相对时间、HTTP 状态或控制台等级，不含网址和消息原文。"
+zh-Hant = "JSON 僅含相對時間、HTTP 狀態或主控台等級，不含網址和訊息原文。"
+
+[stage.mint_web.export]
+en = "Export selected ({n})"
+zh-Hans = "导出所选 ({n})"
+zh-Hant = "匯出所選 ({n})"
+
+[stage.mint_web.saved]
+en = "Saved to {path}"
+zh-Hans = "已保存至 {path}"
+zh-Hant = "已儲存至 {path}"
+
+[stage.mint_web.failed]
+en = "Could not export to this profile."
+zh-Hans = "无法导出到当前配置目录。"
+zh-Hant = "無法匯出至目前設定目錄。"
+
 [stage.mint_web.inspect]
 en = "Open page DevTools"
 zh-Hans = "打开网页开发者工具"

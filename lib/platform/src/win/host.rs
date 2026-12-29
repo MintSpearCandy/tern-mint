@@ -1088,6 +1088,12 @@ impl Host {
 		self.shared.webviews.snapshot(&self.shared, id);
 	}
 
+	/// Starts metadata-only diagnostics on a ready WebView2 controller.
+	#[cfg(feature = "webview")]
+	pub fn trace_webview(&mut self, id: WebViewId) -> Option<crate::WebTrace> {
+		self.shared.webviews.trace(id)
+	}
+
 	/// Opens web view `id`'s Web Inspector in a window of its own (`None`,
 	/// also when there is no such view), or says where it is instead.
 	///

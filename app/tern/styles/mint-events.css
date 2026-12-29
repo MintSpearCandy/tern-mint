@@ -1,0 +1,42 @@
+@scope (.tn-mint-events) {
+ .mdl {
+  width: 100%;
+  max-width: 440px;
+  height: 490px;
+  max-height: 100%;
+ }
+ .mdl-foot { display: none; }
+ .mdl-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 10px;
+  padding: 8px 18px 16px;
+  overflow-y: auto;
+ }
+ .we-list {
+  display:flex;
+  flex-direction:column;
+  flex: 1 1 0;
+  min-height: 80px;
+  overflow-y:auto;
+  scrollbar-width:thin;
+  border-block:1px solid var(--l1);
+ }
+ .we-event {
+  flex:none;
+  padding:6px;
+  font-variant-numeric:tabular-nums;
+  border-radius:6px;
+ }
+ .we-event:hover { background: var(--fill-2); }
+ .we-note {
+  flex:none;
+  font-size:12px;
+  color:var(--t2);
+  overflow-wrap:anywhere;
+ }
+ .we-save { flex:none; align-self:flex-end; }
+}
