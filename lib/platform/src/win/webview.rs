@@ -1410,6 +1410,15 @@ fn app_first(vk: u32) -> bool {
 		|| (vk == u32::from(VK_ESCAPE) && !held.shift)
 }
 
+/// The host opens a separate page for each reported URL. Require an
+/// affirmative user action before even reading a page-supplied destination.
+fn user_window(initiated: Option<bool>, uri: impl FnOnce() -> Option<String>) -> Option<String> {
+	if initiated != Some(true) {
+		return None;
+	}
+	uri().filter(|value| !value.trim().is_empty())
+}
+
 /// Reports `web`'s title, address, loading, failures, history, focus and
 /// new-window requests as web view `id`'s events, routes its accelerator
 /// keys through the window first, and serves its private origin from
@@ -1632,14 +1641,26 @@ fn subscribe(
 	let w = weak.clone();
 	let new_window = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
 		if let Some(args) = args {
-			let mut uri = PWSTR::null();
-			// SAFETY: as above; handled, so WebView2 opens no window.
-			unsafe {
-				args.Uri(&mut uri)?;
+			// Suppress the runtime's default popup before any fallible reads.
+			let mut user = BOOL::default();
+			// SAFETY: these arguments are live on the callback thread. The flag
+			// is a writable local and is used only after a successful read.
+			let initiated = unsafe {
 				args.SetHandled(true)?;
+				args
+					.IsUserInitiated(&mut user)
+					.ok()
+					.map(|()| user.as_bool())
+			};
+			if let Some(url) = user_window(initiated, || {
+				let mut uri = PWSTR::null();
+				// SAFETY: same callback. take_pwstr frees the returned string.
+				unsafe { args.Uri(&mut uri) }.ok()?;
+				Some(take_pwstr(uri))
+			}) {
+				tracing::debug!(id = id.0, "web view new window requested");
+				report(&w, id, WebViewEvent::NewWindow(url));
 			}
-			tracing::debug!(id = id.0, "web view new window requested");
-			report(&w, id, WebViewEvent::NewWindow(take_pwstr(uri)));
 		}
 		Ok(())
 	}));
@@ -1832,7 +1853,18 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
-	use super::Pending;
+	use super::{Pending, user_window};
+
+	#[test]
+	fn webview_popup_requires_a_confirmed_user_action_and_destination() {
+		for initiated in [Some(false), None] {
+			assert_eq!(user_window(initiated, || panic!("unexpected URL read")), None);
+		}
+		assert_eq!(user_window(Some(true), || None), None);
+		assert_eq!(user_window(Some(true), || Some(" ".into())), None);
+		let target = "https://example.invalid/tab#part";
+		assert_eq!(user_window(Some(true), || Some(target.into())).as_deref(), Some(target));
+	}
 
 	#[test]
 	fn webview_navigation_waits_for_registration_and_loads_once() {
