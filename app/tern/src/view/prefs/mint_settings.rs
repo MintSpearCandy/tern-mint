@@ -432,7 +432,7 @@ impl Target {
 			value.keepalive = 0;
 			value.timeout = 0;
 		}
-		if !value.password || value.interactive || value.kind != Kind::Ssh {
+		if !value.can_remember() {
 			value.remember = false;
 		}
 		if value.password {
@@ -460,6 +460,7 @@ impl Draft {
 			// A duplicate may point to an entirely different server.
 			value.fingerprint.clear();
 			value.remember = false;
+			value.credential_revision.clear();
 			value.forwards.clear();
 			value.login.clear();
 			None
@@ -591,7 +592,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 	let needs_helper = value.route == "jump"
 		|| value.kind.local_terminal()
 		|| previous.as_ref().is_some_and(Connection::has_vault_scope);
-	let save = move || mint_store::save(previous.as_ref(), value, &jumps);
+	let save = move || mint_store::save(previous.as_ref(), value, &jumps, None);
 	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
 		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
 			return;

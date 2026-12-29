@@ -22,7 +22,7 @@ impl Binding {
 		// Include authentication mode and key selection in the digest, never
 		// persist credentials, key paths, login actions or forwarding rules.
 		let stamp = |e: &Connection| {
-			serde_json::json!([
+			let mut fields = serde_json::json!([
 				e.id,
 				e.host,
 				e.port,
@@ -38,7 +38,13 @@ impl Binding {
 				e.remember,
 				e.prompt,
 				e.identity
-			])
+			]);
+			if !e.credential_revision.is_empty()
+				&& let Some(values) = fields.as_array_mut()
+			{
+				values.push(serde_json::json!(e.credential_revision));
+			}
+			fields
 		};
 		let e = &t.endpoint;
 		// Keep existing direct and single-jump bindings byte-for-byte stable.

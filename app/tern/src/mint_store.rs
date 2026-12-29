@@ -1,5 +1,10 @@
 //! Windows Mint profile connections. SSH launch catalogs contain only the
-//! selected host and its pin. Passwords are entered in the client terminal.
+//! selected host and its pin. Secrets never enter a profile or launch
+//! arguments.
+
+mod credential;
+use credential::Action as VaultAction;
+pub(crate) use credential::Secret;
 
 pub(crate) mod device_shortcuts;
 pub(crate) mod peer;
@@ -44,9 +49,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v10.json";
-const GROUPS: &str = "groups-v10.json";
-const GROUP_MOVE: &str = "groups-move-v10.json";
+const ENTRIES: &str = "entries-v11.json";
+const GROUPS: &str = "groups-v11.json";
+const GROUP_MOVE: &str = "groups-move-v11.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -172,6 +177,11 @@ pub(crate) struct Connection {
 	pub(crate) forwards:    Vec<Forward>,
 	#[serde(default, skip_serializing_if = "Vec::is_empty")]
 	pub(crate) login:       Vec<LoginStep>,
+
+	/// A fresh opaque edit token, unrelated to the secret. Detect concurrent
+	/// replacements even when every visible connection field is identical.
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub(crate) credential_revision: String,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), String> {
@@ -387,32 +397,6 @@ impl Connection {
 		self.kind == Kind::Ssh && !self.id.is_empty() && !self.login.is_empty()
 	}
 
-	pub(crate) fn has_vault_scope(&self) -> bool {
-		self.kind == Kind::Ssh
-			&& self.password
-			&& !self.interactive
-			&& self.remember
-			&& !self.fingerprint.is_empty()
-			&& !self.id.is_empty()
-	}
-
-	pub(crate) fn same_vault(&self, other: &Self) -> bool {
-		other.has_vault_scope()
-			&& (
-				self.id.as_str(),
-				self.host.as_str(),
-				self.port,
-				self.user.as_str(),
-				self.fingerprint.as_str(),
-			) == (
-				other.id.as_str(),
-				other.host.as_str(),
-				other.port,
-				other.user.as_str(),
-				other.fingerprint.as_str(),
-			)
-	}
-
 	pub(crate) fn serial_frame(&self) -> &str {
 		if self.frame.is_empty() {
 			"8N1"
@@ -490,8 +474,11 @@ impl Connection {
 		if !matches!(self.kind, Kind::Ssh | Kind::Sftp | Kind::Tcp | Kind::Rdp) {
 			self.port = 0;
 		}
-		if self.kind != Kind::Ssh || !self.password || self.interactive {
+		if !self.can_remember() {
 			self.remember = false;
+		}
+		if !self.remember {
+			self.credential_revision.clear();
 		}
 		if self.kind != Kind::Ssh {
 			self.forwards.clear();
@@ -594,7 +581,9 @@ impl Connection {
 			&stencil_i18n::tr!("mint_settings.receive_hint"),
 		)?;
 		require(
-			!self.remember || (self.kind == Kind::Ssh && self.password && !self.interactive),
+			(!self.remember || self.can_remember())
+				&& (self.credential_revision.is_empty()
+					|| (self.remember && valid_id(&self.credential_revision))),
 			CORRUPT,
 		)?;
 		require(
@@ -724,10 +713,19 @@ impl Connection {
 	}
 }
 
+fn valid_id(id: &str) -> bool {
+	id.len() == 32
+		&& id
+			.bytes()
+			.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// Older builds reject unknown fields. Import once, on first mutation,
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
+		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v10.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v9.json"), LIMIT)? {
 		(data, false)
@@ -763,14 +761,7 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 		let mut normalized = row.clone();
 		normalized.normalize();
 		require(
-			&normalized == row
-				&& row.id.len() == 32
-				&& row
-					.id
-					.bytes()
-					.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-				&& ids.insert(&row.id)
-				&& row.validate().is_ok(),
+			&normalized == row && valid_id(&row.id) && ids.insert(&row.id) && row.validate().is_ok(),
 			CORRUPT,
 		)?;
 	}
@@ -869,7 +860,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v9.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v10.json"),
+		None if file == "groups-v10.json" => group_bytes(dir, "groups-v9.json"),
 		None if file == "groups-v9.json" => group_bytes(dir, "groups-v8.json"),
 		None if file == "groups-v8.json" => group_bytes(dir, "groups-v7.json"),
 		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
@@ -915,6 +907,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
 	recover_move_at(dir, "groups-move-v8.json", "entries-v8.json", "groups-v8.json")?;
 	recover_move_at(dir, "groups-move-v9.json", "entries-v9.json", "groups-v9.json")?;
+	recover_move_at(dir, "groups-move-v10.json", "entries-v10.json", "groups-v10.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -1002,7 +995,16 @@ impl Store {
 	fn save_locked(
 		&mut self,
 		previous: Option<&Connection>,
+		edited: Connection,
+	) -> Result<Connection, String> {
+		self.save_with_secret(previous, edited, None)
+	}
+
+	fn save_with_secret(
+		&mut self,
+		previous: Option<&Connection>,
 		mut edited: Connection,
+		secret: Option<Secret>,
 	) -> Result<Connection, String> {
 		let index = previous.map(|old| self.index(old)).transpose()?;
 		edited.id = if let Some(old) = previous {
@@ -1011,6 +1013,7 @@ impl Store {
 			format!("{:032x}", crate::random().ok_or(IO)?)
 		};
 		edited.normalize();
+		edited.bind_revision(previous, secret.is_some())?;
 		edited.validate()?;
 		if edited.route == "jump" {
 			Jumps::new(&self.rows).route(&edited)?;
@@ -1043,25 +1046,36 @@ impl Store {
 					 before changing jump transport",
 				)?;
 			}
-			if old.has_vault_scope() && !old.same_vault(&edited) {
-				self.credential(old, true)?;
-			}
 			self.rows[i] = edited.clone();
 		} else {
 			self.rows.push(edited.clone());
 		}
 		self.commit(&edited.id)?;
+		// The profile lock covers both stores. Invalidate the launch snapshot
+		// before a credential change, and restore the list on a helper error.
+		if let Err(error) = self.update_credential(previous, &edited, secret.as_ref()) {
+			if let (Some(i), Some(old)) = (index, previous) {
+				self.rows[i] = old.clone();
+			} else {
+				self.rows.pop();
+			}
+			self.commit(&edited.id)?;
+			return Err(error);
+		}
 		Ok(edited)
 	}
 
 	fn delete(mut self, previous: &Connection) -> Result<(), String> {
 		let i = self.index(previous)?;
 		self.rows.remove(i);
-		check_routes(&self.rows)?;
-		if previous.has_vault_scope() {
-			self.credential(previous, true)?;
-		}
 		self.commit(&previous.id)?;
+		if previous.has_vault_scope()
+			&& let Err(error) = self.credential(previous, VaultAction::Forget)
+		{
+			self.rows.insert(i, previous.clone());
+			self.commit(&previous.id)?;
+			return Err(error);
+		}
 		// History is advisory. Only prune after the actual deletion committed.
 		let mut ids = history(&self.dir);
 		if ids.contains(&previous.id) {
@@ -1246,36 +1260,6 @@ impl Store {
 		self.launch(e, exe, false)
 	}
 
-	// The helper never returns a password. Removal uses the old identity and
-	// does not depend on the continued availability of its jump host or key.
-	fn credential(&self, e: &Connection, forget: bool) -> Result<bool, String> {
-		use std::{os::windows::process::CommandExt as _, process::Command};
-
-		use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-		const ERROR: &str = "无法管理 Windows 凭据，请重试 / Cannot manage the Windows credential";
-		require(e.has_vault_scope(), STALE)?;
-		let exe = env::current_exe().map_err(|_| IO)?;
-		let mut argv = if forget {
-			self.catalog(e, client(&exe)?, transport(e), "credential-forget")?
-		} else {
-			let mut args = self.launch(e, &exe, false)?;
-			*args.last_mut().ok_or(IO)? = "credential-status".into();
-			args
-		};
-		let result = Command::new(argv.remove(0))
-			.args(argv)
-			.creation_flags(CREATE_NO_WINDOW)
-			.output()
-			.map_err(|_| ERROR)?;
-		require(result.status.success(), ERROR)?;
-		match std::str::from_utf8(&result.stdout).map(str::trim) {
-			Ok("saved") => Ok(true),
-			Ok("missing") => Ok(false),
-			Ok("") if forget => Ok(false),
-			_ => Err(ERROR.into()),
-		}
-	}
-
 	fn interactive_route(&self, e: &Connection) -> bool {
 		match e.route.as_str() {
 			"jump" => Jumps::new(&self.rows)
@@ -1342,7 +1326,12 @@ impl Store {
 		host: serde_json::Value,
 		command: &str,
 	) -> Result<Vec<String>, String> {
-		let catalog = self.dir.join(format!("shell-{}.json", e.id));
+		let prefix = if command.starts_with("credential-") {
+			"credential"
+		} else {
+			"shell"
+		};
+		let catalog = self.dir.join(format!("{prefix}-{}.json", e.id));
 		let data = serde_json::to_vec(&[host]).map_err(|_| IO)?;
 		if read(&catalog, LIMIT)?.as_deref() != Some(data.as_slice()) {
 			write(&catalog, &data)?;
@@ -1616,15 +1605,16 @@ pub(crate) fn load() -> Result<Vec<Connection>, String> {
 pub(crate) fn credential_saved(previous: &Connection) -> Result<bool, String> {
 	let store = Store::open(profile()?)?;
 	store.index(previous)?;
-	store.credential(previous, false)
+	store.credential(previous, VaultAction::Status)
 }
 
 pub(crate) fn save(
 	previous: Option<&Connection>,
 	edited: Connection,
 	expected: &[Connection],
+	secret: Option<Secret>,
 ) -> Result<Connection, String> {
-	let store = Store::open(profile()?)?;
+	let mut store = Store::open(profile()?)?;
 	if edited.route == "jump" {
 		let hops = Jumps::new(&store.rows).route(&edited)?;
 		require(hops.iter().copied().eq(expected.iter()), STALE)?;
@@ -1632,7 +1622,7 @@ pub(crate) fn save(
 			hop.check_resources()?;
 		}
 	}
-	store.save(previous, edited)
+	store.save_with_secret(previous, edited, secret)
 }
 
 /// Resolve the current snapshot when showing the impact. Delete independently
@@ -1722,6 +1712,7 @@ pub(crate) fn quick(mut entry: Connection) -> Result<Connection, String> {
 	require(
 		entry.id.is_empty()
 			&& !entry.remember
+			&& entry.credential_revision.is_empty()
 			&& entry.route.is_empty()
 			&& entry.login.is_empty()
 			&& entry.forwards.is_empty()

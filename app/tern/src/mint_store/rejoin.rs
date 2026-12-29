@@ -24,8 +24,15 @@ pub(crate) struct Review {
 fn revision(
 	host: &serde_json::Value,
 	keys: &(Option<String>, serde_json::Value),
+	entry: &Connection,
+	hops: &[Connection],
 ) -> Result<String, String> {
-	Ok(digest(&serde_json::to_vec(&(host, &keys.0, &keys.1)).map_err(|_| IO)?))
+	// Profile credential revisions are local proof, never helper arguments.
+	let revisions: Vec<_> = std::iter::once(entry)
+		.chain(hops)
+		.map(|item| &item.credential_revision)
+		.collect();
+	Ok(digest(&serde_json::to_vec(&(host, &keys.0, &keys.1, revisions)).map_err(|_| IO)?))
 }
 
 pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
@@ -57,7 +64,7 @@ impl Ticket {
 			keys => serde_json::json!(keys),
 		};
 		let keys = (public_key(entry)?, keys);
-		let revision = revision(&host, &keys)?;
+		let revision = revision(&host, &keys, entry, &route.hops)?;
 		let mut chars = entry.name.chars().filter(|&c| !matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
 		let mut label: String = chars.by_ref().take(40).collect();
 		if chars.next().is_some() {
@@ -104,7 +111,8 @@ impl Review {
 		// Keep the identity and jump keys bound to the original review. A key
 		// file replaced during the write must still invalidate a future retry.
 		let mut ticket = self.ticket.clone();
-		ticket.revision = revision(&store.launch_host(&edited, false)?, &self.keys)?;
+		ticket.revision =
+			revision(&store.launch_host(&edited, false)?, &self.keys, &edited, &self.jumps)?;
 		store.save_locked(Some(&self.entry), edited)?;
 		Ok(ticket)
 	}
