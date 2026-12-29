@@ -292,7 +292,6 @@ pub(super) fn collect(plan: &mut Preview) -> Result<(), String> {
 	let root = plan.project.root.clone();
 	let mut work = Work { plan, budget: Budget::default() };
 	work.discover(&root, "")?;
-	require(!plan.repos.is_empty(), &tr!("mint_sync.none"))?;
 	plan
 		.changes
 		.sort_by(|a, b| (a.repo, &a.path).cmp(&(b.repo, &b.path)));

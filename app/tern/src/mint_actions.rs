@@ -79,6 +79,7 @@ pub(crate) enum Outcome {
 	NotStarted,
 	Cancelled,
 	TimedOut,
+	Protocol,
 }
 
 #[derive(Default, Clone, Copy)]

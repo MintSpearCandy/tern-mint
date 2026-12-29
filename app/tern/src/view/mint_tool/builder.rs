@@ -161,6 +161,39 @@ impl Editor {
 			self.browse(doc, r, id, None);
 			line(doc, body, "mt-note", &tr!("mint_builder.hint"));
 		}
+		for (layout, label, current, choices) in [
+			(true, tr!("mint_builder.layout"), d.def.layout.as_deref().unwrap_or("stack"), [
+				("stack", tr!("mint_builder.stack")),
+				("pairs", tr!("mint_builder.pairs")),
+			]),
+			(false, tr!("mint_builder.spacing"), d.def.density.as_deref().unwrap_or("regular"), [
+				("regular", tr!("mint_builder.regular")),
+				("compact", tr!("mint_builder.compact")),
+			]),
+		] {
+			let r = row(doc, body, &label);
+			let class = if layout { "mb-layout" } else { "mb-density" };
+			let mut control = Segmented::<()>::default().class(format!("mode-seg mb-mode {class}"));
+			for (key, text) in choices {
+				control = control.option(key, text.into_owned());
+			}
+			let root = doc.mount_component::<Segmented<()>>(r, control.value(current));
+			doc.set_attr(root, "aria-label", label.into_owned());
+			let e = self.clone();
+			doc.on_action::<SegmentedAction>(root, move |doc, action| {
+				let SegmentedAction::Select(value) = action;
+				e.change(doc, |d| {
+					let setting = if layout {
+						&mut d.def.layout
+					} else {
+						&mut d.def.density
+					};
+					*setting = Some(value.clone());
+				});
+				true
+			});
+		}
+		line(doc, body, "mt-note", &tr!("mint_builder.layout_hint"));
 		for (page, label, count) in [
 			("fields", tr!("mint_builder.fields"), d.def.fields.len()),
 			("actions", tr!("mint_builder.actions"), d.def.actions.len()),
@@ -299,6 +332,10 @@ impl Editor {
 			let r = row(doc, body, &tr!("mint_builder.id"));
 			self.field(doc, r, "mb-id", &tr!("mint_builder.id_hint"), &f.id, move |d, v| {
 				d.def.fields[i].id = v
+			});
+			let r = row(doc, body, &tr!("mint_builder.group"));
+			self.field(doc, r, "mb-group", &tr!("mint_builder.group_hint"), &f.group, move |d, v| {
+				d.def.fields[i].group = v
 			});
 			self.values(doc, body, (i, &f.choices), true, focus, next);
 		}
@@ -597,6 +634,7 @@ impl Editor {
 			if plan.replace {
 				line(doc, body, "mt-change", &tr!("mint_builder.existing"));
 			}
+			dialogs::form_note(doc, body, &plan.review);
 			for ((name, command), sample) in plan.review.actions.iter().zip(&plan.sample) {
 				line(doc, body, "mt-heading", name);
 				line(doc, body, "mt-command", command);

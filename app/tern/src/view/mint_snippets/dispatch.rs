@@ -3,13 +3,12 @@
 use std::{
 	os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
 	path::PathBuf,
-	sync::{
-		Arc,
-		atomic::{AtomicBool, Ordering},
-	},
 	time::{Duration, Instant},
 };
 
+mod cancel;
+pub(super) use cancel::Cancellation;
+use cancel::Interrupted;
 use windows_sys::Win32::{
 	Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_TIMEOUT},
 	System::Threading::{CreateEventW, WaitForSingleObject},
@@ -88,14 +87,14 @@ pub(super) enum Gate {
 }
 
 pub(super) enum Event {
-	Check(usize, usize, flume::Sender<Gate>),
+	Check(usize, usize, flume::Sender<(Gate, Instant, Instant)>),
 	Waiting(usize, u32),
 	Done(usize, usize, Option<usize>),
 	Failed(usize, usize, Fault),
-	Final(Result),
+	Final(Result, crate::mint_actions::timeline::health::Ticket),
 }
 
-fn wait_for(ms: u32, mut check: impl FnMut() -> Result) -> Result {
+fn wait_for(ms: u32, cancel: &Cancellation, mut check: impl FnMut() -> Result) -> Result {
 	let deadline = Instant::now() + Duration::from_millis(u64::from(ms));
 	loop {
 		check()?;
@@ -103,7 +102,7 @@ fn wait_for(ms: u32, mut check: impl FnMut() -> Result) -> Result {
 		if left.is_zero() {
 			return Ok(());
 		}
-		std::thread::sleep(left.min(Duration::from_millis(50)));
+		cancel.pause(left.min(Duration::from_millis(50)));
 	}
 }
 
@@ -182,7 +181,7 @@ impl Request {
 	pub fn execute(
 		&self,
 		approved: &[Front],
-		cancel: Arc<AtomicBool>,
+		cancel: &Cancellation,
 		report: impl Fn(Event),
 		step_number: &mut Option<usize>,
 		trace: &mut Timeline,
@@ -197,7 +196,7 @@ impl Request {
 			.then(|| Lease::acquire(&socket))
 			.transpose()?;
 		let check = |trace: &mut Timeline| {
-			let reason = if cancel.load(Ordering::Acquire) {
+			let reason = if cancel.requested().is_some() {
 				Phase::Cancel
 			} else if start.elapsed() >= Duration::from_secs(120) {
 				Phase::Deadline
@@ -262,21 +261,41 @@ impl Request {
 				self.current()?;
 				let (tx, rx) = flume::bounded(1);
 				trace.at(Phase::Check, i + 1, n + 1);
+				let queued = Instant::now();
 				report(Event::Check(i, n, tx));
-				match rx.recv_timeout(Duration::from_secs(5)) {
-					Ok(Gate::Allow) => trace.at(Phase::Allowed, i + 1, n + 1),
-					Ok(Gate::TargetChanged(index)) => {
+				let reply = cancel.wait(&rx, Duration::from_secs(5));
+				let received = Instant::now();
+				let verdict = match reply {
+					Ok((gate, began, ended)) => {
+						trace
+							.health
+							.gate(i + 1, n + 1, queued, began, ended, received);
+						gate
+					},
+					Err(reason) => {
+						trace
+							.health
+							.unanswered
+							.add(i + 1, n + 1, received.duration_since(queued));
+						let phase = match reason {
+							Interrupted::Cancelled => Phase::Cancel,
+							Interrupted::TimedOut => Phase::GateTimeout,
+							Interrupted::Closed => Phase::GateClosed,
+						};
+						trace.at(phase, i + 1, n + 1);
+						return Err(stopped());
+					},
+				};
+				match verdict {
+					Gate::Allow => trace.at(Phase::Allowed, i + 1, n + 1),
+					Gate::TargetChanged(index) => {
 						trace.at(Phase::GateClosed, i + 1, index + 1);
 						check(trace)?;
 						report(Event::Failed(i, index, Fault::Blocked));
 						return Err(stopped());
 					},
-					Ok(Gate::WindowChanged) | Err(flume::RecvTimeoutError::Disconnected) => {
+					Gate::WindowChanged => {
 						trace.at(Phase::GateClosed, i + 1, n + 1);
-						return Err(stopped());
-					},
-					Err(flume::RecvTimeoutError::Timeout) => {
-						trace.at(Phase::GateTimeout, i + 1, n + 1);
 						return Err(stopped());
 					},
 				}
@@ -286,7 +305,10 @@ impl Request {
 					Action::Input(text, enter) => {
 						let input = reserved.as_mut().ok_or_else(stopped)?;
 						trace.at(Phase::Send, i + 1, n + 1);
-						input.send(pane, text, *enter).map_err(|e| {
+						let sent = Instant::now();
+						let result = input.send(pane, text, *enter);
+						trace.health.write.add(i + 1, n + 1, sent.elapsed());
+						result.map_err(|e| {
 							use std::io::ErrorKind;
 							let reason = if matches!(e.kind(), ErrorKind::Other | ErrorKind::InvalidInput)
 							{
@@ -329,7 +351,7 @@ impl Request {
 			if let Action::Wait(ms) = step {
 				trace.at(Phase::Wait, i + 1, 0);
 				report(Event::Waiting(i, *ms));
-				wait_for(*ms, || {
+				wait_for(*ms, cancel, || {
 					check(trace)?;
 					if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
 						trace.at(Phase::Revoked, i + 1, 0);
@@ -352,10 +374,10 @@ mod tests {
 	#[test]
 	fn wait_stops_on_revocation_and_preserves_the_requested_interval() {
 		let start = Instant::now();
-		wait_for(15, || Ok(())).unwrap();
+		wait_for(15, &Cancellation::new(), || Ok(())).unwrap();
 		assert!(start.elapsed() >= Duration::from_millis(15));
 		let calls = std::cell::Cell::new(0);
-		let result = wait_for(30_000, || {
+		let result = wait_for(30_000, &Cancellation::new(), || {
 			calls.set(calls.get() + 1);
 			if calls.get() >= 2 {
 				Err(stopped())

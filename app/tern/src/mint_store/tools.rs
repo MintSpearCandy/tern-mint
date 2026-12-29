@@ -68,11 +68,21 @@ fn json<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<T, String> {
 	serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).map_err(|_| invalid())
 }
 
+// A missing preference leaves a v1 tool alone. Explicit null and objects
+// must fail here just as they do in the Surface host.
+fn preference<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+	String::deserialize(de).map(Some)
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
 	pub version: u8,
 	pub title:   String,
+	#[serde(default, deserialize_with = "preference", skip_serializing_if = "Option::is_none")]
+	pub layout:  Option<String>,
+	#[serde(default, deserialize_with = "preference", skip_serializing_if = "Option::is_none")]
+	pub density: Option<String>,
 	pub fields:  Vec<Field>,
 	pub actions: Vec<Spec>,
 }
@@ -82,6 +92,8 @@ pub(crate) struct Definition {
 pub(crate) struct Field {
 	pub id:      String,
 	pub label:   String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub group:   String,
 	pub choices: Vec<String>,
 }
 
@@ -103,6 +115,16 @@ pub(crate) struct Inspection {
 	pub title:   String,
 	pub actions: Vec<(String, String)>,
 	pub stamp:   String,
+	pub form:    Option<Form>,
+}
+
+/// Only the display hints for review. Group labels remain plain data in the
+/// definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Form {
+	pub paired:  bool,
+	pub compact: bool,
+	pub groups:  usize,
 }
 
 /// Match ReviewedPanel.source_stamp. No shell, PATH lookup, Python or
@@ -116,6 +138,11 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	let def: Definition = json(raw)?;
 	require(
+		matches!(def.layout.as_deref(), None | Some("stack" | "pairs"))
+			&& matches!(def.density.as_deref(), None | Some("regular" | "compact")),
+		&tr!("mint_builder.layout_error"),
+	)?;
+	require(
 		def.version == 1
 			&& short(&def.title)
 			&& def.fields.len() <= 6
@@ -124,6 +151,10 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	)?;
 	let mut names = BTreeSet::new();
 	for field in &def.fields {
+		require(
+			field.group.is_empty() || (short(&field.group) && field.group.chars().count() <= 48),
+			&tr!("mint_builder.group_error"),
+		)?;
 		require(
 			short(&field.label)
 				&& short(&field.id)
@@ -191,8 +222,19 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 				.to_string(),
 		));
 	}
+	let groups = def
+		.fields
+		.chunk_by(|a, b| a.group == b.group)
+		.filter(|fields| !fields[0].group.is_empty())
+		.count();
+	let form = (def.layout.is_some() || def.density.is_some() || groups > 0).then_some(Form {
+		paired: def.layout.as_deref() == Some("pairs"),
+		compact: def.density.as_deref() == Some("compact"),
+		groups,
+	});
 	Ok(Inspection {
 		title: def.title,
+		form,
 		actions,
 		stamp: stencil_encoding::hex::encode(&hash.finalize()),
 	})

@@ -31,6 +31,12 @@ impl Picker {
 			button(doc, bar, "pj-copy-add accent", &tr!("checkout.add"), move |doc| {
 				ui.copy_form(doc, &b, None, t.clone())
 			});
+			if self.book.copies(base).nth(1).is_some() {
+				let (ui, b, t) = (self.clone(), base.clone(), target.clone());
+				button(doc, bar, "pj-compare", &tr!("checkout.compare"), move |doc| {
+					ui.choose_side(doc, &b, t.clone(), None)
+				});
+			}
 			let heading = target
 				.as_ref()
 				.map_or_else(|| base.name.clone(), |s| format!("{} · {}", base.name, session_label(s)));

@@ -1,5 +1,6 @@
 //! Fixed vocabulary only. No text from a pane, process or user belongs here.
 //! Durations measure this observer, never a remote command or a child clock.
+pub(crate) mod health;
 use std::{collections::VecDeque, time::Instant};
 
 pub(crate) const HEAD: usize = 4;
@@ -43,11 +44,13 @@ pub(crate) struct Point {
 
 #[derive(Clone, Default)]
 pub(crate) struct Timeline {
-	start:       Option<Instant>,
-	points:      VecDeque<Point>,
-	pub omitted: usize,
-	pub skipped: u32,
-	leased:      bool,
+	start:        Option<Instant>,
+	points:       VecDeque<Point>,
+	pub omitted:  usize,
+	pub skipped:  u32,
+	leased:       Option<Instant>,
+	last_running: Option<Instant>,
+	pub health:   health::Health,
 }
 
 impl Timeline {
@@ -57,11 +60,24 @@ impl Timeline {
 
 	pub fn at(&mut self, phase: Phase, step: usize, target: usize) {
 		let now = Instant::now();
+		// Only matched Surface revisions reach this point. Repeated running
+		// reports update two scalars, never consume the event budget.
+		if phase == Phase::Running {
+			self.health.frames = self.health.frames.saturating_add(1);
+			if self.last_running.replace(now).is_some() {
+				return;
+			}
+		} else if let Some(last) = self.last_running.take() {
+			self.health.report_gap = Some(now.duration_since(last));
+		}
 		if matches!(phase, Phase::Admitted | Phase::Running) && self.points.is_empty() {
 			self.start = Some(now);
 		}
 		if phase == Phase::Lease {
-			self.leased = true;
+			self.leased = Some(now);
+		}
+		if phase == Phase::Worker {
+			self.health.worker = self.start.map(|t| now.duration_since(t));
 		}
 		let ms = self
 			.start
@@ -76,7 +92,8 @@ impl Timeline {
 	// Only after execute() has returned and dropped its local InputLease.
 	// The daemon does not acknowledge that release request.
 	pub fn worker_returned(&mut self) {
-		if self.leased {
+		if let Some(acquired) = self.leased.take() {
+			self.health.held = Some(acquired.elapsed());
 			self.mark(Phase::LocalReleased);
 		}
 	}
@@ -98,12 +115,30 @@ impl Timeline {
 			self.mark(Phase::Lost);
 		}
 		self.start = None;
+		self.leased = None;
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn repeated_tool_reports_do_not_evict_the_observation_boundary() {
+		let mut t = Timeline::default();
+		for _ in 0..512 {
+			t.mark(Phase::Running);
+		}
+		t.seal();
+		assert_eq!(t.health.frames, 512);
+		assert_eq!(t.points().map(|p| p.phase).collect::<Vec<_>>(), [Phase::Running, Phase::Lost]);
+		assert_eq!(t.omitted, 0);
+		assert!(t.health.report_gap.is_some());
+		let mut direct = Timeline::default();
+		direct.mark(Phase::Finished);
+		direct.seal();
+		assert_eq!(direct.health.report_gap, None);
+	}
 
 	#[test]
 	fn missing_start_never_gains_a_duration_or_a_release() {

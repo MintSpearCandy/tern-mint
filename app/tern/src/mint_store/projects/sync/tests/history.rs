@@ -12,6 +12,9 @@ fn git(dir: &Path, args: &[&str]) -> String {
 		.env("SYSTEMROOT", env::var_os("SYSTEMROOT").unwrap_or_default())
 		.env("HOME", dir.parent().unwrap())
 		.env("GIT_CONFIG_NOSYSTEM", "1")
+		// Two independent fixture runs can model the same original HEAD.
+		.env("GIT_AUTHOR_DATE", "2000-01-01T00:00:00Z")
+		.env("GIT_COMMITTER_DATE", "2000-01-01T00:00:00Z")
 		.env("GIT_CONFIG_GLOBAL", "NUL")
 		.env("GIT_ALLOW_PROTOCOL", "")
 		.env("GIT_TERMINAL_PROMPT", "0")
@@ -66,6 +69,81 @@ fn change(dir: &Path, name: &str, bytes: &[u8]) {
 	fs::write(dir.join(name), bytes).unwrap();
 	git(dir, &["add", "-f", "--", name]);
 	git(dir, &["commit", "-qm", "unpublished subject"]);
+}
+
+#[test]
+fn mint_sync_compare_registered_checkouts_without_writes() {
+	use compare::Baseline;
+	let (_tmp, a, home) = checkout();
+	let (_other, mut b, _) = checkout();
+	b.name = "Maintenance".into();
+	let original = Book { projects: vec![a.clone()], ..Book::default() };
+	let book = original
+		.add_or_edit(&a, b.clone(), MapNotes::default())
+		.unwrap();
+	let read = || compare::inspect(&book, [&a, &b], &home);
+	assert!(compare::inspect(&book, [&a, &a], &home).is_err());
+	let mut forged = b.clone();
+	forged.root = a.root.clone();
+	assert!(compare::inspect(&book, [&a, &forged], &home).is_err());
+	let cross = Book { projects: vec![a.clone(), b.clone()], ..Book::default() };
+	assert!(compare::inspect(&cross, [&a, &b], &home).is_err());
+	let before = read().unwrap();
+	assert_eq!(before.rows.len(), 3);
+	assert!(before.rows.values().all(|r| r.baseline() == Baseline::Same));
+	let path = "Components/core";
+	let first = a.root.join(path);
+	let second = b.root.join(path);
+	fs::write(first.join("file.txt"), b"edit").unwrap();
+	fs::write(second.join("file.txt"), b"staged").unwrap();
+	git(&second, &["add", "file.txt"]);
+	fs::write(second.join("file.txt"), b"another edit").unwrap();
+	fs::write(second.join("notes.c"), b"local").unwrap();
+	change(&b.root.join("Libs/core"), "file.txt", b"other baseline");
+	for (root, folder) in
+		[(&a.root, "Extra/core"), (&b.root, "Third/core"), (&a.root, "NoHead"), (&b.root, "NoHead")]
+	{
+		let dir = root.join(folder);
+		fs::create_dir_all(&dir).unwrap();
+		git(&dir, &["init", "--template=", "-q", "-b", "main"]);
+	}
+	let untouched = [audit(&a), audit(&b)];
+	let report = read().unwrap();
+	assert_eq!([audit(&a), audit(&b)], untouched);
+	assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+	assert_eq!(report.rows.len(), 6);
+	assert_eq!(report.rows["."].baseline(), Baseline::Same);
+	assert_eq!(report.rows["Extra/core"].baseline(), Baseline::OnlyA);
+	assert_eq!(report.rows["Third/core"].baseline(), Baseline::OnlyB);
+	assert_eq!(report.rows["Libs/core"].baseline(), Baseline::Different);
+	assert_eq!(report.rows["NoHead"].baseline(), Baseline::Unborn);
+	let row = &report.rows[path];
+	assert_eq!(row.baseline(), Baseline::Same);
+	assert_eq!(row.overlap, 1);
+	assert_eq!(row.example.as_deref(), Some("Components/core/file.txt"));
+	let sides = row.sides.each_ref().map(|side| {
+		let s = side.as_ref().unwrap();
+		(s.tracked, s.untracked)
+	});
+	assert_eq!(sides, [(1, 0), (1, 1)]);
+	let nested = Project::create(first);
+	let overlap = original
+		.add_or_edit(&a, nested.clone(), MapNotes::default())
+		.unwrap();
+	assert!(compare::inspect(&overlap, [&a, &nested], &home).is_err());
+	let empty = Project::create(home.with_file_name("empty"));
+	fs::create_dir(&empty.root).unwrap();
+	let three = book
+		.add_or_edit(&a, empty.clone(), MapNotes::default())
+		.unwrap();
+	let left = compare::inspect(&three, [&a, &empty], &home).unwrap();
+	assert_eq!(left.rows.len(), 5);
+	assert!(left.rows.values().all(|r| r.baseline() == Baseline::OnlyA));
+	assert!(Preview::scan(&empty, "fixture", &home, "none").is_err());
+	let moved = b.root.with_file_name("previous");
+	fs::rename(&b.root, moved).unwrap();
+	fs::create_dir(&b.root).unwrap();
+	assert!(read().is_err());
 }
 
 #[test]

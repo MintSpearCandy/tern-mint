@@ -28,6 +28,22 @@ profile, keep the current project file separately and verify the intended
 snapshot. Restore a copy of that snapshot as `mint-projects-v1.json`.
 Registrations and edits since that snapshot remain in the newer file.
 
+## Compare checkouts before editing
+
+In **Code checkouts**, choose **Compare checkouts** and pick A and B from
+the same project. The local scan pairs repositories by exact relative path,
+including case. A dot represents a repository at the checkout root. The two
+folders must be independent. Scanning leaves session bindings, Git data
+and files unchanged.
+
+Matching HEADs can still have different working files. Each side counts
+staged or modified paths once and lists the untracked count separately.
+The overlap count highlights paths with changes on both sides, even if
+both edits happen to have the same bytes. The scanner follows the change
+package limits below. A repository found on only one side might have
+been skipped on the other. Scans run in sequence. Choose **Rescan**
+after editing or switching branches.
+
 ## Prepare a local change package
 
 In **Projects and tasks**, bind the current session to the intended checkout
