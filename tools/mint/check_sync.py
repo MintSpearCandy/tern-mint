@@ -56,6 +56,36 @@ def send(pipe, data, age=0):
     assert pipe.write(frame) == len(frame)
 
 
+def acknowledged(pipe, count):
+    deadline = time.monotonic() + 2
+    raw = c.c_void_p(msvcrt.get_osfhandle(pipe.fileno()))
+    available = c.c_uint32()
+    while True:
+        assert kernel.PeekNamedPipe(raw, None, 0, None, c.byref(available), None)
+        if available.value >= count:
+            assert pipe.read(count) == b"\x01" * count
+            return
+        assert time.monotonic() < deadline, "input was not acknowledged"
+        time.sleep(.002)
+
+
+def claims(path, pid):
+    # The daemon claims a new handle for every reviewed submission. Include
+    # an abandoned claim, then keep one handle for a complete broadcast.
+    # Fill the daemon's outstanding-key window without waiting between keys.
+    keys = [bytes([b]) for b in b"manual keys-123\r"]
+    batches = [[b"\x00quick\r"], [b"\x00draft\r"], [], keys, [b"\x00after broadcast\r"]]
+    for index, packets in enumerate(batches, 1):
+        try:
+            with connect(path, pid) as pipe:
+                for data in packets:
+                    send(pipe, data)
+                if packets:
+                    acknowledged(pipe, len(packets))
+        except OSError as exc:
+            raise AssertionError(f"Input claim {index} unavailable") from exc
+
+
 def closed(pipe):
     deadline = time.monotonic() + 2
     raw = c.c_void_p(msvcrt.get_osfhandle(pipe.fileno()))
@@ -80,6 +110,8 @@ def tcp(binary):
                                 "frame=struct.pack('<Q',time.time_ns()//1000000)+b'other'\n"
                                 "try: p.write(frame)\nexcept OSError: pass", path],
                                check=True, timeout=4)
+                claims(path, pid)
+                device.received(peer, b"quick\r\ndraft\r\nmanual keys-123\r\nafter broadcast\r\n")
                 with connect(path, pid) as pipe:
                     for key in ["测试".encode(), b"\x03", b"\x7f", b"\x1b[A", b"\r"]:
                         send(pipe, key)
@@ -110,7 +142,7 @@ def tcp(binary):
                         with connect(path, pid) as fresh:
                             send(fresh, b"new")
                             device.received(new, b"new")
-    print("PASS TCP keys, debug pause, expiry, disconnect and explicit new selection")
+    print("PASS TCP repeated claims, abandoned claim, keys, debug pause, expiry, disconnect and new selection")
 
 
 async def ssh(binary, root):
@@ -134,7 +166,8 @@ async def ssh(binary, root):
         proc.stdout.write("READY\n")
         assert (await proc.stdin.readline()).strip() == "login"
         ready.set()
-        assert (await proc.stdin.readline()).strip() == "manual"
+        for expected in ("quick", "draft", "manual keys-123", "after broadcast"):
+            assert (await proc.stdin.readline()).strip() == expected
         assert (await proc.stdin.readline()).strip() == "tagged line"
         proc.exit(0)
         done.set()
@@ -150,14 +183,13 @@ async def ssh(binary, root):
         proc = asyncio.create_task(console(binary, catalog, [secret], True, checked=True,
                                            steps=[], started=ids.append, timeout=8))
         await asyncio.wait_for(ready.wait(), 6)
+        await asyncio.to_thread(claims, path, ids[0])
         with await asyncio.to_thread(connect, path, ids[0]) as pipe:
-            send(pipe, b"manual")
-            send(pipe, b"\r")
             send(pipe, b"\x00tagged line\r")
             await proc
             assert done.is_set()
             closed(pipe)
-    print("PASS SSH password and login exclusion, post-login send and close")
+    print("PASS SSH login exclusion, quick and draft claims, abandoned claim, broadcast, final send and close")
 
 
 if __name__ == "__main__":
