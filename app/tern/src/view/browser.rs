@@ -131,6 +131,34 @@ pub(in crate::view) fn install(app: &mut Tern) {
 	app.subscribe(app.stage.root(), &[Capability::Predictions], poll);
 }
 
+/// Native focus arrives asynchronously. Before selecting a pane, check
+/// that the page is still visible and can take input on this turn. A file
+/// preview or a Surface may host a web view without owning browser tabs.
+pub(super) fn can_claim_focus(app: &Tern, id: u64, node: NodeId) -> bool {
+	if !app.ui.window_focused()
+		|| !app.ui.web_slot(node).is_some_and(|slot| {
+			slot.focused
+				&& !slot.suspended
+				&& !slot.hidden
+				&& !slot.frozen
+				&& !slot.covered
+				&& !slot.stand_in
+		})
+		|| overlay_open(app)
+		|| away(app)
+		|| super::find::has_focus(app)
+		|| !super::stage::presents(app, id)
+	{
+		return false;
+	}
+	let Some(tabs) = app.session.pane(id).and_then(Pane::tabs) else {
+		return true;
+	};
+	web(app, id)
+		.and_then(|web| web.view(&app.ui))
+		.is_some_and(|view| view.page() == node && view.tabs().shown_key() == tabs.shown_key())
+}
+
 /// Browser view `id`: its block's, or the peek's.
 pub(super) fn web(app: &Tern, id: u64) -> Option<Browser> {
 	if id == super::quicklook::BLOCK {
@@ -1470,6 +1498,68 @@ mod tests {
 		let pending = ui.take_web_requests(page);
 		assert!(pending.navs.is_empty() && !pending.load);
 		assert!(ui.input_value(web.field()).is_empty());
+	}
+
+	fn focus_neighbors() -> (tempfile::TempDir, Tern, u64, u64, NodeId) {
+		let dir = tempfile::tempdir().unwrap();
+		let mut app = Tern::new(Session::new(Settings::default(), dir.path().to_path_buf(), true));
+		app.ui.set_viewport(1100., 720., 1.);
+		let shell = app.session.focus_id().unwrap();
+		let browser = app.session.new_browser("about:blank", Where::Beside);
+		app.session.focus(shell);
+		app.render();
+		app.drain_deferred();
+		let page = web(&app, browser).unwrap().page(&app.ui).unwrap();
+		assert_eq!(app.session.focus_id(), Some(shell));
+		(dir, app, shell, browser, page)
+	}
+
+	#[test]
+	fn web_focus_claim_expires_when_the_page_blurs_before_the_next_turn() {
+		let (_dir, mut app, shell, browser, page) = focus_neighbors();
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(false));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(shell));
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(browser));
+	}
+
+	#[test]
+	fn web_focus_claim_cannot_change_the_background_window() {
+		let (_dir, mut app, shell, _, page) = focus_neighbors();
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		app.ui
+			.handle_input(stencil_ui::InputEvent::WindowFocus(false));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(shell));
+	}
+
+	#[test]
+	fn web_focus_claim_must_still_belong_to_the_shown_tab() {
+		let (_dir, mut app, shell, browser, page) = focus_neighbors();
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		// The selected tab can change before the view has rendered it.
+		assert!(app.session.open_web_tab(browser, "about:blank", 0));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(shell));
+	}
+
+	#[test]
+	fn web_focus_claim_does_not_displace_a_palette() {
+		use crate::view::palette;
+
+		let (_dir, mut app, shell, _, page) = focus_neighbors();
+		palette::toggle_scope(&mut app, palette::Scope::All);
+		app.render();
+		let field = app.ui.focused();
+		assert!(palette::is_open(&app));
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(shell));
+		assert_eq!(app.ui.focused(), field);
+		assert!(palette::is_open(&app));
 	}
 
 	#[test]
