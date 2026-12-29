@@ -2746,6 +2746,8 @@ mod tests {
 			fingerprint: "SHA256:old".into(),
 			identity: "test-key".into(),
 			prompt: true,
+			remember: true,
+			credential_revision: "a".repeat(32),
 			port: 22,
 			..Connection::default()
 		};
@@ -2754,6 +2756,9 @@ mod tests {
 		};
 		assert!(draft.previous.is_none());
 		assert!(draft.current.value.name.is_empty());
+		assert!(!draft.current.value.remember);
+		assert!(draft.current.value.credential_revision.is_empty());
+		assert!(draft.vault == password::Status::Unstored);
 		draft.current.value.host = "other.example".into();
 		draft.current.value.password = true;
 		let copy = draft.current.edited().unwrap();

@@ -326,6 +326,35 @@ mod tests {
 	}
 
 	#[test]
+	fn changing_the_pending_profile_while_confirming_trust_cannot_promote_it() {
+		let root = tempfile::tempdir().unwrap();
+		let mut pending = account();
+		pending.bind_revision(None, true).unwrap();
+		pending.normalize();
+		let dir = root.path().to_owned();
+		let pin = format!("SHA256:{}", "A".repeat(43));
+		let mut changed = pending.clone();
+		changed.bind_revision(Some(&pending), true).unwrap();
+		write(&dir.join(ENTRIES), &serde_json::to_vec(&[&changed]).unwrap()).unwrap();
+		let store = Store::open(dir.clone()).unwrap();
+		assert_eq!(store.trust(&pending, pin.clone()).unwrap_err(), STALE);
+		assert_eq!(records(&dir).unwrap(), [changed.clone()]);
+
+		// Simulate the vault management copy being unavailable. Both failed
+		// approval and failed removal must leave this profile recoverable.
+		fs::create_dir(dir.join(format!("credential-{}.json", changed.id))).unwrap();
+		assert!(
+			Store::open(dir.clone())
+				.unwrap()
+				.trust(&changed, pin)
+				.is_err()
+		);
+		assert_eq!(records(&dir).unwrap(), [changed.clone()]);
+		assert!(Store::open(dir.clone()).unwrap().delete(&changed).is_err());
+		assert_eq!(records(&dir).unwrap(), [changed]);
+	}
+
+	#[test]
 	fn changing_a_jump_hosts_vault_does_not_extend_trust_to_its_dependents() {
 		let root = tempfile::tempdir().unwrap();
 		let mut store = Store::open(root.path().to_owned()).unwrap();
