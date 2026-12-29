@@ -437,6 +437,8 @@ message Request {
       uint64 release = 4;
       uint64 inspect = 5;
       Takeover takeover = 6;
+      // 104, id=0. Only a local interactive window can opt in. No key data.
+      bool viewer_focus = 7;
     }
   }
   // Local CLI only. One cursor per connection. Each pull consumes at most

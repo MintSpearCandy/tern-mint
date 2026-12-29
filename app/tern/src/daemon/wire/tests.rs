@@ -274,6 +274,8 @@ fn every_message_round_trips_through_a_frame() {
 		},
 		Request::InputLease { id: 0, action: InputAction::Release(4) },
 		Request::InputLease { id: 6, action: InputAction::Inspect(1) },
+		Request::InputLease { id: 0, action: InputAction::ViewerFocus(false) },
+		Request::InputLease { id: 0, action: InputAction::ViewerFocus(true) },
 		Request::InputLease { id: 7, action: InputAction::Takeover { pane: 1, grant: 4 } },
 		Request::Broadcast { token: 11, action: Broadcast::Start(vec![(5, 12), (6, 13)]) },
 		Request::Broadcast { token: 11, action: Broadcast::Text("hello".into()) },

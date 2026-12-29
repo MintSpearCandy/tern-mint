@@ -59668,3 +59668,8 @@ zh-Hant = "指令碼已結束或變更，未接管輸入。"
 en = "Could not confirm control of input. Check the terminal."
 zh-Hans = "无法确认输入权限，请检查终端状态。"
 zh-Hant = "無法確認輸入權限，請檢查終端狀態。"
+
+[stage.input.focus]
+en = "Window focus changed. Your input was discarded."
+zh-Hans = "窗口焦点已切换，本次输入已丢弃。"
+zh-Hant = "視窗焦點已切換，本次輸入已捨棄。"

@@ -3218,6 +3218,15 @@ impl Session {
 				// when another window or a script was the requester.
 				Update::SleepAnswer { pane, error, input } => {
 					if let Some(error) = error {
+						if input && error == crate::daemon::wire::FOCUS_CHANGED {
+							self.out.toast(Toast {
+								level: stencil_kit::ToastLevel::Warning,
+								text:  stencil_i18n::tr!("stage.input.focus").into_owned(),
+								sub:   String::new(),
+								pane:  Some(tag(pane)),
+							});
+							continue;
+						}
 						#[cfg(native)]
 						if input && let Some(grant) = crate::daemon::client::input_lease_conflict(&error)
 						{

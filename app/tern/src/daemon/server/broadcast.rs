@@ -144,6 +144,12 @@ impl Groups {
 		}
 	}
 
+	pub(super) fn end_window(&mut self, from: u64, clients: &Clients) {
+		if let Some(group) = self.groups.get(&from) {
+			self.end(group.targets[0].pane, clients);
+		}
+	}
+
 	pub(super) fn end(&mut self, pane: u64, clients: &Clients) {
 		if let Some(&owner) = self.owners.get(&pane) {
 			let token = self.groups[&owner].token;
@@ -219,6 +225,11 @@ impl Daemon {
 					&& !c.key.every
 					&& c.conn.version >= wire::BROADCAST_LEVEL
 			}) {
+			return;
+		}
+		if self.manual_epoch(from).is_none() {
+			self.groups.leave(from);
+			self.send(from, &Reply::Broadcast { token, active: false });
 			return;
 		}
 		if let Broadcast::Start(pairs) = action {
@@ -451,6 +462,16 @@ mod tests {
 			assert!(heard(&window).contains(&Reply::Broadcast { token: 2, active: false }));
 			d.panes.get_mut(&8).unwrap().program = ordinary;
 		}
+		let focus = |on| Request::InputLease { id: 0, action: InputAction::ViewerFocus(on) };
+		d.request(1, focus(true));
+		send(&mut d, 61, start());
+		assert!(d.groups.includes(7));
+		d.request(1, focus(false));
+		assert!(heard(&window).contains(&Reply::Broadcast { token: 61, active: false }));
+		assert!(!d.groups.includes(7));
+		send(&mut d, 62, start());
+		assert!(heard(&window).contains(&Reply::Broadcast { token: 62, active: false }));
+		d.request(1, focus(true));
 		send(&mut d, 3, start());
 		assert!(heard(&window).contains(&Reply::Broadcast { token: 3, active: true }));
 		let raw = |s: &str| Request::Input { pane: 7, bytes: s.as_bytes().to_vec().into() };
