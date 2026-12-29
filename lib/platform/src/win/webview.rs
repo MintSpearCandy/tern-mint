@@ -148,25 +148,48 @@ enum Env {
 	Failed(String),
 }
 
+/// The initial address waits for attachment and script registration.
+/// A partially initialized controller must never drain this queue.
+#[derive(Default)]
+struct Pending {
+	address:  Option<String>,
+	scripted: bool,
+	failed:   Option<String>,
+}
+
+impl Pending {
+	fn request(&mut self, url: &str) {
+		if self.failed.is_none() {
+			self.address = Some(url.to_owned());
+		}
+	}
+
+	fn fail(&mut self, reason: String) {
+		self.address = None;
+		self.failed = Some(reason);
+	}
+
+	fn take_ready(&mut self) -> Option<String> {
+		if self.scripted && self.failed.is_none() {
+			self.address.take()
+		} else {
+			None
+		}
+	}
+}
+
 /// One web view: what the app asked for, and its controller once created.
 struct Entry {
 	life:       Rc<Life>,
 	profile:    profile::Profile,
-	failed:     Option<String>,
 	/// The id the app knows it by.
 	id:         WebViewId,
 	/// Its container window (the controller's parent).
 	frame:      windows_sys::Win32::Foundation::HWND,
 	/// How it shows.
 	look:       Rc<WebViewLook>,
-	/// An address to load once the controller exists and the scroll script
-	/// is registered ([`Entry::scripted`]).
-	pending:    Option<String>,
-	/// `WebView2` finished registering the scroll script (or refused it):
-	/// `AddScriptToExecuteOnDocumentCreated` completes asynchronously and
-	/// runs the script only in documents created after that, so loads wait
-	/// in [`Entry::pending`] until then and the first page gets it too.
-	scripted:   bool,
+	/// Waits for the scroll script before loading the first document.
+	pending:    Pending,
 	/// Its place in points.
 	rect:       DRect,
 	/// Shown.
@@ -248,12 +271,13 @@ impl WebViews {
 		self.views.borrow_mut().push(Entry {
 			life: life.clone(),
 			profile: profile::Profile::for_store(store, proxy),
-			failed: None,
 			id,
 			frame,
 			look: Rc::default(),
-			pending: (!url.is_empty()).then(|| url.to_owned()),
-			scripted: false,
+			pending: Pending {
+				address: (!url.is_empty()).then(|| url.to_owned()),
+				..Default::default()
+			},
 			rect,
 			visible: true,
 			focus: false,
@@ -321,6 +345,7 @@ impl WebViews {
 				return;
 			};
 			entry.visible = visible;
+			entry.life.visibility(shown(entry));
 			(entry.frame, shown(entry), entry.controller.clone())
 		};
 		show(frame, visible, controller.as_ref());
@@ -354,6 +379,9 @@ impl WebViews {
 				entry.look = look;
 			}
 			let visible = shown(entry);
+			if changed {
+				entry.life.visibility(visible);
+			}
 			let released = held && !(visible && entry.look.interactive);
 			let (bounds, controller) = placement(entry, shared.scale.get());
 			(bounds, controller, visible, released)
@@ -413,10 +441,10 @@ impl WebViews {
 	/// its controller is still being created.
 	pub fn snapshot(&self, shared: &Shared, id: WebViewId) {
 		let views = self.views.borrow();
-		let Some(web) = views
+		let Some((web, life)) = views
 			.iter()
 			.find(|e| e.id == id)
-			.and_then(|e| e.web.clone())
+			.and_then(|e| Some((e.web.clone()?, e.life.clone())))
 		else {
 			return;
 		};
@@ -433,9 +461,15 @@ impl WebViews {
 		let stills = Arc::clone(&self.stills);
 		let hwnd = shared.hwnd() as isize;
 		let kept = stream.clone();
+		let serial = life.capture();
+		let capture = life.clone();
 		let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+			capture.captured(serial, result.as_ref().err().map_or(0, |e| e.code().0));
+			if capture.retired() {
+				return Ok(());
+			}
 			if let Err(e) = result {
-				tracing::debug!(id = id.0, error = %e, "web view capture failed");
+				tracing::debug!(id = id.0, code = e.code().0, "web view capture failed");
 				return Ok(());
 			}
 			let Some(png) = stream_bytes(&kept) else {
@@ -451,7 +485,8 @@ impl WebViews {
 			web.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler)
 		};
 		if let Err(e) = started {
-			tracing::debug!(id = id.0, error = %e, "cannot start the web view capture");
+			life.captured(serial, e.code().0);
+			tracing::debug!(id = id.0, code = e.code().0, "cannot start the web view capture");
 		}
 	}
 
@@ -476,10 +511,17 @@ impl WebViews {
 		let Some(entry) = views.iter_mut().find(|e| e.id == id) else {
 			return;
 		};
-		match &entry.web {
-			Some(web) if entry.scripted => load(web, id, &entry.file, url),
-			_ => entry.pending = Some(url.to_owned()),
-		}
+		let Some(web) = entry
+			.web
+			.clone()
+			.filter(|_| entry.pending.scripted && entry.pending.failed.is_none())
+		else {
+			entry.pending.request(url);
+			return;
+		};
+		let file = entry.file.clone();
+		drop(views);
+		load(&web, id, &file, url);
 	}
 
 	/// Moves web view `id` through its history, reloads or stops it.
@@ -564,7 +606,7 @@ impl WebViews {
 				tracing::debug!(id = id.0, call, "web call refused: no such web view");
 				return Some(Err(format!("no web view {}", id.0)));
 			};
-			if let Some(reason) = &entry.failed {
+			if let Some(reason) = &entry.pending.failed {
 				return Some(Err(reason.clone()));
 			}
 			if let Some(driver) = &entry.driver {
@@ -1168,14 +1210,17 @@ fn failure_message(error: &windows::core::Error) -> String {
 }
 
 fn controller_failed(weak: &Weak<Shared>, id: WebViewId, error: &windows::core::Error) {
+	attachment_failed(weak, id, failure_message(error));
+}
+
+fn attachment_failed(weak: &Weak<Shared>, id: WebViewId, reason: String) {
 	let Some(shared) = weak.upgrade() else { return };
-	let reason = failure_message(error);
 	{
 		let mut views = shared.webviews.views.borrow_mut();
 		let Some(entry) = views.iter_mut().find(|entry| entry.id == id) else {
 			return;
 		};
-		entry.failed = Some(reason.clone());
+		entry.pending.fail(reason.clone());
 	}
 	#[cfg(feature = "webview-drive")]
 	shared.webviews.fail_calls(id, &reason);
@@ -1287,14 +1332,18 @@ fn attach(
 		return;
 	}
 
-	let subscribed = subscribe(weak, id, &controller, &web, file, keys, life.clone());
-	if let Err(e) = &subscribed {
-		tracing::warn!(id = id.0, code = e.code().0, error = %e, "WebView2 refused its handlers");
-		report(
-			weak,
-			id,
-			WebViewEvent::Failed(stencil_i18n::tr!("webview.windows_handlers").into_owned()),
+	// A partial subscription may lack the failure or resource handlers.
+	// Never navigate or run queued driver calls on that controller.
+	if let Err(e) = subscribe(weak, id, &controller, &web, file, keys, life.clone()) {
+		tracing::warn!(
+			id = id.0,
+			generation = life.generation,
+			code = e.code().0,
+			"WebView2 refused its handlers"
 		);
+		orphan(controller);
+		attachment_failed(weak, id, stencil_i18n::tr!("webview.windows_handlers").into_owned());
+		return;
 	}
 	#[cfg(feature = "webview-drive")]
 	let driver;
@@ -1316,21 +1365,16 @@ fn attach(
 		);
 		entry.controller = Some(controller);
 		entry.web = Some(web.clone());
-		// Without its handlers no registration completes: nothing to wait for.
-		entry.scripted |= subscribed.is_err();
 		let (bounds, controller) = placement(entry, shared.scale.get());
 		let visible = shown(entry);
+		life.visibility(visible);
 		#[cfg(feature = "webview-drive")]
 		{
 			driver = entry.driver.clone();
 		}
 		// Until the scroll script is registered the address waits
 		// ([`script_registered`] loads it).
-		let pending = if entry.scripted {
-			entry.pending.take()
-		} else {
-			None
-		};
+		let pending = entry.pending.take_ready();
 		(pending, Rc::clone(&entry.file), bounds, controller, visible)
 	};
 	place(&bounds, controller.as_ref());
@@ -1474,8 +1518,7 @@ fn subscribe(
 					reason = args.Reason(&mut why).ok().map(|()| why.0);
 				}
 			}
-			let fault =
-				WebFailure { life: life.clone(), at: lifecycle::now(), kind: kind.0, reason, code };
+			let fault = life.failure(kind.0, reason, code);
 			tracing::warn!(
 				id = id.0,
 				kind = kind.0,
@@ -1499,10 +1542,11 @@ fn subscribe(
 				// WebView2 can restart the GPU and utility processes itself.
 				_ => return Ok(()),
 			};
-			if let Some(shared) = w.upgrade() {
-				*shared.webviews.fault.borrow_mut() = Some(fault);
+			if let Some(shared) = w.upgrade()
+				&& fault.publish(&shared.webviews.fault)
+			{
+				report(&w, id, event);
 			}
-			report(&w, id, event);
 		}
 		Ok(())
 	}));
@@ -1676,7 +1720,7 @@ fn subscribe(
 	let scroll_script =
 		AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |result, _| {
 			if let Err(e) = result {
-				tracing::debug!(error = %e, "WebView2 refused the scroll script");
+				tracing::debug!(code = e.code().0, "WebView2 refused the scroll script");
 			}
 			script_registered(&w, id);
 			Ok(())
@@ -1706,10 +1750,21 @@ fn subscribe(
 		controller.add_LostFocus(&lost, &mut token)?;
 		controller.add_AcceleratorKeyPressed(&keys, &mut token)?;
 		web.add_WebMessageReceived(&message, &mut token)?;
-		web.AddScriptToExecuteOnDocumentCreated(
+		// The optional scroll script may also be refused synchronously.
+		// Treat this like a failed completion after all required handlers
+		// are installed, without consuming the address before attach.
+		if let Err(e) = web.AddScriptToExecuteOnDocumentCreated(
 			&HSTRING::from(crate::webview::SCROLL_SCRIPT),
 			&scroll_script,
-		)?;
+		) {
+			tracing::warn!(id = id.0, code = e.code().0, "WebView2 refused the scroll script");
+			report(
+				weak,
+				id,
+				WebViewEvent::Failed(stencil_i18n::tr!("webview.windows_handlers").into_owned()),
+			);
+			script_registered(weak, id);
+		}
 	}
 	Ok(())
 }
@@ -1726,9 +1781,10 @@ fn script_registered(weak: &Weak<Shared>, id: WebViewId) {
 		let Some(entry) = views.iter_mut().find(|e| e.id == id) else {
 			return;
 		};
-		entry.scripted = true;
+		entry.pending.scripted = true;
 		// No web view yet: `attach` loads the address once it sets it.
-		let (Some(web), Some(url)) = (entry.web.clone(), entry.pending.take()) else {
+		let Some(web) = entry.web.clone() else { return };
+		let Some(url) = entry.pending.take_ready() else {
 			return;
 		};
 		(web, url, Rc::clone(&entry.file))
@@ -1771,5 +1827,33 @@ impl Shared {
 		// SAFETY: posting to this thread's own window; after it is gone the
 		// call fails harmlessly.
 		unsafe { PostMessageW(self.hwnd(), WM_WEBVIEW, 0, 0) };
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::Pending;
+
+	#[test]
+	fn webview_navigation_waits_for_registration_and_loads_once() {
+		let mut pending = Pending::default();
+		pending.request("first");
+		assert!(pending.take_ready().is_none());
+		pending.request("second");
+		pending.scripted = true;
+		assert_eq!(pending.take_ready().as_deref(), Some("second"));
+		assert!(pending.take_ready().is_none());
+	}
+
+	#[test]
+	fn webview_attachment_failure_cancels_pending_and_late_requests() {
+		let mut pending = Pending::default();
+		pending.request("first");
+		pending.fail("handlers".to_owned());
+		pending.scripted = true;
+		pending.request("late");
+		assert!(pending.take_ready().is_none());
+		assert!(pending.address.is_none());
+		assert_eq!(pending.failed.as_deref(), Some("handlers"));
 	}
 }
