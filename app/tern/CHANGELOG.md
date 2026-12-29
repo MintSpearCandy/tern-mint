@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- Windows web failure summaries now include up to 12 recent page, visibility and preview events with relative times and no addresses or page text.
 - **Receive a local Python test report.** Open a read-only preview in the tool chooser, enable Run for this block and approve one local process. The report carries progress and test counts for up to 60 seconds. Cancelling leaves the external program running.
 - **Review a suggested Luau tool.** Match a reference in the latest completed Agent reply to a saved, single-action tool in the same scope. Inspect the source and permissions. Opening stays read-only unless you enable Run for that block.
 - **Check delays in a single run.** Run details distinguish host queue samples from tool-reported progress updates, wait times and child exit status. Counters never include command text or raw output.

@@ -125,8 +125,8 @@ use crate::{
 use crate::{WebAnswer, WebCall};
 
 mod lifecycle;
-use lifecycle::Life;
 pub use lifecycle::WebFailure;
+use lifecycle::{Life, Step};
 pub(super) mod profile;
 
 /// The container windows' class.
@@ -373,6 +373,9 @@ impl WebViews {
 				return;
 			};
 			let held = holds_focus(entry.frame);
+			if entry.rect != rect {
+				entry.life.observe(Step::Bounds);
+			}
 			entry.rect = rect;
 			if let Some(look) = look {
 				entry.escapes.set(look.escapes);
@@ -1511,6 +1514,9 @@ fn subscribe(
 		Ok(())
 	}));
 	let w = weak.clone();
+	let start_life = life.clone();
+	let loading_life = life.clone();
+	let completion_life = life.clone();
 	let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
 		if let Some(args) = args {
 			let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
@@ -1561,16 +1567,19 @@ fn subscribe(
 	}));
 	let w = weak.clone();
 	let starting = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+		start_life.observe(Step::NavStart);
 		report(&w, id, WebViewEvent::Progress(0.1));
 		Ok(())
 	}));
 	let w = weak.clone();
 	let loading = ContentLoadingEventHandler::create(Box::new(move |_, _| {
+		loading_life.observe(Step::Content);
 		report(&w, id, WebViewEvent::Progress(0.5));
 		Ok(())
 	}));
 	let w = weak.clone();
 	let completed = NavigationCompletedEventHandler::create(Box::new(move |web, args| {
+		completion_life.observe(Step::NavEnd);
 		let mut failed = false;
 		if let Some(args) = args {
 			let mut success = BOOL::default();
