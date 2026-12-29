@@ -13,7 +13,7 @@ const LIMIT: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Source {
-	reply: ReplySource,
+	reply: suggest::Revision,
 	space: u64,
 	scope: [u8; 32],
 }
@@ -68,7 +68,7 @@ impl Review {
 	pub(super) fn capture(doc: &mut Document, req: &Request) -> Option<Self> {
 		let reply = req.proposal.as_ref()?.agent()?;
 		let source = Source {
-			reply,
+			reply: reply.revision,
 			space: req.space,
 			scope: Sha256::digest(req.library.root.as_bytes()).into(),
 		};

@@ -286,6 +286,8 @@ fn choose(
 				let row = part(doc, list, "ms-row");
 				let selected = chosen.clone();
 				let label = target.summary();
+				let tooltip = target.label();
+				let position = target.position;
 				let pane = target.pane;
 				let id = button(doc, row, body, "ms-target", &label, move |doc, _| {
 					let mut list = selected.borrow_mut();
@@ -303,6 +305,8 @@ fn choose(
 					);
 					Ok(())
 				});
+				position.mark(doc, id);
+				doc.set_attr(id, "title", tooltip);
 				doc.set_attr(id, "data-pane", pane.to_string());
 				doc.set_attr(id, "aria-pressed", "false");
 			}
@@ -376,7 +380,18 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_r
 		let review = repeat::Review::capture(doc, &req);
 		let mut repeated = false;
 		for (n, (t, f)) in req.targets.iter().zip(&front).enumerate() {
-			text(doc, list, "ms-title", &t.label());
+			text(doc, list, "ms-title", &format!("{} · {}", target_number(n + 1), t.position.label()));
+			if !t.title.is_empty() {
+				let name = part(doc, list, "ms-review-name");
+				doc.set_attr(name, "title", t.title.clone());
+				doc.append_text(name, &t.title);
+			}
+			let dir = if t.pid == f.pid {
+				t.cwd.clone()
+			} else {
+				format!("PID {} · {}", t.pid, t.cwd)
+			};
+			text(doc, list, "ms-meta", &dir);
 			text(
 				doc,
 				list,
@@ -504,7 +519,9 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 		return Gate::WindowChanged;
 	}
 	let allowed = |t: &Target, first: bool| {
-		Target::at(app, t.pane).is_some_and(|now| now.key() == t.key() && (!first || &now == t))
+		Target::at(app, t.pane).is_some_and(|now| {
+			now.key() == t.key() && now.position == t.position && (!first || &now == t)
+		})
 	};
 	// A leading wait or capture must not consume the initial prompt check.
 	// Check the full selection before the first write and identify the actual
@@ -581,7 +598,8 @@ fn run(
 		let mut rows = req
 			.targets
 			.iter()
-			.map(|target| receipts::Row::new(doc, log, target, total))
+			.enumerate()
+			.map(|(i, target)| receipts::Row::new(doc, log, target, i + 1, total))
 			.collect::<Vec<_>>();
 		let wait = part(doc, log, "ms-meta");
 		let timer = doc.append_text(wait, "");

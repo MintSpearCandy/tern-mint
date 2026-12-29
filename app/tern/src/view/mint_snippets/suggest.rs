@@ -2,6 +2,7 @@
 //! still owns the library, the target list, Enter and the final approval.
 mod agent;
 pub(in crate::view) use agent::Agent as ReplySource;
+pub(super) use agent::Revision;
 
 use super::*;
 use crate::{mint_actions::RunId, mint_store::snippets::action::Preview};
@@ -60,7 +61,7 @@ impl Context {
 		let from = match self.source {
 			Source::Tool(id, _) => format!("{} {id}", tr!("action_ref.tool")),
 			Source::Agent(agent) => {
-				format!("Agent #{} · {}", agent.pane, tr!("agent_review.untrusted"))
+				format!("{} · {}", agent.label(), tr!("agent_review.untrusted"))
 			},
 			Source::Paste => tr!("action_ref.pasted").into_owned(),
 		};

@@ -52556,3 +52556,13 @@ zh-Hant = "返回終端機"
 en = "The reply, window or terminal changed. Check the receipts and choose a terminal manually."
 zh-Hans = "回复、窗口或终端已变更。请核对回执后手动打开终端。"
 zh-Hant = "回覆、視窗或終端機已變更。請核對回執後手動開啟終端機。"
+
+[snip_loc.tab]
+en = "Tab"
+zh-Hans = "标签"
+zh-Hant = "分頁"
+
+[snip_loc.block]
+en = "Block"
+zh-Hans = "块"
+zh-Hant = "區塊"

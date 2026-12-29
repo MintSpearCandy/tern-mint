@@ -57,6 +57,7 @@ pub(super) struct Origin {
 	pub focus:    u64,
 	instance:     u64,
 	pub terminal: Key,
+	position:     Position,
 }
 
 impl Origin {
@@ -82,12 +83,13 @@ impl Origin {
 		} else {
 			p.id
 		};
-		let terminal = Target::at(app, id)?.key();
+		let target = Target::at(app, id)?;
 		Some(Self {
-			scope: Scope::capture(s),
-			focus: p.id,
+			scope:    Scope::capture(s),
+			focus:    p.id,
 			instance: p.snippet_instance()?,
-			terminal,
+			terminal: target.key(),
+			position: target.position,
 		})
 	}
 
@@ -143,7 +145,7 @@ impl Mode {
 	fn label(&self) -> String {
 		match self {
 			Self::Follow => tr!("snip_target.follow").into_owned(),
-			Self::Pin(k) => format!("{} #{}", tr!("snip_target.pin"), k.pane),
+			Self::Pin(_) => tr!("snip_target.pin").into_owned(),
 			Self::Many(keys) => format!("{} ({})", tr!("snip_target.many"), keys.len()),
 			Self::Expired => tr!("snip_target.again").into_owned(),
 		}
@@ -159,6 +161,7 @@ struct Memory {
 #[derive(Clone)]
 pub(super) struct Binding {
 	pub origin: Option<Origin>,
+	pin:        Option<Position>,
 	mode:       Mode,
 	root:       String,
 }
@@ -171,9 +174,13 @@ impl Binding {
 			Some(m) if m.root == root && m.scope.matches(&app.session) => m.mode.clone(),
 			Some(_) => Mode::Expired,
 		};
-		let mut b = Self { origin, mode, root: root.to_owned() };
-		if !b.follow() && b.targets(app).is_none() {
-			b.mode = Mode::Expired;
+		let mut b = Self { origin, mode, pin: None, root: root.to_owned() };
+		if !b.follow() {
+			match b.targets(app) {
+				Some(targets) if matches!(b.mode, Mode::Pin(_)) => b.pin = Some(targets[0].position),
+				None => b.mode = Mode::Expired,
+				_ => {},
+			}
 		}
 		b
 	}
@@ -183,6 +190,7 @@ impl Binding {
 			self.root = root.to_owned();
 			if !self.follow() {
 				self.mode = Mode::Expired;
+				self.pin = None;
 			}
 		}
 	}
@@ -203,7 +211,10 @@ impl Binding {
 		}
 		keys
 			.into_iter()
-			.map(|key| Target::at(app, key.pane).filter(|t| t.key() == key))
+			.map(|key| {
+				Target::at(app, key.pane)
+					.filter(|t| t.key() == key && self.pin.is_none_or(|p| p == t.position))
+			})
 			.collect()
 	}
 
@@ -215,7 +226,7 @@ impl Binding {
 			return tr!("snips.offline").into_owned();
 		};
 		let label = if o.focus != t.pane {
-			format!("{} #{} → {}", tr!("snip_target.tool"), o.focus, t.summary())
+			format!("{} → {}", tr!("snip_target.tool"), t.summary())
 		} else {
 			t.summary()
 		};
@@ -227,7 +238,9 @@ impl Binding {
 			return tr!("snip_target.paused").into_owned();
 		};
 		let label = if self.follow() {
-			format!("{} #{}", self.mode.label(), origin.terminal.pane)
+			format!("{} {}", self.mode.label(), origin.position.short())
+		} else if let (Mode::Pin(_), Some(position)) = (&self.mode, self.pin) {
+			format!("{} {}", self.mode.label(), position.short())
 		} else {
 			self.mode.label()
 		};
@@ -237,12 +250,25 @@ impl Binding {
 
 pub(super) fn candidates(app: &Tern) -> Vec<Target> {
 	let mut seen = std::collections::BTreeSet::new();
-	app.session
-		.panes
-		.iter()
-		.filter_map(|p| Target::at(app, p.id))
-		.filter(|t| seen.insert(t.pid))
-		.collect()
+	let s = &app.session;
+	let mut targets = Vec::new();
+	// Take the tab order just once. Filtering unavailable targets never
+	// renumbers the visible tabs or the other blocks in a split.
+	for (tab, index) in s.numbered_tabs().into_iter().enumerate() {
+		let page = &s.tabs[index];
+		if page.space != s.space {
+			continue;
+		}
+		for (block, id) in page.blocks().into_iter().enumerate() {
+			let position = Position { tab: tab + 1, block: block + 1 };
+			if let Some(t) = Target::read(app, id, position)
+				&& seen.insert(t.pid)
+			{
+				targets.push(t);
+			}
+		}
+	}
+	targets
 }
 
 pub(super) fn control(doc: &mut Document, parent: NodeId, p: &Panel) {
@@ -323,6 +349,7 @@ impl reactive::Reaction for Watch {
 		if missing {
 			app.ui.with_node_state::<Panel, _>(node, |doc, p| {
 				p.binding.mode = Mode::Expired;
+				p.binding.pin = None;
 				if let Some(&Label(id)) = doc.state::<Label>(node)
 					&& doc.contains(id)
 				{
@@ -427,6 +454,7 @@ impl Picker {
 						}
 						Ok(())
 					});
+				target.position.mark(doc, id);
 				doc.set_state(id, key);
 				doc.set_attr(id, "title", target.label());
 				doc.set_attr(id, "data-pane", key.pane.to_string());
@@ -464,11 +492,13 @@ impl Picker {
 		}
 		app.stage.reclaim_terms(&mut app.session);
 		if !self.origin.current(app)
-			|| mode
-				.desired(self.origin.terminal)
-				.iter()
-				.any(|key| Target::at(app, key.pane).is_none_or(|t| t.key() != *key))
-		{
+			|| mode.desired(self.origin.terminal).iter().any(|key| {
+				// Recheck the actual instance and the number the user saw.
+				let shown = self.choices.iter().find(|target| target.key() == *key);
+				Target::at(app, key.pane).is_none_or(|t| {
+					t.key() != *key || shown.is_none_or(|original| t.position != original.position)
+				})
+			}) {
 			self
 				.h
 				.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
@@ -485,6 +515,14 @@ impl Picker {
 					mode:  mode.clone(),
 				});
 			}
+			p.binding.pin = match &mode {
+				Mode::Pin(key) => self
+					.choices
+					.iter()
+					.find(|t| t.key() == *key)
+					.map(|t| t.position),
+				_ => None,
+			};
 			p.binding.mode = mode;
 			if let Some(&Label(id)) = doc.state::<Label>(self.main.body)
 				&& doc.contains(id)
@@ -537,10 +575,36 @@ mod tests {
 	}
 
 	#[test]
+	fn ordinal_follows_the_tab_strip_and_the_split_tree_not_the_pane_id() {
+		let mut s = Session::new(Settings::default(), std::env::temp_dir(), true);
+		let first = s.focus_id().unwrap();
+		let shown = Position::at(&s, first).unwrap();
+		assert_eq!(shown.short(), "1·1");
+		s.split(crate::layout::Axis::Row);
+		let second = s.focus_id().unwrap();
+		assert_eq!(Position::at(&s, second).unwrap().short(), "1·2");
+		s.new_tab();
+		let other = s.focus_id().unwrap();
+		assert_eq!(Position::at(&s, other).unwrap().short(), "2·1");
+		s.move_tab(-1);
+		assert_eq!(Position::at(&s, other), Some(shown));
+		assert_ne!(Position::at(&s, first), Some(shown));
+		assert_eq!(Position::at(&s, second).unwrap().short(), "2·2");
+		s.close_pane(first);
+		assert_eq!(Position::at(&s, second).unwrap().short(), "2·1");
+		assert!(Position::at(&s, first).is_none());
+	}
+
+	#[test]
 	fn entering_a_tool_keeps_origin_but_never_direct_write_permission() {
 		let s = Session::new(Settings::default(), std::env::temp_dir(), true);
-		let origin =
-			Origin { scope: Scope::capture(&s), focus: 1, instance: 1, terminal: key(1) };
+		let origin = Origin {
+			scope:    Scope::capture(&s),
+			focus:    1,
+			instance: 1,
+			terminal: key(1),
+			position: Position { tab: 1, block: 1 },
+		};
 		let mut tool = origin.clone();
 		tool.focus = 3;
 		assert!(Mode::Follow.direct(&origin));
@@ -568,6 +632,7 @@ mod tests {
 		assert!(!Key { instance: original.instance.wrapping_add(1), ..original }.present(&s));
 		let mut binding = Binding {
 			origin: None,
+			pin:    None,
 			mode:   Mode::Many(vec![original, selected]),
 			root:   String::new(),
 		};

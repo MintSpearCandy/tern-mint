@@ -351,7 +351,7 @@ impl Request {
 								report(Event::Failed(i, n, Fault::Unknown));
 								tr!("snips.uncertain")
 							};
-							format!("#{pane} · {reason}")
+							format!("{} · {reason}", super::target_number(n + 1))
 						})?;
 						None
 					},

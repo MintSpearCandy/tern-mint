@@ -25,11 +25,46 @@ use crate::mint_store::snippets::{self, Entry, Library};
 
 type Result<T = ()> = std::result::Result<T, String>;
 
+/// A short-lived label for this window layout. Never use a number to
+/// address a terminal, persist a selection, or deduplicate an Agent reply.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Position {
+	tab:   usize,
+	block: usize,
+}
+
+impl Position {
+	fn at(s: &crate::session::Session, id: u64) -> Option<Self> {
+		let index = s.tab_of(id)?;
+		let tab = s.numbered_tabs().iter().position(|&i| i == index)? + 1;
+		// Count every block, including non-terminal siblings.
+		let block = s.tabs[index].blocks().iter().position(|&pane| pane == id)? + 1;
+		Some(Self { tab, block })
+	}
+
+	fn label(self) -> String {
+		format!("{} {} · {} {}", tr!("snip_loc.tab"), self.tab, tr!("snip_loc.block"), self.block)
+	}
+
+	fn short(self) -> String {
+		format!("{}·{}", self.tab, self.block)
+	}
+
+	fn mark(self, doc: &mut Document, node: NodeId) {
+		doc.set_attr(node, "data-position", format!("{}:{}", self.tab, self.block));
+	}
+}
+
+fn target_number(order: usize) -> String {
+	format!("{} {order}", tr!("run_inspect.target"))
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 struct Target {
 	space:      u64,
 	session:    String,
 	pane:       u64,
+	position:   Position,
 	pid:        u32,
 	instance:   u64,
 	generation: u64,
@@ -67,8 +102,11 @@ impl Target {
 	}
 
 	fn at(app: &Tern, id: u64) -> Option<Self> {
+		Self::read(app, id, Position::at(&app.session, id)?)
+	}
+
+	fn read(app: &Tern, id: u64, position: Position) -> Option<Self> {
 		if app.session.pane_space(id) != Some(app.session.space)
-			|| app.session.tab_of(id).is_none()
 			|| holding(&app.session.current_space().name)
 			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
 		{
@@ -106,6 +144,7 @@ impl Target {
 			space: app.session.space,
 			session: app.session.current_space().name.clone(),
 			pane: p.id,
+			position,
 			pid: app.session.local_child_pid(p)?,
 			instance: p.snippet_instance()?,
 			generation: p.commands.generation,
@@ -123,7 +162,7 @@ impl Target {
 	}
 
 	fn summary(&self) -> String {
-		let mut label = format!("#{} · PID {}", self.pane, self.pid);
+		let mut label = format!("{} · PID {}", self.position.label(), self.pid);
 		if !self.title.is_empty() {
 			label.push_str(" · ");
 			label.push_str(&self.title);
@@ -132,12 +171,12 @@ impl Target {
 	}
 
 	fn label(&self) -> String {
-		let session = if snippets::safe(&self.session) {
-			self.session.clone()
+		let path = if snippets::safe(&self.session) {
+			format!("{} · {}", self.session, self.cwd)
 		} else {
-			format!("#{}", self.space)
+			self.cwd.clone()
 		};
-		format!("{session} · {}\n{}", self.summary(), self.cwd)
+		format!("{}\n{path}", self.summary())
 	}
 }
 
@@ -257,7 +296,7 @@ fn button(
 	}
 	// The button is a flex container. Give its variable-length label
 	// a text box of its own so the last glyph is ellipsized, not cut.
-	if class == "ms-item" {
+	if matches!(class, "ms-item" | "ms-target" | "ms-pin-target") {
 		text(doc, id, "ms-item-label", label);
 	} else {
 		doc.append_text(id, label);
