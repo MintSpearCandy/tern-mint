@@ -440,6 +440,26 @@ login steps and port forwards. The lower-level invocation is
 mint-ssh.exe --expected-sha256 CATALOG_SHA256 CATALOG HOST_ID build-checkout ABSOLUTE_BUILD_JSON PLAN_SHA256
 ~~~
 
+Windows builds keep artifacts on the server by default. With a non-empty
+artifact list, choose **Receive artifacts** in the final review to save a copy
+for that run only. Choose an existing, trusted local directory outside the
+project and Mint profile. No links, device names, conflicting paths or existing
+run folders are accepted. This adds `--receive DIRECTORY DIRECTORY_ID` after
+the plan digest. The ID is the volume serial, file index and creation FILETIME
+as 8, 16 and 16 lowercase hex digits. The directory stays local.
+
+On success, each side buffers at most 64 MiB of combined artifact data.
+The helper checks the command plan, input digest, remote directory, exit
+status, file lengths and SHA-256 hashes before publishing a new
+`mint-build-<run_id>` directory. It contains `receipt.json` and the original
+relative paths under `files/`. Mint never opens or executes these files.
+These checks rely on a trusted build host and do not certify the firmware.
+
+A failed or cancelled transfer does not retry the build. Check the exit
+code and the remote run directory before deciding whether to rebuild.
+A local `.mint-build-<run_id>.partial` folder is incomplete. Discard it only
+after checking the run ID and waiting for the helper to exit.
+
 Use lowercase SHA-256 of the exact reviewed bytes. `build.json` sits beside
 the exported `manifest.json`, empty `.mint-change-package` marker and selected
 payload under `files/`. Supply UTF-8 without a BOM. For example, replacing

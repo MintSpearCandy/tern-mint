@@ -78,14 +78,14 @@ struct Change {
 	sha256:    Option<String>,
 }
 
-fn hex(s: &str, n: usize) -> bool {
+pub(super) fn hex(s: &str, n: usize) -> bool {
 	s.len() == n
 		&& s
 			.bytes()
 			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn text(s: &str) -> bool {
+pub(super) fn text(s: &str) -> bool {
 	!s.chars().any(|c|c.is_control() || matches!(c,'\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
 }
 
@@ -99,7 +99,7 @@ fn base(s: &str) -> bool {
 		})
 }
 
-fn relative(s: &str) -> bool {
+pub(super) fn relative(s: &str) -> bool {
 	s.len() <= 512
 		&& s.split('/').count() <= 16
 		&& s.split('/').all(|p| {
@@ -206,7 +206,11 @@ fn read(root: &Path, relative: &str, limit: u64) -> Result<Vec<u8>> {
 	tree::bounded(tree::open_file(&file, root)?, limit)
 }
 
-pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
+pub(in crate::checkout) fn load(
+	path: &str,
+	hash: &str,
+	destination: Option<(&str, &str)>,
+) -> Result<Batch> {
 	let path = Path::new(path);
 	require(hex(hash, 64) && path.file_name().is_some_and(|s| s == "build.json"), BAD)?;
 	let root = tree::local_root(path.parent().ok_or(Error::Message(BAD))?)?;
@@ -308,7 +312,19 @@ pub(in crate::checkout) fn load(path: &str, hash: &str) -> Result<Batch> {
 	metadata.extend((manifest.len() as u32).to_be_bytes());
 	metadata.extend(bytes);
 	metadata.extend(manifest);
-	Ok(Batch { metadata, files, run_id: plan.run_id })
+	let receive = destination
+		.map(|(dir, id)| {
+			super::receive::Download::new(
+				dir,
+				id,
+				&plan.run_id,
+				hash,
+				plan.manifest_sha256,
+				plan.artifacts,
+			)
+		})
+		.transpose()?;
+	Ok(Batch { metadata, files, run_id: plan.run_id, receive })
 }
 
 #[test]
