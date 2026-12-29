@@ -70,6 +70,10 @@ bundled mint-luau helper. The host still uses Python to draw the Surface.
 Only the Luau action runs in the restricted VM. Command and Python actions
 in the same file retain their ordinary account privileges.
 
+Use `mint.trend`, `mint.table` and `mint.log` for
+[bounded live output](interactive.md#live-output). Only data crosses the
+pipe. Each update counts as a request.
+
 The VM receives the exact reviewed UTF-8 script (up to 64 KiB) and the
 expanded arguments in a read-only, one-based `mint.args` table. Call
 `mint.progress(integer)` with 0–100 or `mint.ask(question)` for a Boolean

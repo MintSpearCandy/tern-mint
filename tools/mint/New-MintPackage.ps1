@@ -168,7 +168,7 @@ if ($IncludeSurface) {
     if ($LASTEXITCODE -or 'sdk/python/src/tern_sdk/__init__.py' -notin $sdk) { throw 'Missing Python SDK.' }
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
-    foreach ($file in 'mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','mint_job.py','mint_rpc.py','mint_run.py','demo.json') {
+    foreach ($file in 'mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','mint_job.py','mint_rpc.py','mint_display.py','mint_run.py','demo.json') {
         $paths += "tools/mint/blocks/$file"
     }
     foreach ($file in 'README.md','mint_block.py','sandbox.json','sandbox.luau','interactive.json','interactive.py','interactive.md','count_lines.py','example.json','exercise.txt','fallback.txt') {
