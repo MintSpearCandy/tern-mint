@@ -5,7 +5,6 @@ import argparse
 import asyncio
 import hashlib
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -160,19 +159,16 @@ class FileTests(unittest.TestCase):
                 listing((), json.dumps(dict(entries=bad, truncated=False)).encode())
 
     def test_download_directory_replaced_with_junction_after_preview(self):
-        real_popen = subprocess.Popen
+        # Use CPython's junction primitive so a cold PowerShell startup
+        # cannot time out before the download guard is even exercised.
+        import _winapi
+
         self.start()
         self.act("row-0")
         outside = self.root / "outside"
         outside.mkdir()
         self.args.downloads.rmdir()
-        shell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-        # Use the unpatched constructor to create a real local junction.
-        create = "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:DEST -Target outside"
-        with real_popen([shell, "-NoProfile", "-NonInteractive", "-Command", create],
-                        creationflags=subprocess.CREATE_NO_WINDOW, cwd=self.root,
-                        env={**os.environ, "DEST": str(self.args.downloads)}, stdout=subprocess.DEVNULL) as proc:
-            self.assertEqual(proc.wait(10), 0)
+        _winapi.CreateJunction(str(outside.resolve()), str(self.args.downloads))
         try:
             self.assertTrue(self.args.downloads.samefile(outside))
             self.act("download")
