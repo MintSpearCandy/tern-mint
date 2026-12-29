@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Track WebView2 setup and preview failures.** Stop pending navigation when required event handlers cannot be installed. Ignore late errors from retired controllers and include visibility and capture timing in the anonymous diagnostic summary.
 - **Use a second SSH jump host.** Choose a saved, pinned jump chain with separate credentials on each hop. Verify the route before starting a shell, opening files or building. A failed hop never triggers a direct connection.
 - **Build with local commits.** Pick an earlier linear ancestor per repository and review the net file changes alongside selected working edits. The temporary remote build checks its baseline and leaves the repository history alone.
 - **Preview a Windows Remote Desktop.** Start a read-only view from a connection block after signing in. Use the separate ActiveX window to interact. The preview hides on focus changes and when menus cover it.
