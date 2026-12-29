@@ -37,8 +37,10 @@ impl Journal {
 		issue.into()
 	}
 
-	pub(in crate::view) fn batch(&self, plan: &Plan, targets: usize) -> Run {
-		let source = if plan.plain {
+	pub(in crate::view) fn batch(&self, plan: &Plan, targets: usize, from_agent: bool) -> Run {
+		let source = if from_agent {
+			Source::Agent
+		} else if plan.plain {
 			Source::Batch
 		} else if plan
 			.script()
@@ -105,6 +107,7 @@ impl Record {
 			Source::Snippet if s.action == Action::Insert => tr!("snips.fill"),
 			Source::Snippet => tr!("snips.send"),
 			Source::Batch => tr!("snips.batch_kind"),
+			Source::Agent => tr!("agent_review.origin"),
 			Source::Luau => "Luau".into(),
 			Source::Plan => tr!("snips.plan_kind"),
 			Source::Preview if matches!(s.location, Some(Location::Line(_))) => "Luau".into(),
@@ -145,7 +148,7 @@ impl Record {
 		}
 		if s.targets != 0 {
 			detail.push(format!("{} {}", tr!("snips.target_count"), s.targets));
-			if matches!(s.source, Source::Batch | Source::Plan | Source::Luau) {
+			if matches!(s.source, Source::Agent | Source::Batch | Source::Plan | Source::Luau) {
 				detail.push(format!("{} {}", tr!("snips.sent"), s.tally.accepted));
 				detail.push(format!("{} {}", tr!("snips.captured"), s.tally.captured));
 			}
@@ -182,7 +185,7 @@ impl Record {
 		}
 		let boundary = match s.source {
 			Source::Tool | Source::PythonTool | Source::LuauTool => tr!("run_inspect.tool"),
-			Source::Batch | Source::Luau | Source::Plan => tr!("run_inspect.batch"),
+			Source::Agent | Source::Batch | Source::Luau | Source::Plan => tr!("run_inspect.batch"),
 			_ => tr!("run_inspect.single"),
 		};
 		lines.push(boundary.into_owned());

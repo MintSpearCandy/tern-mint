@@ -51,10 +51,31 @@ character limit. The reserved prefix `mint-action:` marks a JSON object
 with `v` set to 1, a full lowercase SHA-256 `action` ID, and `args` pairs
 in template order. No target, command, file slot or permission field is
 accepted. You can also expand the suggestion in the tool, copy its JSON
-and use **Paste suggestion** in a terminal's snippet library. A pasted
+and paste it under **Review suggestion** in a terminal's snippet library. A pasted
 suggestion is reviewed as a separate request without a tool identity.
 After editing the snippet, copy a fresh reference. A reference identifies
 a revision and provides no authorization.
+
+### Check an Agent reply from a terminal
+
+Copy a reference from a saved text snippet. Share it with a chat only
+if the parameter names are suitable to share. Ask for one line of JSON
+with the same reference, filling just the argument values. Keep secrets
+out of the chat. Mint does not send the reference or any prompt for you.
+
+In a local terminal in the same session, open **Snippets**, choose the
+same library, then **Review suggestion**. Select the Agent block by
+number. Only the latest completed reply in a live, idle chat is eligible.
+A single JSON line in a JSON fence is also accepted. If the chat uses
+another format, paste the reference manually. Pasted text has no link to
+the chat.
+
+Check the full expanded command, including shell punctuation. Choose
+**Fill** or **Send**, pick the receiving terminals and confirm. A changed
+chat, snippet or target invalidates the approval. You can cancel before
+confirmation. Stopping a dispatch cannot recall input already accepted.
+Recent actions identify the source as an Agent suggestion and keep only
+a redacted dispatch summary. An acknowledged write is not an exit code.
 
 ### Suggest the same snippet from Luau
 

@@ -1,13 +1,22 @@
-//! A tool or a pasted request may suggest an existing snippet. The user
+//! A tool, chat reply or pasted request can suggest a saved snippet. The user
 //! still owns the library, the target list, Enter and the final approval.
+mod agent;
+
 use super::*;
 use crate::mint_actions::RunId;
 
 #[derive(Clone)]
+enum Source {
+	Paste,
+	Tool(RunId, String),
+	Agent(agent::Agent),
+}
+
+#[derive(Clone)]
 pub(super) struct Context {
-	tool: Option<(RunId, String)>,
-	tag:  u32,
-	name: String,
+	source: Source,
+	tag:    u32,
+	name:   String,
 }
 
 fn proposal(app: &Tern) -> Option<(RunId, String)> {
@@ -19,20 +28,33 @@ fn proposal(app: &Tern) -> Option<(RunId, String)> {
 
 impl Context {
 	pub(super) fn current(&self, app: &Tern) -> bool {
-		self
-			.tool
-			.as_ref()
-			.is_none_or(|value| proposal(app).as_ref() == Some(value))
+		match &self.source {
+			Source::Paste => true,
+			Source::Tool(id, value) => {
+				proposal(app).is_some_and(|(run, text)| run == *id && text == *value)
+			},
+			Source::Agent(agent) => agent.current(app),
+		}
 	}
 
 	pub(super) fn parent(&self) -> Option<RunId> {
-		self.tool.as_ref().map(|v| v.0)
+		match self.source {
+			Source::Tool(id, _) => Some(id),
+			_ => None,
+		}
+	}
+
+	pub(super) fn from_agent(&self) -> bool {
+		matches!(self.source, Source::Agent(_))
 	}
 
 	pub(super) fn summary(&self, doc: &mut Document, body: NodeId) {
-		let from = match self.parent() {
-			Some(id) => format!("{} {id}", tr!("action_ref.tool")),
-			None => tr!("action_ref.pasted").into_owned(),
+		let from = match self.source {
+			Source::Tool(id, _) => format!("{} {id}", tr!("action_ref.tool")),
+			Source::Agent(agent) => {
+				format!("Agent #{} · {}", agent.pane, tr!("agent_review.untrusted"))
+			},
+			Source::Paste => tr!("action_ref.pasted").into_owned(),
 		};
 		text(doc, body, "ms-title", &self.name);
 		text(doc, body, "ms-meta", &format!("{from} · {} {:08x}", tr!("action_ref.label"), self.tag));
@@ -67,12 +89,12 @@ pub(super) fn copy(doc: &mut Document, p: &Panel, status: NodeId) -> Result {
 	Ok(())
 }
 
-fn review(doc: &mut Document, p: &mut Panel, raw: &str, source: Option<(RunId, String)>) -> Result {
+fn review(doc: &mut Document, p: &mut Panel, raw: &str, source: Source) -> Result {
 	p.library.current()?;
 	let request = p.library.resolve(raw)?;
 	p.selected = Some(request.index);
 	p.entry = p.library.rows[request.index].clone();
-	let context = Context { tool: source, tag: request.tag, name: p.entry.name.clone() };
+	let context = Context { source, tag: request.tag, name: p.entry.name.clone() };
 	p.dialog.set_body(doc, |doc, body| {
 		let top = part(doc, body, "ms-row");
 		p.back(doc, top);
@@ -103,15 +125,15 @@ fn paste(doc: &mut Document, p: &Panel) {
 		let row = part(doc, body, "ms-row");
 		button(doc, row, body, "ms-resolve", &tr!("action_ref.review"), move |doc, p| {
 			let value = doc.input_value(input).to_owned();
-			review(doc, p, &value, None)
+			review(doc, p, &value, Source::Paste)
 		});
+		agent::choices(doc, p, input);
 		doc.focus(input);
 	});
 }
 
 pub(super) fn control(doc: &mut Document, row: NodeId, p: &Panel) {
 	let body = p.dialog.body;
-	// A normal terminal can only consume an explicitly pasted request.
 	let tool = p
 		.binding
 		.origin
@@ -150,7 +172,7 @@ pub(super) fn control(doc: &mut Document, row: NodeId, p: &Panel) {
 					dialog.set_error(doc, Some(&tr!("action_ref.missing")));
 					return;
 				};
-				if let Err(e) = review(doc, p, &value, Some((id, value.clone()))) {
+				if let Err(e) = review(doc, p, &value, Source::Tool(id, value.clone())) {
 					dialog.set_error(doc, Some(&e));
 				}
 			});
