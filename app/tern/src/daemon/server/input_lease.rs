@@ -37,18 +37,20 @@ struct Batch {
 }
 
 pub(super) struct Leases {
-	serial:  u64,
-	owners:  HashMap<u64, u64>, // pane -> connection
-	batches: HashMap<u64, Batch>,
+	pub(super) focus: super::input_focus::Focus,
+	serial:           u64,
+	owners:           HashMap<u64, u64>, // pane -> connection
+	batches:          HashMap<u64, Batch>,
 	// One outstanding helper submission per CLI connection. Keep its
 	// request ID even when a takeover or disconnect releases the lease.
 	#[cfg(windows)]
-	posted:  HashMap<u64, (u64, u64)>,
+	posted:           HashMap<u64, (u64, u64)>,
 }
 
 impl Default for Leases {
 	fn default() -> Self {
 		Self {
+			focus:                  Default::default(),
 			serial:                 super::epoch(),
 			owners:                 HashMap::default(),
 			batches:                HashMap::default(),
@@ -185,6 +187,12 @@ impl Daemon {
 	}
 
 	pub(super) fn input_lease(&mut self, from: u64, id: u64, action: InputAction) {
+		if id == 0
+			&& let InputAction::ViewerFocus(front) = action
+		{
+			self.viewer_focus(from, front);
+			return;
+		}
 		let release = matches!(action, InputAction::Release(_));
 		if id == 0 && !release {
 			return;
@@ -292,6 +300,7 @@ impl Daemon {
 			.filter(|c| c.conn.ready && c.conn.version >= wire::INPUT_LEASE_LEVEL && !c.key.every)
 			.ok_or(DENIED)?;
 		match action {
+			InputAction::ViewerFocus(_) => Err(DENIED),
 			InputAction::Inspect(pane) | InputAction::Takeover { pane, .. } => {
 				if c.conn.kind != ClientKind::Window
 					|| !self.panes.get(&pane).is_some_and(|p| c.key.sees(&p.window))
@@ -299,6 +308,16 @@ impl Daemon {
 					return Err(DENIED);
 				}
 				let current = self.leases.current(pane);
+				if c.key.closed
+					|| !self.leases.focus.review(
+						&c.key.window,
+						from,
+						pane,
+						current,
+						matches!(action, InputAction::Takeover { .. }),
+					) {
+					return Err(STALE);
+				}
 				if let InputAction::Takeover { grant, .. } = action {
 					if current != Some(grant) {
 						return Err(STALE);
@@ -528,8 +547,16 @@ mod tests {
 				_ => None,
 			})
 			.unwrap();
+		let focus = |on| Request::InputLease { id: 0, action: InputAction::ViewerFocus(on) };
+		d.request(2, focus(true));
 		assert_eq!(d.lease_action(2, InputAction::Inspect(7)), Ok(grant));
 		let revoke = InputAction::Takeover { pane: 7, grant };
+		d.request(2, focus(false));
+		assert!(d.lease_action(2, revoke.clone()).is_err());
+		d.request(2, focus(true));
+		// Returning to the same process is not consent to the old dialog.
+		assert!(d.lease_action(2, revoke.clone()).is_err());
+		assert_eq!(d.lease_action(2, InputAction::Inspect(7)), Ok(grant));
 		for id in [1, 3, 5] {
 			assert!(d.lease_action(id, revoke.clone()).is_err());
 		}

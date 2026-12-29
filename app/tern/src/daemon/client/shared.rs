@@ -157,30 +157,33 @@ impl Default for Subsystems {
 /// What any thread reads of the connection without taking a lock.
 pub(super) struct ConnMeta {
 	/// The connection's id at the daemon, from the last welcome.
-	pub(super) conn:     AtomicU64,
+	pub(super) conn:         AtomicU64,
 	/// The daemon's protocol level as its last welcome said.
-	pub(super) level:    AtomicU32,
+	pub(super) level:        AtomicU32,
 	/// The window has focus (its sizes apply).
-	pub(super) focused:  AtomicBool,
+	pub(super) focused:      AtomicBool,
+	/// Last Mint focus announcement. Zero before the window first reports.
+	#[cfg(windows)]
+	pub(super) viewer_focus: AtomicU32,
 	/// The daemon said [`Reply::Quit`], or a local connection to it ended
 	/// ([`Client::quit_requested`]).
-	pub(super) quit:     AtomicBool,
+	pub(super) quit:         AtomicBool,
 	/// The link said [`LinkState::Stalled`] last: its next
 	/// [`LinkState::Connected`] is the same connection answering again, not
 	/// one the file link must resume on.
-	pub(super) stalled:  AtomicBool,
+	pub(super) stalled:      AtomicBool,
 	/// This phone's app left the front ([`Client::presence`]): said again
 	/// to each connection a reconnected link reaches, which would take it
 	/// for active.
 	#[cfg(native)]
-	pub(super) away:     AtomicBool,
+	pub(super) away:         AtomicBool,
 	/// What the window offered the daemon ([`Offer`] bits): said again to
 	/// each connection a reconnected link reaches, which keeps none of it.
-	pub(super) offers:   AtomicU8,
+	pub(super) offers:       AtomicU8,
 	/// [`Panes::pull`]'s generation, stored under the panes lock whenever it
 	/// can change, so pane credit and the link's queue check it without
 	/// that lock.
-	pub(super) pull_gen: AtomicU64,
+	pub(super) pull_gen:     AtomicU64,
 }
 
 /// What a window offers to do for the daemon after its hello, or tells it
@@ -474,6 +477,8 @@ impl Shared {
 				conn: AtomicU64::new(0),
 				level: AtomicU32::new(0),
 				focused: AtomicBool::new(true),
+				#[cfg(windows)]
+				viewer_focus: AtomicU32::new(0),
 				quit: AtomicBool::new(false),
 				stalled: AtomicBool::new(false),
 				#[cfg(native)]
@@ -520,6 +525,8 @@ impl Shared {
 	/// panes' checkouts.
 	pub(in crate::daemon) fn welcomed(&self, conn: u64, version: u32, room: Option<Room>) {
 		self.meta.conn.store(conn, Ordering::Relaxed);
+		#[cfg(windows)]
+		self.meta.viewer_focus.store(0, Ordering::Relaxed);
 		self.meta.level.store(version, Ordering::Relaxed);
 		{
 			let mut session = self.session.lock();
