@@ -28,7 +28,11 @@ const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-services.
 pub(super) fn displayed(app: &Tern, pane: u64) -> Option<(NodeId, State, Option<u32>, bool)> {
 	let panel = app.stage.registered::<Rc<Panel>>(pane)?;
 	let watch = panel.watch.borrow().upgrade()?;
-	if !app.ui.contains(watch.page) || panel.busy.get() || watch.sending.get() {
+	if watch.item.spec.distro.is_some()
+		|| !app.ui.contains(watch.page)
+		|| panel.busy.get()
+		|| watch.sending.get()
+	{
 		return None;
 	}
 	let last = watch.last.borrow();
@@ -121,7 +125,7 @@ fn field(doc: &mut Document, parent: NodeId, class: &str, label: &str, value: &s
 	let input = node(
 		doc,
 		parent,
-		if matches!(class, "ms-args" | "ms-input-text") {
+		if matches!(class, "ms-args" | "ms-linux-args" | "ms-input-text") {
 			Tag::Textarea
 		} else {
 			Tag::Input
@@ -309,8 +313,12 @@ impl Panel {
 		for entry in self.rows.borrow().iter() {
 			let spec = &entry.spec;
 			let key = stencil_i18n::search_key(&format!(
-				"{} {} {} {}",
+				"{} {} {} {} {}",
 				spec.name,
+				spec
+					.distro
+					.as_ref()
+					.map_or_else(String::new, |d| format!("WSL {d}")),
 				spec.program.display(),
 				spec.cwd.display(),
 				spec.port.unwrap_or_default()
@@ -326,7 +334,11 @@ impl Panel {
 				.file_name()
 				.and_then(|s| s.to_str())
 				.unwrap_or_default();
-			text(doc, b, "ms-caption", caption);
+			if let Some(distro) = &spec.distro {
+				text(doc, b, "ms-caption", &format!("WSL · {distro}"));
+			} else {
+				text(doc, b, "ms-caption", caption);
+			}
 			let p = self.clone();
 			let item = entry.clone();
 			doc.on_event(b, EventKind::Click, move |doc, _| {
@@ -364,6 +376,10 @@ impl Panel {
 			p.remove(app, remove.clone())
 		});
 		let config = part(doc, page, "ms-config");
+		if let Some(distro) = &item.spec.distro {
+			doc.add_class(config, "ms-linux-config");
+			text(doc, config, "ms-label", &format!("WSL · {distro}"));
+		}
 		text(doc, config, "ms-command", &command(&item.spec));
 		text(doc, config, "ms-muted", &item.spec.cwd.to_string_lossy());
 		if let Some(source) = &item.source {
@@ -376,7 +392,13 @@ impl Panel {
 		}
 		let status = text(doc, page, "ms-status", &tr!("mint_services.busy"));
 		let actions = part(doc, page, "ms-actions");
-		let logbar = part(doc, page, "ms-logbar");
+		let output = if item.spec.distro.is_some() {
+			text(doc, page, "ms-muted", &tr!("mint_services.wsl_scope"));
+			part(doc, page, "ms-hidden")
+		} else {
+			page
+		};
+		let logbar = part(doc, output, "ms-logbar");
 		let modes = doc.mount_component::<Segmented>(
 			logbar,
 			Segmented::default()
@@ -394,7 +416,7 @@ impl Panel {
 		doc.set_text(freeze, &tr!("mint_services.freeze"));
 		doc.set_attr(freeze, "title", tr!("mint_services.freeze_hint").into_owned());
 		doc.set_attr(freeze, "aria-pressed", "false");
-		let logs = part(doc, page, "ms-logs");
+		let logs = part(doc, output, "ms-logs");
 		let out = part(doc, logs, "ms-channel");
 		text(doc, out, "ms-output-label", "STDOUT");
 		let stdout = part(doc, out, "ms-stdout");
@@ -521,6 +543,13 @@ impl Panel {
 }
 
 fn command(spec: &Spec) -> String {
+	if spec.distro.is_some() {
+		// Show argv boundaries without suggesting shell evaluation.
+		let argv = std::iter::once(spec.program.to_string_lossy().into_owned())
+			.chain(spec.args.iter().cloned())
+			.collect::<Vec<_>>();
+		return serde_json::to_string(&argv).unwrap_or_default();
+	}
 	let mut line = format!("\"{}\"", spec.program.display());
 	for arg in &spec.args {
 		line.push(' ');
@@ -546,6 +575,9 @@ fn command(spec: &Spec) -> String {
 }
 
 fn description(spec: &Spec) -> String {
+	if let Some(distro) = &spec.distro {
+		return format!("{} · WSL · {distro}\n{}\n{}", spec.name, spec.cwd.display(), command(spec));
+	}
 	let mut result = format!("{}\n{}\n{}", spec.name, command(spec), spec.cwd.display());
 	if let Some(port) = spec.port {
 		result.push_str(&format!("\nTCP {port}"));
@@ -729,6 +761,12 @@ impl Watch {
 	}
 
 	fn update(self: Rc<Self>, doc: &mut Document, snap: Snapshot) {
+		if self.item.spec.distro.is_some() {
+			doc.set_text(self.status, &tr!("mint_services.wsl_ready"));
+			self.session_controls(doc, None);
+			self.last.replace(Some(snap));
+			return;
+		}
 		let running = snap.state == State::Running;
 		if running {
 			self.settling.set(0);
@@ -817,7 +855,7 @@ impl Watch {
 					} else if action == Action::StartManual
 						&& let Some(start) = start
 					{
-						self.session_controls(doc, start, b);
+						self.session_controls(doc, Some([start, b]));
 					}
 				}
 			}

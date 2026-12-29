@@ -180,7 +180,10 @@ pub(crate) fn submit(
 	preview: &Input,
 	data: Option<&[u8]>,
 ) -> Result<(InputState, u32), String> {
-	if !preview.writable() || data.is_some_and(|b| !(1..=65536).contains(&b.len())) {
+	if entry.spec.distro.is_some()
+		|| !preview.writable()
+		|| data.is_some_and(|b| !(1..=65536).contains(&b.len()))
+	{
 		return Err(stale());
 	}
 	let dir = root()?;

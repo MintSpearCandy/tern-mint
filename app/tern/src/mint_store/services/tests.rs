@@ -6,6 +6,7 @@ fn example(dir: &Path) -> Spec {
 	let program = dir.join("test tool.exe");
 	fs::write(&program, b"fixture, never execute").unwrap();
 	Spec {
+		distro: None,
 		name: "api".into(),
 		program,
 		args: vec!["with spaces".into(), "".into(), "&".into()],
@@ -41,7 +42,9 @@ fn mint_session_service_review_is_read_only_and_rejects_drift() {
 	let mut wsl = edited.clone();
 	wsl.spec.program = dir.join("wsl.exe");
 	fs::write(&wsl.spec.program, b"fixture").unwrap();
+	assert!(wsl.spec.clone().resolve(None).is_err());
 	update(dir, Some(&edited), Some(wsl.clone())).unwrap();
+	assert_eq!(library(dir).unwrap(), [wsl.clone()]);
 	assert!(review(&wsl, &snap).is_err());
 }
 
@@ -178,4 +181,113 @@ fn bounded_log_and_exit_code_are_read_without_a_live_worker() {
 	assert!(runtime::record(dir, "api", &serde_json::to_vec(&record).unwrap()).is_err());
 	record["Run"] = json!("../outside");
 	assert!(runtime::record(dir, "api", &serde_json::to_vec(&record).unwrap()).is_err());
+}
+
+fn linux() -> Spec {
+	Spec {
+		name:    "lab".into(),
+		log:     "lab".into(),
+		distro:  Some("Lab A".into()),
+		program: "/opt/dev tool/bin/run".into(),
+		cwd:     "/home/example dir".into(),
+		args:    vec![
+			"a & b".into(),
+			"".into(),
+			"$(false)".into(),
+			"--distribution".into(),
+			"other".into(),
+		],
+		port:    None,
+	}
+}
+
+#[test]
+fn wsl_foreground_uses_verified_launcher_and_preserves_literal_arguments() {
+	use crate::mint_store::projects::Launch;
+	let root = tempfile::tempdir().unwrap();
+	let system = root.path();
+	let launcher = system.join("wsl.exe");
+	let spec = linux().resolve(None).unwrap();
+	assert!(runtime::wsl_plan(&spec, system).is_err());
+	fs::write(&launcher, b"fixture only").unwrap();
+	let plan = runtime::wsl_plan(&spec, system).unwrap();
+	assert_eq!(plan.exe, launcher);
+	assert_eq!(plan.root, system);
+	assert_eq!(plan.args, [
+		"--distribution",
+		"Lab A",
+		"--cd",
+		"/home/example dir",
+		"--exec",
+		"/opt/dev tool/bin/run",
+		"a & b",
+		"",
+		"$(false)",
+		"--distribution",
+		"other"
+	]);
+	let request = plan.encode().unwrap();
+	assert_eq!(Launch::unpack(system, &request).unwrap(), plan);
+	fs::write(launcher, b"changed").unwrap();
+	assert!(Launch::unpack(system, &request).is_err());
+}
+
+#[test]
+fn wsl_library_preserves_windows_file_and_rejects_identity_drift() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = root.path();
+	let win = Entry { spec: example(dir), source: None };
+	update(dir, None, Some(win.clone())).unwrap();
+	let saved = fs::read(catalogue(dir, false)).unwrap();
+	let entry = Entry { spec: linux(), source: None };
+	update(dir, None, Some(entry.clone())).unwrap();
+	assert_eq!(library(dir).unwrap(), [win, entry.clone()]);
+	let mut changed = entry.clone();
+	changed.spec.distro = Some("Other".into());
+	assert!(update(dir, Some(&entry), Some(changed.clone())).is_err());
+	changed.spec.distro = None;
+	changed.spec.program = dir.join("cmd.exe");
+	changed.spec.cwd = dir.to_owned();
+	assert!(update(dir, Some(&entry), Some(changed)).is_err());
+	let snap = runtime::snapshot(dir, &entry, true).unwrap();
+	assert!(snap.pid.is_none() && snap.active.is_none() && snap.input.is_none());
+	assert!(control(&entry, &snap, Action::Start).is_err());
+	assert!(control(&entry, &snap, Action::Stop).is_err());
+	let mut edited = entry.clone();
+	edited.spec.args.clear();
+	update(dir, Some(&entry), Some(edited.clone())).unwrap();
+	assert!(runtime::session_plan_at(dir, &entry, &snap).is_err());
+	let path = current(dir, "lab");
+	fs::create_dir_all(path.parent().unwrap()).unwrap();
+	fs::write(&path, b"unrelated worker").unwrap();
+	assert!(runtime::snapshot(dir, &edited, true).is_err());
+	fs::remove_file(path).unwrap();
+	update(dir, Some(&edited), None).unwrap();
+	assert_eq!(fs::read(catalogue(dir, false)).unwrap(), saved);
+}
+
+#[test]
+fn wsl_requires_explicit_target_and_allows_no_windows_port_or_import() {
+	for name in ["", "-d", " Lab", "A/B", "A\\B", "A:B", "a\u{202e}"] {
+		assert!(
+			Spec { distro: Some(name.into()), ..linux() }
+				.check()
+				.is_err()
+		);
+	}
+	for path in ["~", "/a/../b", "//server/share", "C:\\bad", "bin"] {
+		assert!(Spec { program: path.into(), ..linux() }.check().is_err());
+		assert!(Spec { cwd: path.into(), ..linux() }.check().is_err());
+	}
+	assert!(Spec { port: Some(80), ..linux() }.check().is_err());
+	assert!(
+		Spec { args: vec!["--password".into()], ..linux() }
+			.check()
+			.is_err()
+	);
+	let root = tempfile::tempdir().unwrap();
+	let path = root.path().join("import.json");
+	fs::write(&path, serde_json::to_vec(&linux()).unwrap()).unwrap();
+	let preview = preview_at(root.path(), path).unwrap();
+	assert!(preview.rows[0].result.is_err());
 }
