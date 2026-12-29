@@ -38,7 +38,7 @@ impl Agent {
 		app.session
 			.panes
 			.iter()
-			.filter_map(|pane| Self::read(app, pane.id).map(|v| v.0))
+			.filter_map(|pane| Self::read(app, pane.id, None).map(|v| v.0))
 			.collect()
 	}
 
@@ -46,7 +46,7 @@ impl Agent {
 		reply(self.current_doc(app)?)
 	}
 
-	fn read(app: &Tern, id: u64) -> Option<(Self, &Transcript)> {
+	fn read(app: &Tern, id: u64, layout: Option<Position>) -> Option<(Self, &Transcript)> {
 		let s = &app.session;
 		let p = s.pane(id)?;
 		if !s.window_focused
@@ -73,7 +73,7 @@ impl Agent {
 			return None;
 		}
 		let agent = Self {
-			position: Position::at(s, id)?,
+			position: layout.or_else(|| Position::at(s, id))?,
 			revision: Revision {
 				pane:       id,
 				instance:   p.snippet_instance()?,
@@ -85,8 +85,29 @@ impl Agent {
 	}
 
 	fn current_doc(self, app: &Tern) -> Option<&Transcript> {
-		let (now, doc) = Self::read(app, self.revision.pane)?;
+		let (now, doc) = Self::read(app, self.revision.pane, None)?;
 		(now == self).then_some(doc)
+	}
+
+	// Screen-only deliveries can occur while the grid holds a pane's
+	// terminal. Never treat that temporary loan as a closed chat.
+	pub(in crate::view::mint_snippets) fn current_screen(
+		self,
+		app: &mut Tern,
+		change: reactive::Change,
+	) -> bool {
+		if app
+			.session
+			.pane(self.revision.pane)
+			.is_some_and(|p| p.term.is_none())
+		{
+			app.stage.reclaim_terms(&mut app.session);
+		}
+		// Output-only presentations never move a pane. Avoid allocating a
+		// tab list for every output frame from an unrelated terminal. Full
+		// renders and every write gate still recompute the actual position.
+		let layout = (change == reactive::Change::Screens).then_some(self.position);
+		Self::read(app, self.revision.pane, layout).is_some_and(|(now, _)| now == self)
 	}
 
 	pub(in crate::view) fn current(self, app: &Tern) -> bool {
@@ -244,6 +265,30 @@ mod tests {
 		let surface = screen.surfaces().live().expect("live chat");
 		assert!(surface.chat());
 		reply(surface.doc()).map(str::to_owned)
+	}
+
+	#[test]
+	fn suggestion_expiry_tracks_restored_text_but_ignores_dock_changes() {
+		let mut screen = frame(
+			json!({"id":"r","k":"col","p":{"chatPart":"reply"},"c":[{"id":"out","k":"md","p":{"text":"{}"}}]}),
+		);
+		let stamp = |screen: &Screen| {
+			let doc = screen.surfaces().live().unwrap().doc();
+			doc.subtree_epoch(doc.get("main").unwrap())
+		};
+		let before = stamp(&screen);
+		for (seq, op) in [
+			(2, json!(["add","draft","dock",null,{"id":"draft","k":"text","p":{"text":"draft"}}])),
+			(3, json!(["set","out",{"text":"changed"}])),
+			(4, json!(["set","out",{"text":"{}"}])),
+		] {
+			let body = json!({"sf":"chat","s":seq,"ops":[op]});
+			screen.feed(format!("\x1b_tsp;f;{body}\x1b\\").as_bytes());
+			assert_eq!(stamp(&screen) == before, seq == 2);
+		}
+		let doc = screen.surfaces().live().unwrap().doc();
+		assert!(doc.get("draft").is_some());
+		assert_eq!(reply(doc), Some("{}"));
 	}
 
 	#[test]

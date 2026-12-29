@@ -141,6 +141,7 @@ impl crate::mint_actions::timeline::health::Health {
 			let label = match cause {
 				Cause::User => tr!("run_health.manual"),
 				Cause::Context => tr!("run_health.context"),
+				Cause::Suggestion => tr!("run_health.suggestion"),
 				Cause::Closed => tr!("run_health.closed"),
 				Cause::Revoked => tr!("run_health.revoked"),
 			};
