@@ -49903,9 +49903,39 @@ zh-Hans = "重新选择"
 zh-Hant = "重新選擇"
 
 [checkout.snapshot]
-en = "Local tracking refs only. Ahead may mean unpushed commits. Matching HEADs can have different files."
-zh-Hans = "只看本地上游记录，领先可能表示尚未推送。HEAD 相同也可能有文件差异。"
-zh-Hant = "只看本機上游記錄，領先可能表示尚未推送。HEAD 相同仍可能有檔案差異。"
+en = "A and B are compared offline. Ahead and behind use each checkout’s local upstream record. Matching HEADs can have different files."
+zh-Hans = "离线比较 A 和 B。领先和落后仅相对各自的本地上游记录。HEAD 相同也可能有文件差异。"
+zh-Hant = "離線比較 A 和 B。領先和落後僅相對於各自的本機上游記錄。HEAD 相同仍可能有檔案差異。"
+
+[checkout.in_a]
+en = "A includes B’s HEAD"
+zh-Hans = "A 的历史包含 B 的 HEAD"
+zh-Hant = "A 的歷史包含 B 的 HEAD"
+
+[checkout.in_b]
+en = "B includes A’s HEAD"
+zh-Hans = "B 的历史包含 A 的 HEAD"
+zh-Hant = "B 的歷史包含 A 的 HEAD"
+
+[checkout.fork]
+en = "A and B diverged from a common ancestor"
+zh-Hans = "A 与 B 有共同祖先，现已分叉"
+zh-Hant = "A 與 B 有共同祖先，現已分岔"
+
+[checkout.separate]
+en = "No common ancestor in the two histories"
+zh-Hans = "两端历史没有共同祖先"
+zh-Hant = "兩端歷史沒有共同祖先"
+
+[checkout.incomplete]
+en = "Ancestry unknown · History unavailable or scan limit reached"
+zh-Hans = "提交关系未知 · 历史不可用或达到扫描上限"
+zh-Hant = "提交關係未知 · 歷史無法取得或已達掃描上限"
+
+[checkout.shallow]
+en = "Shallow clone · Incomplete history"
+zh-Hans = "浅克隆 · 提交历史不完整"
+zh-Hant = "淺層複製 · 提交歷史不完整"
 
 [checkout.disk_scope]
 en = "Compares saved bytes by repository and path. A file found on one side may have been skipped on the other."

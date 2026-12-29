@@ -31,6 +31,24 @@ fn fixture() -> (tempfile::TempDir, Project, PathBuf) {
 }
 
 #[test]
+fn mint_sync_ancestry_shallow_comparison_keeps_packages_blocked() {
+	let (_tmp, a, home) = fixture();
+	let (_other, mut b, _) = fixture();
+	b.name = "Second".into();
+	let book = Book { projects: vec![a.clone()], ..Book::default() }
+		.add_or_edit(&a, b.clone(), MapNotes::default())
+		.unwrap();
+	let marker = b.root.join("Libs/core/.git/shallow");
+	fs::write(&marker, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n").unwrap();
+	let view = compare::inspect(&book, [&a, &b], &home).unwrap();
+	let row = &view.rows["Libs/core"];
+	assert_eq!(row.sides[1].as_ref().unwrap().tracking.status, compare::Status::Shallow);
+	assert_eq!(row.relation, None);
+	assert_eq!(view.shared.len(), 2);
+	assert!(Preview::scan(&b, "fixture", &home, "only").is_err());
+}
+
+#[test]
 fn mint_sync_shared_matches_only_scanned_paths_in_the_same_repository() {
 	use compare::{Baseline, Outcome};
 	let (_tmp, a, home) = fixture();

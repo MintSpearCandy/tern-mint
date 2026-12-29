@@ -10,10 +10,17 @@ use super::*;
 
 pub(super) mod history;
 
-fn open(root: &Path, budget: &mut Budget) -> Result<gix::Repository, String> {
+fn open(
+	root: &Path,
+	budget: &mut Budget,
+	comparison: bool,
+) -> Result<(gix::Repository, bool), String> {
 	let git = root.join(".git");
 	require(fs::symlink_metadata(&git).map_err(|_| io())?.is_dir(), &unsupported())?;
-	budget.metadata(&git, 0)?;
+	let shallow = budget.metadata(&git, 0)?;
+	// Comparisons can still show files and tip IDs, never use these
+	// histories for reachability, change packages or build inputs.
+	require(!shallow || comparison, &unsupported())?;
 	let config = budget.read(&git.join("config"), LIMIT)?;
 	let cfg = gix::config::File::from_bytes_no_includes(
 		&config,
@@ -47,7 +54,7 @@ fn open(root: &Path, budget: &mut Budget) -> Result<gix::Repository, String> {
 			&& canonical(repo.git_dir())? == canonical(&git)?,
 		&unsupported(),
 	)?;
-	Ok(repo)
+	Ok((repo, shallow))
 }
 
 fn sensitive(data: &[u8]) -> bool {
@@ -171,15 +178,21 @@ impl Budget {
 
 	// Preflight the metadata namespace before opening the repository. No
 	// gitfiles, linked worktrees, external object stores or split indexes.
-	fn metadata(&mut self, dir: &Path, depth: usize) -> Result<(), String> {
+	fn metadata(&mut self, dir: &Path, depth: usize) -> Result<bool, String> {
 		require(depth < 32, &limit())?;
+		let mut shallow = false;
 		for (name, meta) in self.children(dir)? {
 			require(meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0, &unsupported())?;
 			let path = dir.join(&name);
 			if meta.is_dir() {
+				require(depth != 0 || !name.eq_ignore_ascii_case("shallow"), &unsupported())?;
 				self.metadata(&path, depth + 1)?;
 			} else {
 				let key = name.to_ascii_lowercase();
+				if key == "shallow" {
+					require(depth == 0, &unsupported())?;
+					shallow = true;
+				}
 				require(
 					meta.is_file()
 						&& !matches!(
@@ -189,7 +202,6 @@ impl Budget {
 								| "commondir"
 								| "gitdir"
 								| "config.worktree"
-								| "shallow"
 								| "index.lock"
 						)
 						&& !key.starts_with("sharedindex."),
@@ -199,7 +211,7 @@ impl Budget {
 				drop(checked(&path, false)?);
 			}
 		}
-		Ok(())
+		Ok(shallow)
 	}
 }
 
@@ -331,7 +343,7 @@ impl Work<'_> {
 	}
 
 	fn repository(&mut self, root: &Path, prefix: &str) -> Result<(), String> {
-		let repo = open(root, &mut self.budget)?;
+		let (repo, shallow) = open(root, &mut self.budget, self.comparison.is_some())?;
 		let git = root.join(".git");
 		let case = if repo
 			.config_snapshot()
@@ -367,9 +379,10 @@ impl Work<'_> {
 			None
 		};
 		let seq = self.plan.repos.len();
+		let hash = repo.object_hash();
 		if let Some(snapshot) = self.comparison.as_deref_mut() {
-			let ordinary = history::ordinary(&repo, &mut Budget::default()).is_ok();
-			snapshot.repository(&repo, head.as_deref(), ordinary);
+			let ordinary = !shallow && history::ordinary(&repo, &mut Budget::default()).is_ok();
+			snapshot.repository(repo, head.as_deref(), shallow, ordinary);
 		}
 		self.plan.repos.push(Repository {
 			path: if prefix.is_empty() {
@@ -392,7 +405,7 @@ impl Work<'_> {
 				)
 				.map_err(|_| unsupported())?;
 		}
-		let mut state = State { root, prefix, seq, case, hash: repo.object_hash(), tree };
+		let mut state = State { root, prefix, seq, case, hash, tree };
 		self.walk(&mut state, "", &search, false)?;
 		for (name, t) in state.tree.files {
 			let path = join(prefix, &name);

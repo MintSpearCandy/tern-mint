@@ -12,6 +12,7 @@ use super::*;
 pub(crate) enum Status {
 	#[default]
 	Unknown,
+	Shallow,
 	Detached,
 	Unborn,
 	Unconfigured,
@@ -85,14 +86,17 @@ pub(super) struct Budget {
 }
 
 impl Budget {
-	fn parents(&mut self, repo: &gix::Repository, id: ObjectId) -> Option<Vec<ObjectId>> {
+	pub(super) fn parents(&mut self, repo: &gix::Repository, id: ObjectId) -> Option<Vec<ObjectId>> {
+		if self.commits >= 16384 || self.bytes >= 64 * LIMIT {
+			return None;
+		}
 		let header = repo.find_header(id).ok()?;
 		if header.kind() != Kind::Commit || header.size() > LIMIT as u64 {
 			return None;
 		}
 		self.bytes += header.size() as usize;
 		self.commits += 1;
-		if self.bytes > 64 * LIMIT || self.commits > 16384 {
+		if self.bytes > 64 * LIMIT {
 			return None;
 		}
 		let obj = repo.find_object(id).ok()?;

@@ -68,7 +68,7 @@ impl Reader {
 		require(Directory::capture(&p.project.root)? == p.source, &stale())?;
 		local(&root)?;
 		let mut budget = Budget::default();
-		let repo = open(&root, &mut budget)?;
+		let (repo, _) = open(&root, &mut budget, false)?;
 		ordinary(&repo, &mut budget)?;
 		let head = repo.head_id().map_err(|_| refuse())?.detach();
 		require(

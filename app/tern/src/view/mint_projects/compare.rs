@@ -1,6 +1,6 @@
 //! Compare two explicitly chosen checkouts without using the active session.
 use projects::sync::compare::{
-	self, Baseline, Difference, Edit, Outcome, Report, Status, Tracking,
+	self, Baseline, Difference, Edit, Outcome, Relation, Report, Status, Tracking,
 };
 
 const PAGE: usize = 24;
@@ -165,6 +165,17 @@ impl Comparison {
 					doc.add_class(line, class);
 					let info = node(doc, line, Tag::Div, "pj-info");
 					text(doc, info, "pj-label", &format!("{path}  ·  {label}"));
+					if let Some(relation) = row.relation {
+						let (class, detail) = match relation {
+							Relation::AContainsB => ("pj-in-a", tr!("checkout.in_a")),
+							Relation::BContainsA => ("pj-in-b", tr!("checkout.in_b")),
+							Relation::Fork => ("pj-fork", tr!("checkout.fork")),
+							Relation::Separate => ("pj-separate", tr!("checkout.separate")),
+							Relation::Unknown => ("pj-incomplete", tr!("checkout.incomplete")),
+						};
+						let line = text(doc, info, "pj-value pj-ancestry", &detail);
+						doc.add_class(line, class);
+					}
 					for (name, side) in ["A", "B"].into_iter().zip(&row.sides) {
 						if let Some(side) = side {
 							let head = side.head.as_deref().map_or("—", |h| &h[..12]);
@@ -293,6 +304,7 @@ fn shared(doc: &mut Document, list: NodeId, report: &Report, start: usize) -> us
 
 fn tracking(doc: &mut Document, info: NodeId, track: &Tracking) {
 	let (class, label) = match track.status {
+		Status::Shallow => ("pj-shallow", tr!("checkout.shallow").into_owned()),
 		Status::Detached => ("pj-detached", tr!("checkout.detached").into_owned()),
 		Status::Unborn => ("pj-new", tr!("checkout.no_base").into_owned()),
 		Status::Unknown => ("pj-unknown", tr!("checkout.unknown").into_owned()),
