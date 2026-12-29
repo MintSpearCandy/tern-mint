@@ -185,7 +185,16 @@ pub(in crate::view) fn focus(app: &mut Tern, id: u64) -> bool {
 		&& let Some(input) = field(&app.ui, root)
 		&& app.ui.layer_allows(input)
 	{
-		app.ui.focus(input);
+		// Stage reconciliation also runs on terminal output. Once focus
+		// has reached this card, leave Tab, Shift+Tab and Space to the
+		// native switch and buttons.
+		if app
+			.ui
+			.parent(input)
+			.is_none_or(|sheet| app.ui.focused_within(sheet).is_none())
+		{
+			app.ui.focus(input);
+		}
 		return true;
 	}
 	false
