@@ -36,9 +36,76 @@ fn show(n: Option<impl fmt::Display>) -> String {
 	n.map_or_else(|| "unknown".to_owned(), |v| v.to_string())
 }
 
+/// Ordered host observations, not a browser history. The engine can send
+/// callbacks from overlapping navigations. Do not pair starts with completions
+/// or infer successful loads or paints from these markers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+	NavStart,
+	Content,
+	NavEnd,
+	Show,
+	Hide,
+	Bounds,
+	Preview,
+	PreviewReady,
+	PreviewError,
+}
+
+const KEEP: usize = 12;
+
+/// Collect only typed markers. No page identifiers, geometry or resource names.
+/// The cursor gives a stable order even for callbacks in the same millisecond.
+#[derive(Clone, Copy, Default)]
+struct Recent {
+	tail:    [Option<(u64, Step)>; KEEP],
+	next:    usize,
+	dropped: u64,
+}
+
+impl Recent {
+	fn push(&mut self, at: u64, step: Step) {
+		// Resizing and closing can animate the host rect every frame. Keep
+		// the last change in each uninterrupted burst as one observation.
+		if step == Step::Bounds {
+			let previous = (self.next + KEEP - 1) % KEEP;
+			if let Some((last, Step::Bounds)) = &mut self.tail[previous] {
+				*last = at;
+				return;
+			}
+		}
+		if self.tail[self.next].replace((at, step)).is_some() {
+			self.dropped = self.dropped.saturating_add(1);
+		}
+		self.next = (self.next + 1) % KEEP;
+	}
+
+	fn events(&self) -> impl Iterator<Item = (u64, Step)> + '_ {
+		self.tail[self.next..]
+			.iter()
+			.chain(&self.tail[..self.next])
+			.flatten()
+			.copied()
+	}
+}
+
+impl fmt::Display for Recent {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "omitted={} recent_ms=[", self.dropped)?;
+		for (i, (at, step)) in self.events().enumerate() {
+			if i > 0 {
+				f.write_str(",")?;
+			}
+			write!(f, "{at}@{step:?}")?;
+		}
+		f.write_str("]")
+	}
+}
+
 /// Kept with the controller even if Close pumps a late failure callback.
 pub(super) struct Life {
 	activity:       Cell<Activity>,
+	recent:         Cell<Recent>,
 	pub generation: u64,
 	pub created:    u64,
 	version:        Cell<Option<[u32; 4]>>,
@@ -53,6 +120,7 @@ impl Life {
 		static NEXT: AtomicU64 = AtomicU64::new(1);
 		Self {
 			activity:   Cell::default(),
+			recent:     Cell::default(),
 			generation: NEXT.fetch_add(1, Ordering::Relaxed),
 			created:    now(),
 			version:    Cell::default(),
@@ -87,11 +155,23 @@ impl Life {
 		self.retired.get().is_some()
 	}
 
+	fn mark(&self, at: u64, step: Step) {
+		let mut recent = self.recent.get();
+		recent.push(at, step);
+		self.recent.set(recent);
+	}
+
+	pub fn observe(&self, step: Step) {
+		self.mark(now(), step);
+	}
+
 	/// Record the host's requested state, not the browser's visibility API.
 	pub fn visibility(&self, visible: bool) {
 		let mut state = self.activity.get();
 		if state.visibility.is_none_or(|(_, value)| value != visible) {
-			state.visibility = Some((now(), visible));
+			let at = now();
+			self.mark(at, if visible { Step::Show } else { Step::Hide });
+			state.visibility = Some((at, visible));
 			self.activity.set(state);
 		}
 	}
@@ -99,7 +179,9 @@ impl Life {
 	pub fn capture(&self) -> u64 {
 		let mut state = self.activity.get();
 		let serial = state.capture.map_or(1, |c| c.serial.wrapping_add(1));
-		state.capture = Some(Capture { serial, requested: now(), completed: None });
+		let requested = now();
+		self.mark(requested, Step::Preview);
+		state.capture = Some(Capture { serial, requested, completed: None });
 		self.activity.set(state);
 		serial
 	}
@@ -108,8 +190,18 @@ impl Life {
 		let mut state = self.activity.get();
 		if let Some(capture) = &mut state.capture
 			&& capture.serial == serial
+			&& capture.completed.is_none()
 		{
-			capture.completed = Some((now(), result));
+			let at = now();
+			self.mark(
+				at,
+				if result < 0 {
+					Step::PreviewError
+				} else {
+					Step::PreviewReady
+				},
+			);
+			capture.completed = Some((at, result));
 			self.activity.set(state);
 		}
 	}
@@ -123,6 +215,7 @@ impl Life {
 		WebFailure {
 			life: self.clone(),
 			activity: self.activity.get(),
+			recent: self.recent.get(),
 			at: now(),
 			kind,
 			reason,
@@ -152,7 +245,7 @@ impl Life {
 	pub fn closed(&self, code: i32) {
 		let t = now();
 		self.closed.set(Some((t, code)));
-		tracing::debug!(generation = self.generation, at_ms = t, code, "web view controller closed");
+		tracing::debug!(generation = self.generation, at_ms = t, code, activity = %self.recent.get(), "web view controller closed");
 	}
 }
 
@@ -176,6 +269,7 @@ struct Capture {
 #[derive(Clone)]
 pub struct WebFailure {
 	activity:          Activity,
+	recent:            Recent,
 	pub(super) life:   Rc<Life>,
 	pub(super) at:     u64,
 	pub(super) kind:   i32,
@@ -233,6 +327,7 @@ impl fmt::Display for WebFailure {
 			self.kind,
 			show(self.reason)
 		)?;
+		write!(f, " {}", self.recent)?;
 		if let Some((at, visible)) = self.activity.visibility {
 			write!(f, " host_visible={visible} visibility_ms={at}")?;
 		}
@@ -258,6 +353,82 @@ impl fmt::Display for WebFailure {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn events_keep_ties_in_order_and_disclose_omitted_callbacks() {
+		let mut r = Recent::default();
+		for _ in 0..(2 * KEEP + 1) {
+			r.push(3, Step::NavStart);
+		}
+		r.push(4, Step::NavStart);
+		r.push(4, Step::Content);
+		r.push(4, Step::NavEnd);
+		assert_eq!(r.dropped, KEEP as u64 + 4);
+		let events: Vec<_> = r.events().collect();
+		assert_eq!(events.len(), KEEP);
+		assert!(events[..KEEP - 3].iter().all(|&e| e == (3, Step::NavStart)));
+		assert_eq!(&events[KEEP - 3..], &[
+			(4, Step::NavStart),
+			(4, Step::Content),
+			(4, Step::NavEnd)
+		]);
+	}
+
+	#[test]
+	fn resize_bursts_keep_final_time_and_do_not_erase_navigation() {
+		let mut r = Recent::default();
+		r.push(1, Step::NavStart);
+		for at in 2..100 {
+			r.push(at, Step::Bounds);
+		}
+		r.push(100, Step::Hide);
+		r.push(100, Step::Bounds);
+		r.push(101, Step::Bounds);
+		assert_eq!(r.dropped, 0);
+		assert_eq!(r.events().collect::<Vec<_>>(), [
+			(1, Step::NavStart),
+			(99, Step::Bounds),
+			(100, Step::Hide),
+			(101, Step::Bounds),
+		]);
+		// The last slot wraps back to a cursor at zero.
+		for _ in 4..KEEP - 1 {
+			r.push(102, Step::Content);
+		}
+		r.push(103, Step::Bounds);
+		r.push(104, Step::Bounds);
+		assert_eq!(r.dropped, 0);
+		assert_eq!(r.events().last(), Some((104, Step::Bounds)));
+	}
+
+	#[test]
+	fn failed_controller_freezes_its_own_steps_before_late_callbacks() {
+		let life = Rc::new(Life::new());
+		life.visibility(true);
+		life.visibility(true);
+		life.observe(Step::NavStart);
+		let old = life.capture();
+		let current = life.capture();
+		life.captured(old, 0);
+		life.captured(current, -1);
+		life.captured(current, 0);
+		life.visibility(false);
+		let fault = life.failure(0, None, None);
+		life.observe(Step::NavEnd);
+		life.visibility(true);
+		let actual: Vec<_> = fault.recent.events().map(|(_, e)| e).collect();
+		assert_eq!(actual, [
+			Step::Show,
+			Step::NavStart,
+			Step::Preview,
+			Step::Preview,
+			Step::PreviewError,
+			Step::Hide
+		]);
+		assert!(fault.recent.events().all(|(at, _)| at <= fault.at));
+		assert_eq!(fault.activity.capture.unwrap().completed.unwrap().1, -1);
+		assert!(Life::new().recent.get().events().next().is_none());
+	}
+
 	#[test]
 	fn last_capture_and_visibility_are_frozen_when_the_event_arrives() {
 		let life = Rc::new(Life::new());
