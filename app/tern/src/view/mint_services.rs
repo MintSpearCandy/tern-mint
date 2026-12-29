@@ -1,6 +1,8 @@
 //! Native service block. The view owns neither the worker nor its job.
 mod editor;
 mod input;
+mod temporary;
+
 use std::{
 	cell::{Cell, RefCell},
 	path::PathBuf,
@@ -20,6 +22,19 @@ use crate::{
 };
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-services.css");
+
+/// The service currently shown by this block. Never load a service file,
+/// refresh the process, copy logs or expose its configuration for a handoff.
+pub(super) fn displayed(app: &Tern, pane: u64) -> Option<(NodeId, State, Option<u32>, bool)> {
+	let panel = app.stage.registered::<Rc<Panel>>(pane)?;
+	let watch = panel.watch.borrow().upgrade()?;
+	if !app.ui.contains(watch.page) || panel.busy.get() || watch.sending.get() {
+		return None;
+	}
+	let last = watch.last.borrow();
+	let snap = last.as_ref()?;
+	Some((watch.page, snap.state, snap.pid, snap.incomplete))
+}
 
 pub(crate) fn open(app: &mut Tern) {
 	if super::mint::enabled() && app.session.current_host() == hosts::LOCAL {
@@ -73,9 +88,11 @@ pub(in crate::view) static FACTORY: super::block::Factory = super::block::Factor
 			if let Some(watch) = p.watch.borrow().upgrade()
 				&& app.ui.contains(watch.page)
 				&& app.ui.visible(watch.page)
-				&& watch.paused.replace(false)
 			{
-				watch.schedule(&mut app.ui);
+				watch.sync_session(&mut app.ui, &app.session);
+				if watch.paused.replace(false) {
+					watch.schedule(&mut app.ui);
+				}
 			}
 		}
 	}),
@@ -391,6 +408,8 @@ impl Panel {
 		let dock = part(doc, page, "ms-dock");
 		doc.add_class(dock, "ms-hidden");
 		let session = Rc::new(Watch {
+			purpose: crate::session::mint_keep::Purpose::service(&item.spec.name),
+			controls: Cell::new(None),
 			dock,
 			sending: Cell::new(false),
 			panel: self.clone(),
@@ -455,6 +474,10 @@ impl Panel {
 		if !self.current(app) {
 			return;
 		}
+		if action != Action::Stop && temporary::occupied(&app.session, &item.spec.name) {
+			self.message(&mut app.ui, &tr!("mint_services.locate"));
+			return;
+		}
 		let label = action_name(action);
 		let executing = snap.active.as_ref().unwrap_or(&item.spec);
 		let mut detail = description(executing);
@@ -482,6 +505,10 @@ impl Panel {
 		}
 		let p = self.clone();
 		ask(app, &label, &detail, move |app| {
+			if action != Action::Stop && temporary::occupied(&app.session, &item.spec.name) {
+				p.message(&mut app.ui, &tr!("mint_services.locate"));
+				return;
+			}
 			if p.current(app) {
 				p.work(
 					app,
@@ -590,6 +617,8 @@ enum Channel {
 }
 
 struct Watch {
+	purpose:   crate::session::mint_keep::Purpose,
+	controls:  Cell<Option<temporary::Controls>>,
 	dock:      NodeId,
 	sending:   Cell<bool>,
 	panel:     Rc<Panel>,
@@ -669,8 +698,12 @@ impl Watch {
 			owner,
 			move || services::inspect(&item),
 			move |app, result| match result {
-				Ok(snap) => self.update(&mut app.ui, snap),
+				Ok(snap) => {
+					self.clone().update(&mut app.ui, snap);
+					self.sync_session(&mut app.ui, &app.session);
+				},
 				Err(e) => {
+					self.controls.set(None);
 					clear(&mut app.ui, self.actions);
 					self.close_input(&mut app.ui);
 					app.ui.toggle_class(self.status, "ms-running", false);
@@ -738,7 +771,7 @@ impl Watch {
 			}
 			self.close_input(doc);
 		}
-		doc.set_text(self.status, &status);
+		doc.set_text(self.status, &format!("{} · {status}", tr!("mint_services.independent")));
 		doc.toggle_class(self.status, "ms-running", running);
 		doc.toggle_class(
 			self.status,
@@ -757,12 +790,14 @@ impl Watch {
 			.is_none_or(|old| old.state != snap.state || old.pid != snap.pid || changed)
 		{
 			clear(doc, self.actions);
+			self.controls.set(None);
 			if snap.state != State::Stale {
 				let actions = if running {
 					&[Action::Stop, Action::Restart][..]
 				} else {
 					&[Action::Start, Action::StartManual][..]
 				};
+				let mut start = None;
 				for &action in actions {
 					let watch = self.clone();
 					let class = match action {
@@ -778,6 +813,11 @@ impl Watch {
 					});
 					if action == Action::Start {
 						doc.add_class(b, "accent");
+						start = Some(b);
+					} else if action == Action::StartManual
+						&& let Some(start) = start
+					{
+						self.session_controls(doc, start, b);
 					}
 				}
 			}

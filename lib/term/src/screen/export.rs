@@ -57,6 +57,12 @@ impl Screen {
 				CaptureFormat::Ansi => unreachable!(),
 			};
 		}
+		if format == CaptureFormat::Text
+			&& self.capture_first(what.scrollback) < 0
+			&& self.tsp.surfaces.is_empty()
+		{
+			return self.history_text();
+		}
 		let blocks = if raw {
 			Vec::new()
 		} else {
@@ -69,6 +75,52 @@ impl Screen {
 			CaptureFormat::Html => self.capture_html(&lines),
 			CaptureFormat::Ansi => capture_ansi(&lines),
 		}
+	}
+
+	/// Plain history without live surfaces. Borrow a cold page just for
+	/// its visit, carrying only text across wrapped rows and page breaks.
+	/// Random row access here would pin every decompressed page.
+	fn history_text(&self) -> String {
+		let mut out = String::new();
+		let mut start = 0;
+		let mut keep = 0;
+		let mut written = false;
+		let mut row = |line: &Line| {
+			// A stale surface anchor contributes no cells, just as in
+			// capture_lines.
+			if line.surface.is_none() {
+				let end = (0..line.cells().len()).rfind(|&col| !plain_blank(line, col));
+				written |= end.is_some();
+				let cols = if line.wrapped {
+					line.cells().len()
+				} else {
+					end.map_or(0, |col| col + 1)
+				};
+				for col in 0..cols {
+					line.push_text(col, &mut out);
+				}
+			}
+			if !line.wrapped {
+				out.truncate(start + out[start..].trim_end().len());
+				out.push('\n');
+				start = out.len();
+				// Styled spaces count as written even if trim_end removed them.
+				if written {
+					keep = start;
+					written = false;
+				}
+			}
+		};
+		self.scroll.history.visit(&mut row);
+		self.grid.iter().take(self.rows as usize).for_each(row);
+		if written {
+			// The last row can itself wrap.
+			out.truncate(start + out[start..].trim_end().len());
+			out.push('\n');
+		} else {
+			out.truncate(keep);
+		}
+		out
 	}
 
 	/// The first range row a capture covers.
@@ -401,6 +453,24 @@ mod tests {
 		screen.feed(format!("\x1b_tsp;o;{open}\x1b\\").as_bytes());
 		screen.feed(format!("\x1b_tsp;f;{frame}\x1b\\").as_bytes());
 		screen
+	}
+
+	#[test]
+	fn history_text_matches_cell_capture_across_wrapped_pages() {
+		let mut screen = fed(
+			9,
+			4,
+			"a中文e\u{301}\r\n \r\n\x1b[41m \x1b[m\r\nlong wrapped word 😃   \r\n"
+				.repeat(600)
+				.as_bytes(),
+		);
+		let what = Capture { scrollback: true, surfaces: true };
+		for tail in [b"done\r\n\r\n".as_slice(), b"\x1b[44m \x1b[m", b"wrapped text"] {
+			screen.feed(tail);
+			let first = screen.capture_first(true);
+			let expected = capture_text(&screen.capture_lines(first, &[], false, false));
+			assert_eq!(screen.capture(CaptureFormat::Text, what), expected);
+		}
 	}
 
 	#[test]

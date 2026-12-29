@@ -354,6 +354,8 @@ enum Action {
 	MintDebug,
 	#[cfg(windows)]
 	MintSnippets,
+	#[cfg(windows)]
+	MintContext,
 	/// Run git row `n` of [`Palette::git`].
 	Git(usize),
 	/// Run a SQLite block action in the focused block.
@@ -1910,6 +1912,18 @@ fn command_items(app: &Tern, query: &str) -> Vec<Item> {
 	#[cfg(desktop)]
 	out.extend(agent_items(app));
 	#[cfg(windows)]
+	if super::mint_context::available(app) {
+		out.push(Item {
+			action: Action::MintContext,
+			group:  "Agents".into(),
+			icon:   Icon::Copy.any(),
+			label:  stencil_i18n::tr!("handoff.title").into_owned(),
+			sub:    "Mint".into(),
+			keys:   Vec::new(),
+			danger: false,
+		});
+	}
+	#[cfg(windows)]
 	if super::mint::enabled() {
 		let helper = match super::mint_channels::kind(app) {
 			Some("files") => {
@@ -2304,6 +2318,11 @@ fn ranked(app: &Tern, query: &str) -> Vec<(Item, Vec<usize>, f64, usize)> {
 			#[cfg(windows)]
 			if item.action == Action::MintSnippets {
 				let m = fuzzy(query, "Mint Snippets Terminal Workbench")?;
+				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
+			}
+			#[cfg(windows)]
+			if item.action == Action::MintContext {
+				let m = fuzzy(query, "Mint Agent Handoff Context 交接 上下文")?;
 				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			#[cfg(windows)]
@@ -2914,6 +2933,8 @@ fn choose_action(app: &mut Tern, action: Action, how: Option<Where>) {
 		Action::MintConnections => super::mint::open(app),
 		#[cfg(windows)]
 		Action::MintSnippets => super::mint_snippets::open(app),
+		#[cfg(windows)]
+		Action::MintContext => super::mint_context::open(app),
 		Action::Sqlite(chord) => super::sqlite::run_chord(app, chord),
 		Action::Notebook(chord) => super::notebook::run_chord(app, chord),
 		Action::Board(chord) => super::board::run_chord(app, chord),

@@ -4505,10 +4505,13 @@ impl stencil_term::Link for Asleep {
 // after a replacement in another window or the loss of its daemon.
 fn observe_instance(pane: &mut Pane, instance: u64) {
 	#[cfg(windows)]
-	if (instance == 0 || (pane.instance != 0 && pane.instance != instance))
-		&& let Some(channel) = &mut pane.mint_channel
-	{
-		channel.rejoin = None;
+	if instance == 0 || (pane.instance != 0 && pane.instance != instance) {
+		if let Some(channel) = &mut pane.mint_channel {
+			channel.rejoin = None;
+		}
+		if matches!(pane.mint_purpose, Some(crate::session::mint_keep::Purpose::Service(_))) {
+			pane.mint_purpose = None;
+		}
 	}
 	pane.instance = instance;
 }

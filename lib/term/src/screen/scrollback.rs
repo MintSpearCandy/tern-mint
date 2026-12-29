@@ -1481,6 +1481,27 @@ mod tests {
 	}
 
 	#[test]
+	fn capture_text_does_not_pin_cold_pages() {
+		use crate::{Capture, CaptureFormat, Screen};
+		let mut screen = Screen::new(8, 4);
+		screen.feed(&b"test\r\n".repeat(PAGE * 4));
+		let history = &mut screen.scroll.history;
+		*history = Scrollback::restore(history.save()).expect("restores");
+		assert!(!history.pages.is_empty());
+		let text =
+			screen.capture(CaptureFormat::Text, Capture { scrollback: true, surfaces: false });
+		assert_eq!(text, "test\n".repeat(PAGE * 4));
+		assert!(
+			screen
+				.scroll
+				.history
+				.pages
+				.iter()
+				.all(|p| p.lines.get().is_none())
+		);
+	}
+
+	#[test]
 	fn passes_over_every_line_leave_the_pages_packed() {
 		let mut sb = Scrollback::new();
 		for n in 0..(PAGE * 4) {
