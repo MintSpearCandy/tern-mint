@@ -15,7 +15,7 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
-use super::{Auth, Error, Host, Pinned, Result, config, network_limit, require};
+use super::{Auth, Error, Host, Result, TARGET, diagnostic, network_limit, pinned_stream, require};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -119,6 +119,14 @@ pub fn requires_input(target: &Host) -> bool {
 			.is_some_and(|proxy| !proxy.user.is_empty())
 }
 
+fn jump_role(index: usize, hops: usize) -> &'static str {
+	match (index, hops) {
+		(_, 1) => "SSH 跳板",
+		(0, _) => "SSH 跳板 1/2",
+		_ => "SSH 跳板 2/2",
+	}
+}
+
 pub async fn dial(
 	target: &Host,
 	mode: super::prompt::Mode,
@@ -130,22 +138,22 @@ pub async fn dial(
 		let mut chain = vec![target];
 		chain.extend(jumps(target));
 		let outer = chain.last().unwrap();
+		let hops = chain.len() - 1;
+		let first = jump_role(0, hops);
 		let mut socket: Box<dyn Stream> = Box::new(
 			timeout(
 				network_limit(outer.timeout, 15),
 				TcpStream::connect((outer.host.as_str(), outer.port)),
 			)
 			.await
-			.map_err(|_| Error::Message("SSH 跳板连接超时"))?
-			.map_err(|_| Error::Message("无法连接首台 SSH 跳板"))?,
+			.map_err(|_| Error::Stage(first, diagnostic::CONNECT_TIMEOUT))?
+			.map_err(|_| Error::Stage(first, diagnostic::CONNECT))?,
 		);
 		for (index, pair) in chain.windows(2).rev().enumerate() {
-			let role = match (index, chain.len()) {
-				(_, 2) => "SSH 跳板",
-				(0, _) => "SSH 跳板 1/2",
-				_ => "SSH 跳板 2/2",
-			};
-			socket = via_jump(socket, pair[1], pair[0], mode, role).await?;
+			let role = jump_role(index, hops);
+			socket = via_jump(socket, pair[1], pair[0], mode, role, index + 1 < hops)
+				.await
+				.map_err(|err| err.at(role))?;
 		}
 		return Ok(socket);
 	}
@@ -178,7 +186,8 @@ pub async fn dial(
 	}
 	let socket = timeout(limit, TcpStream::connect((target.host.as_str(), target.port)))
 		.await
-		.map_err(|_| Error::Message("SSH 连接超时"))??;
+		.map_err(|_| Error::Stage(TARGET, "连接超时，请检查网络和端口"))?
+		.map_err(|_| Error::Stage(TARGET, "无法连接，请检查地址、端口和网络"))?;
 	Ok(Box::new(socket))
 }
 
@@ -188,43 +197,58 @@ async fn via_jump(
 	target: &Host,
 	mode: super::prompt::Mode,
 	role: &str,
+	next_is_jump: bool,
 ) -> Result<Box<dyn Stream>> {
 	let limit = network_limit(jump.timeout, 15);
-	let mut tunnel = timeout(
-		limit,
-		client::connect_stream(config(jump), socket, Pinned::known(jump, Default::default())),
-	)
-	.await
-	.map_err(|_| Error::Message("SSH 跳板连接超时"))?
-	.map_err(|_| Error::Message("跳板连接失败或主机指纹不匹配 (host key)"))?;
+	let mut tunnel = pinned_stream(jump, Default::default(), socket, limit).await?;
 	// Never ask before the independent bastion pin is checked. The input
 	// wait has no network deadline and never shares the target's vault.
 	if jump.auth == Auth::Password {
 		let secret = mode.ask(role, &jump.user, &jump.host, jump.port).await?;
 		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
 			.await
-			.map_err(|_| Error::Message("跳板密码验证超时"))?
-			.map_err(|_| Error::Message("跳板密码验证中断"))?;
-		require(auth.success(), "跳板密码认证失败")?;
+			.map_err(|_| Error::Message(diagnostic::PASSWORD_TIMEOUT))?
+			.map_err(|_| Error::Message(diagnostic::PASSWORD_LOST))?;
+		if let client::AuthResult::Failure { remaining_methods, partial_success } = auth {
+			require(!partial_success, diagnostic::PARTIAL)?;
+			require(
+				remaining_methods.contains(&russh::MethodKind::Password),
+				diagnostic::PASSWORD_METHOD,
+			)?;
+			return Err(Error::Message(diagnostic::PASSWORD));
+		}
 	} else {
-		let key = load_secret_key(&jump.identity, None)
-			.map_err(|_| Error::Message("无法读取跳板私钥，请使用无口令的 Ed25519 私钥"))?;
-		require(key.algorithm() == Algorithm::Ed25519, "跳板仅支持 Ed25519 私钥")?;
+		let key =
+			load_secret_key(&jump.identity, None).map_err(|_| Error::Message(diagnostic::KEY_FILE))?;
+		require(key.algorithm() == Algorithm::Ed25519, diagnostic::KEY_KIND)?;
 		let auth = timeout(
 			limit,
 			tunnel.authenticate_publickey(&jump.user, PrivateKeyWithHashAlg::new(Arc::new(key), None)),
 		)
 		.await
-		.map_err(|_| Error::Message("跳板私钥验证超时"))??;
-		require(auth.success(), "跳板私钥认证失败")?;
+		.map_err(|_| Error::Message(diagnostic::KEY_TIMEOUT))?
+		.map_err(|_| Error::Message(diagnostic::KEY_LOST))?;
+		require(auth.success(), diagnostic::KEY_AUTH)?;
 	}
 	let channel = timeout(
 		limit,
 		tunnel.channel_open_direct_tcpip(&target.host, target.port.into(), "127.0.0.1", 0),
 	)
 	.await
-	.map_err(|_| Error::Message("跳板连接目标超时"))?
-	.map_err(|_| Error::Message("跳板无法连接目标主机"))?;
+	.map_err(|_| {
+		Error::Message(if next_is_jump {
+			diagnostic::NEXT_TIMEOUT
+		} else {
+			diagnostic::DEST_TIMEOUT
+		})
+	})?
+	.map_err(|_| {
+		Error::Message(if next_is_jump {
+			diagnostic::NEXT
+		} else {
+			diagnostic::DEST
+		})
+	})?;
 	// The channel owns a session sender until the nested transport closes.
 	Ok(Box::new(channel.into_stream()))
 }

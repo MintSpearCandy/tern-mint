@@ -75,12 +75,14 @@ async def check(binary, root, stack):
     assert gateway.connections == target.connections == 0
 
     write(dict(entry, jump=dict(jump, fingerprint=key["fingerprint"])))
-    await console(binary, catalog, [], False, checked=True, visible=["host key"])
+    await console(binary, catalog, [], False, checked=True, visible=["SSH 跳板：主机密钥", "host key"],
+                  absent=["1/2", "2/2", key["fingerprint"], jump["fingerprint"]])
     assert gateway.logins == target.connections == 0
     write(entry)
     await console(binary, catalog, [""], False, checked=True)
     assert not gateway.attempts
-    await console(binary, catalog, [secrets.token_hex(16)], False, checked=True)
+    await console(binary, catalog, [secrets.token_hex(16)], False, checked=True,
+                  visible=["SSH 跳板：密码认证未通过"], absent=["请输入 SSH 密码"])
     assert gateway.attempts == [False] and target.connections == 0
     print("PASS: bounded one-hop validation, task and pipe refusal, pin before password, cancellation")
 
@@ -90,7 +92,8 @@ async def check(binary, root, stack):
                       steps=[], visible=["SSH 跳板", "bastion", key["fingerprint"]])
     assert target.connections == 2 and target.logins == 0
     write(dict(entry, fingerprint=jump["fingerprint"]))
-    await console(binary, catalog, [gateway.secret], False, checked=True, visible=["host key"])
+    await console(binary, catalog, [gateway.secret], False, checked=True,
+                  visible=["SSH 目标主机：主机密钥", "host key"])
     assert target.logins == 0
     write(entry)
     await console(binary, catalog, [gateway.secret, target.secret], True, checked=True,

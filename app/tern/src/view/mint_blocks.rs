@@ -9,6 +9,7 @@ use std::{
 
 use stencil_i18n::tr;
 pub(super) mod desktop;
+mod jump_probe;
 mod terminal;
 pub(super) use terminal::preview_terminal;
 
@@ -202,11 +203,22 @@ fn fingerprint(entry: &Connection) -> Result<(String, mint_store::RouteProof), S
 		mint_store::probe_args(entry)?
 	};
 	let (program, args) = args.split_first().ok_or("Missing SSH client")?;
-	let result = Command::new(program)
+	let mut command = Command::new(program);
+	if entry.route == "jump" {
+		command.env("MINT_SSH_PROBE_DIAGNOSTIC", "1");
+	}
+	let result = command
 		.args(args)
 		.creation_flags(CREATE_NO_WINDOW)
 		.output()
 		.map_err(|_| "无法启动 SSH 客户端 / Cannot start SSH client")?;
+	if result.status.code() == Some(1)
+		&& result.stdout.is_empty()
+		&& entry.route == "jump"
+		&& let Some(reason) = jump_probe::message(&result.stderr, proof.hops.len())
+	{
+		return Err(reason);
+	}
 	let pin = std::str::from_utf8(&result.stdout)
 		.unwrap_or_default()
 		.trim();

@@ -71,12 +71,14 @@ async def check(binary, root, stack):
             binary, profile, attempts, success, action=action, steps=steps, checked=True,
             files_channel=nonce, first_route=not skip, started=pid.set_result, prompted=prompted,
             host_id=entry["id"], rejoin="--first-route-skip-login" if skip else None,
+            visible={"wrong-jump-pin": ["SSH 跳板：主机密钥"],
+                     "wrong-jump-password": ["SSH 跳板：密码认证未通过"]}.get(outcome, []),
             absent=(pin, secret, target.secret, "must-not-run"),
         ))
         async with attach(name, await pid) as (pipe, reader):
             if outcome == "disconnect-input":
                 await asyncio.wait_for(prompted.wait(), 5)
-            elif outcome != "wrong-jump-pin":
+            elif outcome not in ("wrong-jump-pin", "wrong-jump-password"):
                 data = await asyncio.to_thread(reader.readline, 4096)
                 assert data.endswith(b"\n") and secret.encode() not in data
                 assert json.loads(data) == dict(event="verified", version=1, id=entry["id"], host=LOCAL,
@@ -136,6 +138,8 @@ async def check(binary, root, stack):
     await run(dict(base, jump=dict(jump, fingerprint=pin)), gateway.secret, "wrong-jump-pin")
     await run(routed, gateway.secret, "disconnect-input")
     assert not gateway.attempts and not target.connections
+    await run(routed, secrets.token_hex(16), "wrong-jump-password", action="files")
+    assert gateway.attempts == [False] and not target.connections
     for outcome in ["cancel", "disconnect", "changed", "wrong-pin", "wrong-digest"]:
         await run(routed, gateway.secret, outcome)
     assert not target.logins
@@ -144,7 +148,7 @@ async def check(binary, root, stack):
         prior = len(gateway.attempts), target.connections
         await run(entry, gateway.secret, "saved", action)
         assert (len(gateway.attempts), target.connections) == (prior[0] + 1, prior[1] + 1)
-    assert all(gateway.attempts) and target.attempts == [True]
+    assert all(gateway.attempts[1:]) and target.attempts == [True]
     print("PASS: one bastion login and one target connection across desktop approval, shell and files")
     saved = dict(routed, id=secrets.token_hex(16), group="manager",
                  login=[dict(send="must-not-run")])

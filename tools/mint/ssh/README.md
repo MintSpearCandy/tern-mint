@@ -89,6 +89,16 @@ profile can also select a route.
   and continues on the same transport. Losing the confirmation window, an
   expired request, a changed profile or a rejected key cancels authentication.
   Background tasks and automated transfers require a route without password prompts.
+- **When a connection stops**, check the reported stage. On a two-hop route
+  `1/2` is the first jump reached from this computer and `2/2` is the jump
+  nearest the target. Failure to forward from one hop to the next can
+  indicate a forwarding policy or an unreachable destination. Check both
+  before trying again. A handshake failure alone does not establish a
+  changed key. If host key verification fails, verify the fingerprint
+  independently. Never replace a pin just to reconnect. A refused jump
+  password ends that attempt. Check the account and lockout policy before
+  manually reconnecting. The target retains its own authentication rules.
+  No input is replayed.
 - **Forwarding** supports up to eight TCP rules per shell. Local example
   `127.0.0.1:18080 → localhost:8080` reaches port 8080 on the SSH server.
   Remote reverses those roles. Only request remote forwards on trusted
@@ -295,6 +305,19 @@ exact trusted command. Neither task arguments nor secrets are substituted.
 Transfers require a new destination. If interrupted, check for a partial
 upload before retrying. A lost connection does not guarantee a remote task
 stopped. There is no automatic command replay.
+
+## Background jump probe diagnostics
+
+For a background jump probe only, the desktop sets
+`MINT_SSH_PROBE_DIAGNOSTIC=1` on the child process. On failure, it accepts
+a single stderr line `MINT-SSH/1 SITE REASON` (LF or CRLF) only with exit
+code 1 and empty stdout. Sites are `jump` for one hop, `first` and `second`
+for two hops, and `target` for target fingerprint discovery. The desktop
+checks the code against the selected topology and shows local translations.
+Unknown codes, extra output and older clients use the generic error.
+Successful probes still print only the fingerprint. The first connection
+through a password jump uses the interactive terminal and the original
+approval flow instead.
 
 ## Share a shell login with the Windows file view
 
