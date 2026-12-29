@@ -177,7 +177,7 @@ pub(super) fn inspect(
 	}
 	let ticket = (b.ticket, b.local_seq, b.serial);
 	let key = b.key.clone();
-	let (tx, rx) = flume::bounded(1);
+	let (tx, rx) = flume::bounded::<Option<VecDeque<Preview>>>(1);
 	let wake = app.ui.receive(root, rx, move |doc, result| {
 		let failure = failure.clone();
 		let key = key.clone();
