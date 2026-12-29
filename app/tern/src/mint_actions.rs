@@ -1,6 +1,7 @@
 //! A window's local action receipts. Admission, arguments, process handles
 //! and any cancellation capability stay with the executor. This value-only
 //! interface grants neither permission to execute nor a way to replay input.
+pub(crate) mod timeline;
 mod tool;
 use std::{
 	collections::VecDeque,
@@ -14,6 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use sha2::{Digest as _, Sha256};
 use stencil_ui::Document;
+use timeline::{Phase, Timeline};
 pub(crate) use tool::Observer;
 
 use crate::mint_store::snippets::plan::Location;
@@ -88,6 +90,21 @@ pub(crate) struct Tally {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RunId(u64);
 
+impl RunId {
+	/// A pasted #ID selects that run. A bare fragment also finds references.
+	pub(crate) fn matches(self, typed: &str, parent: Option<Self>) -> bool {
+		let typed = typed.trim();
+		let query = typed.strip_prefix('#').unwrap_or(typed);
+		if query.len() > 12 || !query.bytes().all(|b| b.is_ascii_hexdigit()) {
+			return false;
+		}
+		let query = query.to_ascii_lowercase();
+		query.is_empty()
+			|| self.to_string().contains(&query)
+			|| (!typed.starts_with('#') && parent.is_some_and(|v| v.to_string().contains(&query)))
+	}
+}
+
 impl fmt::Display for RunId {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		write!(f, "#{:012x}", self.0)
@@ -111,9 +128,10 @@ pub(crate) struct Report {
 
 #[derive(Clone)]
 pub(crate) struct Record {
-	scope:       [u8; 32],
-	pub at:      jiff::civil::Time,
-	pub summary: Report,
+	scope:        [u8; 32],
+	pub at:       jiff::civil::Time,
+	pub summary:  Report,
+	pub timeline: Timeline,
 }
 
 type Window = Arc<Mutex<VecDeque<Record>>>;
@@ -166,16 +184,16 @@ impl Journal {
 			result: Outcome::Fault(Fault::Unknown),
 			tally: Tally::default(),
 		};
-		Run { journal: self.clone(), report }
+		Run { journal: self.clone(), report, timeline: Timeline::default() }
 	}
 
-	fn push(&self, summary: Report) {
+	fn push(&self, summary: Report, timeline: Timeline) {
 		let at = jiff::Zoned::now().time();
 		let mut rows = self.window.lock();
 		if rows.len() == LIMIT {
 			rows.pop_back();
 		}
-		rows.push_front(Record { scope: self.scope, at, summary });
+		rows.push_front(Record { scope: self.scope, at, summary, timeline });
 	}
 
 	pub fn list(&self) -> Vec<Record> {
@@ -196,8 +214,9 @@ impl Journal {
 /// One owner, one terminal report. If the owner is lost after admission,
 /// retain an unknown result. A dropped handle cannot retry or cancel.
 pub(crate) struct Run {
-	journal: Journal,
-	report:  Report,
+	journal:      Journal,
+	report:       Report,
+	pub timeline: Timeline,
 }
 
 impl Run {
@@ -212,6 +231,7 @@ impl Run {
 	}
 
 	pub fn finish(mut self, result: Outcome, location: Option<Location>, tally: Tally) {
+		self.timeline.mark(Phase::Finished);
 		self.report.result = tally.fault.map(Outcome::Fault).unwrap_or(result);
 		self.report.location = location;
 		self.report.tally = tally;
@@ -220,13 +240,29 @@ impl Run {
 
 impl Drop for Run {
 	fn drop(&mut self) {
-		self.journal.push(self.report);
+		self.timeline.seal();
+		self
+			.journal
+			.push(self.report, std::mem::take(&mut self.timeline));
 	}
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn run_lookup_limits_matches_to_ids_and_explicit_references() {
+		let id = RunId(0x1234_abcd_4321);
+		let parent = RunId(0xfedc_cdef_2345);
+		assert!(id.matches(" #1234ABCD4321 ", None));
+		assert!(id.matches("4abc", None));
+		assert!(id.matches("fedc", Some(parent)));
+		assert!(!id.matches("#fedccdef2345", Some(parent)));
+		assert!(!id.matches("fedc", None));
+		assert!(!id.matches("input.send", Some(parent)));
+		assert!(!id.matches("1234abcd43210", None));
+	}
 
 	#[test]
 	fn abandoned_run_is_unknown_and_a_late_reply_keeps_its_original_scope() {

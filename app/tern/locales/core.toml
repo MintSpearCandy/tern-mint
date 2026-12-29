@@ -50562,6 +50562,181 @@ en = "Action history"
 zh-Hans = "动作历史"
 zh-Hant = "動作記錄"
 
+[run_inspect.admitted]
+en = "Batch confirmed"
+zh-Hans = "已确认批量任务"
+zh-Hant = "已確認批次任務"
+
+[run_inspect.worker]
+en = "Worker started"
+zh-Hans = "工作线程开始处理"
+zh-Hant = "工作執行緒開始處理"
+
+[run_inspect.lease]
+en = "Input lease acquired"
+zh-Hans = "已取得输入权"
+zh-Hant = "已取得輸入權"
+
+[run_inspect.check]
+en = "Waiting for UI check"
+zh-Hans = "等待界面核对"
+zh-Hant = "等待介面核對"
+
+[run_inspect.allowed]
+en = "UI check passed"
+zh-Hans = "界面核对通过"
+zh-Hant = "介面核對通過"
+
+[run_inspect.gateclosed]
+en = "Check refused or closed"
+zh-Hans = "核对未通过或已关闭"
+zh-Hant = "核對未通過或已關閉"
+
+[run_inspect.gatetimeout]
+en = "UI check timed out"
+zh-Hans = "界面核对超时"
+zh-Hant = "介面核對逾時"
+
+[run_inspect.wait]
+en = "Wait started"
+zh-Hans = "开始等待"
+zh-Hant = "開始等待"
+
+[run_inspect.waitdone]
+en = "Wait completed"
+zh-Hans = "等待完成"
+zh-Hant = "等待完成"
+
+[run_inspect.send]
+en = "Input submitted for dispatch"
+zh-Hans = "开始派发输入"
+zh-Hant = "開始派發輸入"
+
+[run_inspect.accepted]
+en = "Daemon acknowledged input"
+zh-Hans = "后台已确认接收输入"
+zh-Hant = "背景程序已確認接收輸入"
+
+[run_inspect.captured]
+en = "Capture returned"
+zh-Hans = "截取已返回"
+zh-Hant = "擷取已回傳"
+
+[run_inspect.cancel]
+en = "Cancellation observed"
+zh-Hans = "已收到取消信号"
+zh-Hant = "已收到取消訊號"
+
+[run_inspect.deadline]
+en = "Run time limit reached"
+zh-Hans = "达到运行时限"
+zh-Hant = "達到執行時限"
+
+[run_inspect.revoked]
+en = "Input authority revoked"
+zh-Hans = "输入权已撤销"
+zh-Hant = "輸入權已撤銷"
+
+[run_inspect.localreleased]
+en = "Local input handle dropped"
+zh-Hans = "本地输入句柄已释放"
+zh-Hant = "本機輸入控制代碼已釋放"
+
+[run_inspect.running]
+en = "Tool reported running"
+zh-Hans = "工具报告运行中"
+zh-Hant = "工具回報執行中"
+
+[run_inspect.replaced]
+en = "Next run seen before final report"
+zh-Hans = "下一次运行已出现，未收到结束报告"
+zh-Hant = "下次執行已出現，未收到結束回報"
+
+[run_inspect.detached]
+en = "Tool observation ended early"
+zh-Hans = "工具观察提前结束"
+zh-Hant = "工具觀察提前結束"
+
+[run_inspect.lost]
+en = "Observer lost before final report"
+zh-Hans = "未收到终态，观察已结束"
+zh-Hant = "未收到最終狀態，觀察已結束"
+
+[run_inspect.finished]
+en = "Final report received"
+zh-Hans = "已收到最终回执"
+zh-Hant = "已收到最終回報"
+
+[run_inspect.find]
+en = "#ID for one run, ID for related runs"
+zh-Hans = "#编号查单次运行，编号查关联运行"
+zh-Hant = "#編號查單次執行，編號查關聯執行"
+
+[run_inspect.details]
+en = "Details"
+zh-Hans = "详情"
+zh-Hant = "詳情"
+
+[run_inspect.less]
+en = "Collapse"
+zh-Hans = "收起"
+zh-Hant = "收合"
+
+[run_inspect.copy]
+en = "Copy summary"
+zh-Hans = "复制摘要"
+zh-Hant = "複製摘要"
+
+[run_inspect.copied]
+en = "Summary copied"
+zh-Hans = "已复制摘要"
+zh-Hant = "已複製摘要"
+
+[run_inspect.none]
+en = "No matching reports in this scope"
+zh-Hans = "当前范围没有匹配的回执"
+zh-Hant = "目前範圍沒有符合的回報"
+
+[run_inspect.gap]
+en = "Intermediate events omitted"
+zh-Hans = "中间已省略的节点数"
+zh-Hant = "中間已省略的節點數"
+
+[run_inspect.skipped]
+en = "Unseen tool sequence numbers before this report"
+zh-Hans = "本次之前未观察到的工具序号数"
+zh-Hant = "本次之前未觀察到的工具序號數"
+
+[run_inspect.elapsed]
+en = "Observed"
+zh-Hans = "观察时长"
+zh-Hant = "觀察時間"
+
+[run_inspect.unmeasured]
+en = "No start observed. Duration unavailable."
+zh-Hans = "未记录起点，无法计算耗时。"
+zh-Hant = "未記錄起點，無法計算耗時。"
+
+[run_inspect.tool]
+en = "Timing covers reports seen by this window. Only a reported exit includes a process code. Cancellation and timeout do not confirm cleanup."
+zh-Hans = "计时仅覆盖本窗口观察到的工具报告。退出码由工具报告，取消和超时无法证明进程已回收。"
+zh-Hant = "計時僅涵蓋本視窗觀察到的工具回報。結束代碼由工具回報，取消和逾時無法證明程序已回收。"
+
+[run_inspect.batch]
+en = "From confirmation to receipt. Target numbers follow review order. Dispatch does not confirm command execution."
+zh-Hans = "从确认到回执，目标按预览顺序编号。派发成功无法证明命令已执行。"
+zh-Hant = "從確認到回報，目標按預覽順序編號。派發成功無法證明命令已執行。"
+
+[run_inspect.single]
+en = "This receipt covers only the local request or review."
+zh-Hans = "此回执仅反映本机请求或审核结果。"
+zh-Hant = "此回報僅反映本機請求或審核結果。"
+
+[run_inspect.target]
+en = "Target"
+zh-Hans = "目标"
+zh-Hant = "目標"
+
 [snips.history_hint]
 en = "This scope in the last 32 reports for this window. Tools report their own exits. Check results before repeating an action."
 zh-Hans = "本窗口最近 32 条记录，仅显示当前范围。工具自行报告退出状态。再次操作前请核对结果。"
