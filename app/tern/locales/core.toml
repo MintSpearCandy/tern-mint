@@ -51617,6 +51617,31 @@ en = "One argument per line. Spaces are literal. Artifact paths are relative to 
 zh-Hans = "每行一个参数，空格原样保留。产物路径相对于编译目录。计划在本地以明文保存，请勿填写密钥或密码。"
 zh-Hant = "每行一個參數，空格原樣保留。產物路徑相對於編譯目錄。計畫在本機以明文儲存，請勿填寫金鑰或密碼。"
 
+[mint_build.verify_commits]
+en = "Require commits on host"
+zh-Hans = "要求远端已有提交"
+zh-Hant = "要求遠端已有提交"
+
+[mint_build.verified]
+en = "Each remote HEAD must match its base. Send the plan and manifest first. Stop on a missing or mismatched commit. This run sends {bytes} bytes of disk edits."
+zh-Hans = "本次先发送计划和清单。远端各仓 HEAD 须与基线一致，提交链缺失或版本不符就停止。仅上传所选磁盘文件内容，共 {bytes} 字节。"
+zh-Hant = "本次先傳送計畫和清單。遠端各存放庫 HEAD 須與基準一致，提交鏈缺失或版本不符就停止。僅上傳所選磁碟檔案內容，共 {bytes} 位元組。"
+
+[mint_build.package_size]
+en = "Local package · {n} entries · {bytes} B including manifest"
+zh-Hans = "本地包 · {n} 项 · 含清单共 {bytes} 字节"
+zh-Hant = "本機套件 · {n} 項 · 含清單共 {bytes} 位元組"
+
+[mint_build.verify_run]
+en = "Verify and build"
+zh-Hans = "核对并编译"
+zh-Hant = "核對並建置"
+
+[mint_build.net_files]
+en = "Off. Each remote HEAD must match its base. Upload net changes and selected disk edits."
+zh-Hans = "未开启。远端各仓 HEAD 须与所列基线一致。上传提交净变更和勾选的磁盘变更。"
+zh-Hant = "未開啟。遠端各存放庫 HEAD 須與所列基準一致。上傳提交淨變更和勾選的磁碟變更。"
+
 [mint_build.review]
 en = "Review remote build"
 zh-Hans = "核对远程编译"

@@ -537,6 +537,31 @@ Unselected edits are excluded. Review the final file list before approving.
 The original format still applies without a range. A diverged remote HEAD,
 unsupported path, mode change or invalid range requires a new review.
 
+When the host already has the newer commits, select **Require commits
+on host** in **Review remote build**. This applies to all selected ranges
+for this run only. The host must still have each earlier base checked out.
+Mint checks each single-parent chain back to that base and both endpoint
+trees, including file modes, additions, deletions and selected overrides.
+The host first receives the plan and manifest, including paths, arguments
+and checksums. Missing objects or a mismatched chain stop the build before
+any selected file content is sent. The host extracts the newer version
+from its existing objects and receives only selected disk edits. A later
+HEAD change or a failed input check can still stop the build. Mint never
+fetches, uploads history, updates branches or retries in another mode.
+The check makes no claim
+about a branch name or files in intermediate revisions.
+
+This option uses `mint-remote-build-verified-v1` in `build.json`. The
+required `upload_bytes` counts only `disk` and `overlay` data in manifest
+order. The v2 manifest's `payload_bytes` still covers the complete local
+package. The worker separately bounds reads of the earlier bases to
+2 GiB and 150,000 entries, with a 256 MiB budget for tree data, range
+commits and earlier paths. The host's `result.json` adds `verified_ranges`
+with each repository path, base, tip, commit count and both tree IDs.
+The input digest covers regular file paths, sizes, modes and content after
+selected edits. Different modes can leave different empty directories
+with the same file digest.
+
 The client checks the plan, manifest and all selected bytes before
 connecting. The server uses a fixed embedded worker. It creates
 `$HOME/mint-build-<run_id>` exclusively, checks HEADs and object hashes,

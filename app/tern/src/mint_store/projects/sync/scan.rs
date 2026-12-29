@@ -28,6 +28,9 @@ fn open(
 		Default::default(),
 	)
 	.map_err(|_| unsupported())?;
+	budget.promisor |= cfg
+		.sections_by_name("remote")
+		.is_some_and(|mut sections| sections.any(|s| s.contains_value_name("promisor")));
 	require(
 		["include", "includeIf"]
 			.iter()
@@ -149,8 +152,9 @@ fn join(prefix: &str, name: &str) -> String {
 
 #[derive(Default)]
 struct Budget {
-	entries: usize,
-	bytes:   usize,
+	entries:  usize,
+	bytes:    usize,
+	promisor: bool,
 }
 
 impl Budget {
@@ -189,6 +193,7 @@ impl Budget {
 				self.metadata(&path, depth + 1)?;
 			} else {
 				let key = name.to_ascii_lowercase();
+				self.promisor |= key.ends_with(".promisor");
 				if key == "shallow" {
 					require(depth == 0, &unsupported())?;
 					shallow = true;

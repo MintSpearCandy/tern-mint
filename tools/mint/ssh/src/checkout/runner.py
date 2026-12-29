@@ -24,6 +24,9 @@ GIT = "Unsupported or corrupt Git baseline"
 LIMIT = "Build input exceeds limits"
 DRIFT = "Baseline HEAD mismatch"
 HASH = "Snapshot size or SHA-256 mismatch"
+VERIFIED = "mint-remote-build-verified-v1"
+RANGE = "Commit range mismatch. Build stopped"
+MISSING = "Required Git object missing on host. Build stopped without fallback"
 
 
 class Stop(Exception):
@@ -89,8 +92,9 @@ def owns(roots, path):
 
 
 def validate(plan, manifest):
-    fields(plan, "format manifest_sha256 base run_id argv artifacts")
-    check(plan["format"] == "mint-remote-build-v1" and hexadecimal(plan["run_id"], 32))
+    strict = plan["format"] == VERIFIED
+    fields(plan, "format manifest_sha256 base run_id argv artifacts" + (" upload_bytes" if strict else ""))
+    check((strict or plan["format"] == "mint-remote-build-v1") and hexadecimal(plan["run_id"], 32))
     base = plan["base"]
     check(text(base, 1024) and base.startswith("/") and all(map(part, base[1:].split("/"))), UNSAFE)
     args = plan["argv"]
@@ -103,7 +107,7 @@ def validate(plan, manifest):
     check(len(set(map(str.casefold, artifacts))) == len(artifacts))
     fields(manifest, "format project checkout repositories files payload_bytes")
     extended = manifest["format"] == "mint-local-changes-v2"
-    check(extended or manifest["format"] == "mint-local-changes-v1")
+    check(extended or (not strict and manifest["format"] == "mint-local-changes-v1"))
     check(all(text(manifest[k], 4096) and manifest[k] for k in ("project", "checkout")))
     repos = manifest["repositories"]
     files = manifest["files"]
@@ -128,7 +132,7 @@ def validate(plan, manifest):
     check(len(set(map(str.casefold, roots))) == len(roots), UNSAFE)
     check(bool(ranges) == extended)
     pending = ranges.copy()
-    total = 0
+    total = upload = 0
     names = set()
     for change in files:
         fields(change, "repo path staged modified untracked deleted bytes sha256"
@@ -142,6 +146,8 @@ def validate(plan, manifest):
         names.add(name.casefold())
         flags = [change[k] for k in ("staged", "modified", "untracked", "deleted")]
         check(all(type(v) is bool for v in flags))
+        if strict:
+            check(not (change["modified"] and change["untracked"]))
         if extended:
             source = change["origin"]
             check(source in ("commit", "overlay", "disk")
@@ -158,7 +164,11 @@ def validate(plan, manifest):
         else:
             check(hexadecimal(change["sha256"], 64))
         total += size
+        if strict and change["origin"] != "commit":
+            upload += size
     check(type(manifest["payload_bytes"]) is int and total == manifest["payload_bytes"] <= 64 * MiB, LIMIT)
+    if strict:
+        check(type(plan["upload_bytes"]) is int and upload == plan["upload_bytes"])
     check(not pending)
     return roots
 
@@ -218,8 +228,9 @@ def isolated_env(home, tmp):
 class Repo:
     """Read only the pinned Git object graph. No checkout, index or filters."""
 
-    def __init__(self, root, expected, env, src):
+    def __init__(self, root, expected, env, src, strict=False):
         self.expected = expected
+        self.strict = strict
         self.width = len(expected) // 2
         self.git = root / ".git"
         self.command = ["/usr/bin/git", "--git-dir=" + str(self.git),
@@ -260,6 +271,17 @@ class Repo:
         for key in keys.lower().split(b"\0"):
             check(not key.startswith((b"include.", b"includeif.", b"extensions.partialclone"))
                   and not key.endswith(b".promisor"), GIT)
+            if strict:
+                check(key not in (b"extensions.refstorage", b"extensions.worktreeconfig", b"core.worktree"), GIT)
+        if strict:
+            for name in ("refs/replace", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD",
+                         "rebase-apply", "rebase-merge", "sequencer", "index.lock"):
+                check(not os.path.lexists(self.git / name), GIT)
+            packed = self.git / "packed-refs"
+            if packed.exists():
+                with packed.open("rb") as refs:
+                    data = refs.read(8 * MiB + 1)
+                check(len(data) <= 8 * MiB and b" refs/replace/" not in data, GIT)
         self.check_head()
 
     def check_head(self):
@@ -277,6 +299,8 @@ class Repo:
         self.proc.stdin.write(oid.encode() + b"\n")
         self.proc.stdin.flush()
         header = self.proc.stdout.readline(128).split()
+        if self.strict:
+            check(header != [oid.encode(), b"missing"], MISSING)
         check(len(header) == 3 and header[:2] == [oid.encode(), kind], GIT)
         size = int(header[2])
         check(0 <= size <= limit, LIMIT)
@@ -300,44 +324,121 @@ class Repo:
             return size, sha.hexdigest()
         return bytes(buf)
 
-    def extract(self, ws, prefix):
+    def tree(self, oid, limit):
+        commit = self.fetch(oid, b"commit", limit)
+        first = commit.split(b"\n", 1)[0]
+        check(first.startswith(b"tree "), GIT)
+        tree = first[5:].decode("ascii")
+        check(hexadecimal(tree, 2 * self.width), GIT)
+        return tree
+
+    def walk(self, ws, prefix, tree):
+        pending = [(prefix, tree)]
+        while pending:
+            folder, oid = pending.pop()
+            raw = self.fetch(oid, b"tree", 16 * MiB)
+            if self.strict:
+                ws.metadata -= len(raw)
+                check(ws.metadata >= 0, LIMIT)
+            seen = set()
+            i = 0
+            while i < len(raw):
+                zero = raw.index(0, i)
+                mode, name = raw[i:zero].split(b" ", 1)
+                i = zero + 1
+                target = raw[i:i + self.width].hex()
+                i += self.width
+                check(len(target) == self.width * 2 and b"/" not in name, GIT)
+                name = name.decode("utf8")
+                key = name.casefold() if self.strict else name
+                check(part(name) and key not in seen, UNSAFE)
+                seen.add(key)
+                path = folder + "/" + name if folder else name
+                check(len(path.encode()) <= 2048 and path.count("/") < 64, LIMIT)
+                check(owns(ws.roots, path) == prefix, "Tracked child repository conflict")
+                if mode == b"40000":
+                    yield path, target, None
+                    pending.append((path, target))
+                else:
+                    check(mode in (b"100644", b"100755"), "Links and submodules are unsupported")
+                    yield path, target, 0o700 if mode == b"100755" else 0o600
+
+    def lineage(self, ws, record):
+        # Read only raw, hash-checked commit headers, never revision
+        # expressions, replace refs, log output or a remote-tracking ref.
+        oid = record["head"]
+        for depth in range(record["commits"]):
+            raw = self.fetch(oid, b"commit", MiB)
+            ws.metadata -= len(raw)
+            check(ws.metadata >= 0, LIMIT)
+            header, blank, _ = raw.partition(b"\n\n")
+            lines = header.split(b"\n")
+            check(blank and len(lines) >= 4 and lines[0].startswith(b"tree ")
+                  and lines[1].startswith(b"parent ")
+                  and not any(l.startswith((b"parent ", b"tree ")) for l in lines[2:]), RANGE)
+            tree = lines[0][5:].decode("ascii")
+            oid = lines[1][7:].decode("ascii")
+            check(hexadecimal(tree, 2 * self.width) and hexadecimal(oid, 2 * self.width), RANGE)
+            if depth == 0:
+                tip = tree
+        check(oid == self.expected, RANGE)
+        return tip
+
+    def baseline(self, ws, prefix, tree):
+        # An endpoint map lives only for one repository. Never extract
+        # the old files to disk, including deleted or overlaid paths.
+        old = {}
+        for path, oid, mode in self.walk(ws, prefix, tree):
+            ws.old_nodes -= 1
+            ws.metadata -= len(path.encode())
+            check(ws.old_nodes >= 0 and ws.metadata >= 0, LIMIT)
+            if mode is not None:
+                size, _ = self.fetch(oid, b"blob", min(128 * MiB, ws.old_bytes))
+                ws.old_bytes -= size
+                old[path] = oid, mode
+        return old
+
+    def extract(self, ws, prefix, record, delta):
         with subprocess.Popen(self.command + ["cat-file", "--batch"], env=self.env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as self.proc:
             try:
-                commit = self.fetch(self.expected, b"commit", 4 * MiB)
-                first = commit.split(b"\n", 1)[0]
-                check(first.startswith(b"tree "), GIT)
-                tree = first[5:].decode("ascii")
-                check(hexadecimal(tree, 2 * self.width), GIT)
-                pending = [(prefix, tree)]
-                while pending:
-                    folder, oid = pending.pop()
-                    raw = self.fetch(oid, b"tree", 16 * MiB)
-                    seen = set()
-                    i = 0
-                    while i < len(raw):
-                        zero = raw.index(0, i)
-                        mode, name = raw[i:zero].split(b" ", 1)
-                        i = zero + 1
-                        target = raw[i:i + self.width].hex()
-                        i += self.width
-                        check(len(target) == self.width * 2 and b"/" not in name, GIT)
-                        name = name.decode("utf8")
-                        check(part(name) and name not in seen, UNSAFE)
-                        seen.add(name)
-                        path = folder + "/" + name if folder else name
-                        check(len(path.encode()) <= 2048 and path.count("/") < 64, LIMIT)
-                        check(owns(ws.roots, path) == prefix, "Tracked child repository conflict")
-                        if mode == b"40000":
-                            ws.directory(path)
-                            pending.append((path, target))
-                        else:
-                            check(mode in (b"100644", b"100755"), "Links and submodules are unsupported")
-                            ws.blob(self, target, path, 0o700 if mode == b"100755" else 0o600)
+                tree = self.tree(self.expected, MiB if delta is not None else 4 * MiB)
+                if delta is not None:
+                    check(delta, RANGE)
+                    base_tree = tree
+                    tree = self.lineage(ws, record)
+                    old = self.baseline(ws, prefix, base_tree)
+                    net_bytes = 0
+                for path, oid, mode in self.walk(ws, prefix, tree):
+                    if mode is None:
+                        ws.directory(path)
+                        continue
+                    change = None
+                    if delta is not None:
+                        previous = old.pop(path, None)
+                        if previous != (oid, mode):
+                            change = delta.pop(path, None)
+                            check(change and mode == (previous[1] if previous else 0o600), RANGE)
+                    size, sha = ws.blob(self, oid, path, mode)
+                    if change:
+                        net_bytes += size
+                        check(size <= 8 * MiB and net_bytes <= 64 * MiB, LIMIT)
+                        if change["origin"] == "commit":
+                            check(not change["deleted"] and size == change["bytes"]
+                                  and sha == change["sha256"], RANGE)
+                if delta is not None:
+                    for path, (_, mode) in old.items():
+                        change = delta.pop(path, None)
+                        check(change and mode == 0o600
+                              and (change["deleted"] or change["origin"] == "overlay"), RANGE)
+                    check(not delta, RANGE)
             finally:
                 self.proc.stdin.close()
             check(self.proc.wait() == 0, GIT)
+        if delta is not None:
+            return dict(path=record["path"], base=self.expected, head=record["head"],
+                        commits=record["commits"], base_tree=base_tree, head_tree=tree)
 
 
 class Workspace:
@@ -349,6 +450,9 @@ class Workspace:
         self.inputs = {}
         self.modes = {}
         self.remaining = 2 * 1024 * MiB
+        self.old_bytes = self.remaining
+        self.old_nodes = 150000
+        self.metadata = 256 * MiB
         self.count = 0
         for root in roots:
             if root:
@@ -381,12 +485,13 @@ class Workspace:
         limit = min(128 * MiB, self.remaining)
         if path in self.changes:
             self.modes[path] = mode
-            size, _ = repo.fetch(oid, b"blob", limit)
+            size, sha = repo.fetch(oid, b"blob", limit)
         else:
             with new(self.src / path, mode) as out:
                 size, sha = repo.fetch(oid, b"blob", limit, out)
             self.inputs[path] = size, sha, mode
         self.remaining -= size
+        return size, sha
 
     def validate_changes(self):
         for path, change in self.changes.items():
@@ -502,15 +607,31 @@ def main():
     src = run / "src"
     env = isolated_env(run / "home", run / "tmp")
     os.chdir(run)
-    repos = [Repo(base / name, r.get("base", r["head"]), env, src) for name, r in zip(roots, manifest["repositories"])]
-    ws = Workspace(src, roots, manifest["files"])
-    for prefix, repo, record in zip(roots, repos, manifest["repositories"]):
+    strict = plan["format"] == VERIFIED
+    records = manifest["repositories"]
+    repos = [Repo(base / name, r.get("base", r["head"]), env, src, strict) for name, r in zip(roots, records)]
+    files = manifest["files"]
+    ws = Workspace(src, roots, [f for f in files if not strict or f["origin"] != "commit"])
+    verified = []
+    for idx, (prefix, repo, record) in enumerate(zip(roots, repos, records)):
         note(f"HEAD {prefix or '.'} {repo.expected}")
+        delta = None
         if "base" in record:
-            note(f"Local HEAD {record['head']} · {record['commits']} commits · net files only")
-        repo.extract(ws, prefix)
+            if strict:
+                note(f"Checking local HEAD {record['head']} on host")
+                delta = {f["path"]: f for f in files if f["repo"] == idx and f["origin"] != "disk"}
+            else:
+                note(f"Local HEAD {record['head']} · {record['commits']} commits · net files only")
+        proof = repo.extract(ws, prefix, record, delta)
+        if proof:
+            verified.append(proof)
+            note(f"Verified range {prefix or '.'} · {proof['commits']} commits · "
+                 f"{proof['base']} -> {proof['head']} · trees {proof['base_tree']} -> {proof['head_tree']}")
     ws.validate_changes()
-    send(b"B")
+    if strict:
+        check(len(verified) == sum("base" in r for r in records) > 0, RANGE)
+        note(f"Verified all ranges · disk upload {plan['upload_bytes']} bytes")
+    send(b"V" if strict else b"B")
     ws.apply()
     for repo in repos:
         repo.check_head()
@@ -548,10 +669,13 @@ def main():
             note(f"Artifact {path} · {size} bytes · SHA256 {sha}")
     receipt = dict(run_id=plan["run_id"], plan_sha256=expected, manifest_sha256=plan["manifest_sha256"],
                    input_sha256=inputs, repositories=manifest["repositories"], exit_code=code, artifacts=products)
+    if strict:
+        receipt["verified_ranges"] = verified
     save(run / "result.json", json.dumps(receipt, sort_keys=True, indent=2).encode())
     if receive and code == 0:
         report = dict(receipt, directory=str(run))
         del report["repositories"]
+        report.pop("verified_ranges", None)
         send(b"R", json.dumps(report, ensure_ascii=False).encode("utf8"))
         for block in blocks:
             for i in range(0, len(block), 65536):
