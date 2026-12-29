@@ -52506,3 +52506,8 @@ zh-Hant = "參數可能包含命令。請逐步核對輸入內容與換行，再
 en = "For saved steps, select the chat with the original reply."
 zh-Hans = "多步操作需要核对原始回复。请选择提供建议的对话。"
 zh-Hant = "多步操作需要核對原始回覆。請選擇提供建議的對話。"
+
+[snip_reselect.changed]
+en = "The terminal changed. No input was sent."
+zh-Hans = "终端状态已改变，本次未发送。"
+zh-Hant = "終端機狀態已改變，本次未傳送。"

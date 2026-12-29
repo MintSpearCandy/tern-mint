@@ -311,6 +311,9 @@ fn preview(
 	req: Request,
 	expected: Option<Vec<Front>>,
 ) -> Result {
+	// A retry is limited to the original untouched targets. Never turn a
+	// failed retry into a fresh selection that widens its scope.
+	let can_reselect = expected.is_none();
 	let epoch = binding::epoch(doc);
 	background(
 		doc,
@@ -327,52 +330,60 @@ fn preview(
 				dialog.set_error(doc, Some(&tr!("snips.blocked")));
 				return;
 			}
-			confirm(doc, p, req, front);
+			confirm(doc, p, req, front, can_reselect);
 		},
 	)
 }
 
-fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
+fn approval_bar(doc: &mut Document, actions: NodeId, dialog: DialogHandle, focus: u64) -> NodeId {
+	let bar = part(doc, actions, "ms-row");
+	doc.add_class(bar, "ms-review-buttons");
+	doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
+	reactive::install::<Approval>(doc, bar, (dialog, focus));
+	bar
+}
+
+fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_reselect: bool) {
 	let dialog = p.dialog;
 	dialog.set_body(doc, |doc, body| {
-		let row = part(doc, body, "ms-row");
-		button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
-			p.edit(doc);
-			Ok(())
-		});
-		text(doc, body, "ms-title", &format!("{} · {}", req.name, p.scope()));
+		let list = part(doc, body, "ms-review-list");
+		text(doc, list, "ms-title", &format!("{} · {}", req.name, p.scope()));
 		if let Some(source) = &req.proposal {
-			source.summary(doc, body);
+			source.summary(doc, list);
 		}
 		if let Some(path) = req.plan.script() {
-			text(doc, body, "ms-meta", &path.display().to_string());
+			text(doc, list, "ms-meta", &path.display().to_string());
 		}
 		for (key, value) in &req.args {
-			text(doc, body, "ms-meta", &format!("{key} = {value}"));
+			text(doc, list, "ms-meta", &format!("{key} = {value}"));
 		}
 		let review = repeat::Review::capture(doc, &req);
 		let mut repeated = false;
 		for (n, (t, f)) in req.targets.iter().zip(&front).enumerate() {
-			text(doc, body, "ms-title", &t.label());
+			text(doc, list, "ms-title", &t.label());
 			text(
 				doc,
-				body,
+				list,
 				"ms-meta",
 				&format!("{} · PID {} · {}", tr!("snips.foreground"), f.pid, f.name),
 			);
 			if let Some(run) = review.as_ref().and_then(|r| r.previous(n)) {
 				repeated = true;
-				text(doc, body, "ms-repeat", &format!("{} · {run}", tr!("agent_repeat.attempted")));
+				text(doc, list, "ms-repeat", &format!("{} · {run}", tr!("agent_repeat.attempted")));
 			}
 		}
-		describe(doc, body, &req.steps);
-		text(doc, body, "ms-meta", &tr!("snips.batch_warning"));
+		describe(doc, list, &req.steps);
+		text(doc, list, "ms-meta", &tr!("snips.batch_warning"));
 		if req.steps.iter().any(|s| matches!(s, Action::Input(..))) {
-			text(doc, body, "ms-meta", &tr!("snips.reserve"));
+			text(doc, list, "ms-meta", &tr!("snips.reserve"));
 		}
-		let bar = part(doc, body, "ms-row");
-		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
-		reactive::install::<Approval>(doc, bar, (dialog, req.origin.focus));
+		let actions = part(doc, body, "ms-row");
+		doc.add_class(actions, "ms-review-actions");
+		button(doc, actions, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+			p.edit(doc);
+			Ok(())
+		});
+		let bar = approval_bar(doc, actions, dialog, req.origin.focus);
 		let label = if repeated {
 			tr!("agent_repeat.confirm")
 		} else {
@@ -386,13 +397,33 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 					return;
 				}
 				app.stage.reclaim_terms(&mut app.session);
-				if req.steps.is_empty()
-					|| review.as_ref().is_some_and(repeat::Review::changed)
-					|| !matches!(gate(app, &req, 0, 0), Gate::Allow)
-				{
+				if req.steps.is_empty() || review.as_ref().is_some_and(repeat::Review::changed) {
 					revoke(&mut app.ui, bar);
 					dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
 					return;
+				}
+				match gate(app, &req, 0, 0) {
+					Gate::Allow => {},
+					Gate::TargetChanged(_) if can_reselect => {
+						// A queued second click must not reuse the expired approval.
+						// The replacement can only open a new, empty selection.
+						let doc = &mut app.ui;
+						revoke(doc, bar);
+						let fresh = approval_bar(doc, actions, dialog, req.origin.focus);
+						dialog.set_error(doc, Some(&tr!("snip_reselect.changed")));
+						button(doc, fresh, body, "ms-reselect", &tr!("snips.targets"), move |doc, p| {
+							if p.library != req.library || p.binding.origin.as_ref() != Some(&req.origin) {
+								return Err(tr!("snips.changed").into_owned());
+							}
+							choose(doc, p, req.plan.clone(), req.args.clone(), false, req.proposal.clone())
+						});
+						return;
+					},
+					Gate::TargetChanged(_) | Gate::WindowChanged => {
+						revoke(&mut app.ui, bar);
+						dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
+						return;
+					},
 				}
 				if let Err(e) = run(&mut app.ui, dialog, req, front, review) {
 					dialog.set_error(&mut app.ui, Some(&e));

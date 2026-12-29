@@ -21,7 +21,7 @@
 	.mdl-foot {
 		display: none;
 	}
-	.mdl-body, .ms-results {
+	.mdl-body, .ms-results, .ms-review-list {
 		display: flex;
 		flex-direction: column;
 		align-items: stretch;
@@ -37,6 +37,21 @@
 		border-top: 1px solid var(--l1);
 		min-height: 96px;
 		gap: 2px;
+	}
+	.ms-review-list {
+		gap: 6px;
+		padding: 0 4px 0 0;
+	}
+	.ms-review-list .ms-code {
+		margin-inline: 0;
+		padding: 8px;
+	}
+	.ms-review-actions {
+		padding-top: 10px;
+		border-top: 1px solid var(--l1);
+	}
+	.ms-review-buttons {
+		margin-left: auto;
 	}
 	.ms-inspect {
 		margin-left: auto;
