@@ -326,7 +326,9 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 		for (key, value) in &req.args {
 			text(doc, body, "ms-meta", &format!("{key} = {value}"));
 		}
-		for (t, f) in req.targets.iter().zip(&front) {
+		let review = repeat::Review::capture(doc, &req);
+		let mut repeated = false;
+		for (n, (t, f)) in req.targets.iter().zip(&front).enumerate() {
 			text(doc, body, "ms-title", &t.label());
 			text(
 				doc,
@@ -334,6 +336,10 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 				"ms-meta",
 				&format!("{} · PID {} · {}", tr!("snips.foreground"), f.pid, f.name),
 			);
+			if let Some(run) = review.as_ref().and_then(|r| r.previous(n)) {
+				repeated = true;
+				text(doc, body, "ms-repeat", &format!("{} · {run}", tr!("agent_repeat.attempted")));
+			}
 		}
 		describe(doc, body, &req.steps);
 		text(doc, body, "ms-meta", &tr!("snips.batch_warning"));
@@ -343,19 +349,28 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 		let bar = part(doc, body, "ms-row");
 		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
 		reactive::install::<Approval>(doc, bar, (dialog, req.origin.focus));
-		button(doc, bar, body, "ms-confirm", &tr!("snips.confirm"), move |doc, _| {
+		let label = if repeated {
+			tr!("agent_repeat.confirm")
+		} else {
+			tr!("snips.confirm")
+		};
+		button(doc, bar, body, "ms-confirm", &label, move |doc, _| {
+			let review = review.clone();
 			let (req, front) = (req.clone(), front.clone());
 			defer(doc, move |app| {
 				if !dialog.is_open(&app.ui) || !app.ui.contains(bar) {
 					return;
 				}
 				app.stage.reclaim_terms(&mut app.session);
-				if req.steps.is_empty() || !matches!(gate(app, &req, 0, 0), Gate::Allow) {
+				if req.steps.is_empty()
+					|| review.as_ref().is_some_and(repeat::Review::changed)
+					|| !matches!(gate(app, &req, 0, 0), Gate::Allow)
+				{
 					revoke(&mut app.ui, bar);
 					dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
 					return;
 				}
-				if let Err(e) = run(&mut app.ui, dialog, req, front) {
+				if let Err(e) = run(&mut app.ui, dialog, req, front, review) {
 					dialog.set_error(&mut app.ui, Some(&e));
 				}
 			});
@@ -429,7 +444,13 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 	}
 }
 
-fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
+fn run(
+	doc: &mut Document,
+	dialog: DialogHandle,
+	req: Request,
+	front: Vec<Front>,
+	review: Option<repeat::Review>,
+) -> Result {
 	let journal = history::Journal::for_library(doc, &req.library);
 	let mut receipt = journal
 		.batch(
@@ -571,7 +592,14 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 			}
 		};
 		let mut step = None;
-		let result = req.execute(&front, &cancel, &report, &mut step, &mut receipt.timeline);
+		let result = req.execute(
+			&front,
+			&cancel,
+			&report,
+			&mut step,
+			&mut receipt.timeline,
+			review.as_ref().map(|review| (review, run_id)),
+		);
 		let returned = Instant::now();
 		receipt
 			.timeline

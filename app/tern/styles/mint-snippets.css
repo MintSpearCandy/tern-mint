@@ -172,7 +172,7 @@
 	.ms-import, .ms-delete, .ms-add, .ms-preview, .ms-send, .ms-retry {
 		margin-left: auto;
 	}
-	.ms-meta, .ms-title, .ms-code {
+	.ms-meta, .ms-title, .ms-repeat, .ms-code {
 		color: var(--t2);
 		font-size: 13px;
 		line-height: 1.5;
@@ -181,7 +181,7 @@
 		overflow-wrap: anywhere;
 		max-width: 100%;
 	}
-	.ms-title {
+	.ms-title, .ms-repeat {
 		font-weight: 550;
 		color: var(--t1);
 	}

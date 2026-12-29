@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Spot repeated Agent suggestions.** Before confirming, check the previous run number beside each terminal that already received an attempt. The window remembers up to 32 runs, including attempts without a reply.
 - **Check a shortcut** in Settings › Keyboard to see commands in priority order, their contexts and possible next keys without running or rebinding anything.
 - Windows web failure summaries now include up to 12 recent page, visibility and preview events with relative times and no addresses or page text.
 - **Receive a local Python test report.** Open a read-only preview in the tool chooser, enable Run for this block and approve one local process. The report carries progress and test counts for up to 60 seconds. Cancelling leaves the external program running.

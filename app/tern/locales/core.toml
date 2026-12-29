@@ -52436,3 +52436,13 @@ zh-Hant = "先勾選「允許在此工具區塊中執行」。開啟後按「執
 en = "The report receiver does not match this build. Reopen a complete Mint kit."
 zh-Hans = "接收程序与本版本不匹配。请使用同一版本的完整安装包。"
 zh-Hant = "接收程式與本版本不符。請使用同一版本的完整安裝套件。"
+
+[agent_repeat.confirm]
+en = "Confirm repeat"
+zh-Hans = "确认再次派发"
+zh-Hant = "確認再次傳送"
+
+[agent_repeat.attempted]
+en = "Already attempted here"
+zh-Hans = "这条建议已尝试发送"
+zh-Hant = "這項建議已嘗試傳送"
