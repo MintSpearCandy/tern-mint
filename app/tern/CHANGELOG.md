@@ -15,6 +15,9 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Named remote build environments.** Save local build settings for one checkout with a pinned SSH transport. Selecting an environment fills a draft, never starts work. A changed checkout or target requires a new review. Arguments are stored as plain text, so keep secrets out.
+- **Review active transfers before closing.** An SFTP copy can keep going after you hide its file view. Closing the owning SSH terminal asks first, even with ordinary close prompts disabled. A changed transfer, task or terminal invalidates the old confirmation.
+- **Find failed script steps.** Preview errors point to a declarative step or Luau source line when available. Open the snippet library to check recent results in the current window. The list is scoped to the selected library, kept in memory and excludes code, values and terminal output.
 - **Optional web diagnostics.** Start on a visible WebView2 page, stop to review up to 128 recent HTTP status codes or console levels and export selected rows with elapsed times. Hiding the page, navigating or losing the controller discards the active capture. No page text, addresses, headers or bodies are exported.
 - **Send reviewed bytes to a running Windows service.** Enable manual input for one run, preview UTF-8 or hex, then send or close stdin explicitly. A new observer starts read-only. Partial delivery and unknown results are reported without retry.
 - **Identify nested profiles at narrow widths.** Connections and saved templates reserve more room for the target host and reveal the full destination on hover. The original account and host still match searches.

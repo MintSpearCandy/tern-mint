@@ -13,6 +13,56 @@ use windows_sys::Win32::{
 
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Location {
+	Step(usize),
+	Line(usize),
+}
+
+impl Location {
+	pub fn label(self) -> String {
+		match self {
+			Self::Step(n) => format!("{} {n}", tr!("snips.step")),
+			Self::Line(n) => format!("{} {n}", tr!("snips.line")),
+		}
+	}
+}
+
+#[derive(Debug)]
+pub(crate) struct Issue {
+	pub location: Option<Location>,
+	reason:       String,
+}
+
+type Checked<T> = std::result::Result<T, Issue>;
+
+impl Issue {
+	fn step(index: usize, reason: impl Into<String>) -> Self {
+		Self { location: Some(Location::Step(index + 1)), reason: reason.into() }
+	}
+}
+
+impl From<String> for Issue {
+	fn from(reason: String) -> Self {
+		Self { location: None, reason }
+	}
+}
+
+impl From<&str> for Issue {
+	fn from(reason: &str) -> Self {
+		reason.to_owned().into()
+	}
+}
+
+impl From<Issue> for String {
+	fn from(error: Issue) -> Self {
+		match error.location {
+			Some(place) => format!("{} · {}", place.label(), error.reason),
+			None => error.reason,
+		}
+	}
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Definition {
@@ -54,6 +104,7 @@ pub(crate) enum Action {
 pub(crate) struct Plan {
 	pub steps:   Vec<Action>,
 	pub session: Option<String>,
+	pub plain:   bool,
 	pins:        Vec<(PathBuf, String)>,
 }
 
@@ -136,11 +187,23 @@ impl Plan {
 		entry.linked() || parse(entry, &entry.text).is_ok()
 	}
 
+	/// Give a location for an unsupported operation when the user inspects
+	/// an inert definition. Do not resolve a script or accept a partial plan.
+	pub fn invalid_step(entry: &Entry) -> Option<Location> {
+		let raw: serde_json::Value = serde_json::from_str(&entry.text).ok()?;
+		raw.get("steps")?
+			.as_array()?
+			.iter()
+			.position(|step| serde_json::from_value::<Op>(step.clone()).is_err())
+			.map(|index| Location::Step(index + 1))
+	}
+
 	pub fn text(entry: &Entry, enter: bool) -> Result<Self> {
 		require(!entry.reference, &tr!("snips.readonly"))?;
 		Ok(Self {
 			steps:   vec![Action::Input(entry.text.clone(), enter)],
 			session: None,
+			plain:   true,
 			pins:    vec![],
 		})
 	}
@@ -161,10 +224,10 @@ impl Plan {
 				.all(|op| matches!(op, Op::Send { enter: true, .. } | Op::Snippet { enter: true, .. })),
 			&invalid,
 		)?;
-		Self::from_ops(ops, def.snippets, None, vec![])
+		Ok(Self::from_ops(ops, def.snippets, None, vec![])?)
 	}
 
-	pub fn prepare(entry: &Entry) -> Result<Self> {
+	pub fn prepare(entry: &Entry) -> Checked<Self> {
 		let mut pins = vec![];
 		let def = if entry.linked() {
 			linked_definition(entry, &mut pins)?
@@ -191,7 +254,7 @@ impl Plan {
 				pins.push((path, digest(&data)));
 				compile(&data)?
 			},
-			_ => return Err(tr!("snips.unsupported").into_owned()),
+			_ => return Err(tr!("snips.unsupported").into_owned().into()),
 		};
 		Self::from_ops(ops, def.snippets, def.session, pins)
 	}
@@ -201,19 +264,26 @@ impl Plan {
 		snippets: BTreeMap<String, String>,
 		session: Option<String>,
 		pins: Vec<(PathBuf, String)>,
-	) -> Result<Self> {
+	) -> Checked<Self> {
 		let invalid = tr!("snips.unsupported");
-		require((1..=32).contains(&ops.len()), &invalid)?;
+		if ops.len() > 32 {
+			return Err(Issue::step(32, tr!("snips.step_limit")));
+		}
+		require(!ops.is_empty(), &invalid)?;
 		let mut steps = Vec::new();
 		let mut wait_ms = 0;
-		for op in ops {
+		for (index, op) in ops.into_iter().enumerate() {
 			let (text, enter) = match op {
 				Op::Wait { ms } => {
 					// One wait per step, regardless of how many targets are
 					// selected.
-					require((1..=30_000).contains(&ms), &invalid)?;
+					if !(1..=30_000).contains(&ms) {
+						return Err(Issue::step(index, tr!("snips.wait_limit")));
+					}
 					wait_ms += ms;
-					require(wait_ms <= 60_000, &invalid)?;
+					if wait_ms > 60_000 {
+						return Err(Issue::step(index, tr!("snips.wait_limit")));
+					}
 					steps.push(Action::Wait(ms));
 					continue;
 				},
@@ -222,15 +292,23 @@ impl Plan {
 					continue;
 				},
 				Op::Send { text, enter } => (text, enter),
-				Op::Snippet { name, enter } => {
-					(snippets.get(&name).ok_or(invalid.as_ref())?.clone(), enter)
-				},
+				Op::Snippet { name, enter } => (
+					snippets
+						.get(&name)
+						.ok_or_else(|| Issue::step(index, tr!("snips.unknown_snippet")))?
+						.clone(),
+					enter,
+				),
 			};
-			require(checked(&text), &invalid)?;
+			if !checked(&text) {
+				return Err(Issue::step(index, invalid));
+			}
 			steps.push(Action::Input(text, enter));
 		}
-		require(steps.iter().any(|s| !matches!(s, Action::Wait(_))), &invalid)?;
-		Ok(Self { steps, session, pins })
+		if steps.iter().all(|s| matches!(s, Action::Wait(_))) {
+			return Err(Issue::step(0, tr!("snips.only_wait")));
+		}
+		Ok(Self { steps, session, plain: false, pins })
 	}
 
 	pub fn script(&self) -> Option<&Path> {
@@ -244,34 +322,43 @@ impl Plan {
 		Ok(())
 	}
 
-	pub fn keys(&self) -> Result<Vec<String>> {
+	pub fn keys(&self) -> Checked<Vec<String>> {
 		let mut names = Vec::new();
-		for step in &self.steps {
+		for (index, step) in self.steps.iter().enumerate() {
 			if let Action::Input(text, _) = step {
-				for name in (Entry { text: text.clone(), ..Entry::default() }).params()? {
+				for name in (Entry { text: text.clone(), ..Entry::default() })
+					.params()
+					.map_err(|e| Issue::step(index, e))?
+				{
 					if !names.contains(&name) {
 						names.push(name);
+						if names.len() > 8 {
+							return Err(Issue::step(index, tr!("snips.syntax")));
+						}
 					}
 				}
 			}
 		}
-		require(names.len() <= 8, &tr!("snips.syntax"))?;
 		Ok(names)
 	}
 
-	pub fn expand(&self, args: &[(String, String)]) -> Result<Vec<Action>> {
+	pub fn expand(&self, args: &[(String, String)]) -> Checked<Vec<Action>> {
 		let mut steps = self.steps.clone();
-		for step in &mut steps {
+		for (index, step) in steps.iter_mut().enumerate() {
 			if let Action::Input(text, _) = step {
-				*text = Entry { text: text.clone(), ..Entry::default() }.expand(args)?;
-				require(checked(text), &tr!("snips.unsupported"))?;
+				*text = Entry { text: text.clone(), ..Entry::default() }
+					.expand(args)
+					.map_err(|e| Issue::step(index, e))?;
+				if !checked(text) {
+					return Err(Issue::step(index, tr!("snips.unsupported")));
+				}
 			}
 		}
 		Ok(steps)
 	}
 }
 
-fn compile(data: &[u8]) -> Result<Vec<Op>> {
+fn compile(data: &[u8]) -> Checked<Vec<Op>> {
 	let err = tr!("snips.compile");
 	let exe = bundled(&env::current_exe().map_err(|_| IO)?, "luau", "mint-luau.exe")?;
 	let dir = profile()?;
@@ -282,6 +369,7 @@ fn compile(data: &[u8]) -> Result<Vec<Op>> {
 	let mut child = Command::new(&exe)
 		.current_dir(exe.parent().ok_or(LOCAL)?)
 		.creation_flags(CREATE_NO_WINDOW)
+		.env("TERN_MINT_LUAU_LINE", "1")
 		.arg(file.path())
 		.stdin(Stdio::null())
 		.stderr(Stdio::null())
@@ -292,17 +380,28 @@ fn compile(data: &[u8]) -> Result<Vec<Op>> {
 	if unsafe { WaitForSingleObject(child.as_raw_handle(), 8000) } != WAIT_OBJECT_0 {
 		let _ = child.kill();
 		let _ = child.wait();
-		return Err(err.into_owned());
+		return Err(err.into_owned().into());
 	}
-	require(child.wait().is_ok_and(|s| s.success()), &err)?;
+	let success = child.wait().is_ok_and(|s| s.success());
 	use std::io::Seek as _;
 	output.rewind().map_err(|_| IO)?;
+	if !success {
+		let mut line = String::new();
+		let _ = output.take(16).read_to_string(&mut line);
+		let location = line
+			.trim()
+			.parse::<usize>()
+			.ok()
+			.filter(|n| (1..=data.split(|b| *b == b'\n').count()).contains(n))
+			.map(Location::Line);
+		return Err(Issue { location, reason: err.into_owned() });
+	}
 	let mut bytes = Vec::new();
 	output
 		.take(256 * 1024)
 		.read_to_end(&mut bytes)
 		.map_err(|_| IO)?;
-	serde_json::from_slice(&bytes).map_err(|_| err.into_owned())
+	serde_json::from_slice(&bytes).map_err(|_| err.into_owned().into())
 }
 
 #[cfg(test)]
@@ -341,6 +440,29 @@ mod tests {
 		] {
 			assert!(Plan::prepare(&make(ops)).is_err());
 		}
+	}
+
+	#[test]
+	fn step_errors_keep_the_original_index_and_never_embed_text() {
+		let bad = imported(r#"{"name":"test","steps":[{"op":"capture"},{"op":"unknown"}]}"#);
+		assert!(!Plan::supported(&bad));
+		assert_eq!(Plan::invalid_step(&bad), Some(Location::Step(2)));
+		for bad in [
+			r#"{"op":"wait","ms":0}"#,
+			r#"{"op":"snippet","name":"sensitive"}"#,
+			r#"{"op":"send","text":"bad\nsensitive"}"#,
+		] {
+			let raw = format!(r#"{{"name":"test","steps":[{{"op":"capture"}},{bad}]}}"#);
+			let issue = Plan::prepare(&imported(&raw)).err().unwrap();
+			assert_eq!(issue.location, Some(Location::Step(2)));
+			assert!(!String::from(issue).contains("sensitive"));
+		}
+		let plan = Plan::prepare(&imported(
+			r#"{"name":"test","steps":[{"op":"capture"},{"op":"send","text":"{{missing}}"}]}"#,
+		))
+		.unwrap();
+		let missing = plan.expand(&[]).unwrap_err();
+		assert_eq!(missing.location, Some(Location::Step(2)));
 	}
 
 	#[test]

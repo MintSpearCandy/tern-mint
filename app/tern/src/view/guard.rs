@@ -85,7 +85,9 @@ fn whole(app: &Tern, target: Target) -> Target {
 
 fn needs_confirmation(app: &Tern, targets: &[Target], running: usize) -> bool {
 	#[cfg(windows)]
-	if !super::mint_keep::impact(app, targets).is_empty() {
+	if !super::mint_keep::impact(app, targets).is_empty()
+		|| super::mint_close::Plan::interrupts_copy(app, targets)
+	{
 		return true;
 	}
 	#[cfg(not(windows))]
@@ -199,7 +201,10 @@ pub fn close_tabs(app: &mut Tern, ids: &[u64]) -> Closing {
 /// ([`super::ask::quit_tern`]).
 pub fn quit(app: &mut Tern) -> bool {
 	let running = running(app, Target::Window);
-	if !asks(app.session.settings.confirm_close, running.len()) {
+	let ask = asks(app.session.settings.confirm_close, running.len());
+	#[cfg(windows)]
+	let ask = ask || super::mint_close::Plan::interrupts_copy(app, &[Target::Window]);
+	if !ask {
 		return false;
 	}
 	super::ask::quit_tern(app, &running);
@@ -211,6 +216,10 @@ pub fn quit(app: &mut Tern) -> bool {
 /// and [`Settings::confirm_close`](crate::settings::Settings::confirm_close)
 /// asks about them.
 pub fn limit(app: &mut Tern, tab: u64, limits: Limits) {
+	#[cfg(windows)]
+	if !can_restart(app, tab) {
+		return;
+	}
 	let running = running(app, Target::Tab(tab));
 	if !running.is_empty() && asks(app.session.settings.confirm_close, running.len()) {
 		super::ask::limit(app, tab, limits, &running);
@@ -218,6 +227,25 @@ pub fn limit(app: &mut Tern, tab: u64, limits: Limits) {
 		app.session.limit_tab(tab, limits);
 		app.render();
 	}
+}
+
+#[cfg(windows)]
+pub(super) fn can_restart(app: &mut Tern, tab: u64) -> bool {
+	if let Some(space) = locked(app, Target::Tab(tab)) {
+		refuse_locked(app, space);
+		return false;
+	}
+	if super::mint_close::Plan::interrupts_copy(app, &[Target::Tab(tab)]) {
+		stencil_kit::toast_level(
+			&mut app.ui,
+			ToastLevel::Error,
+			&tr!("mint_close.title"),
+			&tr!("mint_close.restart"),
+		);
+		app.render();
+		return false;
+	}
+	true
 }
 
 /// Says that locked session `space` refuses to close.
@@ -239,6 +267,11 @@ fn refuse_locked(app: &mut Tern, space: u64) {
 /// text it would lose asks first (Save / Don't Save / Cancel), its answer
 /// going on with the close. Returns whether it closed now.
 pub fn perform(app: &mut Tern, target: Target) -> bool {
+	// A session can be locked during a close confirmation or a save.
+	if let Some(space) = locked(app, target) {
+		refuse_locked(app, space);
+		return false;
+	}
 	match target {
 		Target::Pane(id) => return super::file::close_pane(app, id),
 		Target::Tab(_) | Target::Space(_) if super::file::guard_close(app, target) => return false,
@@ -279,7 +312,7 @@ const fn asks(policy: ConfirmClose, running: usize) -> bool {
 /// The locked session `target` belongs to, if it does: for the window, a
 /// locked session of its own when closing it ends its sessions
 /// ([`super::windows::close_ends_sessions`]).
-fn locked(app: &Tern, target: Target) -> Option<u64> {
+pub(super) fn locked(app: &Tern, target: Target) -> Option<u64> {
 	let s = &app.session;
 	let space = match target {
 		Target::Pane(id) => {
@@ -348,6 +381,19 @@ mod tests {
 			..Default::default()
 		};
 		Tern::new(Session::new(settings, std::env::temp_dir(), true))
+	}
+
+	#[test]
+	fn closing_confirmation_cannot_override_a_later_lock() {
+		let mut app = app();
+		let pane = app.session.focus_id().unwrap();
+		let space = app.session.space;
+		let tab = app.session.tab().unwrap().id;
+		app.session.set_locked(space, true);
+		for target in [Target::Pane(pane), Target::Tab(tab), Target::Space(space)] {
+			assert!(!perform(&mut app, target));
+			assert!(app.session.pane(pane).is_some());
+		}
 	}
 
 	#[test]
