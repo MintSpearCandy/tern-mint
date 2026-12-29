@@ -93,6 +93,8 @@ pub(crate) struct Spec {
 	pub command: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub python:  Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub luau:    Option<String>,
 	pub args:    Vec<String>,
 }
 
@@ -150,8 +152,8 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 					.all(|a| short(a) && a.strip_prefix("$form.").is_none_or(|id| names.contains(id))),
 			&tr!("mint_builder.action_error"),
 		)?;
-		let command = match (action.command, action.python) {
-			(Some(name), None)
+		let command = match (action.command, action.python, action.luau) {
+			(Some(name), None, None)
 				if short(&name)
 					&& name
 						.chars()
@@ -159,12 +161,21 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 			{
 				name
 			},
-			(None, Some(path)) => {
+			(None, Some(path), None) => {
 				let script = relative(file.parent().ok_or(LOCAL)?, &path)?;
 				filename(&script, "py")?;
 				require(script.extension().is_some_and(|s| s == "py"), &invalid())?;
 				hash.update(Sha256::digest(bytes(&script, LIMIT)?));
 				format!("Python   {path}")
+			},
+			(None, None, Some(path)) => {
+				let script = relative(file.parent().ok_or(LOCAL)?, &path)?;
+				filename(&script, "luau")?;
+				require(script.extension().is_some_and(|s| s == "luau"), &invalid())?;
+				let body = bytes(&script, JSON_LIMIT)?;
+				require(std::str::from_utf8(&body).is_ok(), &invalid())?;
+				hash.update(Sha256::digest(&body));
+				format!("Luau   {path}")
 			},
 			_ => return Err(tr!("mint_builder.command_error").into_owned()),
 		};

@@ -194,6 +194,7 @@ mod tests {
 		assert_eq!(before.owners.len(), 1);
 		app.session.pane_mut(id).unwrap().mint_channel = Some(Launch {
 			kind:          "files",
+			shell:         true,
 			id:            "first".into(),
 			quick_address: Some("private".into()),
 			rejoin:        None,

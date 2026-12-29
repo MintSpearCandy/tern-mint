@@ -85,7 +85,7 @@ pub(crate) async fn confirm(
 	h: &Host,
 	path: &str,
 	original: &[u8],
-	address: &str,
+	launch: &Launch<'_>,
 ) -> Result<Verified> {
 	require(
 		std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
@@ -94,7 +94,7 @@ pub(crate) async fn confirm(
 	let source = Path::new(path);
 	let name = format!("shell-{}.json", h.id);
 	require(source.is_absolute() && source.file_name() == Some(name.as_ref()), CHANGED)?;
-	let mut pipe = Launch::prepare(address)?.trust()?;
+	let mut pipe = launch.trust()?;
 	let connected = timeout(Duration::from_secs(20), pipe.accept_once())
 		.await
 		.map_err(|_| Error::Message("桌面验证连接超时"))??;
@@ -146,6 +146,7 @@ pub(crate) async fn confirm(
 		.await
 		.map_err(|_| Error::Message("目标主机握手超时"))?
 		.map_err(|_| Error::Message("目标主机握手失败"))?;
+	launch.verify()?;
 	Ok(Verified { host, session, gate, binding })
 }
 

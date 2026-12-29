@@ -52,8 +52,27 @@ fn composing(doc: &Document) -> bool {
 /// composition is open, keys without ⌘ or ⌃ belong to the IME and are not
 /// dispatched; chords go to handlers first and, when they leave them, on
 /// to the IME. Either way the IME may pass the key back ([`command`]).
-pub(super) fn down(doc: &mut Document, key: Key, mods: Modifiers, physical: Physical) -> bool {
+pub(super) fn down(
+	doc: &mut Document,
+	key: Key,
+	mods: Modifiers,
+	physical: Physical,
+	repeat: bool,
+) -> bool {
 	focus::key_pressed(doc, mods.secondary, mods.alt, mods.primary);
+	// Arm before dispatch so even a handler that moves focus away and back
+	// cancels the gesture. Auto-repeat must never arm a new target.
+	if key == Key::Space && !repeat {
+		doc.input.space_button = focused_button(doc).filter(|&button| {
+			!mods.primary
+				&& !mods.secondary
+				&& !mods.alt
+				&& !doc.input.window_blurred
+				&& !doc.native_keyboard()
+				&& doc.layer_allows(button)
+				&& !assist::disabled(doc, button)
+		});
+	}
 	let press = KeyPress { key, mods, physical };
 	if !composing(doc) {
 		return pressed(doc, &press);
@@ -76,6 +95,10 @@ fn pressed(doc: &mut Document, press: &KeyPress) -> bool {
 	let mut event = key_event(doc, EventKind::KeyDown, press.key, mods);
 	event.physical = press.physical;
 	let ran = dispatch(doc, &mut event);
+	if press.key == Key::Space && (event.is_prevented() || doc.holds_key() || doc.native_keyboard())
+	{
+		doc.input.space_button = None;
+	}
 	if event.is_prevented() {
 		return true;
 	}
@@ -115,18 +138,25 @@ fn pressed(doc: &mut Document, press: &KeyPress) -> bool {
 	default || ((ran || doc.modal_root().is_some()) && !in_field)
 }
 
-/// Key released; Space activates a focused button.
+/// Key released; Space activates only the button that received the press.
 pub(super) fn up(doc: &mut Document, key: Key, mods: Modifiers, physical: Physical) -> bool {
 	let mut event = key_event(doc, EventKind::KeyUp, key, mods);
 	event.physical = physical;
 	let ran = dispatch(doc, &mut event);
+	let armed = (key == Key::Space)
+		.then(|| doc.input.space_button.take())
+		.flatten();
 	if event.is_prevented() {
 		return true;
 	}
 	let plain = !mods.primary && !mods.secondary && !mods.alt;
-	if key == Key::Space
+	if let Some(button) = armed
 		&& plain
-		&& let Some(button) = focused_button(doc)
+		&& event.target == button
+		&& focused_button(doc) == Some(button)
+		&& !doc.native_keyboard()
+		&& doc.layer_allows(button)
+		&& !assist::disabled(doc, button)
 	{
 		activate(doc, button);
 		return true;
