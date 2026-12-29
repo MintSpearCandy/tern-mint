@@ -1,7 +1,7 @@
 //! Listener and relay futures are scoped to the foreground shell.
 pub(crate) mod live;
+mod opening;
 mod socks;
-
 use std::{
 	collections::HashSet,
 	net::{IpAddr, SocketAddr},
@@ -10,12 +10,13 @@ use std::{
 };
 
 use futures_util::{StreamExt, future::LocalBoxFuture, stream::FuturesUnordered};
+pub(crate) use opening::managed;
 use russh::{Channel, client};
 use serde::{Deserialize, Serialize};
 use tokio::{
 	io::copy_bidirectional,
 	net::{TcpListener, TcpStream},
-	sync::mpsc,
+	sync::{OwnedSemaphorePermit, Semaphore, mpsc},
 	time::timeout,
 };
 
@@ -91,7 +92,8 @@ pub fn offer(
 }
 
 async fn local(
-	session: &client::Handle<Pinned>,
+	opens: &mpsc::Sender<opening::Open>,
+	slot: OwnedSemaphorePermit,
 	rule: Rule,
 	mut socket: TcpStream,
 	peer: SocketAddr,
@@ -109,28 +111,22 @@ async fn local(
 	} else {
 		None
 	};
-	let (host, port) = target
-		.as_ref()
-		.map_or((&rule.host, rule.port), |(host, port)| (host, *port));
-	let open = session.channel_open_direct_tcpip(
-		host,
-		port.into(),
-		peer.ip().to_string(),
-		peer.port().into(),
-	);
-	let Ok(Ok(channel)) = timeout(limit, open).await else {
-		if target.is_some() {
+	let dynamic = target.is_some();
+	let (host, port) = target.unwrap_or((rule.host, rule.port));
+	let open = opening::Open::request(opens, host, port, peer, slot);
+	let Ok(Some((mut stream, _slot))) = timeout(limit, open).await else {
+		if dynamic {
 			let _ = socks::reply(&mut socket, 1).await;
 		}
 		return;
 	};
-	if target.is_some() && socks::reply(&mut socket, 0).await.is_err() {
+	if dynamic && socks::reply(&mut socket, 0).await.is_err() {
 		return;
 	}
-	let _ = copy_bidirectional(&mut socket, &mut channel.into_stream()).await;
+	let _ = copy_bidirectional(&mut socket, &mut stream).await;
 }
 
-async fn remote(rule: &Rule, request: Incoming, limit: Duration) {
+async fn remote(rule: &Rule, request: Incoming, limit: Duration, _slot: OwnedSemaphorePermit) {
 	let open = TcpStream::connect((rule.host.as_str(), rule.port));
 	if let Ok(Ok(mut socket)) = timeout(limit, open).await {
 		request.reply.accept().await;
@@ -140,6 +136,7 @@ async fn remote(rule: &Rule, request: Incoming, limit: Duration) {
 
 pub async fn shell(
 	session: &client::Handle<Pinned>,
+	opens: mpsc::Sender<opening::Open>,
 	#[cfg(windows)] control: Option<crate::channel::forwarding::Control>,
 	rules: &[Rule],
 	gate: Gate,
@@ -154,6 +151,7 @@ pub async fn shell(
 		return action.await;
 	}
 	let password = socks::authorize(rules);
+	let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
 	let mut listeners = Vec::new();
 	let remotes = || rules.iter().filter(|r| r.direction == Direction::Remote);
 	for rule in rules.iter().filter(|r| {
@@ -247,18 +245,18 @@ pub async fn shell(
 					}
 				};
 				cursor = index + 1;
-				if peer.ip().is_loopback() && live::capacity(&listeners, relays.len()) {
+				if peer.ip().is_loopback() && let Ok(slot) = slots.clone().try_acquire_owned() {
 					let bound = &listeners[index];
 					let secret = password.as_ref().map(|s| s.as_str());
-					let relay = local(session, bound.rule.clone(), socket, peer, limit, secret);
+					let relay = local(&opens, slot, bound.rule.clone(), socket, peer, limit, secret);
 					bound.streams.push(Box::pin(relay));
 				}
 			},
 			Some(request) = rx.recv() => {
-				if live::capacity(&listeners, relays.len())
+				if let Ok(slot) = slots.clone().try_acquire_owned()
 					&& let Some(rule) = remotes().find(|r| r.listen == request.port)
 				{
-					relays.push(Box::pin(remote(rule, request, limit)));
+					relays.push(Box::pin(remote(rule, request, limit, slot)));
 				}
 			},
 			_ = relays.next(), if !relays.is_empty() => {},

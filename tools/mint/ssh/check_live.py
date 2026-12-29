@@ -19,7 +19,25 @@ from conpty_fixture import console
 
 
 async def check(binary, root, stack):
-    target = Endpoint("one", root)
+    pending, allow, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class DelayedEndpoint(Endpoint):
+        def connection_made(self, conn):
+            super().connection_made(conn)
+            self.conn = conn
+
+        def connection_requested(self, host, port, origin, source):
+            if (host, port) != (LOCAL, delayed_port):
+                return super().connection_requested(host, port, origin, source)
+
+            async def delayed():
+                pending.set()
+                await allow.wait()
+                return await self.conn.forward_connection(host, port)
+
+            return delayed()
+
+    target = DelayedEndpoint("one", root)
     done, active = asyncio.Event(), asyncio.Event()
     errors = []
 
@@ -37,6 +55,15 @@ async def check(binary, root, stack):
 
     host = await target.start(stack, process_factory=process, line_editor=False, encoding=None)
     service = await stack.enter_async_context(await asyncio.start_server(echo, LOCAL, 0))
+    async def delayed_service(reader, writer):
+        try:
+            if await reader.read(1) == b"":
+                closed.set()
+        finally:
+            writer.close()
+
+    delayed_server = await stack.enter_async_context(await asyncio.start_server(delayed_service, LOCAL, 0))
+    delayed_port = delayed_server.sockets[0].getsockname()[1]
     target.allowed = service.sockets[0].getsockname()[1]
     busy = stack.enter_context(closing(reserved()))
     busy.listen()
@@ -90,6 +117,8 @@ async def check(binary, root, stack):
                 tx.write(b"first")
                 assert await rx.readexactly(5) == b"first"
                 await send("set", current, "same", previous=live, listen=live, **fields)
+                await send("set", current, "restart", previous=live, listen=live,
+                           host=LOCAL, port=delayed_port)
                 tx.write(b"still")
                 assert await rx.readexactly(5) == b"still"
                 current = (await send("set", current, previous=live, listen=moved, **fields))["revision"]
@@ -105,14 +134,43 @@ async def check(binary, root, stack):
                 await send("stop", stale, "stale", listen=moved)
                 current = (await send("stop", current, listen=moved))["revision"]
                 await released(moved)
+                current = (await send("set", current, listen=moved, host=LOCAL, port=delayed_port))["revision"]
+                rx, tx = await asyncio.open_connection(LOCAL, moved)
+                await asyncio.wait_for(pending.wait(), 2)
+                current = (await send("stop", current, listen=moved))["revision"]
+                assert not await asyncio.wait_for(rx.read(), 2)
+                tx.close()
+                await tx.wait_closed()
+                allow.set()
+                await asyncio.wait_for(closed.wait(), 2)
+                await round_trip(saved)
+                print("PASS late SSH open closed before shell exit")
                 second = await stack.enter_async_context(await asyncio.start_server(echo, LOCAL, 0))
-                target.allowed = second.sockets[0].getsockname()[1]
-                reply = await send("set", current, previous=saved, listen=saved,
-                                   host=LOCAL, port=target.allowed)
+                new_port = second.sockets[0].getsockname()[1]
+                await send("set", current, "restart", previous=saved, listen=saved,
+                           host=LOCAL, port=new_port)
+                await round_trip(saved)
+                current = (await send("stop", current, listen=saved))["revision"]
+                target.allowed = new_port
+                reply = await send("set", current, listen=saved, host=LOCAL, port=new_port)
                 assert reply["rules"][0]["temporary"]
                 await round_trip(saved)
                 assert target.destinations[-1] == (LOCAL, target.allowed)
-                print("PASS reconnect, stop, edit configured rule, independent file lease")
+                print("PASS reconnect, same-port rejection preserves old destination, explicit stop and rebind, file lease")
+                pending.clear()
+                allow.clear()
+                closed.clear()
+                await send("set", reply["revision"], listen=moved, host=LOCAL, port=delayed_port)
+                rx, tx = await asyncio.open_connection(LOCAL, moved)
+                await asyncio.wait_for(pending.wait(), 2)
+                done.set()
+                assert not await asyncio.wait_for(rx.read(), 2)
+                tx.close()
+                await tx.wait_closed()
+                allow.set()
+                await asyncio.wait_for(closed.wait(), 2)
+                assert not shell.done(), "file lease must retain the SSH transport"
+                print("PASS late SSH open closed after PTY exit with file lease attached")
         assert target.logins == 1 and catalog.read_bytes() == initial
     finally:
         done.set()

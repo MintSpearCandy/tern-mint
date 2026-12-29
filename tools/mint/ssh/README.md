@@ -102,10 +102,13 @@ profile can also select a route.
   current listeners. Add a local rule, review the loopback port and the
   destination as seen by the SSH server, then apply. Other local programs
   can use that port. Editing or stopping a local rule also closes its
-  active streams. An occupied port leaves the previous rule intact.
+  active streams. To change the destination, choose a different local
+  port or stop the old rule first, then add a new one on the same port.
+  An occupied port leaves the previous rule intact.
   Refresh to check the list after an interruption. Remote listeners and
   SOCKS5 are read-only here. These changes apply only to this shell.
-  Closing the dialog keeps them running. Closing the shell releases all
+  Closing the dialog after confirmation does not cancel the request.
+  Closing the shell releases all
   listeners. Temporary listeners also stop if the managing window exits.
   Edit the connection settings separately for future launches.
 - **Local SOCKS5** is an optional forwarding rule for an interactive SSH

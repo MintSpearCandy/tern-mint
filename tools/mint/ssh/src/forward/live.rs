@@ -20,10 +20,6 @@ impl Bound<'_> {
 	}
 }
 
-pub(super) fn capacity(locals: &[Bound<'_>], remote: usize) -> bool {
-	remote + locals.iter().map(|l| l.streams.len()).sum::<usize>() < super::MAX_CONNECTIONS
-}
-
 /// At most eight sockets. Register every live relay's waker even when a
 /// listener has a continuous stream of new connections.
 pub(super) async fn accept(
@@ -104,12 +100,9 @@ mod edit {
 					if locals[i].rule.host == rule.host && locals[i].rule.port == rule.port {
 						return Err("same");
 					}
-					// Preserve the bind. Existing channels must not survive
-					// a change of destination.
-					locals[i].streams.clear();
-					locals[i].rule = rule;
-					locals[i].temporary = true;
-					return Ok(());
+					// Queued accepts belong to the old destination. Only a
+					// fresh bind may serve an edited destination.
+					return Err("restart");
 				}
 				if index.is_none() && locals.len() + remotes >= 8 {
 					return Err("limit");

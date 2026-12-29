@@ -751,20 +751,24 @@ async fn dispatch(
 				.as_ref()
 				.and_then(|launch| launch.as_ref().ok())
 				.and_then(|launch| channel::forwarding::Control::open(launch, h));
-			let shell = forward::shell(
-				&session,
+			forward::managed(&session, |opens| {
+				let shell = forward::shell(
+					&session,
+					opens,
+					#[cfg(windows)]
+					control,
+					&h.forwards,
+					gate,
+					network_limit(h.timeout, 15),
+					terminal::run(&session, None, &h.login),
+				);
 				#[cfg(windows)]
-				control,
-				&h.forwards,
-				gate,
-				network_limit(h.timeout, 15),
-				terminal::run(&session, None, &h.login),
-			);
-			#[cfg(windows)]
-			let shell = channel::with_files(&session, h, files_channel, shell);
-			#[cfg(not(windows))]
-			let _ = files_channel;
-			shell.await
+				let shell = channel::with_files(&session, h, files_channel, shell);
+				#[cfg(not(windows))]
+				let _ = files_channel;
+				shell
+			})
+			.await
 		},
 		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
 		Action::Files => {
