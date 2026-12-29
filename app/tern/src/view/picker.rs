@@ -986,24 +986,7 @@ pub fn open_send(app: &mut Tern, snippet: super::file::send::Snippet) {
 /// Search the profile and the active project with the usual block picker.
 #[cfg(windows)]
 pub(super) fn tools(app: &mut Tern, menu: Rc<super::mint_tool::Menu>) {
-	let mut items = menu.entries().collect::<Vec<_>>();
-	let group = tr!("mint_library.sources").into_owned();
-	for (label, detail, icon) in [
-		(tr!("mint_tool.example"), "Python".to_owned(), Icon::Wrench),
-		(tr!("mint_builder.new"), String::new(), Icon::Plus),
-		(tr!("mint_report.title"), tr!("mint_report.hint").into_owned(), Icon::Wrench),
-		(tr!("mint_tool_agent.review"), "Luau".to_owned(), Icon::Wrench),
-		(tr!("mint_tool.browse"), tr!("mint_tool.review").into_owned(), Icon::Folder),
-		(tr!("mint_library.import"), String::new(), Icon::FolderGo),
-	] {
-		items.push(Item {
-			label: label.into_owned(),
-			detail,
-			group: group.clone(),
-			icon,
-			current: false,
-		});
-	}
+	let items = menu.entries().collect::<Vec<_>>();
 	open(
 		app,
 		Mode::MintTool(items.into(), menu),

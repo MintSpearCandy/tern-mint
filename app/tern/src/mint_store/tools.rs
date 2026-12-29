@@ -136,21 +136,58 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 	inspect_bytes(file, &raw)
 }
 
-/// A built-in shortcut must always reference the single receiver shipped
-/// with this executable. Check the definition before following any paths.
-/// Opening and running it still use the regular stamp and permission checks.
-pub(crate) fn inspect_report(file: &Path) -> Result<Inspection, String> {
-	const DEFINITION: &[u8] = include_bytes!("../../../../tools/mint/blocks/report.json");
-	const RECEIVER: &[u8] = include_bytes!("../../../../tools/mint/blocks/mint_report.py");
-	filename(file, "json")?;
-	let mismatch = tr!("mint_report.mismatch");
-	require(bytes(file, JSON_LIMIT)? == DEFINITION, &mismatch)?;
-	let info = inspect_bytes(file, DEFINITION)?;
-	let mut hash = Sha256::new();
-	hash.update(Sha256::digest(DEFINITION));
-	hash.update(Sha256::digest(RECEIVER));
-	require(info.stamp == stencil_encoding::hex::encode(&hash.finalize()), &mismatch)?;
-	Ok(info)
+/// The picker never enumerates the block directory. Each shortcut refers
+/// to a single known action supplied with this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Builtin {
+	Report,
+	FirmwareLuau,
+	FirmwarePython,
+	Range,
+	Trend,
+}
+
+impl Builtin {
+	fn files(self) -> (&'static str, &'static [u8], &'static [u8]) {
+		macro_rules! files {
+			($definition:literal, $script:literal) => {
+				(
+					$definition,
+					include_bytes!(concat!("../../../../tools/mint/blocks/", $definition)),
+					include_bytes!(concat!("../../../../tools/mint/blocks/", $script)),
+				)
+			};
+		}
+		match self {
+			Self::Report => files!("report.json", "mint_report.py"),
+			Self::FirmwareLuau => files!("detail-luau.json", "detail.luau"),
+			Self::FirmwarePython => files!("detail-python.json", "detail.py"),
+			Self::Range => files!("sandbox.json", "sandbox.luau"),
+			Self::Trend => files!("interactive.json", "interactive.py"),
+		}
+	}
+
+	pub(crate) fn name(self) -> &'static str {
+		self.files().0
+	}
+
+	/// Check the definition before following any script paths. The normal
+	/// stamp checks still apply at open time and on each run.
+	pub(crate) fn inspect(self, file: &Path) -> Result<Inspection, String> {
+		let (_, definition, script) = self.files();
+		filename(file, "json")?;
+		let mismatch = match self {
+			Self::Report => tr!("mint_report.mismatch"),
+			_ => tr!("mint_samples.mismatch"),
+		};
+		require(bytes(file, JSON_LIMIT)? == definition, &mismatch)?;
+		let info = inspect_bytes(file, definition)?;
+		let mut hash = Sha256::new();
+		hash.update(Sha256::digest(definition));
+		hash.update(Sha256::digest(script));
+		require(info.stamp == stencil_encoding::hex::encode(&hash.finalize()), &mismatch)?;
+		Ok(info)
+	}
 }
 
 fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {

@@ -52646,3 +52646,58 @@ zh-Hant = "分頁"
 en = "Block"
 zh-Hans = "块"
 zh-Hant = "區塊"
+
+[mint_samples.group]
+en = "Built-in examples"
+zh-Hans = "内置示例"
+zh-Hant = "內建範例"
+
+[mint_samples.firmware_luau]
+en = "Firmware comparison · Luau"
+zh-Hans = "固件版本对比 · Luau"
+zh-Hant = "韌體版本比對 · Luau"
+
+[mint_samples.firmware_python]
+en = "Firmware comparison · Python"
+zh-Hans = "固件版本对比 · Python"
+zh-Hant = "韌體版本比對 · Python"
+
+[mint_samples.compare]
+en = "Expand slot differences"
+zh-Hans = "展开查看各分区差异"
+zh-Hant = "展開檢視各分割區差異"
+
+[mint_samples.range]
+en = "Reading range · Luau"
+zh-Hans = "读数范围 · Luau"
+zh-Hant = "讀值範圍 · Luau"
+
+[mint_samples.analyze]
+en = "Find the minimum and maximum"
+zh-Hans = "查看最小值与最大值"
+zh-Hant = "檢視最小值與最大值"
+
+[mint_samples.trend]
+en = "Sample trend · Python"
+zh-Hans = "采样趋势 · Python"
+zh-Hant = "取樣趨勢 · Python"
+
+[mint_samples.chart]
+en = "Plot latency and review the summary"
+zh-Hans = "查看延迟曲线和统计"
+zh-Hant = "檢視延遲曲線和統計"
+
+[mint_samples.luau]
+en = "This example uses sample data in the Luau sandbox. It does not connect to a device."
+zh-Hans = "示例在 Luau 沙箱中处理样例数据，不连接设备。"
+zh-Hant = "範例在 Luau 沙箱中處理範例資料，不連接裝置。"
+
+[mint_samples.python]
+en = "This example uses sample data. Python runs with your Windows account permissions."
+zh-Hans = "示例使用样例数据，Python 以当前 Windows 账户权限运行。"
+zh-Hant = "範例使用範例資料，Python 以目前 Windows 帳戶權限執行。"
+
+[mint_samples.mismatch]
+en = "The example files do not match this build. Open a complete kit of the same version."
+zh-Hans = "示例文件与当前版本不匹配。请使用同一版本的完整安装包。"
+zh-Hant = "範例檔案與目前版本不符。請使用同一版本的完整安裝套件。"
