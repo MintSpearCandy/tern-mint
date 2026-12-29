@@ -16,6 +16,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from mint_text import LANGUAGES, failure, language, tr
+
 # Use the same SDK revision as this checkout without installing an environment.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "sdk/python/src"))
 import tern_sdk
@@ -46,26 +49,26 @@ def unique(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError(f"Duplicate field {key}")
+            raise ValueError(tr("Duplicate field {key}", key=key))
         result[key] = value
     return result
 
 
 def text(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 256 or not value.isprintable():
-        raise ValueError("Expected 1 to 256 printable characters")
+        raise ValueError(tr("Expected 1 to 256 printable characters"))
     return value
 
 
 def entries(value, limit, minimum=1):
     if not isinstance(value, list) or not minimum <= len(value) <= limit:
-        raise ValueError(f"Expected a list of {minimum} to {limit} entries")
+        raise ValueError(tr("Expected a list of {minimum} to {limit} entries", minimum=minimum, limit=limit))
     return value
 
 
 def keys(obj, expected):
     if not isinstance(obj, dict) or set(obj) != set(expected):
-        raise ValueError(f"Expected fields {', '.join(expected)}")
+        raise ValueError(tr("Expected fields {fields}", fields=", ".join(expected)))
 
 
 def program(action, directory):
@@ -74,16 +77,16 @@ def program(action, directory):
         name = Path(text(action["python"]))
         path = (directory / name).resolve(strict=True)
         if name.anchor or not path.is_relative_to(directory) or not path.is_file() or path.suffix != ".py":
-            raise ValueError("Choose a local Python file under the definition directory")
+            raise ValueError(tr("Choose a local Python file under the definition directory"))
         return [sys.executable, "-I", "-B", "-X", "utf8", str(path)]
     keys(action, ("label", "command", "args"))
     name = text(action["command"])
     if not re.fullmatch(r"[\w.-]+", name):
-        raise ValueError("Choose a fixed program name on PATH")
+        raise ValueError(tr("Choose a fixed program name on PATH"))
     # Pin the resolved executable shown in the preview. Never launch .cmd or .bat.
     found = shutil.which(name)
     if not found or (os.name == "nt" and Path(found).suffix.lower() != ".exe"):
-        raise ValueError(f"Executable unavailable: {name}")
+        raise ValueError(tr("Executable unavailable · {name}", name=name))
     return [str(Path(found).resolve(strict=True))]
 
 
@@ -102,11 +105,11 @@ class Panel:
         with self.path.open("rb") as source:
             data = source.read(65537)
         if len(data) > 65536:
-            raise ValueError("Definition exceeds 64 KiB")
+            raise ValueError(tr("Definition exceeds 64 KiB"))
         spec = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
         keys(spec, ("version", "title", "fields", "actions"))
         if type(spec["version"]) is not int or spec["version"] != 1:
-            raise ValueError("Unsupported tool version")
+            raise ValueError(tr("Unsupported tool version"))
         self.title = text(spec["title"])
         self.fields = entries(spec["fields"], 6, 0)
         self.values = {}
@@ -115,10 +118,10 @@ class Panel:
             name = text(field["id"])
             text(field["label"])
             if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in self.values:
-                raise ValueError(f"Invalid or duplicate identifier {name}")
+                raise ValueError(tr("Invalid or duplicate identifier {name}", name=name))
             choices = [text(v) for v in entries(field["choices"], 12)]
             if len(set(choices)) != len(choices):
-                raise ValueError(f"Duplicate choices for {name}")
+                raise ValueError(tr("Duplicate choices for {name}", name=name))
             self.values[name] = choices[0]
         self.actions = []
         self.scripts = {}
@@ -129,7 +132,7 @@ class Panel:
             args = [text(v) for v in entries(action["args"], 32, 0)]
             for arg in args:
                 if arg.startswith("$form.") and arg[6:] not in self.values:
-                    raise ValueError(f"Unknown parameter {arg}")
+                    raise ValueError(tr("Unknown parameter {arg}", arg=arg))
             self.actions.append((text(action["label"]), prefix, args))
         self.index = 0
         self.status = ""
@@ -173,10 +176,10 @@ class Panel:
                 path = self.actions[self.index][1][-1]
                 with Path(path).open("rb") as source:
                     if source.readline(64).removeprefix(b"\xef\xbb\xbf").startswith(b"# mint-tool:"):
-                        self.status = "Open interactive scripts through the Mint tool chooser."
+                        self.status = tr("Open interactive scripts through the Mint tool chooser.")
                         return
                 if script_digest(path) != self.scripts[self.index]:
-                    self.status = "Script changed. Review the file and reopen the tool."
+                    self.status = tr("Script changed. Review the file and reopen the tool.")
                     return
             self.sink = tempfile.TemporaryFile()
             self.process = subprocess.Popen(
@@ -187,9 +190,9 @@ class Panel:
         except OSError as error:
             if self.sink:
                 self.sink.close()
-            self.status = f"Could not start: {error}"
+            self.status = tr("Could not start · {reason}", reason=failure(error))
             return
-        self.status = "Running"
+        self.status = tr("Running")
         self.deadline = time.monotonic() + 15
 
     def poll(self):
@@ -212,14 +215,14 @@ class Panel:
             self.process.kill()
         code = self.process.wait()
         self.process = None
-        self.status = stop or ("Completed" if code == 0 else f"Exited with code {code}")
+        self.status = tr(stop) if stop else (tr("Completed") if code == 0 else tr("Exited with code {code}", code=code))
         with self.sink as sink:
             sink.seek(0)
             data = sink.read(LIMIT + 1)
         result = data[:LIMIT].decode("utf-8", "replace")
         self.output = "".join(c for c in result if c.isprintable() or c in "\n\t").strip()
         if len(data) > LIMIT:
-            self.output += "\n[Output clipped]"
+            self.output += "\n" + tr("[Output clipped]")
         return code, stop
 
     def action(self, event):
@@ -231,7 +234,7 @@ class Panel:
     def view(self):
         busy = self.process is not None
         main = [
-            ui.text([ui.span(f"{self.scope} · {self.path.name}", "title")], key="title"),
+            ui.text([ui.span(f"{tr(self.scope)} · {self.path.name}", "title")], key="title"),
             ui.text([ui.span(str(self.path.parent), "muted")], key="source"),
         ]
 
@@ -249,24 +252,24 @@ class Panel:
             button(label, f"action-{i}", on=i == self.index, disabled=busy)
             for i, (label, _, _) in enumerate(self.actions)
         ]
-        main.append(ui.field(ui.row(*options, wrap=True, gap="sm", key="choices"), label="Action", key="actions"))
+        main.append(ui.field(ui.row(*options, wrap=True, gap="sm", key="choices"), label=tr("Action"), key="actions"))
         main.append(ui.code(self.preview(), wrap=True, key="preview"))
         if self.status:
             main.append(ui.text(self.status, key="status"))
         if self.output:
             main.append(ui.code(self.output, wrap=True, key="output"))
         if not self.allow_run:
-            main.append(ui.text("Read-only preview. To run actions, review the files and enable Run when opening a new tool block.", key="notice"))
-        primary = button("Cancel", "cancel", title="Stop this process. Earlier changes may remain.") if busy else button(
-            "Run", "run", variant="primary", disabled=not self.allow_run
+            main.append(ui.text(tr("Read-only. Review the files and enable Run in a new tool block to continue."), key="notice"))
+        primary = button(tr("Cancel"), "cancel", title=tr("Stop this process. Earlier changes may remain.")) if busy else button(
+            tr("Run"), "run", variant="primary", disabled=not self.allow_run
         )
-        return {"main": main, "dock": [ui.row(primary, button("Close", "close"), gap="sm", key="controls")]}
+        return {"main": main, "dock": [ui.row(primary, button(tr("Close"), "close"), gap="sm", key="controls")]}
 
 
 def show(panel):
     session = tern_sdk.connect(app="mint-tools")
     if session is None:
-        print(f"{panel.scope} · {panel.path}\nPreview only\n{panel.preview()}")
+        print(f"{tr(panel.scope)} · {panel.path}\n{tr('Preview only')}\n{panel.preview()}")
         return
     with session, session.open("tool", mode="screen", title=panel.title, font="sans", keep=False) as surface:
         surface.render(panel.view())
@@ -295,11 +298,14 @@ def main():
     source.add_argument("--global", dest="personal", type=Path)
     source.add_argument("--project", type=Path)
     parser.add_argument("--allow-run", action="store_true", help="enable Run for trusted local files")
+    parser.add_argument("--ui-language", choices=LANGUAGES, default="en")
     options = parser.parse_args()
+    language.set(options.ui_language)
     try:
         panel = Panel(options.project or options.personal, "Project" if options.project else "Global", options.allow_run)
     except (OSError, ValueError, RecursionError) as error:
-        parser.error(str(error))
+        message = "".join(c if c.isprintable() else " " for c in failure(error))[:512]
+        parser.exit(2, message + "\n")
     with console_utf8():
         show(panel)
 

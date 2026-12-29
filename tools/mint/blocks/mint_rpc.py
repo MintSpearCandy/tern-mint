@@ -13,6 +13,7 @@ from pathlib import Path
 
 import mint_display
 from mint_job import Job
+from mint_text import tr
 
 METHODS = ["run.progress", "run.ask", "run.result"]
 FRAME = 4096
@@ -26,10 +27,10 @@ def interactive(path, expected):
     with Path(path).open("rb") as stream:
         data = stream.read(1024 * 1024 + 1)
     if len(data) > 1024 * 1024 or hashlib.sha256(data).digest() != expected:
-        raise ValueError("Changed tool source.")
+        raise ValueError(tr("Changed tool source."))
     marker = data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")[0].rstrip(b"\r")
     if marker.startswith(b"# mint-tool:") and marker != b"# mint-tool: rpc-v1":
-        raise ValueError("Unsupported Mint tool protocol.")
+        raise ValueError(tr("Unsupported Mint tool protocol."))
     return marker == b"# mint-tool: rpc-v1"
 
 
