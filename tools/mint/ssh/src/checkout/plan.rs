@@ -15,11 +15,23 @@ const LIMIT: u64 = 1024 * 1024;
 #[serde(deny_unknown_fields)]
 struct Plan {
 	format:          String,
+	#[serde(default, deserialize_with = "present")]
+	upload_bytes:    Option<u64>,
 	manifest_sha256: String,
 	base:            String,
 	run_id:          String,
 	argv:            Vec<String>,
 	artifacts:       Vec<String>,
+}
+
+impl Plan {
+	fn verified(&self) -> Result<bool> {
+		match (self.format.as_str(), self.upload_bytes) {
+			("mint-remote-build-v1", None) => Ok(false),
+			("mint-remote-build-verified-v1", Some(n)) if n <= 64 * LIMIT => Ok(true),
+			_ => Err(Error::Message(BAD)),
+		}
+	}
 }
 
 #[derive(Deserialize)]
@@ -217,10 +229,10 @@ pub(in crate::checkout) fn load(
 	let bytes = read(&root, "build.json", 65536)?;
 	require(digest(&bytes) == hash, "Build plan changed. Review the snapshot again")?;
 	let plan: Plan = serde_json::from_slice(&bytes).map_err(|_| Error::Message(BAD))?;
+	let verified = plan.verified()?;
 	let mut unique = BTreeSet::new();
 	require(
-		plan.format == "mint-remote-build-v1"
-			&& base(&plan.base)
+		base(&plan.base)
 			&& hex(&plan.run_id, 32)
 			&& (1..=64).contains(&plan.argv.len())
 			&& !plan.argv[0].trim().is_empty()
@@ -241,7 +253,7 @@ pub(in crate::checkout) fn load(
 	let m: Manifest = serde_json::from_slice(&manifest).map_err(|_| Error::Message(PACKAGE))?;
 	let extended = m.format == "mint-local-changes-v2";
 	require(
-		(m.format == "mint-local-changes-v1" || extended)
+		(extended || (!verified && m.format == "mint-local-changes-v1"))
 			&& [&m.project, &m.checkout]
 				.into_iter()
 				.all(|s| !s.is_empty() && s.len() <= 4096 && text(s))
@@ -304,9 +316,16 @@ pub(in crate::checkout) fn load(
 			"Refusing private key material",
 		)?;
 		remaining -= f.bytes;
-		files.push(data);
+		// Always recheck the complete local snapshot. A verified build
+		// materializes commit bytes directly from the host object store.
+		if !verified || f.origin != Some(Origin::Commit) {
+			files.push(data);
+		}
 	}
 	require(remaining == 0 && pending.is_empty(), PACKAGE)?;
+	if let Some(upload) = plan.upload_bytes {
+		require(files.iter().map(|f| f.len() as u64).sum::<u64>() == upload, PACKAGE)?;
+	}
 	let mut metadata = hash.as_bytes().to_vec();
 	metadata.extend((bytes.len() as u32).to_be_bytes());
 	metadata.extend((manifest.len() as u32).to_be_bytes());
@@ -324,7 +343,62 @@ pub(in crate::checkout) fn load(
 			)
 		})
 		.transpose()?;
-	Ok(Batch { metadata, files, run_id: plan.run_id, receive })
+	Ok(Batch { metadata, files, run_id: plan.run_id, receive, verified })
+}
+
+#[test]
+fn checkout_verified_upload_is_bound_to_ordered_disk_edits() {
+	use std::fs;
+
+	use serde_json::json;
+	let dir = tempfile::tempdir().unwrap();
+	let root = dir.path();
+	fs::create_dir(root.join("files")).unwrap();
+	fs::write(root.join(".mint-change-package"), []).unwrap();
+	let mut files = vec![];
+	for (name, origin, data) in [("a", "overlay", "abc"), ("b", "commit", "xy"), ("c", "disk", "d")]
+	{
+		fs::write(root.join("files").join(name), data).unwrap();
+		files.push(json!({
+			"origin":origin, "path":name, "repo":0, "modified":origin != "commit",
+			"staged":false, "untracked":false, "deleted":false, "bytes":data.len(),
+			"sha256": digest(data.as_bytes())
+		}));
+	}
+	let manifest = serde_json::to_vec(&json!({
+		"format":"mint-local-changes-v2", "project":"fixture", "checkout":"one", "payload_bytes":6,
+		"repositories":[{"path":".", "head":"a".repeat(40), "base":"b".repeat(40),
+			"commits":1, "index_sha256":null}], "files":files
+	}))
+	.unwrap();
+	fs::write(root.join("manifest.json"), &manifest).unwrap();
+	let plan = json!({
+		"format":"mint-remote-build-verified-v1", "run_id":"a".repeat(32), "base":"/srv/fixture",
+		"argv":["make"], "artifacts":[], "manifest_sha256":digest(&manifest), "upload_bytes":4
+	});
+	let read = |cfg: &serde_json::Value| {
+		let path = root.join("build.json");
+		let raw = serde_json::to_vec(cfg).unwrap();
+		fs::write(&path, &raw).unwrap();
+		load(path.to_str().unwrap(), &digest(&raw), None)
+	};
+	let strict = read(&plan).unwrap();
+	assert!(strict.verified);
+	assert_eq!(strict.files, [b"abc".to_vec(), b"d".to_vec()]);
+	for bad in [json!(null), json!(6), json!(false)] {
+		let mut cfg = plan.clone();
+		cfg["upload_bytes"] = bad;
+		assert!(read(&cfg).is_err());
+	}
+	let mut cfg = plan.clone();
+	cfg["format"] = "mint-remote-build-v1".into();
+	assert!(read(&cfg).is_err());
+	cfg.as_object_mut().unwrap().remove("upload_bytes");
+	let plain = read(&cfg).unwrap();
+	assert!(!plain.verified);
+	assert_eq!(plain.files, [b"abc".to_vec(), b"xy".to_vec(), b"d".to_vec()]);
+	fs::write(root.join("files/b"), "zz").unwrap();
+	assert!(read(&plan).is_err());
 }
 
 #[test]

@@ -86,6 +86,7 @@ class Service(asyncssh.SSHServer):
         self.tamper = False
         self.damage = None
         self.conflict = None
+        self.handshake = None
 
     def begin_auth(self, username):
         self.connections += 1
@@ -138,6 +139,14 @@ class Service(asyncssh.SSHServer):
                 or any(r["path"] not in data.REPOS for r in package["repositories"])
                 or any(f["path"] not in data.CHANGES for f in package["files"])):
             raise ValueError("Fixture-only paths and command required")
+        if self.handshake is not None:
+            # A mismatched readiness frame must not elicit file bytes or
+            # a launch decision. Stop here without starting a worker.
+            frame, received = self.handshake
+            proc.stdout.write(frame + bytes(4))
+            await proc.stdout.drain()
+            received.set_result(await asyncio.wait_for(proc.stdin.read(1), 10))
+            return
         run_id = cfg["run_id"]
         publish(self.status, dict(phase="running", run_id=run_id))
         child = await ubuntu(self.home, "-c", TEST_BOOT)
@@ -146,7 +155,7 @@ class Service(asyncssh.SSHServer):
             try:
                 child.stdin.write(SOURCE + header + plan + manifest)
                 await child.stdin.drain()
-                remaining = package["payload_bytes"]
+                remaining = cfg.get("upload_bytes", package["payload_bytes"])
                 while chunk := await proc.stdin.read(65536):
                     if remaining == 0 and self.tamper:
                         self.tamper = False
@@ -252,20 +261,9 @@ class Service(asyncssh.SSHServer):
         package["format"] = "mint-local-changes-v2"
         for repo in package["repositories"]:
             repo["index_sha256"] = None
-        for index in (0, 1):
+        for index, head in enumerate(data.ahead(self.project)):
             repo = package["repositories"][index]
-            root = self.project / repo["path"]
-            if index == 0:
-                (root / "root.txt").write_bytes(b"intermediate-only\n")
-                data.git(root, "add", "--", "root.txt", "extra.bin", "remove.txt")
-                data.git(root, "commit", "-qm", "private subject")
-                (root / "root.txt").write_bytes(b"overridden by selected disk bytes\n")
-                data.git(root, "add", "--", "root.txt")
-            else:
-                data.git(root, "add", "--", "value.py")
-            data.git(root, "commit", "-qm", "fixture source")
-            repo.update(base=repo["head"], head=data.git(root, "rev-parse", "HEAD"),
-                        commits=2 if index == 0 else 1)
+            repo.update(base=repo["head"], head=head, commits=2 if index == 0 else 1)
         (self.project / "root.txt").write_bytes(data.CHANGES["root.txt"])
         (self.project / "Components/core/value.py").write_bytes(b"excluded working copy\n")
         for item in package["files"]:
@@ -402,6 +400,57 @@ async def verify(service, binary):
     publish(service.manifest, service.package)
     print("PASS earlier bases, source labels, sub-repository mismatch and exact net inputs", flush=True)
 
+    ahead["repositories"][1]["base"] = service.package["repositories"][1]["head"]
+    publish(service.manifest, ahead)
+
+    def strict():
+        cfg = service.new()
+        cfg.update(format="mint-remote-build-verified-v1",
+                   upload_bytes=sum(f["bytes"] for f in ahead["files"] if f["origin"] != "commit"))
+        publish(service.plan, cfg)
+        return cfg
+
+    for use_strict, frame in [(True, b"B"), (False, b"V"), (True, b"G")]:
+        if use_strict:
+            strict()
+        else:
+            service.new()
+        received = asyncio.get_running_loop().create_future()
+        service.handshake = frame, received
+        try:
+            await launch(1, visible=(("Invalid build response" if frame == b"G"
+                                      else "Unexpected verification mode"),))
+            assert received.done() and received.result() == b""
+        finally:
+            service.handshake = None
+    print("PASS incompatible verification and premature launch frames send no file or launch bytes", flush=True)
+
+    cfg = strict()
+    before = service.connections
+    publish(service.plan, dict(cfg, upload_bytes=cfg["upload_bytes"] + 1))
+    await launch(1, visible=("Invalid or incomplete",))
+    publish(service.plan, dict(cfg, format="mint-remote-build-v1"))
+    await launch(1, visible=("Invalid remote build plan",))
+    assert service.connections == before
+    strict()
+    await launch(125, visible=("Required Git object missing",))
+    assert service.runs[-1]["started"] is None and service.runs[-1]["base_unchanged"]
+    seeded = await service.admin("existing")
+    assert seeded["tips"] == [r["head"] for r in ahead["repositories"][:2]]
+    service.baseline = seeded["baseline"]
+    strict()
+    await launch(visible=("Verified range", "All ranges verified", "Artifact"))
+    record = service.runs[-1]
+    assert record["base_unchanged"] and record["exact"] and record["started"] == []
+    assert [r["head"] for r in record["result"]["verified_ranges"]] == seeded["tips"]
+    ahead["repositories"][0]["commits"] = 1
+    publish(service.manifest, ahead)
+    strict()
+    await launch(125, visible=("Commit range mismatch",))
+    assert service.runs[-1]["started"] is None and service.runs[-1]["base_unchanged"]
+    publish(service.manifest, service.package)
+    print("PASS verified existing commits, disk-only overlay, missing tip and wrong parent count", flush=True)
+
     folder = service.root / "产物 目录"
     folder.mkdir()
     receive = ["--receive", folder, directory_id(folder)]
@@ -474,7 +523,10 @@ async def main():
     parser.add_argument("executable", type=Path, nargs="?", default=HERE / "target/debug/mint-ssh.exe")
     parser.add_argument("--serve", type=Path)
     parser.add_argument("--ahead", action="store_true", help="GUI fixture with local-only commits")
+    parser.add_argument("--existing", action="store_true", help="Preseed the same commits on the fixture host")
     args = parser.parse_args()
+    if args.existing and not args.ahead:
+        parser.error("Use --existing with --ahead and --serve.")
     if args.ahead and not args.serve:
         parser.error("Use --ahead with --serve.")
     if args.serve and (not args.serve.is_absolute() or args.serve.exists()):
@@ -492,6 +544,10 @@ async def main():
                 if args.serve:
                     if args.ahead:
                         ahead = await asyncio.to_thread(service.ahead)
+                        if args.existing:
+                            seeded = await service.admin("existing")
+                            assert seeded["tips"] == [r["head"] for r in ahead["repositories"][:2]]
+                            service.baseline = seeded["baseline"]
                         publish(service.manifest, ahead)
                         info.update(service.new(), ranges=ahead["repositories"])
                         info["directory"] = service.home + "/mint-build-" + info["run_id"]

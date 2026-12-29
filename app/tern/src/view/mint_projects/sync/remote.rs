@@ -360,6 +360,29 @@ impl Builder {
 				doc.set_attr(b, "aria-pressed", (page == section).to_string());
 			}
 			let list = node(doc, body, Tag::Div, "pj-list pj-scroll pj-build-summary");
+			if !package.ranges.is_empty() {
+				let enabled = review.verified_upload().is_some();
+				let (builder, plan) = (self.clone(), review.clone());
+				let bar = node(doc, list, Tag::Div, "pj-bar");
+				let toggle = button(
+					doc,
+					bar,
+					"pj-verify-commits pj-target",
+					&tr!("mint_build.verify_commits"),
+					move |doc| match plan.clone().verification(!enabled) {
+						Ok(next) => builder.confirm(doc, index, next, section),
+						Err(message) => builder.ui.h.set_error(doc, Some(&message)),
+					},
+				);
+				doc.toggle_class(toggle, "on", enabled);
+				doc.set_attr(toggle, "aria-pressed", enabled.to_string());
+				let note = if let Some(bytes) = review.verified_upload() {
+					tr!("mint_build.verified", bytes = bytes)
+				} else {
+					tr!("mint_build.net_files")
+				};
+				text(doc, list, "pj-note pj-verify-note", &note);
+			}
 			let o = &review.options;
 			let pair = |doc: &mut Document, key: &str, value: &str| {
 				let line = node(doc, list, Tag::Div, "pj-pair");
@@ -415,7 +438,12 @@ impl Builder {
 				},
 			}
 			let status = node(doc, body, Tag::Div, "pj-bar");
-			text(doc, status, "pj-label", &tr!("mint_sync.size", n = count, bytes = package.size));
+			text(
+				doc,
+				status,
+				"pj-label",
+				&tr!("mint_build.package_size", n = count, bytes = package.size),
+			);
 			if !p.skipped.is_empty() {
 				text(doc, status, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
 			}
@@ -446,7 +474,12 @@ impl Builder {
 				});
 			}
 			let next = ui.clone();
-			button(doc, bar, "pj-run-build accent", &tr!("mint_build.run"), move |doc| {
+			let action = if review.verified_upload().is_some() {
+				tr!("mint_build.verify_run")
+			} else {
+				tr!("mint_build.run")
+			};
+			button(doc, bar, "pj-run-build accent", &action, move |doc| {
 				next.run_build(doc, review.clone())
 			});
 		});

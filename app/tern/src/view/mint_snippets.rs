@@ -3,6 +3,7 @@
 mod batch;
 mod binding;
 mod dispatch;
+mod handoff;
 mod history;
 pub(super) use history::tool_history;
 mod receipts;

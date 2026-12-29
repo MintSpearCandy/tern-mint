@@ -15,8 +15,9 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Verify commits before a remote build.** Choose **Require commits on host** to check each selected range and upload only the disk edits you chose.
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
-- **Review a sequence suggested in chat.** Check each saved input, Enter and pause before choosing terminals, then stop the remaining steps at any time.
+- **Review a sequence suggested in chat.** Check saved steps, choose terminals and stop the batch from a receipt before returning to that terminal.
 - **Skip SSH login steps once.** In Settings › Connections, open a saved SSH profile’s More actions menu and choose **Skip login steps this time**. Regular opens keep the saved steps.
 - **Choose a test mode or device in a tool block.** Interactive Python and Luau tools can offer up to six named choices. Click once to reply or cancel the run. Late answers leave the timeout visible.
 - **See when a script loses input control.** The run and its history distinguish revoked input from a manual stop. Earlier acknowledgements remain visible, and a missing receipt still counts as unconfirmed.
