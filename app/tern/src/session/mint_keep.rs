@@ -30,6 +30,17 @@ pub(crate) enum Purpose {
 	Terminal,
 	Task,
 	Build,
+	Service([u8; 16]),
+}
+
+impl Purpose {
+	pub(crate) fn service(name: &str) -> Self {
+		use sha2::{Digest as _, Sha256};
+		let hash = Sha256::digest(name.to_ascii_lowercase());
+		let mut key = [0; 16];
+		key.copy_from_slice(&hash[..16]);
+		Self::Service(key)
+	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

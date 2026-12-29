@@ -2570,7 +2570,9 @@ impl Command {
 			Self::Restart => {
 				if let Some(id) = s.focus_id() {
 					#[cfg(windows)]
-					if super::mint_rejoin::intercept(app, id) {
+					if super::guard::service_restart_blocked(app, super::guard::Target::Pane(id))
+						|| super::mint_rejoin::intercept(app, id)
+					{
 						return;
 					}
 					app.session.restart(id);

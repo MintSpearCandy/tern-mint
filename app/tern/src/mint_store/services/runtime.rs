@@ -362,6 +362,47 @@ fn controller() -> Result<PathBuf, String> {
 	Ok(script)
 }
 
+/// Read-only handoff. Use the same service lock and identity checks as a
+/// background start, but never create a run record, worker or log directory.
+pub(crate) fn session_plan(
+	entry: &Entry,
+	preview: &Snapshot,
+) -> Result<crate::mint_store::projects::Launch, String> {
+	session_plan_at(&root()?, entry, preview)
+}
+
+pub(super) fn session_plan_at(
+	dir: &Path,
+	entry: &Entry,
+	preview: &Snapshot,
+) -> Result<crate::mint_store::projects::Launch, String> {
+	use crate::mint_store::projects::{Launch, Task};
+	let _guard = lock(dir)?;
+	if !library(dir)?.contains(entry) {
+		return Err(stale());
+	}
+	let now = snapshot(dir, entry, false)?;
+	if preview.hash != now.hash
+		|| preview.state != now.state
+		|| matches!(now.state, State::Running | State::Stale)
+	{
+		return Err(stale());
+	}
+	let spec = entry.spec.clone().resolve(None)?;
+	if spec.port.is_some_and(|p| listeners(p, None).is_some()) {
+		return Err(tr!("mint_services.occupied").into_owned());
+	}
+	let task = Task {
+		name:    spec.name,
+		program: spec.program.to_str().ok_or_else(invalid)?.to_owned(),
+		args:    spec.args,
+	};
+	if task.wsl() {
+		return Err(tr!("mint_services.local_only").into_owned());
+	}
+	Launch::prepare(&spec.cwd, &task)
+}
+
 pub(crate) fn control(entry: &Entry, preview: &Snapshot, action: Action) -> Result<(), String> {
 	let dir = root()?;
 	let _guard = lock(&dir)?;
