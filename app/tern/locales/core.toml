@@ -49342,6 +49342,51 @@ en = "Manage snippets"
 zh-Hans = "管理片段"
 zh-Hant = "管理片段"
 
+[workbench.new_scene]
+en = "New scene"
+zh-Hans = "新建场景"
+zh-Hant = "新增情境"
+
+[workbench.remove_scene]
+en = "Remove empty scene"
+zh-Hans = "移除空场景"
+zh-Hant = "移除空白情境"
+
+[workbench.scene_invalid]
+en = "Enter a unique scene name."
+zh-Hans = "请输入未使用的场景名称。"
+zh-Hant = "請輸入未使用的情境名稱。"
+
+[workbench.save_draft]
+en = "Save draft locally as plain text"
+zh-Hans = "将草稿以明文保存在本机"
+zh-Hant = "將草稿以純文字儲存在本機"
+
+[workbench.load_draft]
+en = "Restore saved draft"
+zh-Hans = "恢复已保存的草稿"
+zh-Hant = "還原已儲存的草稿"
+
+[workbench.forget_draft]
+en = "Delete saved copy only"
+zh-Hans = "仅删除已保存的草稿副本"
+zh-Hant = "僅刪除已儲存的草稿副本"
+
+[workbench.draft_invalid]
+en = "Save a nonempty text draft up to 64 KB. Control sequences are not supported."
+zh-Hans = "草稿需为非空文本，最多 64 KB，不能含终端控制序列。"
+zh-Hant = "草稿需為非空白文字，最多 64 KB，不能含終端控制序列。"
+
+[workbench.draft_saved]
+en = "Saved this scene’s draft locally"
+zh-Hans = "已在本机保存当前场景的草稿"
+zh-Hant = "已在本機儲存目前情境的草稿"
+
+[workbench.draft_forgotten]
+en = "Deleted the saved copy. This window keeps its draft."
+zh-Hans = "已删除保存的副本，本窗口仍保留草稿"
+zh-Hant = "已刪除儲存的副本，本視窗仍保留草稿"
+
 [workbench.scenes]
 en = "Scenes"
 zh-Hans = "切换场景"

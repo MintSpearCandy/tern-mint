@@ -99,9 +99,111 @@ pub(super) fn scenes(app: &mut Tern, anchor: NodeId) {
 		);
 	}
 	items.push(MenuItem::separator());
+	items.push(menu(tr!("workbench.new_scene"), Icon::FolderPlus, anchor, new_scene));
+	if !w.group.is_empty()
+		&& !c.by_scene.contains_key(&w.group.to_lowercase())
+		&& c.scenes.draft(&w.group).is_none()
+		&& c.scenes.groups().any(|group| group == w.group)
+		&& w.draft.is_some_and(|id| app.ui.input_value(id).is_empty())
+	{
+		items.push(menu(tr!("workbench.remove_scene"), Icon::Trash, anchor, remove_empty));
+	}
 	items.push(menu(tr!("workbench.add"), Icon::Plus, anchor, |app| edit(app, None)));
 	items.push(menu(tr!("workbench.manage"), Icon::Clipboard, anchor, manager));
 	menus::toggle_below(app, anchor, items);
+}
+
+fn new_scene(app: &mut Tern) {
+	use std::{cell::Cell, rc::Rc};
+
+	use stencil_kit::{Dialog, DialogSize, TextField};
+	let owner = Rc::new(Cell::new(None::<(DialogHandle, NodeId)>));
+	let confirm = owner.clone();
+	let generation = app.workbench.load;
+	let dialog = Dialog::new(tr!("workbench.new_scene"))
+		.icon(Icon::FolderPlus)
+		.size(DialogSize::Sm)
+		.primary(tr!("mint_settings.save"), move |doc| {
+			let Some((dialog, input)) = confirm.get() else {
+				return;
+			};
+			let name = doc.input_value(input).trim().to_owned();
+			defer(doc, move |app| {
+				if !dialog.is_open(&app.ui) || !app.workbench.open {
+					return;
+				}
+				let w = &mut app.workbench;
+				let result = if !w.loading
+					&& w.load == generation
+					&& let Some(c) = &mut w.catalog
+				{
+					c.scenes.update(&c.library, &name, SceneEdit::Create)
+				} else {
+					Err(tr!("snips.changed").into_owned())
+				};
+				if let Err(e) = result {
+					return dialog.set_error(&mut app.ui, Some(&e));
+				}
+				dialog.close(&mut app.ui);
+				w.select(&app.ui, name);
+				let scope = w.root.clone();
+				reload(app, scope);
+			});
+		})
+		.open(&mut app.ui, app.regions.panel);
+	dialog.set_body(&mut app.ui, |doc, body| {
+		let field = TextField::<()>::default()
+			.label(tr!("quick_editor.scene"))
+			.render(doc, body);
+		doc.add_class(field.input, "mw-scene-name");
+		doc.set_attr(field.input, "autocomplete", "off");
+		doc.set_attr(field.input, "spellcheck", "false");
+		owner.set(Some((dialog, field.input)));
+		field.focus(doc);
+	});
+}
+
+fn remove_empty(app: &mut Tern) {
+	let w = &mut app.workbench;
+	if w.loading
+		|| w
+			.draft
+			.is_none_or(|id| !app.ui.contains(id) || !app.ui.input_value(id).is_empty())
+	{
+		return;
+	}
+	let Some(c) = w.catalog.as_mut() else { return };
+	if let Err(message) = c.scenes.update(&c.library, &w.group, SceneEdit::Remove) {
+		return error(app, &message);
+	}
+	let scope = w.root.clone();
+	reload(app, scope);
+}
+
+fn save_draft(app: &mut Tern, draft: NodeId, save: bool) {
+	let w = &mut app.workbench;
+	if w.loading
+		|| w.draft != Some(draft)
+		|| !app.ui.contains(draft)
+		|| app.session.is_locked(app.session.space)
+	{
+		return;
+	}
+	let Some(c) = w.catalog.as_mut() else { return };
+	let action = if save {
+		SceneEdit::Save(app.ui.input_value(draft).to_owned())
+	} else {
+		SceneEdit::Forget
+	};
+	if let Err(message) = c.scenes.update(&c.library, &w.group, action) {
+		return error(app, &message);
+	}
+	let message = if save {
+		tr!("workbench.draft_saved")
+	} else {
+		tr!("workbench.draft_forgotten")
+	};
+	stencil_kit::toast(&mut app.ui, &message, "");
 }
 pub(super) fn scene_label(group: &str) -> String {
 	if group.is_empty() {
@@ -298,7 +400,25 @@ pub(super) fn draft_menu(app: &mut Tern, anchor: NodeId) {
 	];
 	if let Some(draft) = app.workbench.draft {
 		let empty = app.ui.input_value(draft).is_empty();
+		let w = &app.workbench;
+		if let Some(saved) = w.catalog.as_ref().and_then(|c| c.scenes.draft(&w.group)) {
+			if empty {
+				let value = saved.to_owned();
+				items.push(menu(tr!("workbench.load_draft"), Icon::History, anchor, move |app| {
+					if app.ui.contains(draft) && app.ui.input_value(draft).is_empty() {
+						app.ui.focus(draft);
+						app.ui.insert_input_text(draft, &value);
+					}
+				}));
+			}
+			items.push(menu(tr!("workbench.forget_draft"), Icon::Trash, anchor, move |app| {
+				save_draft(app, draft, false);
+			}));
+		}
 		if !empty {
+			items.push(menu(tr!("workbench.save_draft"), Icon::Save, anchor, move |app| {
+				save_draft(app, draft, true);
+			}));
 			items.insert(
 				0,
 				menu(tr!("workbench.copy"), Icon::Copy, anchor, move |app| copy_field(app, draft)),
