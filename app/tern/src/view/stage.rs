@@ -1771,7 +1771,11 @@ fn mount_pane(app: &mut Tern, id: u64) {
 	});
 	doc.on_capture_event(inner, EventKind::Native, move |doc, ev| {
 		if matches!(WebEvent::of(ev), Some(WebEvent::Focus(true))) {
+			let page = ev.target;
 			super::defer_tracked(doc, move |app| {
+				if !super::browser::can_claim_focus(app, id, page) {
+					return;
+				}
 				// The page keeps the press that focused it to itself. Where Tern
 				// moved the focus, this pane has it already.
 				if app.session.focus_id() != Some(id) {

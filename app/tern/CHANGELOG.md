@@ -114,6 +114,10 @@ versions (`src/changelog.rs`).
 - **Live terminals** in Mint on Windows can stay running after you close their session. Shift+right-click a terminal or right-click its tab to keep it, move it, bring it back or end it while the local daemon runs.
 - **Git repositories**: open a local folder in Files, then use More › Git repositories to see branches and changes and open a nested checkout in a Git block
 
+### Fixed
+
+- Switching tabs inside a browser block cancels unfinished shortcuts. A late focus notification from a page can no longer select the block behind the command palette.
+
 ## 1.0.6
 
 ### Added

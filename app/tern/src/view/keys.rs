@@ -281,8 +281,14 @@ struct Sequence {
 struct Pending {
 	sequence: Sequence,
 	pane:     Option<u64>,
+	page:     Option<u64>,
 	focus:    Option<NodeId>,
 	layer:    Option<NodeId>,
+}
+
+// A browser pane can switch pages without moving document focus.
+fn shown_page(session: &crate::session::Session) -> Option<u64> {
+	session.focused()?.tabs().map(|tabs| tabs.shown_key())
 }
 
 impl Pending {
@@ -312,6 +318,7 @@ impl Sequence {
 			doc.set_state(owner, Pending {
 				sequence: self,
 				pane:     app.session.focus_id(),
+				page:     shown_page(&app.session),
 				focus:    doc.focused(),
 				layer:    doc.top_layer(),
 			});
@@ -328,7 +335,10 @@ fn check_destination(app: &mut Tern) {
 	let Some(pending) = doc.state::<Pending>(doc.root()) else {
 		return;
 	};
-	if pending.pane == app.session.focus_id() && pending.matches(doc) {
+	if pending.pane == app.session.focus_id()
+		&& pending.matches(doc)
+		&& pending.page == shown_page(&app.session)
+	{
 		return;
 	}
 	let notify = pending.sequence.repeat_until.is_none()
@@ -2499,6 +2509,38 @@ mod tests {
 		assert_eq!(app.session.focus_id(), Some(web));
 		assert!(!sequence_under_way(&app.ui));
 		assert!(!claims(&app.ui, &press(Key::Char('x'), false)));
+	}
+
+	#[test]
+	fn sequence_focus_stays_with_the_shown_browser_tab() {
+		use stencil_kit::browser::TabEdit;
+
+		let (_dir, mut app) = prefix_window();
+		let id = app
+			.session
+			.new_browser("about:blank", crate::session::file::Where::Beside);
+		assert!(app.session.open_web_tab(id, "about:blank", 0));
+		app.render();
+		publish(&mut app);
+		let second = app.session.pane(id).unwrap().tabs().unwrap().shown_key();
+		let text = press(Key::Char('x'), false);
+		begin_prefix(&mut app);
+		// Reordering the same page does not change the destination.
+		assert!(app.session.edit_tabs(id, TabEdit::Move(second, 0)));
+		app.render();
+		publish(&mut app);
+		assert!(sequence_under_way(&app.ui));
+		assert!(claims(&app.ui, &text));
+		assert!(app.session.edit_tabs(id, TabEdit::Select(0)));
+		app.render();
+		publish(&mut app);
+		assert!(!sequence_under_way(&app.ui));
+		assert!(!claims(&app.ui, &text));
+		assert!(app.session.edit_tabs(id, TabEdit::Select(second)));
+		app.render();
+		publish(&mut app);
+		assert!(!sequence_under_way(&app.ui));
+		assert!(!claims(&app.ui, &text));
 	}
 
 	#[test]
