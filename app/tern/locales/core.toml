@@ -49888,9 +49888,84 @@ zh-Hans = "重新选择"
 zh-Hant = "重新選擇"
 
 [checkout.snapshot]
-en = "Local scan. Matching HEADs can still have different files. Rescan after edits."
-zh-Hans = "本地扫描结果。HEAD 相同也可能有文件差异，编辑后请重新扫描。"
-zh-Hant = "本機掃描結果。HEAD 相同仍可能有檔案差異，編輯後請重新掃描。"
+en = "Local tracking refs only. Ahead may mean unpushed commits. Matching HEADs can have different files."
+zh-Hans = "只看本地上游记录，领先可能表示尚未推送。HEAD 相同也可能有文件差异。"
+zh-Hant = "只看本機上游記錄，領先可能表示尚未推送。HEAD 相同仍可能有檔案差異。"
+
+[checkout.disk_scope]
+en = "Compares saved bytes by repository and path. A file found on one side may have been skipped on the other."
+zh-Hans = "按仓库和路径比较已保存字节。仅单侧可见的文件也可能被另一侧跳过。"
+zh-Hant = "依儲存庫與路徑比對已儲存位元組。僅單側可見的檔案也可能遭另一側略過。"
+
+[checkout.commits]
+en = "Repositories"
+zh-Hans = "仓库"
+zh-Hant = "儲存庫"
+
+[checkout.disk]
+en = "File differences"
+zh-Hans = "磁盘差异"
+zh-Hant = "磁碟差異"
+
+[checkout.no_difference]
+en = "No differences found among scanned files."
+zh-Hans = "已扫描文件中未发现差异。"
+zh-Hant = "已掃描檔案中未發現差異。"
+
+[checkout.first_files]
+en = "Showing the first {n} differences."
+zh-Hans = "仅列出前 {n} 项差异。"
+zh-Hant = "僅列出前 {n} 項差異。"
+
+[checkout.bytes]
+en = "Different bytes"
+zh-Hans = "内容不同"
+zh-Hant = "內容不同"
+
+[checkout.detached]
+en = "Detached HEAD"
+zh-Hans = "分离 HEAD"
+zh-Hant = "分離 HEAD"
+
+[checkout.unknown]
+en = "Tracking unknown"
+zh-Hans = "跟踪状态未知"
+zh-Hant = "追蹤狀態未知"
+
+[checkout.unavailable]
+en = "Upstream ref unavailable"
+zh-Hans = "上游引用不可用"
+zh-Hant = "上游參照無法使用"
+
+[checkout.unconfigured]
+en = "No upstream configured"
+zh-Hans = "未配置上游"
+zh-Hant = "未設定上游"
+
+[checkout.even]
+en = "Matches upstream ref"
+zh-Hans = "与上游记录相同"
+zh-Hant = "與上游記錄相同"
+
+[checkout.ahead]
+en = "Ahead {n}"
+zh-Hans = "领先 {n}"
+zh-Hant = "領先 {n}"
+
+[checkout.behind]
+en = "Behind {n}"
+zh-Hans = "落后 {n}"
+zh-Hant = "落後 {n}"
+
+[checkout.split]
+en = "Diverged · ahead {ahead} · behind {behind}"
+zh-Hans = "已分叉 · 领先 {ahead} · 落后 {behind}"
+zh-Hant = "已分岔 · 領先 {ahead} · 落後 {behind}"
+
+[checkout.no_fetch]
+en = "Excluded from fetch"
+zh-Hans = "抓取规则已排除"
+zh-Hant = "擷取規則已排除"
 
 [checkout.excluded]
 en = "Skipped entries  A {left} · B {right}  (ignored, excluded or outside Git). Counts cover scanned files only."
@@ -51928,9 +52003,9 @@ zh-Hans = "SSH 会话转发"
 zh-Hant = "SSH 工作階段轉送"
 
 [mint_forward.scope]
-en = "Changes last for this SSH session only. Saved settings stay unchanged."
-zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。"
-zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。"
+en = "Changes apply to this session. Save to the profile to use them on future logins."
+zh-Hans = "转发改动默认仅影响当前会话。保存到连接后，下次登录也会采用。"
+zh-Hant = "轉送變更預設僅影響目前的工作階段。儲存至連線後，下次登入也會套用。"
 
 [mint_forward.add_socks]
 en = "Add SOCKS5"
@@ -52166,3 +52241,68 @@ zh-Hant = "請逐項檢查參數"
 en = "Reviewed Agent suggestion"
 zh-Hans = "已核对的 Agent 建议"
 zh-Hant = "已核對的 Agent 建議"
+
+[mint_retain.open]
+en = "Save to profile…"
+zh-Hans = "保存到连接…"
+zh-Hant = "儲存到連線…"
+
+[mint_retain.stale]
+en = "Could not update the saved profile. Check the connection and review the rules again."
+zh-Hans = "无法更新已保存的连接。请检查连接配置并重新核对规则。"
+zh-Hant = "無法更新已儲存的連線。請檢查連線設定並重新核對規則。"
+
+[mint_retain.same]
+en = "No changes to save. Skipped SOCKS5 listeners stay in the profile."
+zh-Hans = "没有可保存的更改。登录时跳过的 SOCKS5 规则仍会保留。"
+zh-Hant = "沒有可儲存的變更。登入時略過的 SOCKS5 規則仍會保留。"
+
+[mint_retain.choose]
+en = "Choose the changes to keep for future connections. Unselected rules stay as saved."
+zh-Hans = "选择下次连接要采用的改动。未选择的规则保留原设置。"
+zh-Hant = "選擇下次連線要採用的變更。未選取的規則保留原設定。"
+
+[mint_retain.selected]
+en = "Selected"
+zh-Hans = "已选"
+zh-Hant = "已選"
+
+[mint_retain.select]
+en = "Select"
+zh-Hans = "选择"
+zh-Hant = "選取"
+
+[mint_retain.next]
+en = "Apply these changes the next time you connect. The current session will keep its listeners."
+zh-Hans = "以下更改将在下次连接时生效，当前会话的监听保持不变。"
+zh-Hant = "以下變更將在下次連線時生效，目前工作階段的監聽保持不變。"
+
+[mint_retain.password]
+en = "Your SOCKS5 password stays in this session. Choose a new one when you reconnect."
+zh-Hans = "SOCKS5 密码只在本次会话有效，下次连接需重新设置。"
+zh-Hant = "SOCKS5 密碼僅在本次工作階段有效，下次連線需重新設定。"
+
+[mint_retain.save]
+en = "Save selected changes"
+zh-Hans = "保存所选更改"
+zh-Hant = "儲存所選變更"
+
+[mint_retain.saved]
+en = "Profile updated. Changes take effect next time you connect."
+zh-Hans = "已更新连接配置，下次连接时生效。"
+zh-Hant = "已更新連線設定，下次連線時生效。"
+
+[mint_retain.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_retain.add]
+en = "Add"
+zh-Hans = "新增"
+zh-Hant = "新增"
+
+[mint_retain.pick]
+en = "Select at least one change."
+zh-Hans = "请至少选择一项更改。"
+zh-Hant = "請至少選取一項變更。"
