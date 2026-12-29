@@ -18,6 +18,7 @@ pub(super) struct Column {
 	forward:   NodeId,
 	up:        NodeId,
 	address:   NodeId,
+	display:   NodeId,
 	filter:    NodeId,
 	area:      NodeId,
 	stars:     NodeId,
@@ -53,7 +54,13 @@ impl Column {
 			tr!("mint_files.remote")
 		};
 		words(doc, dir, "mf-label", &title);
-		let address = field(doc, nav, "mf-path", &tr!("mint_fs.address"));
+		// An actual input always contains the complete path. The unfocused
+		// label uses middle ellipsis so the current directory stays visible.
+		let path = part(doc, nav, "mf-address");
+		let address = field(doc, path, "mf-path", &tr!("mint_fs.address"));
+		let face = part(doc, path, "mf-display");
+		doc.set_attr(face, "aria-hidden", "true");
+		let display = doc.append_text(face, " ");
 		let key2 = key.clone();
 		doc.on_event(address, EventKind::KeyDown, move |doc, event| {
 			let Some(Key::Enter | Key::Escape) = event.key else {
@@ -191,6 +198,7 @@ impl Column {
 			forward,
 			up,
 			address,
+			display,
 			filter,
 			area,
 			stars,
@@ -243,6 +251,7 @@ impl Column {
 					|| (id == self.forward && !pane.can_go(true)),
 			);
 		}
+		disable(doc, self.address, locked);
 		disable(doc, self.filter, locked);
 		show(doc, self.prev, page.offset > 0 || page.truncated);
 		show(doc, self.next, page.offset > 0 || page.truncated);
@@ -306,6 +315,12 @@ impl Column {
 			self.key = Some((page.revision, pane.sort, pane.descending, pane.filter.clone()));
 			let path = pane.current().unwrap_or(if local { "" } else { "." });
 			doc.set_state(self.address, path.to_owned());
+			if !local && path == "." {
+				doc.set_text(self.display, &tr!("mint_files.home"));
+			} else {
+				doc.set_text(self.display, path);
+			}
+			doc.set_attr(self.address, "title", path.to_owned());
 			if doc.input_value(self.address) != path {
 				doc.set_input_value(self.address, path)
 			}
@@ -408,20 +423,31 @@ impl Column {
 				},
 			);
 			doc.add_class(row, if e.dir() { "mf-directory" } else { "mf-file" });
-			let glyph = if e.dir() {
-				Icon::Folder
-			} else if !e.enabled() {
+			let glyph = if !e.enabled() {
 				Icon::Link
-			} else if e.name.ends_with(".json")
-				|| e.name.ends_with(".toml")
-				|| e.name.ends_with(".sh")
-				|| e.name.ends_with(".yaml")
-			{
-				Icon::FileCode
 			} else {
-				Icon::File
+				// Match Tern's file browser without probing file contents or
+				// requesting any extra metadata over SSH.
+				let entry = if e.dir() {
+					stencil_icons::Entry::Folder { open: false }
+				} else {
+					stencil_icons::Entry::File { exec: e.mode.is_some_and(|p| p & 0o111 != 0) }
+				};
+				Icon::from(stencil_icons::Icon::for_entry(&e.name, entry))
 			};
-			stencil_kit::decorative_icon(doc, glyph, row);
+			let icon = stencil_kit::decorative_icon(doc, glyph, row);
+			if !e.dir() && e.enabled() {
+				use stencil_files::kind::FileKind;
+				let exec = e.mode.is_some_and(|mode| mode & 0o111 != 0);
+				match FileKind::of(e.name.as_bytes(), false, exec) {
+					FileKind::Script | FileKind::Build => doc.add_class(icon, "mf-run"),
+					FileKind::Data | FileKind::Image | FileKind::Code | FileKind::Markdown => {
+						doc.add_class(icon, "mf-doc")
+					},
+					FileKind::Archive => doc.add_class(icon, "mf-archive"),
+					_ => {},
+				}
+			}
 			words(doc, row, "mf-name", &e.name);
 			let size = if e.dir() {
 				String::new()

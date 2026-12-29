@@ -42,7 +42,7 @@
 		min-width: 0;
 		overflow: hidden;
 		color: var(--t1);
-		background: var(--bg-3);
+		background: rgb(from var(--bg-3) r g b / 1);
 		font-size: 13px;
 		font-family: var(--sans);
 		container-type: inline-size;
@@ -66,6 +66,14 @@
 		font-size: 13px;
 		padding-right: 6px;
 	}
+	.mf-state {
+		width: 6px;
+		height: 6px;
+		flex: none;
+		border-radius: 3px;
+		background: var(--t3);
+	}
+	.mf-state.mf-online { background: var(--ok-ink); }
 	.mf-host, .mf-reader-name, .mf-name, .mf-total, .mf-lead, .mf-hint, .mf-error {
 		white-space: nowrap;
 		overflow: hidden;
@@ -98,6 +106,8 @@
 		flex: none;
 	}
 	.mf-tool:not([hidden]) { width: 28px; padding: 0; color: var(--t3); }
+	.mf-tool[hidden], .mf-search[hidden], .mf-columns[hidden], .mf-strip[hidden],
+	.mf-history[hidden], .mf-reader[hidden] { display: none; }
 	.mf-tool.mf-title {
 		width: auto;
 		padding: 0 6px;
@@ -140,7 +150,8 @@
 	}
 	.mf-remote { border-left: 1px solid var(--l1); }
 	.mf-side.mf-drop { background: var(--accent-tint); }
-	.mf-side.mf-drop .mf-path { color: var(--accent-ink); background: var(--accent-tint-strong); }
+	.mf-side.mf-drop .mf-path { background: var(--accent-tint-strong); }
+	.mf-side.mf-drop .mf-display { color: var(--accent-ink); }
 	.mf-nav { padding: 8px 10px 6px; gap: 2px; }
 	.mf-path, .mf-filter, .mf-filename {
 		min-width: 0;
@@ -154,7 +165,26 @@
 		font-size: 13px;
 		font-family: var(--sans);
 	}
-	.mf-path { margin: 0 4px; }
+	.mf-address {
+		position: relative;
+		flex: 1 1 0;
+		display: flex;
+		min-width: 0;
+		margin: 0 4px;
+	}
+	.mf-display {
+		position: absolute;
+		inset: 0 9px;
+		pointer-events: none;
+		font-size: 13px;
+		line-height: 28px;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		-stencil-ellipsis-at: middle;
+	}
+	.mf-address:focus-within .mf-display { display: none; }
+	.mf-path:not(:focus) { color: transparent; }
 	.mf-path:focus, .mf-filter:focus, .mf-filename:focus {
 		background: var(--bg-1);
 		box-shadow: inset 0 0 0 1px var(--l3);
@@ -211,7 +241,9 @@
 		text-align: left;
 	}
 	.mf-row > .ico { color: var(--t3); }
-	.mf-directory > .ico { color: var(--warn-ink); }
+	.mf-directory > .ico, .mf-file > .mf-archive { color: var(--warn-ink); }
+	.mf-file > .mf-run { color: var(--ok-ink); }
+	.mf-file > .mf-doc, .mf-title.mf-root > .ico, .mf-idle > .ico { color: var(--accent-ink); }
 	.mf-name { -stencil-ellipsis-at: middle; }
 	.mf-row.mf-source, .mf-row.mf-source:not(:disabled):hover { background: var(--row-cur); }
 	.mf-row:focus-visible { box-shadow: var(--row-focus); }

@@ -252,6 +252,7 @@ pub(super) struct Position {
 pub(super) struct View {
 	pub root:    NodeId,
 	host:        NodeId,
+	indicator:   NodeId,
 	pair:        NodeId,
 	local:       Column,
 	remote:      Column,
@@ -273,6 +274,8 @@ impl View {
 		shortcuts(doc, root, &b.key);
 		let header = part(doc, root, "mf-page-head");
 		words(doc, header, "mf-page-label", "SFTP");
+		let indicator = part(doc, header, "mf-state");
+		doc.set_attr(indicator, "aria-hidden", "true");
 		let host = words(doc, header, "mf-host", " ");
 		if b.front.is_some() {
 			let split = tool(
@@ -303,6 +306,7 @@ impl View {
 		Self {
 			root,
 			host,
+			indicator,
 			pair,
 			local,
 			remote,
@@ -381,6 +385,11 @@ impl View {
 			}
 		}
 		doc.set_text(self.host, &b.host);
+		doc.toggle_class(
+			self.indicator,
+			"mf-online",
+			b.client.is_some() && !b.host.is_empty() && !matches!(b.job, Some(Job::Open)),
+		);
 		for panel in [self.local.panel, self.remote.panel] {
 			super::drop::sync(doc, panel, b);
 		}
