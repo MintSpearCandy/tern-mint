@@ -8,6 +8,7 @@ use std::{
 };
 
 use stencil_i18n::tr;
+pub(super) mod desktop;
 mod terminal;
 pub(super) use terminal::preview_terminal;
 
@@ -170,6 +171,7 @@ fn files_connection(entry: &Connection) -> Result<Vec<String>, String> {
 }
 
 enum Prepared {
+	Desktop(Vec<String>, String, String),
 	Saved(Vec<String>, String, mint_store::rejoin::Ticket),
 	Terminal(Box<(Connection, mint_store::projects::Launch)>),
 	Verify(Connection, String, mint_store::RouteProof),
@@ -269,7 +271,8 @@ fn prepare(
 		Kind::Rdp => {
 			let argv = mint_store::rdp(&entry)?;
 			mint_store::remember(&entry);
-			Ok(Prepared::Launch(argv, format!("RDP · {}", entry.name), None))
+			let window = format!("Mint Remote Desktop - {} - port {}", entry.host, entry.port);
+			Ok(Prepared::Desktop(argv, format!("RDP · {}", entry.name), window))
 		},
 		Kind::Web => {
 			mint_store::remember(&entry);
@@ -353,6 +356,19 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 				target.landing
 			};
 			if app.session.open_mint_ssh(argv, landing, title, ticket) {
+				app.render();
+			} else {
+				error(app, &tr!("core.commands.mint_target_changed"));
+			}
+		},
+		Prepared::Desktop(argv, title, window) => {
+			let landing = match target.landing {
+				Landing::Beside => Landing::Tab,
+				other => other,
+			};
+			let exe = argv[0].clone();
+			if app.session.open_mint_terminal(argv, landing, title, None) {
+				desktop::remember(app, exe, window);
 				app.render();
 			} else {
 				error(app, &tr!("core.commands.mint_target_changed"));

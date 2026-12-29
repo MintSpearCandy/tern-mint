@@ -1,3 +1,5 @@
+mod history;
+
 use super::*;
 
 // Minimal unborn, independent repositories. No Git process, home directory,

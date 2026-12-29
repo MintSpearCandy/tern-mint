@@ -287,7 +287,7 @@ impl Builder {
 			let exec = node(doc, body, Tag::Div, "pj-control");
 			endpoint(doc, exec, &review.target, true);
 			let tabs = node(doc, body, Tag::Div, "pj-bar");
-			let count = browser.chosen.borrow().len();
+			let count = package.files.len();
 			for (page, class, label) in [
 				(Section::Command, "pj-show-command", tr!("mint_build.command").into_owned()),
 				(
@@ -335,17 +335,29 @@ impl Builder {
 					for output in &o.artifacts {
 						pair(doc, &tr!("mint_build.output"), output);
 					}
+					if !package.ranges.is_empty() {
+						pair(
+							doc,
+							&tr!("mint_sync.net"),
+							&tr!("mint_sync.ranges", n = package.ranges.len()),
+						);
+					}
 					pair(doc, "SHA-256", &review.manifest);
 				},
 				Section::Repos => {
-					for repo in &p.repos {
-						pair(doc, &repo.path, repo.head.as_deref().unwrap_or("—"));
+					for (seq, repo) in p.repos.iter().enumerate() {
+						let head = repo.head.as_deref().unwrap_or("—");
+						if let Some(d) = package.ranges.get(&seq) {
+							pair(doc, &repo.path, &format!("{}\nHEAD · {head}", history::summary(d)));
+						} else {
+							pair(doc, &repo.path, head);
+						}
 					}
 				},
 				Section::Changes => {
-					for &i in browser.chosen.borrow().iter() {
+					for item in package.files.iter() {
 						let line = node(doc, list, Tag::Div, "pj-row");
-						row(doc, line, &p.changes[i], true);
+						row(doc, line, item, true);
 					}
 				},
 			}

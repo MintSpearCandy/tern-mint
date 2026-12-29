@@ -1,10 +1,11 @@
 //! Review a change package for the active, explicitly bound checkout.
 use std::sync::Arc;
 
-use projects::sync::{Change, Package, Preview};
+use projects::sync::{Change, Delta, Origin, Package, Preview, Ranges};
 
 use super::*;
 
+mod history;
 mod remote;
 
 const PAGE: usize = 24;
@@ -18,6 +19,7 @@ enum Tab {
 
 #[derive(Clone)]
 struct Browser {
+	ranges:  Ranges,
 	ui:      Picker,
 	preview: Arc<Preview>,
 	chosen:  Rc<RefCell<BTreeSet<usize>>>,
@@ -27,6 +29,13 @@ fn row(doc: &mut Document, parent: NodeId, item: &Change, full: bool) {
 	let info = node(doc, parent, Tag::Div, "pj-info");
 	text(doc, info, "pj-label", &item.path);
 	let mut labels = Vec::new();
+	if let Some(origin) = item.origin {
+		labels.push(match origin {
+			Origin::Commit => tr!("mint_sync.origin_commit"),
+			Origin::Disk => tr!("mint_sync.origin_disk"),
+			Origin::Overlay => tr!("mint_sync.origin_overlay"),
+		});
+	}
 	if item.staged {
 		labels.push(tr!("mint_sync.staged"));
 	}
@@ -82,11 +91,13 @@ impl Picker {
 				ui.h,
 				move || Preview::open(&book, &current),
 				move |doc, preview| {
-					Browser { ui, preview: Arc::new(preview), chosen: Rc::default() }.show(
-						doc,
-						Tab::Changes,
-						0,
-					);
+					Browser {
+						ranges: Ranges::new(),
+						ui,
+						preview: Arc::new(preview),
+						chosen: Rc::default(),
+					}
+					.show(doc, Tab::Changes, 0);
 				},
 			);
 		});
@@ -120,7 +131,11 @@ impl Browser {
 				let ui = self.ui.clone();
 				button(doc, bar, "pj-rescan", &tr!("mint_sync.rescan"), move |doc| ui.scan(doc));
 				text(doc, bar, "pj-path", &p.project.root.display().to_string());
-				text(doc, body, "pj-note", &tr!("mint_sync.hint"));
+				if self.ranges.is_empty() {
+					text(doc, body, "pj-note", &tr!("mint_sync.hint"));
+				} else {
+					text(doc, body, "pj-note", &tr!("mint_sync.ranges", n = self.ranges.len()));
+				}
 				let tabs = node(doc, body, Tag::Div, "pj-bar");
 				let mut total = 0;
 				for (mode, class, label, count) in [
@@ -176,10 +191,15 @@ impl Browser {
 					"pj-note",
 					&tr!("mint_sync.selected", n = self.chosen.borrow().len()),
 				);
-				if !p.changes.is_empty() {
+				if !p.changes.is_empty() || !self.ranges.is_empty() {
 					let next = self.clone();
 					button(doc, controls, "pj-plan accent", &tr!("mint_sync.review"), move |doc| {
-						match next.preview.plan(&next.chosen.borrow()) {
+						let result = if next.ranges.is_empty() {
+							next.preview.plan(&next.chosen.borrow())
+						} else {
+							next.preview.plan_with(&next.chosen.borrow(), &next.ranges)
+						};
+						match result {
 							Ok(plan) => next.review(doc, plan),
 							Err(e) => next.ui.h.set_error(doc, Some(&e)),
 						}
@@ -191,18 +211,7 @@ impl Browser {
 				let mut repo = None;
 				for i in start..end {
 					match tab {
-						Tab::Repos => {
-							let item = &p.repos[i];
-							let line = node(doc, list, Tag::Div, "pj-row");
-							let info = node(doc, line, Tag::Div, "pj-info");
-							text(doc, info, "pj-label", &item.path);
-							text(
-								doc,
-								info,
-								"pj-note",
-								&format!("HEAD · {}", item.head.as_deref().unwrap_or("—")),
-							);
-						},
+						Tab::Repos => self.repository(doc, list, i, start),
 						Tab::Skipped => {
 							let (path, why) = &p.skipped[i];
 							let line = node(doc, list, Tag::Div, "pj-row");
@@ -266,17 +275,25 @@ impl Browser {
 			.sync_page(doc, &tr!("mint_sync.review"), |doc, body| {
 				let p = &self.preview;
 				text(doc, body, "pj-path", &p.project.root.display().to_string());
-				text(doc, body, "pj-note", &tr!("mint_sync.notice"));
+				if package.ranges.is_empty() {
+					text(doc, body, "pj-note", &tr!("mint_sync.notice"));
+				} else {
+					text(doc, body, "pj-note", &tr!("mint_sync.range_hint"));
+				}
 				let list = node(doc, body, Tag::Div, "pj-list pj-snapshot pj-scroll");
-				for &i in self.chosen.borrow().iter() {
+				for (&seq, d) in &package.ranges {
+					text(doc, list, "pj-label", &p.repos[seq].path);
+					text(doc, list, "pj-value", &format!("{}\nHEAD · {}", history::summary(d), d.head));
+				}
+				for item in package.files.iter() {
 					let line = node(doc, list, Tag::Div, "pj-row");
-					row(doc, line, &p.changes[i], true);
+					row(doc, line, item, true);
 				}
 				text(
 					doc,
 					body,
 					"pj-label",
-					&tr!("mint_sync.size", n = self.chosen.borrow().len(), bytes = package.size),
+					&tr!("mint_sync.size", n = package.files.len(), bytes = package.size),
 				);
 				text(doc, body, "pj-path pj-destination", &p.destination.display().to_string());
 				let bar = node(doc, body, Tag::Div, "pj-bar");
@@ -310,6 +327,7 @@ impl Browser {
 				ui.h.set_error(&mut app.ui, Some(&projects::stale()));
 				return;
 			}
+			let count = package.files.len();
 			let (book, current, size) = ((*ui.book).clone(), ui.current.clone(), package.size);
 			job(
 				&mut app.ui,
@@ -317,12 +335,7 @@ impl Browser {
 				move || package.save(&book, &current),
 				move |doc, ()| {
 					ui.page(doc, &tr!("mint_sync.done"), |doc, body| {
-						text(
-							doc,
-							body,
-							"pj-label",
-							&tr!("mint_sync.size", n = this.chosen.borrow().len(), bytes = size),
-						);
+						text(doc, body, "pj-label", &tr!("mint_sync.size", n = count, bytes = size));
 						text(
 							doc,
 							body,

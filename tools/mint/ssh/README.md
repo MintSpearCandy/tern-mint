@@ -420,13 +420,25 @@ Use a dedicated non-root Linux account with an ordinary absolute home
 matching the account database, Python 3.9+ as `python3` and Git in
 `/usr/bin/git` (recommend 2.31+). Prefer read-only baselines and keep them
 stable. A standard full clone of each repository must exist at the same
-relative path, checked out at the exact committed HEAD. For local clones
+relative path, checked out at the reviewed base commit. For local clones
 use `--no-hardlinks`. Linked worktrees, shared object stores, partial or
 shallow clones, metadata links, Git config includes, tracked links and
 submodules are unsupported. A parent may not track a child repository
 or its contents. Only Git object bytes and the executable bit are used.
 The working files, staged changes, checkout filters and LFS smudging are
 excluded. Review any untracked content and secrets before approving.
+
+By default the base of each repository is its local HEAD. To build with
+unpushed commits, open **Repositories** in the project's changes preview
+and select the remote checkout's exact ancestor for each affected repository.
+Review all net changes from that base to local HEAD. Only a linear range of
+up to 32 commits per repository is supported. No Git history, intermediate
+files or commit messages are uploaded. The `mint-local-changes-v2` manifest
+records the selected bases, HEADs, counts and final file sources. Explicitly
+selected working files override committed bytes, including deletions.
+Unselected edits are excluded. Review the final file list before approving.
+The original format still applies without a range. A diverged remote HEAD,
+unsupported path, mode change or invalid range requires a new review.
 
 The client checks the plan, manifest and all selected bytes before
 connecting. The server uses a fixed embedded worker. It creates

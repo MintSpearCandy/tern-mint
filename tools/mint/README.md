@@ -75,7 +75,9 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   hardware control lines even in **Receive only** mode.
 - **Remote Desktop (RDP)** creates a local control block. Press **F** in
   that block to show or refocus the separate [Windows RDP window](README-MintRdp.md).
-  Verify the target there and select **Connect** to sign in. Press **Q** in
+  Verify the target there and select **Connect** to sign in. To see the
+  desktop in the original block, hide sensitive content and select
+  **Read-only block preview** in that window after login. Press **Q** in
   the block to end the host. No credentials are stored in the profile.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.

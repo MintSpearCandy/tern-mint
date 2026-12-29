@@ -102,24 +102,37 @@ def validate(plan, manifest):
         relative(name)
     check(len(set(map(str.casefold, artifacts))) == len(artifacts))
     fields(manifest, "format project checkout repositories files payload_bytes")
-    check(manifest["format"] == "mint-local-changes-v1")
+    extended = manifest["format"] == "mint-local-changes-v2"
+    check(extended or manifest["format"] == "mint-local-changes-v1")
     check(all(text(manifest[k], 4096) and manifest[k] for k in ("project", "checkout")))
     repos = manifest["repositories"]
     files = manifest["files"]
     check(type(repos) is list and 1 <= len(repos) <= 32 and type(files) is list and 1 <= len(files) <= 128)
     roots = []
-    for repo in repos:
-        fields(repo, "path head index_sha256")
+    ranges = set()
+    for i, repo in enumerate(repos):
+        older = extended and "base" in repo
+        fields(repo, "path head index_sha256" + (" base commits" if older else ""))
+        if extended:
+            check(repo["index_sha256"] is None)
+        if older:
+            check(type(repo["commits"]) is int and 1 <= repo["commits"] <= 32
+                  and hexadecimal(repo["base"], 40, 64) and repo["base"] != repo["head"]
+                  and len(repo["head"]) == len(repo["base"]))
+            ranges.add(i)
         if repo["path"] != ".":
             relative(repo["path"])
         roots.append("" if repo["path"] == "." else repo["path"])
         check(hexadecimal(repo["head"], 40, 64)
               and (repo["index_sha256"] is None or hexadecimal(repo["index_sha256"], 64)))
     check(len(set(map(str.casefold, roots))) == len(roots), UNSAFE)
+    check(bool(ranges) == extended)
+    pending = ranges.copy()
     total = 0
     names = set()
     for change in files:
-        fields(change, "repo path staged modified untracked deleted bytes sha256")
+        fields(change, "repo path staged modified untracked deleted bytes sha256"
+               + (" origin" if extended else ""))
         name = change["path"]
         relative(name)
         idx = change["repo"]
@@ -128,7 +141,16 @@ def validate(plan, manifest):
         check(name.casefold() not in names, UNSAFE)
         names.add(name.casefold())
         flags = [change[k] for k in ("staged", "modified", "untracked", "deleted")]
-        check(all(type(v) is bool for v in flags) and any(flags))
+        check(all(type(v) is bool for v in flags))
+        if extended:
+            source = change["origin"]
+            check(source in ("commit", "overlay", "disk")
+                  and (source == "commit") != any(flags[:3]))
+            if source != "disk":
+                check(idx in ranges)
+                pending.discard(idx)
+        else:
+            check(any(flags))
         size = change["bytes"]
         check(type(size) is int and 0 <= size <= 8 * MiB)
         if change["deleted"]:
@@ -137,6 +159,7 @@ def validate(plan, manifest):
             check(hexadecimal(change["sha256"], 64))
         total += size
     check(type(manifest["payload_bytes"]) is int and total == manifest["payload_bytes"] <= 64 * MiB, LIMIT)
+    check(not pending)
     return roots
 
 
@@ -366,11 +389,16 @@ class Workspace:
     def validate_changes(self):
         for path, change in self.changes.items():
             if path not in self.modes:
-                check(not change["deleted"] and (change["staged"] or change["untracked"]),
+                # A local addition subsequently deleted on disk has no
+                # baseline file to omit. Never create it as an intermediate.
+                ranged = change.get("origin") in ("commit", "overlay")
+                if change["deleted"] and change.get("origin") == "overlay":
+                    continue
+                check(not change["deleted"] and (ranged or change["staged"] or change["untracked"]),
                       "Missing tracked baseline path")
                 self.parents(path)
                 self.reserve(path, False)
-            elif change["untracked"]:
+            elif change["untracked"] and change.get("origin") != "overlay":
                 check(change["staged"], "Unexpected tracked baseline path")
 
     def apply(self):
@@ -472,10 +500,12 @@ def main():
     src = run / "src"
     env = isolated_env(run / "home", run / "tmp")
     os.chdir(run)
-    repos = [Repo(base / name, r["head"], env, src) for name, r in zip(roots, manifest["repositories"])]
+    repos = [Repo(base / name, r.get("base", r["head"]), env, src) for name, r in zip(roots, manifest["repositories"])]
     ws = Workspace(src, roots, manifest["files"])
-    for prefix, repo in zip(roots, repos):
+    for prefix, repo, record in zip(roots, repos, manifest["repositories"]):
         note(f"HEAD {prefix or '.'} {repo.expected}")
+        if "base" in record:
+            note(f"Local HEAD {record['head']} · {record['commits']} commits · net files only")
         repo.extract(ws, prefix)
     ws.validate_changes()
     send(b"B")

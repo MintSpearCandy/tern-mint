@@ -16,6 +16,7 @@ use super::{checkouts::Directory, *};
 
 pub(crate) mod remote;
 mod scan;
+pub(crate) use scan::history::{Delta, Ranges};
 #[cfg(test)]
 mod tests;
 
@@ -32,8 +33,20 @@ pub(crate) struct Repository {
 	index_sha256:    Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Origin {
+	Commit,
+	Overlay,
+	Disk,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Change {
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub(crate) origin:    Option<Origin>,
+	#[serde(skip)]
+	mode_change:          bool,
 	pub(crate) repo:      usize,
 	pub(crate) path:      String,
 	pub(crate) staged:    bool,
@@ -184,22 +197,87 @@ impl Preview {
 	}
 
 	pub(crate) fn plan(self: &Arc<Self>, chosen: &BTreeSet<usize>) -> Result<Package, String> {
-		require(!chosen.is_empty(), &tr!("mint_sync.empty"))?;
+		self.plan_with(chosen, &Ranges::new())
+	}
+
+	pub(crate) fn plan_with(
+		self: &Arc<Self>,
+		chosen: &BTreeSet<usize>,
+		ranges: &Ranges,
+	) -> Result<Package, String> {
+		require(!chosen.is_empty() || !ranges.is_empty(), &tr!("mint_sync.empty"))?;
 		require(chosen.len() <= MAX_FILES, &limit())?;
-		let files = chosen
-			.iter()
-			.map(|&i| self.changes.get(i).ok_or_else(stale))
-			.collect::<Result<Vec<_>, _>>()?;
+		let mut selected = BTreeMap::new();
+		let mut repositories = serde_json::to_value(&self.repos).map_err(|_| err())?;
+		let extended = !ranges.is_empty();
+		if extended {
+			// Neither the local index nor its fingerprint contributes to the
+			// remotely recreated commit range or to a selected disk overlay.
+			for repo in repositories.as_array_mut().ok_or_else(err)? {
+				repo["index_sha256"] = serde_json::Value::Null;
+			}
+		}
+		for (&seq, delta) in ranges {
+			let repo = self.repos.get(seq).ok_or_else(stale)?;
+			require(repo.head.as_ref() == Some(&delta.head), &stale())?;
+			repositories[seq]["base"] = serde_json::json!(delta.base);
+			repositories[seq]["commits"] = serde_json::json!(delta.commits);
+			for file in &delta.files {
+				require(
+					file.repo == seq && selected.insert(file.path.clone(), file.clone()).is_none(),
+					&stale(),
+				)?;
+			}
+		}
+		for &i in chosen {
+			let mut file = self.changes.get(i).ok_or_else(stale)?.clone();
+			if extended {
+				require(!file.mode_change, &tr!("mint_sync.range_blocked"))?;
+				file.origin = Some(if let Some(prior) = selected.get(&file.path) {
+					require(prior.repo == file.repo, &stale())?;
+					Origin::Overlay
+				} else {
+					Origin::Disk
+				});
+			}
+			selected.insert(file.path.clone(), file);
+		}
+		let mut files = selected.into_values().collect::<Vec<_>>();
+		files.sort_by(|a, b| (a.repo, &a.path).cmp(&(b.repo, &b.path)));
+		require(files.len() <= MAX_FILES, &limit())?;
+		if extended {
+			// Windows aliases and file/directory transitions are ambiguous
+			// when rebuilding the selected paths on a case-sensitive host.
+			let mut names = BTreeMap::new();
+			for file in &files {
+				for (end, is_dir) in file
+					.path
+					.match_indices('/')
+					.map(|(end, _)| (end, true))
+					.chain([(file.path.len(), false)])
+				{
+					let name = &file.path[..end];
+					let old = names.insert(name.to_lowercase(), (name, is_dir));
+					require(old.is_none_or(|v| v == (name, is_dir)), &tr!("mint_sync.range_blocked"))?;
+				}
+			}
+		}
 		let payload = files.iter().map(|f| f.bytes).sum::<usize>();
 		require(payload <= TOTAL_LIMIT, &limit())?;
+		let format = if extended {
+			"mint-local-changes-v2"
+		} else {
+			"mint-local-changes-v1"
+		};
 		let manifest = serde_json::to_vec_pretty(&serde_json::json!({
-			"format": "mint-local-changes-v1", "project": self.owner, "checkout": self.project.id,
-			"repositories": self.repos, "files": files, "payload_bytes": payload,
+			 "format": format, "project": self.owner, "checkout": self.project.id,
+			 "repositories": repositories, "files": files, "payload_bytes": payload,
 		}))
 		.map_err(|_| err())?;
 		Ok(Package {
 			preview: self.clone(),
-			chosen: chosen.clone(),
+			ranges: ranges.clone(),
+			files: Arc::new(files),
 			size: payload + manifest.len(),
 			manifest,
 		})
@@ -208,10 +286,11 @@ impl Preview {
 
 #[derive(Clone)]
 pub(crate) struct Package {
-	preview:         Arc<Preview>,
-	chosen:          BTreeSet<usize>,
-	manifest:        Vec<u8>,
-	pub(crate) size: usize,
+	preview:           Arc<Preview>,
+	pub(crate) ranges: Ranges,
+	pub(crate) files:  Arc<Vec<Change>>,
+	manifest:          Vec<u8>,
+	pub(crate) size:   usize,
 }
 
 impl Package {
@@ -236,11 +315,27 @@ impl Package {
 		let fresh = Preview::scan(&preview.project, &preview.owner, home, id)?;
 		require(fresh == **preview, &tr!("mint_sync.drift"))?;
 		let mut files = Vec::new();
-		for &i in &self.chosen {
-			let change = &preview.changes[i];
+		let mut bodies = BTreeMap::new();
+		for (&seq, range) in &self.ranges {
+			let (current, mut content) = fresh.read_delta(seq, range.commits, &range.base)?;
+			require(current == **range, &tr!("mint_sync.drift"))?;
+			for change in self
+				.files
+				.iter()
+				.filter(|f| f.repo == seq && f.origin == Some(Origin::Commit) && !f.deleted)
+			{
+				let data = content.remove(&change.path).ok_or_else(stale)?;
+				bodies.insert(change.path.clone(), data);
+			}
+		}
+		for change in self.files.iter() {
 			if let Some(hash) = &change.sha256 {
-				let data = bytes(&root.join(&change.path), change.bytes)?;
-				require(&digest(&data) == hash, &tr!("mint_sync.drift"))?;
+				let data = if change.origin == Some(Origin::Commit) {
+					bodies.remove(&change.path).ok_or_else(stale)?
+				} else {
+					bytes(&root.join(&change.path), change.bytes)?
+				};
+				require(data.len() == change.bytes && &digest(&data) == hash, &tr!("mint_sync.drift"))?;
 				files.push((&change.path, data));
 			}
 		}
@@ -283,6 +378,13 @@ impl Package {
 			put(&dst.join(path), &data)?;
 		}
 		require(Directory::capture(dst)? == directory, &stale())?;
+		// A checkout can move while writing a large snapshot. Check the
+		// reviewed heads again immediately before publishing the manifest.
+		if !self.ranges.is_empty() {
+			for seq in 0..self.preview.repos.len() {
+				self.preview.verify_head(seq)?;
+			}
+		}
 		let mut temp = NamedTempFile::new_in(dst).map_err(|_| io())?;
 		temp.write_all(&self.manifest).map_err(|_| io())?;
 		temp.as_file().sync_all().map_err(|_| io())?;
