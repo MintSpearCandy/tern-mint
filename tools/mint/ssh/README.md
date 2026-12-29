@@ -94,9 +94,11 @@ profile can also select a route.
   Remote reverses those roles. Only request remote forwards on trusted
   servers. The client requests 127.0.0.1, rejects non-loopback origins and
   checks reported bindings. The server controls its actual listener.
-  Failure to establish a fixed listener stops shell startup. Closing
-  the shell releases all listeners and relays, even if a file view keeps
-  the transport open. All rules share a limit of 64 active connections,
+  Failure to establish a configured fixed listener stops shell startup.
+  Closing the shell shuts down local listeners and relays and requests
+  cancellation of remote listeners. If the server does not confirm,
+  close any attached file views to end the underlying SSH connection.
+  All rules share a limit of 64 active connections,
   including connections awaiting authentication.
 - **Forwarding** beside Files on an active Windows SSH shell lists the
   current listeners. Add a local rule, review the loopback port and the
@@ -105,12 +107,27 @@ profile can also select a route.
   active streams. To change the destination, choose a different local
   port or stop the old rule first, then add a new one on the same port.
   An occupied port leaves the previous rule intact.
-  Refresh to check the list after an interruption. Remote listeners and
-  SOCKS5 are read-only here. These changes apply only to this shell.
+  Refresh to check the list after an interruption. SOCKS5 is read-only
+  here. These changes apply only to this shell.
   Closing the dialog after confirmation does not cancel the request.
-  Closing the shell releases all
-  listeners. Temporary listeners also stop if the managing window exits.
+  Temporary rules also stop relaying if the managing desktop exits.
   Edit the connection settings separately for future launches.
+- **Add remote forward** requests a listener on the server's
+  `127.0.0.1` and sends accepted connections to a port on this
+  computer's `127.0.0.1`. Other users of the server may reach this local
+  service. Trust the server's binding policy before proceeding.
+  **Stop and edit** cuts current streams first. After the server confirms
+  the stop, choose a new server port and review the new rule separately.
+  Cancelling the edit leaves the old rule stopped. Each remote port may
+  be requested only once per session, including refused requests and
+  saved rules (128 distinct ports total). SSH cannot distinguish a
+  delayed connection to an old listener from one to a replacement.
+  Only one remote edit may be pending. After two seconds without a
+  reply the destination remains blocked. A late approval triggers
+  cancellation. Refresh to check the result. If stopping fails, the
+  server may still be listening, but the client blocks access to the
+  destination. Use **Retry stop** or end the SSH connection.
+  Existing sessions with older helpers only show remote rules.
 - **Local SOCKS5** is an optional forwarding rule for an interactive SSH
   shell. Choose a free local port under **Forwarding**. After SSH login,
   check the displayed `127.0.0.1` ports before setting a separate temporary

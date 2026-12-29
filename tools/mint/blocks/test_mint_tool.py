@@ -36,6 +36,65 @@ class NativeToolTests(unittest.TestCase):
             capture_output=True, timeout=10, encoding="utf8",
         )
 
+    def test_grouped_parameters_are_local_and_stale_clicks_do_not_edit_results(self):
+        raw = json.loads(self.path.read_text())
+        raw.update(layout="pairs", density="compact", fields=[
+            {"id": name, "label": name, "choices": ["a", "b"], "group": group}
+            for name, group in (("left", "Input"), ("right", "Input"), ("unit", "Output"))
+        ])
+        raw["actions"][0]["args"] = ["$form.right", "$form.left"]
+        raw["actions"].append(dict(raw["actions"][0], label="Second"))
+        self.path.write_text(json.dumps(raw))
+        panel = open_tool(self.path)
+        peer = open_tool(self.path)
+        self.addCleanup(panel.finish, "Cancelled")
+        self.addCleanup(peer.finish, "Cancelled")
+        tree = panel.view()["main"]
+        groups = [n for n in tree if n.props.get("role") == "mint.pairs"]
+        self.assertEqual([len(n.children) for n in groups], [2, 1])
+        self.assertTrue(all(n.props["wrap"] for n in groups))
+        first = groups[0].children[0].children[0].children[1].props
+        pick = first["actions"]["click"]
+        old_run, old_action = panel.action("run"), panel.action("action-1")
+        peer.on_action(pick)
+        self.assertEqual(peer.argv()[-2:], ["a", "a"])
+        panel.on_action(pick)
+        self.assertEqual(panel.argv()[-2:], ["a", "b"])
+        panel.on_action(old_run)
+        panel.on_action(old_action)
+        self.assertEqual(panel.index, 0)
+        self.assertIsNone(panel.process)
+        panel.on_action(panel.action("action-1"))
+        self.assertEqual(panel.index, 1)
+        before = panel.action("pick-0-0")
+        panel.on_action(panel.action("run"))
+        panel.finish()
+        result = panel.result_label
+        self.assertIsNotNone(result)
+        panel.on_action(before)
+        self.assertEqual(panel.result_label, result)
+        self.assertEqual(panel.argv()[-2:], ["a", "b"])
+        raw.pop("layout")
+        raw.pop("density")
+        self.path.write_text(json.dumps(raw))
+        self.assertNotEqual(open_tool(self.path).source_stamp, panel.source_stamp)
+        with self.assertRaises(ValueError):
+            panel.recheck()
+
+    def test_layout_is_bounded_data_only(self):
+        raw = json.loads(self.path.read_text())
+        for options in ({"density": None}, {"density": 2}, {"layout": {"pairs": None}},
+                        {"css": "*{}"}, {"layout": "hidden"}, {"layout": False},
+                        {"theme": "url()"}, {"layout": "pairs", "role": "mint.run"}):
+            self.path.write_text(json.dumps(dict(raw, **options)))
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                open_tool(self.path)
+        for name in (None, "x" * 49, "  ", "\n", "\u202e", {"role": "mint.run"}):
+            raw["fields"] = [dict(id="a", label="A", group=name, choices=["1"])]
+            self.path.write_text(json.dumps(raw))
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                open_tool(self.path)
+
     def test_example_needs_no_git_and_ignores_working_directory(self):
         (self.root / "demo.json").write_text("invalid")
         result = self.child("--example")
