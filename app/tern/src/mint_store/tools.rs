@@ -200,6 +200,12 @@ impl From<&Project> for Scope {
 	}
 }
 
+impl Scope {
+	pub(crate) fn root(&self) -> &Path {
+		&self.root
+	}
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Entry {

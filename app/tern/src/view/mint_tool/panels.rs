@@ -88,16 +88,33 @@ impl Placement {
 		dialogs::line(doc, body, "mt-note", &tr!("mint_panel.destination", pane = origin.terminal));
 	}
 
-	pub(super) fn open(self, app: &mut Tern, target: Target, argv: Vec<String>, title: String) {
-		let Some(origin) = self.origin else {
-			return target.launch(app, argv, title);
+	pub(super) fn open(
+		self,
+		app: &mut Tern,
+		target: Target,
+		argv: Vec<String>,
+		title: String,
+		observer: crate::mint_actions::Observer,
+	) {
+		let landing = match target.landing {
+			Landing::Beside => Landing::Tab,
+			other => other,
 		};
 		if !target.matches(app)
-			|| ToolOrigin::capture(&app.session).as_ref() != Some(&origin)
-			|| !app.session.open_mint_terminal(argv, Landing::Tab, title, None)
+			|| self
+				.origin
+				.as_ref()
+				.is_some_and(|o| ToolOrigin::capture(&app.session).as_ref() != Some(o))
+			|| !app
+				.session
+				.open_mint_program(argv, landing, title, None, Some(observer))
 		{
 			return unavailable(app);
 		}
+		let Some(origin) = self.origin else {
+			app.render();
+			return;
+		};
 		let Some(pane) = app.session.focus_id().filter(|&id| id != origin.terminal) else {
 			return unavailable(app);
 		};
@@ -168,9 +185,17 @@ fn present(app: &mut Tern, id: u64, position: Position) {
 
 const ACTIONS: [Position; 4] = [Position::Side, Position::Peek, Position::Block, Position::Back];
 
+fn history(app: &mut Tern, id: u64) {
+	if let Some(reports) = app.session.pane(id).and_then(|p| p.mint_reports.as_ref()) {
+		let journal = reports.journal.clone();
+		crate::view::mint_snippets::tool_history(app, &journal);
+	}
+}
+
 pub(in crate::view) fn menu(app: &Tern, pane: Option<u64>) -> Vec<MenuItem> {
 	let s = &app.session;
-	s.panes
+	let mut items: Vec<_> = s
+		.panes
 		.iter()
 		.filter_map(|tool| {
 			let origin = tool.mint_tool.as_ref()?;
@@ -190,12 +215,25 @@ pub(in crate::view) fn menu(app: &Tern, pane: Option<u64>) -> Vec<MenuItem> {
 				.collect();
 			Some(MenuItem::submenu(format!("{} · #{id}", tool.label()), actions).lead(Icon::DockRight))
 		})
-		.collect()
+		.collect();
+	if let Some(id) = pane.filter(|id| s.pane(*id).is_some_and(|p| p.mint_reports.is_some())) {
+		items.push(
+			MenuItem::new(tr!("action_run.history").into_owned())
+				.lead(Icon::History)
+				.on_click(move |doc: &mut Document| defer(doc, move |app| history(app, id))),
+		);
+	}
+	items
 }
 
 pub(in crate::view) fn header(doc: &mut Document, bar: NodeId, id: u64, terminal: u64) {
 	ui!(patch doc,bar=>
 		<span class="mt-toolbar">
+			<button class="icon-btn mt-panel-history" title={tr!("action_run.history").into_owned()} aria-label={tr!("action_run.history").into_owned()}
+				on:pointerdown={|_,ev|ev.stop()}
+				on:click={move|doc,_|defer(doc,move|app|history(app,id))}>
+				<i:{Icon::History}/>
+			</button>
 			for position in ACTIONS, key = position as u8 {
 				<button class={match position {
 					Position::Side=>"icon-btn mt-panel-side",
