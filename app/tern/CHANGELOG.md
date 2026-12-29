@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Preview a Windows Remote Desktop.** Start a read-only view from a connection block after signing in. Use the separate ActiveX window to interact. The preview hides on focus changes and when menus cover it.
 - **WSL services in a session.** Specify a distribution, Linux executable and directory. Review arguments before opening an interactive terminal. WSL entries cannot be run by the background Windows service worker.
 - **Interactive Python tools.** Reviewed local tools can opt into a versioned progress, question and result channel. Each run has its own reply pipe, time and message limits, and cancellation. No terminal access is granted by this channel.
 - **Choose terminal targets in Snippets.** Follow the focused terminal, pin one device or explicitly select several. A changed target invalidates the review. Losing a member pauses further writes to the group.
