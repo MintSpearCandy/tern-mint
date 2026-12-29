@@ -560,6 +560,13 @@ impl Pane {
 		self.instance
 	}
 
+	/// The outgoing mirror stays visible during a restart, but may no longer
+	/// be selected for input even before the replacement is attached.
+	#[cfg(windows)]
+	pub(crate) fn snippet_instance(&self) -> Option<u64> {
+		(!self.restarting && !self.hibernated && self.alive()).then_some(self.instance)
+	}
+
 	/// The chat identity associated with this pane's hibernated or live program.
 	pub(crate) fn wake_target(&self) -> Option<shell_events::SessionHandle> {
 		self.reported_chat().or_else(|| {
