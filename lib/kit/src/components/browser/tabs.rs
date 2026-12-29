@@ -155,6 +155,10 @@ impl Tabs {
 		same_route: bool,
 	) -> Option<(u64, bool)> {
 		let from = self.index(key)?;
+		// Do not turn a recovery decision into a navigation in a different store.
+		if self.get(key)?.paused && (!same_route || self.get(key)?.profile != other.shown().profile) {
+			return None;
+		}
 		if self.len() == 1 {
 			self.edit(TabEdit::New);
 		}

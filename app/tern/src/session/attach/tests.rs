@@ -185,6 +185,40 @@ fn attached(dir: &std::path::Path) -> Session {
 }
 
 #[test]
+fn page_recovery_round_trips_without_duplicating_the_url_or_switching_profiles() {
+	let mut s = Session::new(crate::settings::Settings::default(), PathBuf::from("/tmp"), true);
+	let url = "http://127.0.0.1/receipt?sample=fixture";
+	let web = s.new_browser(url, crate::session::file::Where::Beside);
+	let _ = s.set_page_profile(web, WebProfile::Named("test".into()));
+	let page = s.pane_mut(web).and_then(Pane::page_mut).expect("page");
+	let sent = page.sent;
+	page.pause();
+	assert!(!s.set_page_profile(web, WebProfile::Private));
+	let json = serde_json::to_string(&s.structure(LOCAL)).expect("serializes");
+	assert_eq!(json.matches("sample=fixture").count(), 1);
+	let back: Structure = serde_json::from_str(&json).expect("parses");
+	let saved = back
+		.panes
+		.iter()
+		.find(|p| p.id == native(web))
+		.expect("web pane");
+	let pane = saved.pane(LOCAL, web);
+	let restored = pane.page().expect("restored page");
+	assert!(restored.paused && restored.loading.is_none());
+	assert_eq!(restored.profile, WebProfile::Named("test".into()));
+	assert_eq!(restored.url, url);
+	assert!(!s.recover_page(web, 1, sent));
+	assert!(!s.recover_page(web, 0, sent + 1));
+	assert!(s.recover_page(web, 0, sent));
+	assert!(!s.recover_page(web, 0, sent));
+	let json = serde_json::to_string(&s.structure(LOCAL)).expect("serializes");
+	assert!(!json.contains("\"paused\":true"));
+	let old: SavedWebTab =
+		serde_json::from_str(r#"{"key":0,"url":"about:blank"}"#).expect("legacy tab");
+	assert!(!old.paused);
+}
+
+#[test]
 fn browser_tabs_round_trip_and_older_versions_read_the_shown_one() {
 	use stencil_kit::browser::TabEdit;
 	let mut s = Session::new(crate::settings::Settings::default(), PathBuf::from("/tmp"), true);
