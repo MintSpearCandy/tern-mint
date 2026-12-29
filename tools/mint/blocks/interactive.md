@@ -167,6 +167,59 @@ Use short names that are easy to distinguish in a narrow panel. Branch on
 known labels in the reviewed script. Never interpret an answer as a command.
 Both kinds of question share the four-question limit and 60-second deadline.
 
+### Adjust more than one parameter during a run
+
+Use `run.form(title, fields)` in an interactive script when related
+choices must travel together. This example holds a sample set in memory.
+It replaces one table each time you apply a filter. **Finish** drops
+unapplied edits and ends the questions. **Cancel** terminates this run.
+The same API is [available in Luau](../luau/README.md).
+
+```python
+# mint-tool: rpc-v1
+import mint_run as run
+
+samples = [12, 28, 14, 3, 25, 9, 15, 7]
+fields = [
+    dict(id="window", label="Window", choices=["Last 4", "All"], value="All"),
+    dict(id="limit", label="Limit", choices=["10", "20", "30"], value="20"),
+]
+
+def update():
+    window, limit = (f["value"] for f in fields)
+    values = samples if window == "All" else samples[-4:]
+    count = sum(n > int(limit) for n in values)
+    run.table(["Window", "Limit", "Above"], [[window, limit, str(count)]])
+    return f"{count} above {limit}"
+
+summary = update()
+for _ in range(4):
+    event = run.form("Filter samples", fields)
+    if event["event"] == "finish":
+        break
+    for field in fields:
+        field["value"] = event["values"][field["id"]]
+    summary = update()
+run.result(summary)
+```
+
+The initial table shows two samples above 20. Choose **Last 4** and
+**10**. The table still shows the old filter until you select **Apply**.
+Now change the limit to **30**, then choose **Finish**. The result
+remains two samples above 10. The fourth Apply ends this example without
+another prompt. Each form consumes one of the four questions for this
+run, shared with `ask` and `choose`. After Finish, return your result
+without asking another question.
+
+A title is printable text of up to 80 characters. Supply one to three
+fields, each with a unique lowercase ID matching `[a-z][a-z0-9_]{0,23}`.
+Use distinct field labels and two to four distinct choices per field.
+Each is at most 16 printable characters with a letter or number and no
+surrounding whitespace. Set `value` to one of the choices. Displayed
+choices and labels come from the script. Only the host renders controls.
+Applying a form grants no terminal access and leaves the script's
+original permissions unchanged.
+
 ### Trust and lifetime
 
 **Only run reviewed local code.** The process runs as your Windows account
@@ -243,6 +296,12 @@ The optional `choose_version: 1` grant enables `run.choose` with exactly
 `question` and `labels` (an array of strings). It returns the selected string.
 Without this grant, the Python SDK rejects the call and Luau omits the function.
 The original hello list stays unchanged.
+
+The optional `form_version: 1` grant enables `run.form` with only `title`
+and `fields`. Apply returns `{"event":"apply","values":{"id":"choice"}}`
+with exactly the requested IDs. Finish returns only `{"event":"finish"}`.
+The host keeps draft edits local. Answers are tied to the pending question.
+Older hosts cannot offer forms.
 
 Limits are 4,096 bytes per
 line including LF, 128 requests including hello, four questions and one

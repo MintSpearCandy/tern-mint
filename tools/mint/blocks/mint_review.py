@@ -119,7 +119,9 @@ class ReviewedPanel(Panel):
         # A delayed cancel must not stop the next invocation.
         if isinstance(self.process, mint_rpc.Invocation) and self.frame and self.frame.prompt:
             token, prompt = self.frame.prompt
-            if isinstance(prompt, mint_rpc.Choice):
+            if isinstance(prompt, mint_rpc.Form):
+                self.form_event(token, prompt, event)
+            elif isinstance(prompt, mint_rpc.Choice):
                 for i in range(len(prompt.labels)):
                     if event == f"choose-{i}-{token}":
                         self.process.answer(token, i)
@@ -128,7 +130,7 @@ class ReviewedPanel(Panel):
                 self.process.answer(token, event == f"yes-{token}")
             # An answer can race the watchdog. Only poll may adopt a terminal
             # snapshot, or the next refresh will skip the final receipt.
-            if event.startswith(("choose-", "yes-", "no-")):
+            if event.startswith(("choose-", "yes-", "no-", "form-pick-", "apply-", "finish-")):
                 self.poll()
                 return
         if super().on_action(event):
@@ -190,6 +192,56 @@ class ReviewedPanel(Panel):
                 yield ui.section(receipt, head=tr("Run details"), key="receipt",
                                  collapsible=True, collapsed=True, role="mint.details")
 
+    def form_event(self, token, prompt, event):
+        # Only match events built for this exact question. Never parse
+        # option labels, field IDs, or values out of an event.
+        if event == f"apply-{token}":
+            self.process.answer(token, mint_rpc.Submit.APPLY)
+        elif event == f"finish-{token}":
+            self.process.answer(token, mint_rpc.Submit.FINISH)
+        else:
+            for i, field in enumerate(prompt.fields):
+                for j in range(len(field.choices)):
+                    if event == f"form-pick-{i}-{j}-{token}":
+                        self.process.pick(token, i, j)
+                        return
+
+    def form_view(self, token, prompt):
+        yield ui.text([ui.span(prompt.title, "title")], key="question", role="mint.question")
+        for i, field in enumerate(prompt.fields):
+            buttons = [ui.button(label, on=j == prompt.picks[i], key=f"form-pick-{i}-{j}",
+                                 role=f"mint.form-pick-{i}-{j}", actions={"click": f"form-pick-{i}-{j}-{token}"})
+                       for j, label in enumerate(field.choices)]
+            yield ui.field(ui.row(*buttons, key=f"values-{i}", wrap=True, gap="xs"),
+                           label=field.label, role=f"mint.param-{i}", key=f"param-{token}-{i}")
+        note = (tr("Unapplied changes. Finish discards them.") if prompt.dirty
+                else tr("Apply sends these choices to the script."))
+        yield ui.text([ui.span(note, "muted")], key="origin", role="mint.origin")
+        yield ui.row(
+            ui.button(tr("Apply"), variant="primary", key="apply", role="mint.apply",
+                      actions={"click": f"apply-{token}"}),
+            ui.button(tr("Finish"), key="finish", role="mint.finish",
+                      actions={"click": f"finish-{token}"}),
+            key=f"reply-{token}", gap="sm", wrap=True)
+
+    def question_view(self, token, prompt):
+        if isinstance(prompt, mint_rpc.Choice):
+            note = tr("Choose once to reply to the script. This grants no Mint permissions.")
+            question = prompt.question
+            buttons = [ui.button(label, key=f"option-{i}", role=f"mint.option-{i}",
+                                 actions={"click": f"choose-{i}-{token}"})
+                       for i, label in enumerate(prompt.labels)]
+        else:
+            note = tr("Only this script sees your answer. It grants no Mint permissions.")
+            question = prompt
+            buttons = [
+                ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+            ]
+        yield ui.text(note, key="origin", role="mint.origin")
+        yield ui.code(question, wrap=True, key="question", role="mint.question")
+        yield ui.row(*buttons, key=f"reply-{token}", gap="sm", wrap=True)
+
     def interaction(self):
         if self.status:
             yield ui.text(self.status, key="status", role="mint.status")
@@ -201,22 +253,10 @@ class ReviewedPanel(Panel):
             yield ui.progress(self.frame.progress / 100, key="progress", role="mint.progress")
         if self.frame and self.frame.prompt:
             token, prompt = self.frame.prompt
-            if isinstance(prompt, mint_rpc.Choice):
-                note = tr("Choose once to reply to the script. This grants no Mint permissions.")
-                question = prompt.question
-                buttons = [ui.button(label, key=f"option-{i}", role=f"mint.option-{i}",
-                                     actions={"click": f"choose-{i}-{token}"})
-                           for i, label in enumerate(prompt.labels)]
+            if isinstance(prompt, mint_rpc.Form):
+                yield from self.form_view(token, prompt)
             else:
-                note = tr("Only this script sees your answer. It grants no Mint permissions.")
-                question = prompt
-                buttons = [
-                    ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
-                    ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
-                ]
-            yield ui.text(note, key="origin", role="mint.origin")
-            yield ui.code(question, wrap=True, key="question", role="mint.question")
-            yield ui.row(*buttons, key=f"reply-{token}", gap="sm", wrap=True)
+                yield from self.question_view(token, prompt)
         if self.output and self.output.startswith("mint-action:"):
             yield ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
                           key="result-origin")

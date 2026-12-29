@@ -74,6 +74,12 @@ _MESSAGES = {
         ("交互式 Luau · 限时 {seconds} 秒。沙箱禁止访问文件、网络和终端，也不能执行命令。", "互動式 Luau · 限時 {seconds} 秒。沙箱禁止存取檔案、網路和終端機，也不能執行命令。"),
     "Interactive Python · {seconds} s · Runs as you without a sandbox. Mint grants no terminal access. Trust the script before running.":
         ("交互式 Python · 限时 {seconds} 秒。以当前用户权限运行，无沙箱。Mint 不授予终端权限。仅运行可信脚本。", "互動式 Python · 限時 {seconds} 秒。以目前使用者權限執行，無沙箱。Mint 不授予終端機權限。僅執行可信指令碼。"),
+    "Apply": ("应用", "套用"),
+    "Finish": ("完成", "完成"),
+    "Apply sends these choices to the script.":
+        ("按「应用」将这些选项发送给脚本。", "按「套用」將這些選項傳送給指令碼。"),
+    "Unapplied changes. Finish discards them.":
+        ("有未应用的修改。按「完成」会放弃这些修改。", "有未套用的修改。按「完成」會放棄這些修改。"),
     "Choose once to reply to the script. This grants no Mint permissions.":
         ("点击选项即向脚本回答，不授予 Mint 权限。", "點選選項即向指令碼回答，不授予 Mint 權限。"),
     "Only this script sees your answer. It grants no Mint permissions.":

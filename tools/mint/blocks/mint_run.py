@@ -16,6 +16,7 @@ run_id = None
 ui_language = "en"
 _display_version = None
 _choose_version = None
+_form_version = None
 
 
 def _call(method, **params):
@@ -55,6 +56,23 @@ def choose(question: str, labels: list[str]) -> str:
     answer = _call("run.choose", question=question, labels=labels)
     if not isinstance(answer, str) or answer not in labels:
         raise ValueError("Unexpected choice.")
+    return answer
+
+
+def form(title: str, fields: list[dict]) -> dict:
+    """Wait for one Apply (all selected values keyed by field ID) or Finish."""
+    if type(_form_version) is not int or _form_version != 1:
+        raise RuntimeError("This Mint host does not support forms.")
+    answer = _call("run.form", title=title, fields=fields)
+    if answer == {"event": "finish"}:
+        return answer
+    if (not isinstance(answer, dict) or set(answer) != {"event", "values"}
+            or answer["event"] != "apply" or not isinstance(answer["values"], dict)):
+        raise ValueError("Unexpected form answer.")
+    values = answer["values"]
+    if (len(values) != len(fields) or set(values) != {f["id"] for f in fields}
+            or any(values[f["id"]] not in f["choices"] for f in fields)):
+        raise ValueError("Unexpected form values.")
     return answer
 
 
@@ -120,7 +138,7 @@ def propose(reference: str, values: dict[str, str]) -> None:
 
 
 def _main():
-    global _reader, _writer, run_id, _display_version, _choose_version, ui_language
+    global _reader, _writer, run_id, _display_version, _choose_version, _form_version, ui_language
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -142,6 +160,7 @@ def _main():
         raise ValueError("Unsupported host.")
     _display_version = grant.get("display_version")
     _choose_version = grant.get("choose_version")
+    _form_version = grant.get("form_version")
     run_id = grant["run_id"]
     locale = grant.get("ui_language")
     ui_language = locale if locale in ("zh-Hans", "zh-Hant") else "en"

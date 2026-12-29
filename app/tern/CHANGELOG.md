@@ -19,6 +19,7 @@ versions (`src/changelog.rs`).
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Review a sequence suggested in chat.** Check saved steps, choose terminals and stop the batch from a receipt before returning to that terminal.
 - **Skip SSH login steps once.** In Settings › Connections, open a saved SSH profile’s More actions menu and choose **Skip login steps this time**. Regular opens keep the saved steps.
+- **Adjust related tool settings together.** Interactive Python and Luau tools can now show up to three sets of options. Apply to update the same run or finish with the last applied values.
 - **Choose a test mode or device in a tool block.** Interactive Python and Luau tools can offer up to six named choices. Click once to reply or cancel the run. Late answers leave the timeout visible.
 - **See when a script loses input control.** The run and its history distinguish revoked input from a manual stop. Earlier acknowledgements remain visible, and a missing receipt still counts as unconfirmed.
 - **Spot repeated Agent suggestions.** Before confirming, check the previous run number beside each terminal that already received an attempt. The window remembers up to 32 runs, including attempts without a reply.
