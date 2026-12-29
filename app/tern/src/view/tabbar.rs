@@ -1041,12 +1041,7 @@ pub fn mount(app: &mut Tern) {
 	ui.on_capture_event(body, EventKind::FocusIn, |doc, _| {
 		super::defer_tracked(doc, sync_find);
 	});
-	app.tabbar = Tabbar {
-		bar,
-		tabs,
-		add,
-		..Tabbar::default()
-	};
+	app.tabbar = Tabbar { bar, tabs, add, ..Tabbar::default() };
 	super::inbox::badge(app, inner, None);
 }
 

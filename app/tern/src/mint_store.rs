@@ -1809,13 +1809,6 @@ pub(crate) fn downloads() -> Result<PathBuf, String> {
 	Ok(downloads)
 }
 
-pub(crate) fn prepare(previous: &Connection) -> Result<(Vec<String>, bool), String> {
-	let store = Store::open(profile()?)?;
-	let args = store.prepare(previous, &env::current_exe().map_err(|_| IO)?)?;
-	let interactive = previous.password || previous.prompt || store.interactive_route(previous);
-	Ok((args, interactive))
-}
-
 pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.ensure_current(entry)
 }

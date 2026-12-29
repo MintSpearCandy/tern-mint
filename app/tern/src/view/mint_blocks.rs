@@ -168,18 +168,8 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 	Ok(argv)
 }
 
-fn files_connection(entry: &Connection) -> Result<Vec<String>, String> {
-	let (mut argv, _) = mint_store::prepare(entry)?;
-	if argv.pop().as_deref() != Some("shell") {
-		return Err("Invalid SSH launch arguments".into());
-	}
-	// Dedicated SFTP does not run startup scripts or forward ports. The
-	// terminal remains available for authentication and as a CLI fallback.
-	argv.push("files".into());
-	Ok(argv)
-}
-
 enum Prepared {
+	Files(Vec<String>, std::sync::Arc<mint_store::rejoin::Files>),
 	Desktop(Vec<String>, String, String),
 	Saved(Vec<String>, String, mint_store::rejoin::Ticket),
 	Terminal(Box<(Connection, mint_store::projects::Launch)>),
@@ -310,10 +300,10 @@ fn prepare(
 				mint_store::remember(&entry);
 				return Ok(Prepared::Saved(argv, entry.name, ticket));
 			}
-			let argv = files_connection(&entry)?;
+			let files = std::sync::Arc::new(mint_store::rejoin::Files::capture(&entry)?);
+			let argv = files.prepare()?;
 			mint_store::remember(&entry);
-			let title = format!("SFTP · {}", entry.name);
-			Ok(Prepared::Launch(argv, title, None))
+			Ok(Prepared::Files(argv, files))
 		},
 		Kind::Rdp => {
 			let argv = mint_store::rdp(&entry)?;
@@ -395,6 +385,19 @@ fn present(app: &mut Tern, target: Target, login: Login, prepared: Prepared) {
 		Prepared::Terminal(pair) => {
 			let (entry, plan) = *pair;
 			preview_terminal(app, target, entry, plan, None);
+		},
+		Prepared::Files(argv, files) => {
+			let prior = app.session.focus_id();
+			target.launch(app, argv, format!("SFTP · {}", files.label()));
+			if app.session.focus_id() != prior
+				&& let Some(p) = app
+					.session
+					.focus_id()
+					.and_then(|id| app.session.pane_mut(id))
+				&& let Some(login) = p.mint_channel.as_mut().and_then(|c| c.login.as_mut())
+			{
+				login.files = Some(files);
+			}
 		},
 		Prepared::Saved(argv, title, ticket) => {
 			let landing = if target.landing == Landing::Beside {
@@ -504,6 +507,9 @@ fn start(
 		});
 	});
 	if let Err(reason) = stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		if matches!(entry.kind, Kind::Ssh | Kind::Sftp) {
+			crate::mint_channel::login::negotiate();
+		}
 		if tx.send(prepare(entry, target, login, confirmed)).is_ok() {
 			wake.wake();
 		}

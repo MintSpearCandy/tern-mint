@@ -1377,6 +1377,163 @@
 		}
 	}
 
+	/* Local connection actions stay on their own block; the remaining
+	   shell header nodes retain their original layout state for restore. */
+	.tn-head.connection {
+		gap: 4px;
+		padding-left: 12px;
+		.tn-st, .tn-glyph, .tn-title, .tn-cwd, .tn-git, .tn-sp,
+		.tn-size, .tn-split, .tn-pipb { display: none; }
+	}
+	.ms-toolbar, .ms-status, .ms-action {
+		display: flex;
+		align-items: center;
+		white-space: nowrap;
+	}
+	.ms-toolbar {
+		flex: 1;
+		min-width: 0;
+		gap: 4px;
+		font: 12px/16px var(--sans);
+		color: var(--t2);
+	}
+	.ms-status {
+		flex: none;
+		gap: 6px;
+		color: var(--t2);
+	}
+	.ms-endpoint, .ms-detail {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		min-width: 0;
+	}
+	.ms-endpoint {
+		flex: 1;
+		margin-right: 8px;
+		font-weight: 600;
+		color: var(--t1);
+		font-variant-numeric: tabular-nums;
+	}
+	.ms-status {
+		width: 14px;
+		height: 24px;
+		justify-content: center;
+	}
+	.ms-dot {
+		width: 7px;
+		height: 7px;
+		flex: none;
+		border-radius: 50%;
+		background: var(--t3);
+		.ms-status.online & { background: var(--ok); }
+		.ms-status.pending & { background: var(--warn); }
+		.ms-status.failed & { background: var(--bad); }
+	}
+	.ms-toolbar .ms-action {
+		flex: none;
+		gap: 5px;
+		width: auto;
+		height: 24px;
+		padding: 0 5px;
+		color: var(--t2);
+		font-size: 12px;
+		border-radius: var(--ctl-r);
+		.ico { width: 15px; height: 15px; }
+		&:hover, &:focus-visible { color: var(--t1); background: var(--fill-2); }
+		&:active { color: var(--accent-ink); background: var(--accent-tint); }
+	}
+	.tn-card-host.ms-open {
+		display: flex;
+		padding: 12px;
+		overflow: auto;
+		pointer-events: auto;
+	}
+	.ms-sheet {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		width: 360px;
+		max-width: 100%;
+		max-height: 100%;
+		min-width: 0;
+		min-height: 0;
+		padding: 18px;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		background: var(--bg-3);
+		border-radius: var(--r-card);
+		box-shadow: var(--pop-shadow);
+		color: var(--t1);
+		font: 13px/18px var(--sans);
+		> * { flex: none; }
+		&.ms-result { width: 320px; }
+		.btn { align-self: flex-end; }
+	}
+	.ms-heading, .ms-remember, .ms-buttons {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
+	}
+	.ms-who {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.ms-caption { font-size: 14px; line-height: 20px; font-weight: 600; }
+	.ms-detail { color: var(--t2); font: 12px/18px var(--mono); }
+	.ms-icon {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		flex: none;
+		color: var(--accent-ink);
+		border-radius: var(--r-ctl);
+		background: var(--accent-tint);
+		.ico { width: 18px; height: 18px; }
+	}
+	.ms-question, .ms-hint, .ms-rejected {
+		overflow-wrap: anywhere;
+		color: var(--t2);
+	}
+	.ms-hint, .ms-rejected { color: var(--bad-ink); }
+	.ms-hint { display: none; }
+	.ms-hint.show { display: flex; }
+	.ms-password {
+		display: block;
+		width: 100%;
+		min-width: 0;
+		height: 34px;
+		padding: 0 10px;
+		color: var(--t1);
+		font: 14px/20px var(--sans);
+		background: color-mix(in oklab, var(--t1) 6%, var(--bg-2));
+		border: 1px solid var(--l2);
+		border-radius: var(--r-ctl);
+		&:focus {
+			border-color: var(--accent-ink);
+			box-shadow: 0 0 0 2px var(--accent-tint);
+		}
+	}
+	.ms-buttons { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+	.ms-remember { justify-content: space-between; color: var(--t2); }
+	@container pane (width < 560px) {
+		.ms-toolbar .ms-action-wide { display: none; }
+	}
+	@container pane (width < 430px) {
+		.ms-toolbar .ms-action-label, .tn-head.connection .tn-zoomb { display: none; }
+	}
+	@container pane (width < 320px) {
+		.ms-sheet .ms-icon { display: none; }
+		.ms-sheet { padding: 12px; gap: 10px; }
+		.ms-toolbar { gap: 2px; }
+		.ms-status { width: 10px; }
+	}
+
 	/* ---------- exit / error card */
 	.tn-card-host {
 		position: absolute;

@@ -44,7 +44,53 @@ pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
 	Ok(Some(PublicKey::from_private(pem).map_err(|_| KEY)?.fingerprint()))
 }
 
+/// An SFTP launch is never a ticket to open a shell. It must still bind
+/// the target and jump keys, chain and credential revision for a retry.
+pub(crate) struct Files {
+	entry: Connection,
+	route: RouteProof,
+	key:   Option<String>,
+}
+
+impl Files {
+	pub(crate) fn capture(entry: &Connection) -> Result<Self, String> {
+		let store = Store::open(profile()?)?;
+		store.ensure_current(entry)?;
+		require(
+			matches!(entry.kind, Kind::Ssh | Kind::Sftp) && valid_pin(&entry.fingerprint),
+			STALE,
+		)?;
+		Ok(Self {
+			entry: entry.clone(),
+			route: RouteProof::capture(&store, entry)?,
+			key:   public_key(entry)?,
+		})
+	}
+
+	pub(crate) fn label(&self) -> &str {
+		&self.entry.name
+	}
+
+	pub(crate) fn prepare(&self) -> Result<Vec<String>, String> {
+		let store = Store::open(profile()?)?;
+		let entry = &self.entry;
+		store.ensure_current(entry)?;
+		require(
+			RouteProof::capture(&store, entry)? == self.route && public_key(entry)? == self.key,
+			STALE,
+		)?;
+		let mut args = store.prepare(entry, &env::current_exe().map_err(|_| IO)?)?;
+		require(args.pop().as_deref() == Some("shell"), STALE)?;
+		args.push("files".into());
+		Ok(args)
+	}
+}
+
 impl Ticket {
+	pub(crate) fn pinned(entry: &Connection) -> Result<Self, String> {
+		Ok(Self::capture(&Store::open(profile()?)?, entry)?.0.ticket)
+	}
+
 	fn capture(store: &Store, entry: &Connection) -> Result<(Review, serde_json::Value), String> {
 		require(
 			entry.kind == Kind::Ssh && !entry.id.is_empty() && valid_pin(&entry.fingerprint),

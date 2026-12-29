@@ -1,5 +1,5 @@
-//! Retry an ended, saved SSH shell in a fresh tab. The original pane is
-//! read-only evidence, never a source of commands or pending input.
+//! Recheck a saved SSH profile and review any login steps. Modern SSH
+//! blocks replace only this pane's PTY, older helpers retain the new-tab path.
 use std::rc::Rc;
 
 use stencil_i18n::tr;
@@ -32,15 +32,23 @@ pub(super) fn available(app: &Tern) -> bool {
 
 #[derive(Clone)]
 struct Source {
-	target:  Target,
-	channel: String,
-	ticket:  Ticket,
+	pane:       u64,
+	same_block: bool,
+	target:     Target,
+	channel:    String,
+	ticket:     Ticket,
 }
 
 impl Source {
 	fn current(&self, app: &Tern) -> bool {
 		self.target.matches(app)
-			&& available(app)
+			&& (available(app) || self.same_block)
+			&& !app.session.is_locked(app.session.space)
+			&& app.session.nav.sync_input.is_none()
+			&& app
+				.mint_files
+				.copy_ticket(&self.channel, self.pane)
+				.is_none()
 			&& app.session.focused().is_some_and(|p| {
 				p.restart_id.is_none()
 					&& p
@@ -53,10 +61,24 @@ impl Source {
 
 // Never fall through to restarting a local shell when the review went stale.
 pub(super) fn intercept(app: &mut Tern, id: u64) -> bool {
+	if super::mint_ssh::intercept(app, id) {
+		return true;
+	}
+	review_ended(app, id)
+}
+
+pub(super) fn review_ended(app: &mut Tern, id: u64) -> bool {
 	let Some(channel) = app
 		.session
 		.pane(id)
-		.filter(|p| ended(p))
+		.filter(|p| {
+			ended(p)
+				|| p
+					.mint_channel
+					.as_ref()
+					.and_then(|c| c.login.as_ref())
+					.is_some_and(|l| l.ready())
+		})
 		.and_then(|p| p.mint_channel.as_ref())
 	else {
 		return false;
@@ -65,9 +87,11 @@ pub(super) fn intercept(app: &mut Tern, id: u64) -> bool {
 		return false;
 	};
 	let source = Source {
-		target:  Target::capture(app),
-		channel: channel.id.clone(),
-		ticket:  ticket.clone(),
+		pane:       id,
+		same_block: channel.login.is_some(),
+		target:     Target::capture(app),
+		channel:    channel.id.clone(),
+		ticket:     ticket.clone(),
 	};
 	if !source.current(app) {
 		error(app, &tr!("core.commands.mint_target_changed"));
@@ -262,7 +286,13 @@ fn show(doc: &mut Document, h: DialogHandle, source: Source, review: Rc<Review>,
 			doc,
 			body,
 			"rj-detail",
-			&if steps {
+			&if source.same_block {
+				if steps {
+					tr!("mint_ssh.once")
+				} else {
+					tr!("mint_ssh.in_place")
+				}
+			} else if steps {
 				tr!("mint_rejoin.once")
 			} else {
 				tr!("mint_rejoin.fresh")
@@ -284,7 +314,14 @@ fn show(doc: &mut Document, h: DialogHandle, source: Source, review: Rc<Review>,
 		let (class, button) = if steps {
 			("rj-run accent", tr!("mint_rejoin.run"))
 		} else if e.login.is_empty() {
-			("rj-connect accent", tr!("mint_rejoin.connect"))
+			(
+				"rj-connect accent",
+				if source.same_block {
+					tr!("mint_ssh.retry")
+				} else {
+					tr!("mint_rejoin.connect")
+				},
+			)
 		} else {
 			("rj-connect accent", tr!("mint_rejoin.skip"))
 		};
@@ -299,10 +336,14 @@ fn show(doc: &mut Document, h: DialogHandle, source: Source, review: Rc<Review>,
 				move || approved.prepare(steps),
 				move |app, origin, argv| {
 					h.close(&mut app.ui);
-					if !app
-						.session
-						.open_mint_ssh(argv, Landing::Tab, title, origin.ticket)
-					{
+					let ok = if origin.same_block {
+						app.session
+							.restart_mint_ssh(origin.pane, &origin.channel, argv)
+					} else {
+						app.session
+							.open_mint_ssh(argv, Landing::Tab, title, origin.ticket)
+					};
+					if !ok {
 						error(app, &tr!("core.commands.mint_target_changed"));
 					}
 				},

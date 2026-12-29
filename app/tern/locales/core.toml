@@ -48012,6 +48012,21 @@ en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
 zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
 zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
 
+[mint_ssh.ports]
+en = "Ports"
+zh-Hans = "端口"
+zh-Hant = "連接埠"
+
+[mint_ssh.short_retry]
+en = "Reconnect"
+zh-Hans = "重连"
+zh-Hant = "重新連線"
+
+[mint_ssh.placeholder]
+en = "Enter your response"
+zh-Hans = "请输入验证信息"
+zh-Hant = "請輸入驗證資訊"
+
 [mint_ssh.connecting]
 en = "Connecting"
 zh-Hans = "连接中"
