@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn mint_report_receiver_checks_shipped_definition_and_script() {
+	let root = tempfile::tempdir().unwrap();
+	let file = root.path().join("report.json");
+	let script = root.path().join("mint_report.py");
+	fs::write(&file, include_bytes!("../../../../../tools/mint/blocks/report.json")).unwrap();
+	fs::write(&script, include_bytes!("../../../../../tools/mint/blocks/mint_report.py")).unwrap();
+	let report = inspect_report(&file).unwrap();
+	assert_eq!(inspect(&file).unwrap(), report);
+	assert_eq!(report.actions.len(), 1);
+	assert_eq!(report.actions[0].1, "Python   mint_report.py");
+	fs::write(&script, "print(42)").unwrap();
+	assert!(inspect_report(&file).is_err());
+	assert_ne!(inspect(&file).unwrap().stamp, report.stamp);
+	fs::write(&file, r#"{"version":1,"title":"Similar","fields":[],"actions":[{"label":"Run","command":"echo","args":[]}]}"#).unwrap();
+	assert!(inspect(&file).is_ok());
+	assert!(inspect_report(&file).is_err());
+}
+
+#[test]
 fn mint_tool_agent_reference_is_opaque_scoped_and_versioned() {
 	let root = tempfile::tempdir().unwrap();
 	let file = root.path().join("fixture.json");

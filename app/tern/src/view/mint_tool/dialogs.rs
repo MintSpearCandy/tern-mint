@@ -238,6 +238,39 @@ pub(super) fn form_note(doc: &mut Document, body: NodeId, review: &Inspection) {
 	line(doc, body, "mt-note mb-layout-summary", &format!("{layout} · {density} · {groups}"));
 }
 
+/// Keep one-time pairing separate from registering or editing a tool.
+pub(super) fn report(app: &mut Tern, menu: Rc<Menu>, file: PathBuf, info: Inspection) {
+	let mut entry = Entry::new(file, &info, None);
+	entry.title = tr!("mint_report.title").into_owned();
+	let state = Rc::new(Fields::default());
+	let run = state.clone();
+	let placement = panels::Placement::new(app, menu.context.target);
+	let spec = Dialog::new(tr!("mint_report.title"))
+		.subtitle(tr!("mint_report.hint"))
+		.primary(tr!("mint_library.open"), move |doc| {
+			let Some(h) = run.dialog(doc) else { return };
+			if !doc.window_focused()
+				|| doc.top_layer() != Some(h.layer)
+				|| !doc.layer_allows(h.body)
+				|| !doc.visible(h.body)
+			{
+				return;
+			}
+			let read_only = !run.allow.get();
+			h.close(doc);
+			let (menu, entry, placement) = (menu.clone(), entry.clone(), placement.clone());
+			defer(doc, move |app| launch(app, menu, entry, read_only, placement, None));
+		});
+	let h = present(app, spec, "mt-report");
+	state.owner.set(Some(h));
+	h.set_body(&mut app.ui, |doc, body| {
+		line(doc, body, "mt-note", &tr!("mint_report.permission"));
+		line(doc, body, "mt-heading", &tr!("mint_report.steps"));
+		line(doc, body, "mt-file", &info.actions[0].1);
+		run_option(doc, body, move |value| state.allow.set(value));
+	});
+}
+
 pub(super) fn inspect(
 	app: &mut Tern,
 	menu: Rc<Menu>,

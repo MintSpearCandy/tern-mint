@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "title": "Python test report",
+  "fields": [],
+  "actions": [
+    {"label": "Receive one report", "python": "mint_report.py", "args": []}
+  ]
+}

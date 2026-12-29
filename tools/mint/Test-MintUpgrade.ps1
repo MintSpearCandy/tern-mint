@@ -82,6 +82,7 @@ try {
             'tools/mint/ssh/target/release/mint-ssh.exe','tools/mint/luau/target/release/mint-luau.exe',
             'tools/mint/device/target/release/mint-device.exe','tools/mint/blocks/mint_block.py',
             'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_display.py','tools/mint/blocks/mint_text.py','tools/mint/blocks/mint_run.py',
+            'tools/mint/blocks/mint_report.py', 'tools/mint/blocks/report.json', 'tools/mint/blocks/report.md',
             'tools/mint/blocks/sandbox.json', 'tools/mint/blocks/sandbox.luau',
             'tools/build/conpty/LICENSE','tools/build/conpty/NOTICE.md','tools/build/conpty/terminal-NOTICE.md',
             'sdk/python/src/tern_sdk/__init__.py') {
@@ -91,6 +92,11 @@ try {
     Add-FixtureFile 'THIRD-PARTY-MINT.txt'
     $kit | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding UTF8
     if ((& $check -Directory $folder).Tree -ne $kit.tree) { throw 'Portable fixture rejected.' }
+    $receiver = 'tools/mint/blocks/mint_report.py'
+    $receiverDigest = $kit.files[$receiver]
+    $kit.files.Remove($receiver)
+    Test-RejectedKit 'Missing manifest entry for tools/mint/blocks/mint_report.py*'
+    $kit.files[$receiver] = $receiverDigest
     $kit.version = '0.2.0-rc.1/..'
     Test-RejectedKit 'Invalid portable version*'
     $kit.version = '0.2.0-RC.1'
