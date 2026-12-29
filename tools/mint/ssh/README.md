@@ -98,6 +98,16 @@ profile can also select a route.
   the shell releases all listeners and relays, even if a file view keeps
   the transport open. All rules share a limit of 64 active connections,
   including connections awaiting authentication.
+- **Forwarding** beside Files on an active Windows SSH shell lists the
+  current listeners. Add a local rule, review the loopback port and the
+  destination as seen by the SSH server, then apply. Other local programs
+  can use that port. Editing or stopping a local rule also closes its
+  active streams. An occupied port leaves the previous rule intact.
+  Refresh to check the list after an interruption. Remote listeners and
+  SOCKS5 are read-only here. These changes apply only to this shell.
+  Closing the dialog keeps them running. Closing the shell releases all
+  listeners. Temporary listeners also stop if the managing window exits.
+  Edit the connection settings separately for future launches.
 - **Local SOCKS5** is an optional forwarding rule for an interactive SSH
   shell. Choose a free local port under **Forwarding**. After SSH login,
   check the displayed `127.0.0.1` ports before setting a separate temporary

@@ -746,8 +746,15 @@ async fn dispatch(
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
+			#[cfg(windows)]
+			let control = files_channel
+				.as_ref()
+				.and_then(|launch| launch.as_ref().ok())
+				.and_then(|launch| channel::forwarding::Control::open(launch, h));
 			let shell = forward::shell(
 				&session,
+				#[cfg(windows)]
+				control,
 				&h.forwards,
 				gate,
 				network_limit(h.timeout, 15),

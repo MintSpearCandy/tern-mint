@@ -1,0 +1,360 @@
+//! Live SSH forwards. Bind a review to one launch and to the helper's
+//! revision, never to a mutable profile or the newly focused terminal.
+use std::{cell::Cell, rc::Rc};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+use stencil_i18n::tr;
+use stencil_kit::{Dialog, DialogHandle};
+use stencil_ui::{Document, EventKind, NodeId, Tag};
+
+use super::{Tern, defer, mint_blocks::Target};
+use crate::{
+	mint_channel::Client,
+	mint_store::{Forward, valid_host},
+};
+
+#[derive(Deserialize)]
+struct Snapshot {
+	event:    String,
+	version:  u8,
+	revision: u64,
+	target:   Endpoint,
+	rules:    Vec<Row>,
+	error:    Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Endpoint {
+	user: String,
+	host: String,
+	port: u16,
+}
+
+#[derive(Deserialize)]
+struct Row {
+	rule:      Forward,
+	temporary: bool,
+}
+
+struct Panel {
+	h:       DialogHandle,
+	target:  Target,
+	key:     String,
+	child:   u32,
+	client:  Client,
+	pending: Cell<bool>,
+}
+
+fn owner(app: &Tern) -> Option<u32> {
+	let pane = app.session.focused()?;
+	if !pane.mint_channel.as_ref()?.shell
+		|| pane.error.is_some()
+		|| app.session.is_locked(app.session.space)
+	{
+		return None;
+	}
+	app.session.local_child_pid(pane)
+}
+
+pub(super) fn available(app: &Tern) -> bool {
+	owner(app).is_some()
+}
+
+pub(super) fn open(app: &mut Tern) {
+	let target = Target::capture(app);
+	let Some(child) = owner(app) else {
+		return;
+	};
+	if !target.matches(app) {
+		return;
+	}
+	let Some(key) = super::mint_channels::focused(app, "files") else {
+		return;
+	};
+	let doc = &mut app.ui;
+	let h = Dialog::new(tr!("mint_forward.title"))
+		.no_cancel()
+		.open(doc, app.regions.panel);
+	const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-forward.css");
+	doc.add_class(h.layer, "tn-forward");
+	doc.attach_component_sheets(h.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
+	let Ok(client) = Client::forwarding(&key, child) else {
+		return unavailable(doc, h);
+	};
+	h.set_body(doc, |doc, body| line(doc, body, "fw-info", &tr!("projects.loading")));
+	let panel = Rc::new(Panel { h, target, key, child, client, pending: Cell::new(true) });
+	let p = panel.clone();
+	panel.client.watch(doc, h.layer, move |doc| {
+		let p = p.clone();
+		defer(doc, move |app| p.receive(app));
+	});
+	app.render();
+}
+
+fn unavailable(doc: &mut Document, h: DialogHandle) {
+	h.set_body(doc, |doc, body| line(doc, body, "fw-error", &tr!("mint_forward.closed")));
+}
+
+fn node(doc: &mut Document, parent: NodeId, tag: Tag, class: &str) -> NodeId {
+	let id = doc.create(tag);
+	doc.add_classes(id, class);
+	doc.append(parent, id);
+	id
+}
+
+fn line(doc: &mut Document, parent: NodeId, class: &str, text: &str) {
+	let id = node(doc, parent, Tag::Div, class);
+	doc.append_text(id, text);
+}
+
+fn button(
+	doc: &mut Document,
+	parent: NodeId,
+	class: &str,
+	title: &str,
+	click: impl Fn(&mut Document) + 'static,
+) {
+	let id = node(doc, parent, Tag::Button, class);
+	doc.add_classes(id, "btn sm");
+	doc.append_text(id, title);
+	doc.on_event(id, EventKind::Click, move |doc, _| click(doc));
+}
+
+fn field(doc: &mut Document, parent: NodeId, class: &str, label: &str, value: &str) -> NodeId {
+	line(doc, parent, "fw-info", label);
+	let id = node(doc, parent, Tag::Input, class);
+	doc.set_attr(id, "aria-label", label.to_owned());
+	doc.set_attr(id, "spellcheck", "false");
+	doc.set_attr(id, "autocomplete", "off");
+	doc.set_input_value(id, value);
+	id
+}
+
+fn endpoint(host: &str, port: u16) -> String {
+	if host.contains(':') {
+		format!("[{host}]:{port}")
+	} else {
+		format!("{host}:{port}")
+	}
+}
+
+fn describe(rule: &Forward) -> String {
+	let side = match rule.direction.as_str() {
+		"local" => tr!("mint_settings.local"),
+		"remote" => tr!("mint_settings.remote"),
+		_ => tr!("mint_settings.dynamic"),
+	};
+	let source = format!("{side}  127.0.0.1:{}", rule.listen);
+	if rule.direction == "dynamic" {
+		source
+	} else {
+		format!("{source} → {}", endpoint(&rule.host, rule.port))
+	}
+}
+
+impl Snapshot {
+	fn header(&self, doc: &mut Document, body: NodeId) {
+		let t = &self.target;
+		line(doc, body, "fw-target", &format!("SSH · {}@{}", t.user, endpoint(&t.host, t.port)));
+		line(doc, body, "fw-info", &tr!("mint_forward.scope"));
+	}
+}
+
+impl Panel {
+	fn current(&self, app: &Tern) -> bool {
+		self.target.matches(app)
+			&& owner(app) == Some(self.child)
+			&& super::mint_channels::focused(app, "files").as_ref() == Some(&self.key)
+	}
+
+	fn receive(self: Rc<Self>, app: &mut Tern) {
+		if !self.h.is_open(&app.ui) {
+			return;
+		}
+		if !self.current(app) {
+			return unavailable(&mut app.ui, self.h);
+		}
+		loop {
+			let value = match self.client.try_recv() {
+				Ok(None) => return,
+				Ok(Some(value)) => value,
+				Err(_) => return unavailable(&mut app.ui, self.h),
+			};
+			let Ok(s) = serde_json::from_value::<Snapshot>(value) else {
+				return unavailable(&mut app.ui, self.h);
+			};
+			if s.event != "forwards" || s.version != 1 || s.rules.len() > 8 {
+				return unavailable(&mut app.ui, self.h);
+			}
+			self.pending.set(false);
+			self.list(&mut app.ui, Rc::new(s));
+		}
+	}
+
+	fn request(self: &Rc<Self>, doc: &mut Document, value: Value) {
+		if self.pending.replace(true) {
+			return;
+		}
+		let p = self.clone();
+		defer(doc, move |app| {
+			if !p.h.is_open(&app.ui) {
+				return;
+			}
+			if !p.current(app) || p.client.send(value).is_err() {
+				return unavailable(&mut app.ui, p.h);
+			}
+			p.h.set_body(&mut app.ui, |doc, body| {
+				line(doc, body, "fw-info", &tr!("projects.loading"))
+			});
+		});
+	}
+
+	fn list(self: &Rc<Self>, doc: &mut Document, s: Rc<Snapshot>) {
+		self.h.set_body(doc, |doc, body| {
+			s.header(doc, body);
+			if let Some(code) = s.error.as_deref() {
+				let text = match code {
+					"stale" => tr!("mint_forward.stale"),
+					"busy" => tr!("mint_forward.busy"),
+					"limit" => tr!("mint_forward.limit"),
+					"same" => tr!("mint_forward.same"),
+					_ => tr!("mint_settings.forward_invalid"),
+				};
+				line(doc, body, "fw-error", &text);
+			}
+			if s.rules.is_empty() {
+				line(doc, body, "fw-empty", &tr!("mint_forward.empty"));
+			}
+			for row in &s.rules {
+				let rule = &row.rule;
+				let wrap = node(doc, body, Tag::Div, "fw-row");
+				let desc = describe(rule);
+				let label = if row.temporary {
+					format!("{} · {desc}", tr!("mint_forward.temp"))
+				} else {
+					desc
+				};
+				line(doc, wrap, "fw-desc", &label);
+				if rule.direction == "local" {
+					let (p, s1, old) = (self.clone(), s.clone(), rule.clone());
+					button(doc, wrap, "fw-edit ghost", &tr!("mint_settings.edit"), move |doc| {
+						p.edit(doc, s1.clone(), Some(old.clone()), &old)
+					});
+					let (p, s1, old) = (self.clone(), s.clone(), rule.clone());
+					button(doc, wrap, "fw-stop ghost", &tr!("mint_services.stop"), move |doc| {
+						p.review(doc, s1.clone(), Some(old.clone()), None)
+					});
+				}
+			}
+			let actions = node(doc, body, Tag::Div, "fw-actions");
+			let p = self.clone();
+			button(doc, actions, "fw-refresh ghost", &tr!("mint_forward.refresh"), move |doc| {
+				p.request(doc, json!({"op":"list"}))
+			});
+			if s.rules.len() < 8 {
+				let p = self.clone();
+				button(doc, actions, "fw-add", &tr!("mint_forward.add"), move |doc| {
+					p.edit(doc, s.clone(), None, &Forward::default())
+				});
+			} else {
+				line(doc, actions, "fw-info", &tr!("mint_forward.limit"));
+			}
+		});
+	}
+
+	fn edit(
+		self: &Rc<Self>,
+		doc: &mut Document,
+		s: Rc<Snapshot>,
+		old: Option<Forward>,
+		initial: &Forward,
+	) {
+		self.h.set_body(doc, |doc, body| {
+			s.header(doc, body);
+			let number = |n: u16| if n == 0 { String::new() } else { n.to_string() };
+			let listen = field(
+				doc,
+				body,
+				"fw-listen",
+				&format!("127.0.0.1 · {}", tr!("mint_settings.listen")),
+				&number(initial.listen),
+			);
+			let host = field(doc, body, "fw-host", &tr!("mint_forward.host"), &initial.host);
+			let port = field(doc, body, "fw-port", &tr!("mint_settings.port"), &number(initial.port));
+			let err = node(doc, body, Tag::Div, "fw-error");
+			let message = doc.append_text(err, "");
+			let actions = node(doc, body, Tag::Div, "fw-actions");
+			let (p, s1) = (self.clone(), s.clone());
+			button(doc, actions, "fw-cancel ghost", &tr!("mint_settings.cancel"), move |doc| {
+				p.list(doc, s1.clone())
+			});
+			let p = self.clone();
+			button(doc, actions, "fw-review", &tr!("mint_forward.review"), move |doc| {
+				let rule = Forward {
+					direction: "local".into(),
+					listen:    doc.input_value(listen).trim().parse().unwrap_or(0),
+					host:      doc.input_value(host).trim().to_owned(),
+					port:      doc.input_value(port).trim().parse().unwrap_or(0),
+				};
+				if rule.listen == 0 || rule.port == 0 || !valid_host(&rule.host) {
+					doc.set_text(message, &tr!("mint_settings.forward_invalid"));
+				} else if Some(&rule) == old.as_ref() {
+					doc.set_text(message, &tr!("mint_forward.same"));
+				} else {
+					p.review(doc, s.clone(), old.clone(), Some(rule));
+				}
+			});
+		});
+	}
+
+	fn review(
+		self: &Rc<Self>,
+		doc: &mut Document,
+		s: Rc<Snapshot>,
+		old: Option<Forward>,
+		next: Option<Forward>,
+	) {
+		self.h.set_body(doc, |doc, body| {
+			s.header(doc, body);
+			if let Some(rule) = &old {
+				line(
+					doc,
+					body,
+					"fw-old",
+					&format!("{} · {}", tr!("mint_services.stop"), describe(rule)),
+				);
+				line(doc, body, "fw-info", &tr!("mint_forward.disconnect"));
+			}
+			let revision = s.revision;
+			let previous = old.as_ref().map(|r| r.listen);
+			let request = if let Some(rule) = &next {
+				line(doc, body, "fw-new", &describe(rule));
+				line(doc, body, "fw-info", &tr!("mint_forward.exposure"));
+				json!({
+					 "op": "set",
+					 "revision": revision,
+					 "previous": previous,
+					 "listen": rule.listen,
+					 "host": rule.host,
+					 "port": rule.port
+				})
+			} else {
+				json!({"op":"stop","revision":revision,"listen":previous})
+			};
+			let actions = node(doc, body, Tag::Div, "fw-actions");
+			let p = self.clone();
+			let label = if next.is_some() {
+				tr!("mint_settings.apply")
+			} else {
+				tr!("mint_services.stop")
+			};
+			button(doc, actions, "fw-back ghost", &tr!("snips.back"), move |doc| match &next {
+				Some(rule) => p.edit(doc, s.clone(), old.clone(), rule),
+				None => p.list(doc, s.clone()),
+			});
+			let p = self.clone();
+			button(doc, actions, "fw-apply", &label, move |doc| p.request(doc, request.clone()));
+		});
+	}
+}

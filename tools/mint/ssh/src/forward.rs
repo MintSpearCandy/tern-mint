@@ -1,4 +1,5 @@
 //! Listener and relay futures are scoped to the foreground shell.
+pub(crate) mod live;
 mod socks;
 
 use std::{
@@ -10,7 +11,7 @@ use std::{
 
 use futures_util::{StreamExt, future::LocalBoxFuture, stream::FuturesUnordered};
 use russh::{Channel, client};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::{
 	io::copy_bidirectional,
 	net::{TcpListener, TcpStream},
@@ -23,7 +24,7 @@ use super::{Error, Pinned, Result, require, route};
 const LOOPBACK: &str = "127.0.0.1";
 const MAX_CONNECTIONS: usize = 64;
 
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 enum Direction {
 	Local,
@@ -31,7 +32,7 @@ enum Direction {
 	Dynamic,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
 	direction: Direction,
@@ -89,17 +90,9 @@ pub fn offer(
 	}
 }
 
-async fn accept(
-	rule: &Rule,
-	listener: TcpListener,
-) -> (&Rule, TcpListener, std::io::Result<(TcpStream, SocketAddr)>) {
-	let accepted = listener.accept().await;
-	(rule, listener, accepted)
-}
-
 async fn local(
 	session: &client::Handle<Pinned>,
-	rule: &Rule,
+	rule: Rule,
 	mut socket: TcpStream,
 	peer: SocketAddr,
 	limit: Duration,
@@ -147,16 +140,21 @@ async fn remote(rule: &Rule, request: Incoming, limit: Duration) {
 
 pub async fn shell(
 	session: &client::Handle<Pinned>,
+	#[cfg(windows)] control: Option<crate::channel::forwarding::Control>,
 	rules: &[Rule],
 	gate: Gate,
 	limit: Duration,
 	action: impl Future<Output = Result<u8>>,
 ) -> Result<u8> {
-	if rules.is_empty() {
+	#[cfg(windows)]
+	let mut enabled = control.is_some();
+	#[cfg(not(windows))]
+	let enabled = false;
+	if rules.is_empty() && !enabled {
 		return action.await;
 	}
 	let password = socks::authorize(rules);
-	let mut listeners = FuturesUnordered::new();
+	let mut listeners = Vec::new();
 	let remotes = || rules.iter().filter(|r| r.direction == Direction::Remote);
 	for rule in rules.iter().filter(|r| {
 		r.direction == Direction::Local || (r.direction == Direction::Dynamic && password.is_some())
@@ -172,7 +170,7 @@ pub async fn shell(
 		if rule.direction == Direction::Dynamic {
 			println!("SOCKS5 · {LOOPBACK}:{} · mint · 仅本次 SSH 终端有效", rule.listen);
 		}
-		listeners.push(accept(rule, listener));
+		listeners.push(live::Bound::new(rule.clone(), listener, false));
 	}
 	// No callbacks can reach a local destination until every request has
 	// succeeded. The caller disconnects the session on setup failure.
@@ -194,26 +192,72 @@ pub async fn shell(
 		.set(tx)
 		.map_err(|_| Error::Message("不能重复启用转发"))?;
 	let mut relays: FuturesUnordered<LocalBoxFuture<'_, ()>> = FuturesUnordered::new();
+	let mut cursor = 0;
+	let mut revision = 1u64;
+	#[cfg(windows)]
+	let (send, mut edits) = mpsc::channel(1);
+	#[cfg(windows)]
+	let worker = async move {
+		if let Some(control) = control {
+			control.run(send).await;
+		}
+	};
+	#[cfg(windows)]
+	tokio::pin!(worker);
 	tokio::pin!(action);
 	let result = loop {
 		tokio::select! {
 			result = &mut action => break result,
-			Some((rule, listener, accepted)) = listeners.next(), if !listeners.is_empty() => {
+			_update = async {
+				#[cfg(windows)]
+				{
+					tokio::select! {
+						input = edits.recv() => input,
+						_ = &mut worker => None,
+					}
+				}
+				#[cfg(not(windows))]
+				std::future::pending::<()>().await
+			}, if enabled => {
+				#[cfg(windows)]
+				match _update {
+					Some(input) if input.authorized() => {
+						let snapshot = input.change.apply(&mut listeners, rules, &mut revision);
+						let _ = input.reply.send(snapshot);
+					},
+					Some(_) => {},
+					None => {
+						enabled = false;
+						listeners.retain(|l| !l.temporary);
+					}
+				}
+			},
+			(index, accepted) = live::accept(&mut listeners, cursor), if !listeners.is_empty() => {
 				let (socket, peer) = match accepted {
 					Ok(pair) => pair,
-					Err(_) if rule.direction == Direction::Dynamic => {
-						socks::unavailable(rule.listen);
+					Err(_) => {
+						let failed = listeners.remove(index);
+						revision = revision.saturating_add(1);
+						if failed.rule.direction == Direction::Dynamic {
+							socks::unavailable(failed.rule.listen);
+						} else {
+							eprintln!("本机转发 127.0.0.1:{} 已停止，请检查监听端口。", failed.rule.listen);
+						}
 						continue;
 					}
-					Err(e) => return Err(e.into()),
 				};
-				listeners.push(accept(rule, listener));
-				if peer.ip().is_loopback() && relays.len() < MAX_CONNECTIONS {
-					relays.push(Box::pin(local(session, rule, socket, peer, limit, password.as_ref().map(|s| s.as_str()))));
+				cursor = index + 1;
+				if peer.ip().is_loopback() && live::capacity(&listeners, relays.len()) {
+					let bound = &listeners[index];
+					let secret = password.as_ref().map(|s| s.as_str());
+					let relay = local(session, bound.rule.clone(), socket, peer, limit, secret);
+					bound.streams.push(Box::pin(relay));
 				}
 			},
 			Some(request) = rx.recv() => {
-				if relays.len() < MAX_CONNECTIONS && let Some(rule) = remotes().find(|r| r.listen == request.port) {
+				if live::capacity(&listeners, relays.len())
+					&& let Some(rule) = remotes().find(|r| r.listen == request.port)
+				{
 					relays.push(Box::pin(remote(rule, request, limit)));
 				}
 			},

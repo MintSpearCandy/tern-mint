@@ -51356,3 +51356,78 @@ zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
 en = "Preview unavailable · F to open the separate window"
 zh-Hans = "预览不可用　按 F 打开独立窗口"
 zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"
+
+[mint_forward.title]
+en = "SSH forwarding"
+zh-Hans = "SSH 会话转发"
+zh-Hant = "SSH 工作階段轉送"
+
+[mint_forward.scope]
+en = "Changes last for this SSH session only. Saved settings stay unchanged. Remote and SOCKS5 rules are read-only."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。远程和 SOCKS5 规则只读。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。遠端和 SOCKS5 規則唯讀。"
+
+[mint_forward.closed]
+en = "Cannot confirm the current rules. Finish signing in and reopen Forwarding in the original SSH tab to check before trying again."
+zh-Hans = "无法确认当前规则。请完成登录，在原 SSH 标签页重新打开转发，核对后再操作。"
+zh-Hant = "無法確認目前規則。請完成登入，在原 SSH 分頁重新開啟轉送，核對後再操作。"
+
+[mint_forward.stale]
+en = "Rules changed. Review the updated list before editing again."
+zh-Hans = "规则已变化，请核对更新后的列表再操作。"
+zh-Hant = "規則已變更，請核對更新後的清單再操作。"
+
+[mint_forward.busy]
+en = "Cannot listen on this local port. Try a different port."
+zh-Hans = "无法监听此本机端口，请更换端口。"
+zh-Hant = "無法監聽此本機連接埠，請更換連接埠。"
+
+[mint_forward.limit]
+en = "Up to 8 rules per session"
+zh-Hans = "每个会话最多 8 条规则"
+zh-Hant = "每個工作階段最多 8 條規則"
+
+[mint_forward.same]
+en = "No changes to apply"
+zh-Hans = "规则未改动"
+zh-Hant = "規則未變更"
+
+[mint_forward.empty]
+en = "No active listeners"
+zh-Hans = "当前没有监听"
+zh-Hant = "目前沒有監聽"
+
+[mint_forward.temp]
+en = "Temporary"
+zh-Hans = "临时"
+zh-Hant = "暫時"
+
+[mint_forward.refresh]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[mint_forward.add]
+en = "Add local forward"
+zh-Hans = "添加本机转发"
+zh-Hant = "新增本機轉送"
+
+[mint_forward.host]
+en = "Destination host as seen from the SSH server"
+zh-Hans = "目标主机（从 SSH 服务器访问）"
+zh-Hant = "目標主機（從 SSH 伺服器存取）"
+
+[mint_forward.review]
+en = "Review"
+zh-Hans = "核对"
+zh-Hant = "核對"
+
+[mint_forward.disconnect]
+en = "Existing connections through this listener will close."
+zh-Hans = "通过该监听端口的现有连接将断开。"
+zh-Hant = "透過此監聽連接埠的現有連線將中斷。"
+
+[mint_forward.exposure]
+en = "Other local applications can use this port to reach the destination through your SSH session."
+zh-Hans = "本机其他程序可使用此端口，通过你的 SSH 会话访问目标。"
+zh-Hant = "本機其他程式可使用此連接埠，透過你的 SSH 工作階段存取目標。"

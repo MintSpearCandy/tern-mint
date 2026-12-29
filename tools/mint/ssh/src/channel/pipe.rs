@@ -4,6 +4,7 @@ use std::{
 	io,
 	os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
 	ptr,
+	sync::Arc,
 };
 
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -28,7 +29,7 @@ use windows_sys::Win32::{
 
 use crate::{Error, Result, require};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Account {
 	sid:      String,
 	elevated: bool,
@@ -101,7 +102,7 @@ fn endpoint(value: &str) -> Result<(&str, u32)> {
 
 pub(super) struct Pipe {
 	pub(super) server: NamedPipeServer,
-	pub(super) gui:    Gui,
+	pub(super) gui:    Arc<Gui>,
 }
 
 pub(super) struct Gui {
@@ -143,6 +144,13 @@ impl<'a> Launch<'a> {
 
 	pub(super) fn bind(self) -> Result<Pipe> {
 		self.create("files")
+	}
+
+	// Duplicate the pinned object rather than reopening a potentially
+	// recycled PID after interactive authentication.
+	pub(super) fn forwarding(&self) -> Result<Pipe> {
+		Self { peer: self.peer.try_clone()?, me: self.me.clone(), pid: self.pid, name: self.name }
+			.create("forward")
 	}
 
 	pub(super) fn trust(self) -> Result<Pipe> {
@@ -196,7 +204,7 @@ impl<'a> Launch<'a> {
 			LocalFree(descriptor);
 			result?
 		};
-		Ok(Pipe { server, gui: Gui { process: peer, pid } })
+		Ok(Pipe { server, gui: Arc::new(Gui { process: peer, pid }) })
 	}
 }
 
