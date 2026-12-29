@@ -148,6 +148,8 @@ pub(super) fn can_claim_focus(app: &Tern, id: u64, node: NodeId) -> bool {
 		|| away(app)
 		|| super::find::has_focus(app)
 		|| !super::stage::presents(app, id)
+		// A tab press moves the session ahead of its last painted frame.
+		|| (super::stage::lagging(app) && !app.session.visible().contains(&id))
 	{
 		return false;
 	}
@@ -1524,6 +1526,19 @@ mod tests {
 		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
 		app.drain_deferred();
 		assert_eq!(app.session.focus_id(), Some(browser));
+	}
+
+	#[test]
+	fn web_focus_claim_cannot_reactivate_a_departing_outer_tab() {
+		let (_dir, mut app, _, browser, page) = focus_neighbors();
+		app.session.new_tab();
+		let selected = app.session.focus_id().unwrap();
+		crate::view::stage::lag(&mut app);
+		assert!(crate::view::stage::lagging(&app));
+		assert!(crate::view::stage::presents(&app, browser));
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		app.drain_deferred();
+		assert_eq!(app.session.focus_id(), Some(selected));
 	}
 
 	#[test]
