@@ -688,25 +688,29 @@ impl Connection {
 				require(header.starts_with(b"SQLite format 3\0"), error)
 			},
 			Kind::Ssh if self.password => Ok(()),
-			Kind::Ssh | Kind::Sftp => self.check_key(),
+			Kind::Ssh | Kind::Sftp => self.check_key().map(|_| ()),
 			_ => Ok(()),
 		}
 	}
 
-	fn check_key(&self) -> Result<(), String> {
-		let data = read(Path::new(&self.identity), 65536)
-			.map_err(|_| KEY)?
-			.ok_or(KEY)?;
+	/// Return whether the selected OpenSSH key needs a passphrase.
+	fn check_key(&self) -> Result<bool, String> {
+		let data = zeroize::Zeroizing::new(
+			read(Path::new(&self.identity), 65536)
+				.map_err(|_| KEY)?
+				.ok_or(KEY)?,
+		);
 		let pem = std::str::from_utf8(&data).map_err(|_| KEY)?;
 		let public = PublicKey::from_private(pem).map_err(|_| KEY)?;
 		require(public.algorithm() == "ssh-ed25519", KEY)?;
 		match PrivateKey::from_openssh(pem) {
-			Ok(_) => Ok(()),
+			Ok(_) => Ok(false),
 			Err(stencil_sshkey::Error::Encrypted) if self.kind == Kind::Sftp => {
 				Err("SFTP 需要未加密的 Ed25519 私钥 / SFTP requires an unencrypted Ed25519 key".into())
 			},
 			Err(stencil_sshkey::Error::Encrypted) => {
-				require(self.prompt, "请启用密钥口令提示 / Enable the key passphrase prompt")
+				require(self.prompt, "请启用密钥口令 / Enable the key passphrase")?;
+				Ok(true)
 			},
 			Err(_) => Err(KEY.into()),
 		}
@@ -822,6 +826,16 @@ fn check_routes(rows: &[Connection]) -> Result<(), String> {
 		index.route(e)?;
 	}
 	Ok(())
+}
+
+// A hop uses transport settings only. Turning local password storage on or
+// off has no effect on other profiles that reference the same host.
+fn jump_transport(e: &Connection) -> serde_json::Value {
+	let mut host = transport(e);
+	if let Some(map) = host.as_object_mut() {
+		map.remove("remember");
+	}
+	host
 }
 
 fn transport(e: &Connection) -> serde_json::Value {
@@ -1033,12 +1047,16 @@ impl Store {
 			}),
 			"分组内同协议名称重复 / Name already used for this protocol in this group",
 		)?;
-		edited.check_resources()?;
+		if secret.is_some() && !edited.password {
+			require(edited.check_key()?, &stencil_i18n::tr!("mint_settings.unencrypted_key"))?;
+		} else if !previous.is_some_and(|old| old.only_forgets(&edited)) {
+			edited.check_resources()?;
+		}
 		if let Some(i) = index {
 			let old = &self.rows[i];
 			if dependents(&self.rows, &old.id).next().is_some() {
 				require(
-					transport(old) == transport(&edited)
+					jump_transport(old) == jump_transport(&edited)
 						&& old.kind == edited.kind
 						&& old.route == edited.route
 						&& old.jump == edited.jump,
@@ -1290,11 +1308,7 @@ impl Store {
 				let mut cursor = &mut host;
 				for jump in Jumps::new(&self.rows).route(e)? {
 					jump.check_resources()?;
-					let mut endpoint = transport(jump);
-					if let Some(map) = endpoint.as_object_mut() {
-						map.remove("remember");
-					}
-					cursor["jump"] = endpoint;
+					cursor["jump"] = jump_transport(jump);
 					cursor = &mut cursor["jump"];
 				}
 			},
@@ -1618,8 +1632,10 @@ pub(crate) fn save(
 	if edited.route == "jump" {
 		let hops = Jumps::new(&store.rows).route(&edited)?;
 		require(hops.iter().copied().eq(expected.iter()), STALE)?;
-		for hop in hops {
-			hop.check_resources()?;
+		if !previous.is_some_and(|old| old.only_forgets(&edited)) {
+			for hop in hops {
+				hop.check_resources()?;
+			}
 		}
 	}
 	store.save_with_secret(previous, edited, secret)

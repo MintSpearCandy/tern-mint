@@ -47782,6 +47782,11 @@ en = "Add step"
 zh-Hans = "添加步骤"
 zh-Hant = "新增步驟"
 
+[mint_settings.unencrypted_key]
+en = "This key has no passphrase. Clear the passphrase field or choose an encrypted key."
+zh-Hans = "此私钥未加密，请清空口令或选择加密的私钥。"
+zh-Hant = "此私鑰未加密，請清除密碼或選擇加密的私鑰。"
+
 [mint_settings.secret_invalid]
 en = "Use 1 to 2048 UTF-8 bytes with no line breaks or NUL characters."
 zh-Hans = "请输入 1 至 2048 字节的 UTF-8 文本，不能含换行或空字符。"

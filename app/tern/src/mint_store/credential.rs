@@ -116,6 +116,21 @@ impl Connection {
 		self.same_account(other) && self.fingerprint == other.fingerprint
 	}
 
+	/// Forgetting an existing credential does not open a session. A moved
+	/// key file must not block that action, but every other edit still goes
+	/// through the normal resource checks.
+	pub(super) fn only_forgets(&self, edited: &Self) -> bool {
+		if !self.has_vault_scope() || edited.remember {
+			return false;
+		}
+		let mut restored = edited.clone();
+		restored.remember = true;
+		restored
+			.credential_revision
+			.clone_from(&self.credential_revision);
+		restored == *self
+	}
+
 	fn pins_account(&self, other: &Self) -> bool {
 		self.same_account(other) && self.fingerprint.is_empty() && !other.fingerprint.is_empty()
 	}
@@ -253,6 +268,88 @@ mod tests {
 		key.prompt = false;
 		key.normalize();
 		assert!(!key.remember && key.bind_revision(None, true).is_err());
+	}
+
+	#[test]
+	fn refusing_an_unencrypted_key_does_not_create_a_vault_entry() {
+		let root = tempfile::tempdir().unwrap();
+		let file = root.path().join("plain");
+		fs::write(&file, PrivateKey::ed25519("test").unwrap().to_openssh()).unwrap();
+		let mut store = Store::open(root.path().to_owned()).unwrap();
+		let key = Connection {
+			password: false,
+			prompt: true,
+			identity: file.to_str().unwrap().into(),
+			..account()
+		};
+		assert!(!key.check_key().unwrap());
+		let test_value = Secret::new("test").unwrap();
+		assert!(store.save_with_secret(None, key, Some(test_value)).is_err());
+		assert!(store.rows.is_empty() && !root.path().join(ENTRIES).exists());
+	}
+
+	#[test]
+	fn a_missing_key_allows_forget_but_does_not_bypass_other_edits() {
+		let root = tempfile::tempdir().unwrap();
+		let mut entry = Connection {
+			password: false,
+			prompt: true,
+			identity: root.path().join("missing").to_str().unwrap().into(),
+			..account()
+		};
+		entry.bind_revision(None, true).unwrap();
+		let mut edit = Connection { remember: false, ..entry.clone() };
+		assert!(entry.only_forgets(&edit));
+		edit.user = "changed".into();
+		assert!(!entry.only_forgets(&edit) && edit.check_resources().is_err());
+	}
+
+	#[test]
+	fn a_failed_credential_write_restores_the_profile_and_invalidates_the_launch() {
+		let root = tempfile::tempdir().unwrap();
+		let mut store = Store::open(root.path().to_owned()).unwrap();
+		let previous = store
+			.save_locked(None, Connection { remember: false, ..account() })
+			.unwrap();
+		let shell = root.path().join(format!("shell-{}.json", previous.id));
+		fs::write(&shell, "[]").unwrap();
+		fs::create_dir(root.path().join(format!("credential-{}.json", previous.id))).unwrap();
+		let update = Connection { remember: true, name: "Renamed".into(), ..previous.clone() };
+		assert!(
+			store
+				.save_with_secret(Some(&previous), update, Some(Secret::new("test").unwrap()))
+				.is_err()
+		);
+		assert_eq!(store.rows, [previous]);
+		assert_eq!(records(root.path()).unwrap(), store.rows);
+		assert!(!shell.exists());
+	}
+
+	#[test]
+	fn changing_a_jump_hosts_vault_does_not_extend_trust_to_its_dependents() {
+		let root = tempfile::tempdir().unwrap();
+		let mut store = Store::open(root.path().to_owned()).unwrap();
+		let gateway = store
+			.save_locked(None, Connection {
+				remember: false,
+				fingerprint: format!("SHA256:{}", "A".repeat(43)),
+				..account()
+			})
+			.unwrap();
+		let target = store
+			.save_locked(None, Connection {
+				name: "DUT".into(),
+				route: "jump".into(),
+				jump: gateway.id.clone(),
+				port: 2222,
+				..account()
+			})
+			.unwrap();
+		let before = store.launch_host(&target, false).unwrap();
+		let update = Connection { remember: true, ..gateway.clone() };
+		store.save_locked(Some(&gateway), update).unwrap();
+		assert_eq!(before, store.launch_host(&target, false).unwrap());
+		assert!(before["jump"].get("remember").is_none());
 	}
 
 	#[test]
