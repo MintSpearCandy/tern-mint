@@ -47653,9 +47653,9 @@ zh-Hans = "本机 SOCKS5"
 zh-Hant = "本機 SOCKS5"
 
 [mint_settings.dynamic_hint]
-en = "TCP only. Clients must support password authentication as mint. Set a temporary password when connecting or leave blank to skip. Never reuse your SSH password. Remove all SOCKS5 forwards before downgrading."
-zh-Hans = "仅 TCP。客户端须支持密码认证，用户名 mint。连接时设置临时密码，留空跳过。请勿复用 SSH 密码。回退旧版前请先移除所有 SOCKS5 转发。"
-zh-Hant = "僅限 TCP。用戶端須支援密碼驗證，使用者名稱 mint。連線時設定臨時密碼，留空略過。請勿重複使用 SSH 密碼。退回舊版前請先移除所有 SOCKS5 轉送。"
+en = "TCP only. Use the client username mint and a separate temporary password, or leave it blank at login to skip. Older builds keep their own list."
+zh-Hans = "仅支持 TCP。客户端用户名为 mint。连接时单独设置临时密码，留空则跳过。旧版仍使用原连接列表。"
+zh-Hant = "僅支援 TCP。用戶端使用者名稱為 mint。連線時另設臨時密碼，留空則略過。舊版仍使用原連線清單。"
 
 [mint_settings.forward_invalid]
 en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
