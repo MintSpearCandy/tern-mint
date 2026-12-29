@@ -48,7 +48,19 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 		let rows = node(&mut app.ui, body, "mw-list");
 		for id in live {
 			let label = name(app, id);
-			text(&mut app.ui, rows, "mw-member mw-cut", &label);
+			let source = app.session.focus_id() == Some(id);
+			let (icon, role) = if source {
+				(Icon::Broadcast, tr!("sync_input.source"))
+			} else {
+				(Icon::Terminal, tr!("sync_input.peer"))
+			};
+			let row = node(&mut app.ui, rows, "mw-member");
+			glyph(&mut app.ui, row, icon);
+			text(&mut app.ui, row, "mw-sync-name", &label);
+			text(&mut app.ui, row, "mw-sync-meta", &role);
+			if source {
+				app.ui.add_class(row, "mw-source");
+			}
 		}
 		labeled(
 			&mut app.ui,
@@ -118,38 +130,34 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	for peer in candidates {
 		let title = name(app, peer.0);
 		let picked = peers.clone();
-		let row = labeled(
-			&mut app.ui,
-			list,
-			"mw-peer",
-			Icon::Check,
-			&format!("{title} · PID {}", peer.1),
-			move |app, n| {
-				let mut items = picked.borrow_mut();
-				if let Some(idx) = items.iter().position(|&t| t == peer) {
-					items.remove(idx);
-				} else {
-					if items.len() >= 15 {
-						return error(app, &tr!("sync_input.limit"));
-					}
-					items.push(peer);
+		let row = tap(&mut app.ui, list, "mw-peer", move |app, n| {
+			let mut items = picked.borrow_mut();
+			if let Some(idx) = items.iter().position(|&t| t == peer) {
+				items.remove(idx);
+			} else {
+				if items.len() >= 15 {
+					return error(app, &tr!("sync_input.limit"));
 				}
-				app.ui.set_attr(
-					n,
-					"aria-pressed",
-					if items.contains(&peer) {
-						"true"
-					} else {
-						"false"
-					},
-				);
-				if items.is_empty() {
-					app.ui.set_attr(start, "disabled", true)
+				items.push(peer);
+			}
+			app.ui.set_attr(
+				n,
+				"aria-pressed",
+				if items.contains(&peer) {
+					"true"
 				} else {
-					app.ui.remove_attr(start, "disabled");
-				}
-			},
-		);
+					"false"
+				},
+			);
+			if items.is_empty() {
+				app.ui.set_attr(start, "disabled", true)
+			} else {
+				app.ui.remove_attr(start, "disabled");
+			}
+		});
+		glyph(&mut app.ui, row, Icon::Check);
+		text(&mut app.ui, row, "mw-sync-name", &title);
+		text(&mut app.ui, row, "mw-sync-meta", &format!("PID {}", peer.1));
 		app.ui.set_attr(row, "aria-pressed", "false");
 	}
 }
