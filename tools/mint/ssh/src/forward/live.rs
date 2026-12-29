@@ -43,6 +43,8 @@ pub(super) async fn accept(
 
 #[cfg(windows)]
 pub(crate) use edit::Change;
+#[cfg(windows)]
+pub(super) use edit::submit;
 
 #[cfg(windows)]
 mod edit {
@@ -53,7 +55,11 @@ mod edit {
 	use tokio::net::TcpSocket;
 
 	use super::{Bound, Rule};
-	use crate::forward::{Direction, route};
+	use crate::{
+		Pinned,
+		channel::forwarding::Input,
+		forward::{Direction, remote::Server, route},
+	};
 
 	#[derive(Deserialize)]
 	#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
@@ -61,6 +67,43 @@ mod edit {
 		List,
 		Set { revision: u64, previous: Option<u16>, listen: u16, host: String, port: u16 },
 		Stop { revision: u64, listen: u16 },
+		Start { revision: u64, listen: u16, port: u16 },
+		Revoke { revision: u64, listen: u16 },
+	}
+
+	/// Local edits reply here. Remote edits keep their reply until an ACK
+	/// or the user-visible deadline, without stalling the shell.
+	pub(in crate::forward) fn submit<'a>(
+		input: Input,
+		session: &'a russh::client::Handle<Pinned>,
+		locals: &mut Vec<Bound<'_>>,
+		server: &mut Server<'a>,
+		revision: &mut u64,
+	) -> Option<tokio::sync::oneshot::Sender<Value>> {
+		if !input.authorized() {
+			return None;
+		}
+		let (expected, listen, port) = match input.change {
+			Change::Start { revision, listen, port } => (revision, listen, Some(port)),
+			Change::Revoke { revision, listen } => (revision, listen, None),
+			other => {
+				let _ = input.reply.send(other.apply(locals, server, revision));
+				return None;
+			},
+		};
+		let request = if expected != *revision || *revision == u64::MAX {
+			Err("stale")
+		} else {
+			server.begin(session, listen, port, locals.len())
+		};
+		if let Err(error) = request {
+			let mut snapshot = Change::List.apply(locals, server, revision);
+			snapshot["error"] = json!(error);
+			let _ = input.reply.send(snapshot);
+			return None;
+		}
+		*revision += 1;
+		Some(input.reply)
 	}
 
 	fn find(locals: &[Bound<'_>], port: u16) -> Result<usize, &'static str> {
@@ -79,6 +122,7 @@ mod edit {
 		let rev = match op {
 			Change::Set { revision, .. } | Change::Stop { revision, .. } => revision,
 			Change::List => return Ok(()),
+			_ => return Err("invalid"),
 		};
 		if rev != current || current == u64::MAX {
 			return Err("stale");
@@ -123,6 +167,7 @@ mod edit {
 				}
 			},
 			Change::List => {},
+			_ => return Err("invalid"),
 		}
 		Ok(())
 	}
@@ -131,16 +176,11 @@ mod edit {
 		pub(in crate::forward) fn apply(
 			self,
 			locals: &mut Vec<Bound<'_>>,
-			configured: &[Rule],
+			remotes: &Server<'_>,
 			revision: &mut u64,
 		) -> Value {
-			let remotes = || {
-				configured
-					.iter()
-					.filter(|r| r.direction == Direction::Remote)
-			};
 			let editing = !matches!(self, Self::List);
-			let error = update(locals, remotes().count(), self, *revision).err();
+			let error = update(locals, remotes.entries.len(), self, *revision).err();
 			if editing && error.is_none() {
 				*revision += 1;
 			}
@@ -148,16 +188,29 @@ mod edit {
 			for l in locals {
 				rules.push(json!({"rule":l.rule,"temporary":l.temporary}));
 			}
-			for r in remotes() {
-				rules.push(json!({"rule":r,"temporary":false}));
+			for r in &remotes.entries {
+				rules.push(json!({"rule":r.rule,"temporary":r.temporary,"phase":r.phase}));
 			}
-			json!({"event":"forwards","version":1,"revision":*revision,"rules":rules,"error":error})
+			json!({"event":"forwards","version":1,"remote_control":true,"revision":*revision,"rules":rules,"error":error})
 		}
 	}
 
 	#[cfg(test)]
 	mod tests {
 		use super::*;
+
+		#[test]
+		fn remote_requests_never_supply_a_bind_address_or_destination_host() {
+			let mut start = json!({"op":"start","revision":1,"listen":18080,"port":80});
+			assert!(serde_json::from_value::<Change>(start.clone()).is_ok());
+			for field in ["host", "bind", "direction", "previous", "password"] {
+				start[field] = json!("unexpected");
+				assert!(serde_json::from_value::<Change>(start.clone()).is_err());
+				start.as_object_mut().unwrap().remove(field);
+			}
+			start["op"] = json!("revoke");
+			assert!(serde_json::from_value::<Change>(start).is_err());
+		}
 
 		#[test]
 		fn reject_nonlocal_and_overlimit_changes() {
@@ -177,7 +230,7 @@ mod edit {
 				port:      80,
 			};
 			let stop = Change::Stop { revision, listen: 18080 };
-			let reply = stop.apply(&mut Vec::new(), &[remote], &mut revision);
+			let reply = stop.apply(&mut Vec::new(), &Server::configured(&[remote]), &mut revision);
 			assert_eq!(reply["error"], "stale");
 			assert_eq!(reply["rules"][0]["rule"]["direction"], "remote");
 			assert_eq!(revision, 1);

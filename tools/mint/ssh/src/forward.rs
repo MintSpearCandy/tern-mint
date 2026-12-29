@@ -1,15 +1,18 @@
 //! Listener and relay futures are scoped to the foreground shell.
 pub(crate) mod live;
 mod opening;
+mod remote;
 mod socks;
 use std::{
 	collections::HashSet,
 	net::{IpAddr, SocketAddr},
-	sync::{Arc, OnceLock},
+	sync::{
+		Arc, OnceLock,
+		atomic::{AtomicU16, Ordering},
+	},
 	time::Duration,
 };
 
-use futures_util::{StreamExt, future::LocalBoxFuture, stream::FuturesUnordered};
 pub(crate) use opening::managed;
 use russh::{Channel, client};
 use serde::{Deserialize, Serialize};
@@ -65,7 +68,25 @@ pub struct Incoming {
 	reply:   client::ChannelOpenHandle,
 }
 
-pub type Gate = Arc<OnceLock<mpsc::Sender<Incoming>>>;
+pub struct Ingress {
+	tx:     mpsc::Sender<Incoming>,
+	active: [AtomicU16; 8],
+}
+
+impl Ingress {
+	fn publish(&self, server: &remote::Server<'_>) {
+		for (index, slot) in self.active.iter().enumerate() {
+			let port = server
+				.entries
+				.get(index)
+				.filter(|r| r.phase == remote::Phase::Active)
+				.map_or(0, |r| r.rule.listen);
+			slot.store(port, Ordering::Release);
+		}
+	}
+}
+
+pub type Gate = Arc<OnceLock<Ingress>>;
 
 fn remote_port(address: &str, port: u32, origin: &str) -> Option<u16> {
 	if address != LOOPBACK || !origin.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
@@ -85,9 +106,13 @@ pub fn offer(
 	// Dropping the reply rejects the request. Never wait on an outgoing
 	// connection inside the SSH protocol handler.
 	if let Some(port) = remote_port(address, port, origin)
-		&& let Some(tx) = gate.get()
+		&& let Some(input) = gate.get()
+		&& input
+			.active
+			.iter()
+			.any(|p| p.load(Ordering::Acquire) == port)
 	{
-		let _ = tx.try_send(Incoming { port, channel, reply });
+		let _ = input.tx.try_send(Incoming { port, channel, reply });
 	}
 }
 
@@ -126,7 +151,7 @@ async fn local(
 	let _ = copy_bidirectional(&mut socket, &mut stream).await;
 }
 
-async fn remote(rule: &Rule, request: Incoming, limit: Duration, _slot: OwnedSemaphorePermit) {
+async fn remote(rule: Rule, request: Incoming, limit: Duration, _slot: OwnedSemaphorePermit) {
 	let open = TcpStream::connect((rule.host.as_str(), rule.port));
 	if let Ok(Ok(mut socket)) = timeout(limit, open).await {
 		request.reply.accept().await;
@@ -187,9 +212,15 @@ pub async fn shell(
 	.map_err(|_| Error::Message("远程端口转发超时"))??;
 	let (tx, mut rx) = mpsc::channel(MAX_CONNECTIONS);
 	gate
-		.set(tx)
+		.set(Ingress { tx, active: Default::default() })
 		.map_err(|_| Error::Message("不能重复启用转发"))?;
-	let mut relays: FuturesUnordered<LocalBoxFuture<'_, ()>> = FuturesUnordered::new();
+	let mut server = remote::Server::configured(rules);
+	let ingress = gate.get().unwrap();
+	ingress.publish(&server);
+	#[cfg(windows)]
+	let owner = control.as_ref().map(|c| c.owner());
+	#[cfg(windows)]
+	let mut reply: Option<tokio::sync::oneshot::Sender<serde_json::Value>> = None;
 	let mut cursor = 0;
 	let mut revision = 1u64;
 	#[cfg(windows)]
@@ -206,6 +237,17 @@ pub async fn shell(
 	let result = loop {
 		tokio::select! {
 			result = &mut action => break result,
+			event = server.next() => {
+				let _error = server.resolve(session, event);
+				ingress.publish(&server);
+				revision = revision.saturating_add(1);
+				#[cfg(windows)]
+				if let Some(tx) = reply.take() {
+					let mut snapshot = live::Change::List.apply(&mut listeners, &server, &mut revision);
+					snapshot["error"] = serde_json::json!(_error);
+					let _ = tx.send(snapshot);
+				}
+			},
 			_update = async {
 				#[cfg(windows)]
 				{
@@ -219,14 +261,18 @@ pub async fn shell(
 			}, if enabled => {
 				#[cfg(windows)]
 				match _update {
-					Some(input) if input.authorized() => {
-						let snapshot = input.change.apply(&mut listeners, rules, &mut revision);
-						let _ = input.reply.send(snapshot);
+					Some(input) => {
+						if let Some(tx) = live::submit(input, session, &mut listeners, &mut server, &mut revision) {
+							ingress.publish(&server);
+							reply = Some(tx);
+						}
 					},
-					Some(_) => {},
 					None => {
 						enabled = false;
+						reply = None;
 						listeners.retain(|l| !l.temporary);
+						server.owner_lost(session);
+						ingress.publish(&server);
 					}
 				}
 			},
@@ -253,26 +299,19 @@ pub async fn shell(
 				}
 			},
 			Some(request) = rx.recv() => {
-				if let Ok(slot) = slots.clone().try_acquire_owned()
-					&& let Some(rule) = remotes().find(|r| r.listen == request.port)
-				{
-					relays.push(Box::pin(remote(rule, request, limit, slot)));
+				if let Ok(slot) = slots.clone().try_acquire_owned() {
+					#[cfg(windows)]
+					let live = owner.as_ref().is_some_and(|alive| alive());
+					#[cfg(not(windows))]
+					let live = false;
+					server.offer(request, limit, slot, live);
 				}
 			},
-			_ = relays.next(), if !relays.is_empty() => {},
 		}
 	};
 	drop(rx);
 	drop(listeners);
-	drop(relays);
-	let _ = timeout(Duration::from_secs(2), async {
-		for rule in remotes() {
-			let _ = session
-				.cancel_tcpip_forward(LOOPBACK, rule.listen.into())
-				.await;
-		}
-	})
-	.await;
+	server.shutdown(session).await;
 	result
 }
 

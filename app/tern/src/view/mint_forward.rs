@@ -16,12 +16,14 @@ use crate::{
 
 #[derive(Deserialize)]
 struct Snapshot {
-	event:    String,
-	version:  u8,
-	revision: u64,
-	target:   Endpoint,
-	rules:    Vec<Row>,
-	error:    Option<String>,
+	#[serde(default)]
+	remote_control: bool,
+	event:          String,
+	version:        u8,
+	revision:       u64,
+	target:         Endpoint,
+	rules:          Vec<Row>,
+	error:          Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -35,15 +37,17 @@ struct Endpoint {
 struct Row {
 	rule:      Forward,
 	temporary: bool,
+	phase:     Option<String>,
 }
 
 struct Panel {
-	h:       DialogHandle,
-	target:  Target,
-	key:     String,
-	child:   u32,
-	client:  Client,
-	pending: Cell<bool>,
+	h:         DialogHandle,
+	target:    Target,
+	key:       String,
+	child:     u32,
+	client:    Client,
+	pending:   Cell<bool>,
+	replacing: Cell<Option<(u16, u16)>>,
 }
 
 fn owner(app: &Tern) -> Option<u32> {
@@ -83,7 +87,15 @@ pub(super) fn open(app: &mut Tern) {
 		return unavailable(doc, h);
 	};
 	h.set_body(doc, |doc, body| line(doc, body, "fw-info", &tr!("projects.loading")));
-	let panel = Rc::new(Panel { h, target, key, child, client, pending: Cell::new(true) });
+	let panel = Rc::new(Panel {
+		h,
+		target,
+		key,
+		child,
+		client,
+		pending: Cell::new(true),
+		replacing: Cell::new(None),
+	});
 	let p = panel.clone();
 	panel.client.watch(doc, h.layer, move |doc| {
 		let p = p.clone();
@@ -148,6 +160,8 @@ fn describe(rule: &Forward) -> String {
 	let source = format!("{side}  127.0.0.1:{}", rule.listen);
 	if rule.direction == "dynamic" {
 		source
+	} else if rule.direction == "remote" {
+		format!("{source} → {} {}", tr!("mint_settings.local"), endpoint(&rule.host, rule.port))
 	} else {
 		format!("{source} → {}", endpoint(&rule.host, rule.port))
 	}
@@ -188,6 +202,25 @@ impl Panel {
 				return unavailable(&mut app.ui, self.h);
 			}
 			self.pending.set(false);
+			if let Some((listen, port)) = self.replacing.take()
+				&& s.error.is_none()
+				&& !s
+					.rules
+					.iter()
+					.any(|r| r.rule.direction == "remote" && r.rule.listen == listen)
+				&& app.session.window_focused
+				&& app.ui.window_focused()
+				&& app.ui.top_layer() == Some(self.h.layer)
+			{
+				// Only a draft. The previous binding has stopped and cannot
+				// be restored by going back or dismissing this dialog.
+				self.edit(&mut app.ui, Rc::new(s), None, &Forward {
+					direction: "remote".into(),
+					port,
+					..Default::default()
+				});
+				continue;
+			}
 			self.list(&mut app.ui, Rc::new(s));
 		}
 	}
@@ -235,6 +268,11 @@ impl Panel {
 					"limit" => tr!("mint_forward.limit"),
 					"same" => tr!("mint_forward.same"),
 					"restart" => tr!("mint_forward.restart"),
+					"pending" => tr!("mint_forward.pending"),
+					"retired" => tr!("mint_forward.retired"),
+					"budget" => tr!("mint_forward.budget"),
+					"refused" => tr!("mint_forward.refused"),
+					"rollback" => tr!("mint_forward.rollback"),
 					_ => tr!("mint_settings.forward_invalid"),
 				};
 				line(doc, body, "fw-error", &text);
@@ -251,6 +289,10 @@ impl Panel {
 				} else {
 					desc
 				};
+				if s.remote_control && rule.direction == "remote" {
+					self.remote_row(doc, wrap, s.clone(), row, &label);
+					continue;
+				}
 				line(doc, wrap, "fw-desc", &label);
 				if rule.direction == "local" {
 					let (p, s1, old) = (self.clone(), s.clone(), rule.clone());
@@ -269,6 +311,21 @@ impl Panel {
 				p.request(doc, json!({"op":"list"}))
 			});
 			if s.rules.len() < 8 {
+				if s.remote_control {
+					let (p, s1) = (self.clone(), s.clone());
+					button(
+						doc,
+						actions,
+						"fw-add-remote ghost",
+						&tr!("mint_forward.add_remote"),
+						move |doc| {
+							p.edit(doc, s1.clone(), None, &Forward {
+								direction: "remote".into(),
+								..Default::default()
+							});
+						},
+					);
+				}
 				let p = self.clone();
 				button(doc, actions, "fw-add", &tr!("mint_forward.add"), move |doc| {
 					p.edit(doc, s.clone(), None, &Forward::default())
@@ -276,6 +333,78 @@ impl Panel {
 			} else {
 				line(doc, actions, "fw-info", &tr!("mint_forward.limit"));
 			}
+		});
+	}
+
+	fn remote_row(
+		self: &Rc<Self>,
+		doc: &mut Document,
+		wrap: NodeId,
+		s: Rc<Snapshot>,
+		row: &Row,
+		label: &str,
+	) {
+		let phase = row.phase.as_deref();
+		let status = match phase {
+			Some("active") => tr!("mint_forward.enabled"),
+			Some("opening" | "late") => tr!("mint_forward.late"),
+			Some("blocked") => tr!("mint_forward.blocked"),
+			_ => tr!("mint_forward.wait_stop"),
+		};
+		doc.add_class(wrap, "fw-remote");
+		let desc = node(doc, wrap, Tag::Div, "fw-desc");
+		line(doc, desc, "fw-rule", label);
+		line(
+			doc,
+			desc,
+			if phase == Some("active") {
+				"fw-info"
+			} else {
+				"fw-error"
+			},
+			&status,
+		);
+		if phase == Some("active") {
+			let (p, s1, old) = (self.clone(), s.clone(), row.rule.clone());
+			button(doc, wrap, "fw-change-remote ghost", &tr!("mint_forward.change"), move |doc| {
+				p.revoke(doc, s1.clone(), old.clone(), true)
+			});
+		}
+		if matches!(phase, Some("active" | "blocked")) {
+			let (p, old) = (self.clone(), row.rule.clone());
+			let stop = if phase == Some("blocked") {
+				tr!("mint_forward.retry")
+			} else {
+				tr!("mint_services.stop")
+			};
+			button(doc, wrap, "fw-stop-remote ghost", &stop, move |doc| {
+				p.revoke(doc, s.clone(), old.clone(), false)
+			});
+		}
+	}
+
+	fn revoke(self: &Rc<Self>, doc: &mut Document, s: Rc<Snapshot>, old: Forward, edit: bool) {
+		self.h.set_body(doc, |doc, body| {
+			s.header(doc, body);
+			line(doc, body, "fw-old", &describe(&old));
+			line(doc, body, "fw-info", &tr!("mint_forward.revoke"));
+			if edit {
+				line(doc, body, "fw-info", &tr!("mint_forward.change_hint"));
+			}
+			let actions = node(doc, body, Tag::Div, "fw-actions");
+			let revision = s.revision;
+			let p = self.clone();
+			button(doc, actions, "fw-back ghost", &tr!("snips.back"), move |doc| {
+				p.list(doc, s.clone())
+			});
+			let p = self.clone();
+			button(doc, actions, "fw-apply", &tr!("mint_services.stop"), move |doc| {
+				if edit {
+					let port = if old.host == "127.0.0.1" { old.port } else { 0 };
+					p.replacing.set(Some((old.listen, port)));
+				}
+				p.request(doc, json!({"op":"revoke","revision":revision,"listen":old.listen}));
+			});
 		});
 	}
 
@@ -289,18 +418,33 @@ impl Panel {
 		self.h.set_body(doc, |doc, body| {
 			s.header(doc, body);
 			let number = |n: u16| if n == 0 { String::new() } else { n.to_string() };
+			let remote = initial.direction == "remote";
+			if remote {
+				line(doc, body, "fw-info", &tr!("mint_forward.remote_hint"));
+			}
 			if old.is_some() {
 				line(doc, body, "fw-info", &tr!("mint_forward.restart"));
 			}
+			let side = if remote {
+				tr!("mint_settings.remote")
+			} else {
+				tr!("mint_settings.local")
+			};
 			let listen = field(
 				doc,
 				body,
 				"fw-listen",
-				&format!("127.0.0.1 · {}", tr!("mint_settings.listen")),
+				&format!("{side} 127.0.0.1 · {}", tr!("mint_settings.listen")),
 				&number(initial.listen),
 			);
-			let host = field(doc, body, "fw-host", &tr!("mint_forward.host"), &initial.host);
-			let port = field(doc, body, "fw-port", &tr!("mint_settings.port"), &number(initial.port));
+			let host = (!remote)
+				.then(|| field(doc, body, "fw-host", &tr!("mint_forward.host"), &initial.host));
+			let destination = if remote {
+				tr!("mint_forward.destination")
+			} else {
+				tr!("mint_settings.port")
+			};
+			let port = field(doc, body, "fw-port", &destination, &number(initial.port));
 			let err = node(doc, body, Tag::Div, "fw-error");
 			let message = doc.append_text(err, "");
 			let actions = node(doc, body, Tag::Div, "fw-actions");
@@ -311,9 +455,10 @@ impl Panel {
 			let p = self.clone();
 			button(doc, actions, "fw-review", &tr!("mint_forward.review"), move |doc| {
 				let rule = Forward {
-					direction: "local".into(),
+					direction: if remote { "remote" } else { "local" }.into(),
 					listen:    doc.input_value(listen).trim().parse().unwrap_or(0),
-					host:      doc.input_value(host).trim().to_owned(),
+					host:      host
+						.map_or_else(|| "127.0.0.1".into(), |id| doc.input_value(id).trim().to_owned()),
 					port:      doc.input_value(port).trim().parse().unwrap_or(0),
 				};
 				if rule.listen == 0 || rule.port == 0 || !valid_host(&rule.host) {
@@ -351,15 +496,20 @@ impl Panel {
 			let previous = old.as_ref().map(|r| r.listen);
 			let request = if let Some(rule) = &next {
 				line(doc, body, "fw-new", &describe(rule));
-				line(doc, body, "fw-info", &tr!("mint_forward.exposure"));
-				json!({
-					 "op": "set",
-					 "revision": revision,
-					 "previous": previous,
-					 "listen": rule.listen,
-					 "host": rule.host,
-					 "port": rule.port
-				})
+				if rule.direction == "remote" {
+					line(doc, body, "fw-info", &tr!("mint_forward.trust"));
+					json!({"op":"start","revision":revision,"listen":rule.listen,"port":rule.port})
+				} else {
+					line(doc, body, "fw-info", &tr!("mint_forward.exposure"));
+					json!({
+						 "op": "set",
+						 "revision": revision,
+						 "previous": previous,
+						 "listen": rule.listen,
+						 "host": rule.host,
+						 "port": rule.port
+					})
+				}
 			} else {
 				json!({"op":"stop","revision":revision,"listen":previous})
 			};
