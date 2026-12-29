@@ -40,7 +40,7 @@ impl Progress {
 }
 
 pub(super) struct Row {
-	pane:     u64,
+	identity: String,
 	button:   NodeId,
 	label:    NodeId,
 	count:    NodeId,
@@ -52,24 +52,37 @@ pub(super) struct Row {
 }
 
 impl Row {
-	pub fn new(doc: &mut Document, log: NodeId, target: &Target, total: usize) -> Self {
+	pub fn new(
+		doc: &mut Document,
+		log: NodeId,
+		target: &Target,
+		order: usize,
+		total: usize,
+	) -> Self {
 		let button = doc.create(Tag::Button);
 		for class in ["btn", "sm", "ghost", "ms-receipt"] {
 			doc.add_class(button, class);
 		}
 		doc.set_attr(button, "aria-expanded", "false");
 		doc.set_attr(button, "data-target", target.pane.to_string());
-		doc.set_attr(button, "title", target.summary());
+		target.position.mark(doc, button);
+		doc.set_attr(button, "data-order", order.to_string());
+		let number = super::target_number(order);
+		let identity = format!("{number} · {}", target.position.label());
+		doc.set_attr(button, "title", format!("{number} · {}", target.summary()));
 		doc.append(log, button);
-		let name = if target.title.is_empty() {
-			format!("PID {}", target.pid)
-		} else {
-			target.title.clone()
-		};
-		text(doc, button, "ms-r-name", &format!("#{}  {name}", target.pane));
+		text(doc, button, "ms-r-position", &format!("{number}  {}", target.position.short()));
+		if !target.title.is_empty() {
+			text(doc, button, "ms-r-name", &target.title);
+		}
 		let progress = Progress::default();
 		let status = part(doc, button, "ms-r-status");
 		let label = doc.append_text(status, &progress.label(false));
+		doc.set_attr(
+			button,
+			"aria-label",
+			format!("{identity} · {} · 0/{total}", progress.label(false)),
+		);
 		let tally = part(doc, button, "ms-r-count");
 		let count = doc.append_text(tally, &format!("0/{total}"));
 		let details = part(doc, log, "ms-r-detail");
@@ -87,7 +100,7 @@ impl Row {
 			handoff::toggle(doc, details, expand);
 		});
 		Self {
-			pane: target.pane,
+			identity,
 			button,
 			label,
 			count,
@@ -99,6 +112,15 @@ impl Row {
 		}
 	}
 
+	fn refresh(&self, doc: &mut Document, ended: bool) {
+		let status = self.progress.label(ended);
+		let count = self.progress.accepted + self.progress.captured;
+		let count = format!("{count}/{}", self.total);
+		doc.set_text(self.label, &status);
+		doc.set_text(self.count, &count);
+		doc.set_attr(self.button, "aria-label", format!("{} · {status} · {count}", self.identity));
+	}
+
 	pub fn record(
 		&mut self,
 		doc: &mut Document,
@@ -106,24 +128,21 @@ impl Row {
 		outcome: Result<Option<usize>, Fault>,
 	) {
 		self.progress.record(outcome);
-		let status = self.progress.label(false);
-		doc.set_text(self.label, &status);
-		let count = self.progress.accepted + self.progress.captured;
-		doc.set_text(self.count, &format!("{count}/{}", self.total));
+		self.refresh(doc, false);
 		if outcome.is_err() {
 			doc.add_class(self.button, "ms-r-alert");
 		}
 		let detail = match outcome {
 			Ok(Some(n)) => format!("{} · {n}", tr!("snips.captured")),
 			Ok(None) => tr!("snips.sent").into_owned(),
-			Err(_) => status,
+			Err(_) => self.progress.label(false),
 		};
 		if !self.history.is_empty() {
 			self.history.push('\n');
 		}
 		self
 			.history
-			.push_str(&format!("{} · #{} · {detail}", step + 1, self.pane));
+			.push_str(&format!("{} {} · {detail}", tr!("snips.step"), step + 1));
 		doc.set_text(self.detail, &self.history);
 	}
 
@@ -139,7 +158,7 @@ impl Row {
 	}
 
 	pub fn finish(&self, doc: &mut Document) -> bool {
-		doc.set_text(self.label, &self.progress.label(true));
+		self.refresh(doc, true);
 		self.progress.untouched()
 	}
 }

@@ -16,6 +16,7 @@ versions (`src/changelog.rs`).
 ### Added
 
 - **Verify commits before a remote build.** Choose **Require commits on host** to check each selected range and upload only the disk edits you chose.
+- **Identify terminals by tab and block.** Batch confirmations and live receipts pair each position with the same target number you see in run history.
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Review a sequence suggested in chat.** Check saved steps, choose terminals and stop the batch from a receipt before returning to that terminal.
 - **Skip SSH login steps once.** In Settings › Connections, open a saved SSH profile’s More actions menu and choose **Skip login steps this time**. Regular opens keep the saved steps.
