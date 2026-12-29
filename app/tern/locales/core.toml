@@ -50167,6 +50167,96 @@ en = "Only terminals with no input attempted can be reviewed again. Check all ot
 zh-Hans = "只重新预览尚未尝试发送的终端。其他终端请手动核对。"
 zh-Hant = "僅重新預覽尚未嘗試傳送的終端。其餘終端請手動核對。"
 
+[snips.step]
+en = "Step"
+zh-Hans = "步骤"
+zh-Hant = "步驟"
+
+[snips.line]
+en = "Luau line"
+zh-Hans = "Luau 行号"
+zh-Hant = "Luau 行號"
+
+[snips.step_limit]
+en = "A plan may contain up to 32 steps."
+zh-Hans = "每个计划最多包含 32 个步骤。"
+zh-Hant = "每個計畫最多包含 32 個步驟。"
+
+[snips.only_wait]
+en = "Include at least one input or capture step."
+zh-Hans = "请至少添加一个输入或采集步骤。"
+zh-Hant = "請至少新增一個輸入或擷取步驟。"
+
+[snips.wait_limit]
+en = "Wait 1–30,000 ms per step and at most 60,000 ms in total."
+zh-Hans = "每步等待 1–30,000 毫秒，总时长不超过 60,000 毫秒。"
+zh-Hant = "每步等待 1–30,000 毫秒，總時長不超過 60,000 毫秒。"
+
+[snips.unknown_snippet]
+en = "Snippet missing from this plan."
+zh-Hans = "此计划未定义引用的片段。"
+zh-Hant = "此計畫未定義引用的片段。"
+
+[snips.batch_kind]
+en = "Batch"
+zh-Hans = "批量派发"
+zh-Hant = "批次傳送"
+
+[snips.plan_kind]
+en = "Plan"
+zh-Hans = "计划"
+zh-Hant = "計畫"
+
+[snips.review_kind]
+en = "Preview"
+zh-Hans = "预览"
+zh-Hant = "預覽"
+
+[snips.requested]
+en = "Requested"
+zh-Hans = "已请求"
+zh-Hant = "已請求"
+
+[snips.dispatched]
+en = "Dispatched"
+zh-Hans = "派发完成"
+zh-Hant = "傳送完成"
+
+[snips.failed]
+en = "Failed"
+zh-Hans = "失败"
+zh-Hant = "失敗"
+
+[snips.halted]
+en = "Stopped"
+zh-Hans = "已停止"
+zh-Hant = "已停止"
+
+[snips.target_count]
+en = "Targets"
+zh-Hans = "终端"
+zh-Hant = "終端"
+
+[snips.history]
+en = "History"
+zh-Hans = "历史记录"
+zh-Hant = "歷史記錄"
+
+[snips.clear_history]
+en = "Clear"
+zh-Hans = "清空"
+zh-Hant = "清空"
+
+[snips.history_hint]
+en = "Showing this library from the last 32 reports in this window. Check command results in the terminal."
+zh-Hans = "仅显示本窗口最近 32 条记录中属于当前片段库的记录。命令结果请在终端核对。"
+zh-Hant = "僅顯示本視窗最近 32 筆記錄中屬於目前片段庫的記錄。指令結果請在終端核對。"
+
+[snips.no_runs]
+en = "No runs in this library yet."
+zh-Hans = "当前片段库暂无记录。"
+zh-Hant = "目前片段庫尚無記錄。"
+
 [snips.progress]
 en = "Sending reviewed steps…"
 zh-Hans = "正在派发已核对步骤…"
