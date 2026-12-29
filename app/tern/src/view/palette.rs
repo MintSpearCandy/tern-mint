@@ -355,6 +355,8 @@ enum Action {
 	#[cfg(windows)]
 	MintSnippets,
 	#[cfg(windows)]
+	TerminalWorkbench,
+	#[cfg(windows)]
 	MintContext,
 	/// Run git row `n` of [`Palette::git`].
 	Git(usize),
@@ -1976,6 +1978,15 @@ fn command_items(app: &Tern, query: &str) -> Vec<Item> {
 			danger: false,
 		});
 		out.push(Item {
+			action: Action::TerminalWorkbench,
+			group:  "Commands".into(),
+			icon:   Icon::DockRight.any(),
+			label:  stencil_i18n::tr!("workbench.title").into_owned(),
+			sub:    "Terminal Workbench".into(),
+			keys:   Vec::new(),
+			danger: false,
+		});
+		out.push(Item {
 			action: Action::MintSnippets,
 			group:  "Commands".into(),
 			icon:   Icon::Terminal.any(),
@@ -2342,8 +2353,13 @@ fn ranked(app: &Tern, query: &str) -> Vec<(Item, Vec<usize>, f64, usize)> {
 				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			#[cfg(windows)]
+			if item.action == Action::TerminalWorkbench {
+				let m = fuzzy(query, "Terminal Workbench Side panel 终端工作栏 快捷按钮 草稿")?;
+				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
+			}
+			#[cfg(windows)]
 			if item.action == Action::MintSnippets {
-				let m = fuzzy(query, "Mint Snippets Terminal Workbench")?;
+				let m = fuzzy(query, "Mint Snippets")?;
 				return Some((item, Vec::new(), m.score - KEYWORD_COST, i));
 			}
 			#[cfg(windows)]
@@ -2959,6 +2975,8 @@ fn choose_action(app: &mut Tern, action: Action, how: Option<Where>) {
 		Action::MintConnections => super::mint::open(app),
 		#[cfg(windows)]
 		Action::MintSnippets => super::mint_snippets::open(app),
+		#[cfg(windows)]
+		Action::TerminalWorkbench => super::mint_workbench::toggle(app),
 		#[cfg(windows)]
 		Action::MintContext => super::mint_context::open(app),
 		Action::Sqlite(chord) => super::sqlite::run_chord(app, chord),

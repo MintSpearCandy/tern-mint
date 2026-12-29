@@ -4,7 +4,7 @@ use std::{os::windows::fs::OpenOptionsExt, path::Path, time::Duration};
 
 use russh::client;
 use russh_sftp::{
-	client::{RawSftpSession, SftpSession, error::Error as SftpError},
+	client::{SftpSession, error::Error as SftpError},
 	protocol::{OpenFlags, StatusCode},
 };
 use serde_json::{Value, json};
@@ -14,7 +14,10 @@ use tokio::{
 };
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
 
-use super::Request;
+use super::{
+	Request,
+	file_ops::{self, Change},
+};
 use crate::{Error, Pinned, Result, browse, require, tree};
 
 const OPEN: Duration = Duration::from_secs(15);
@@ -34,16 +37,21 @@ async fn open(ssh: &client::Handle<Pinned>) -> Result<SftpSession> {
 	Ok(SftpSession::new(channel.into_stream()).await?)
 }
 
-async fn list(ssh: &client::Handle<Pinned>, remote: &str, offset: usize) -> Result<Value> {
-	browse::remote_path(remote, true)?;
-	let channel = ssh.channel_open_session().await?;
-	channel.request_subsystem(true, "sftp").await?;
-	let sftp = RawSftpSession::new(channel.into_stream());
-	sftp.init().await?;
-	let (mut page, skipped) = browse::page(&sftp, remote, offset).await?;
-	page["event"] = json!("listing");
-	page["skipped"] = json!(skipped);
-	Ok(page)
+async fn change(
+	ssh: &client::Handle<Pinned>,
+	action: Change<'_>,
+	cancel: oneshot::Receiver<()>,
+) -> Result<Value> {
+	let sftp = tokio::select! {
+		biased;
+		_ = cancel => return Ok(cancelled()),
+		result = timeout(OPEN, action.prepare(ssh)) => result.map_err(|_| TIMEOUT)??,
+	};
+	// Once a mutation is on the wire, cancellation cannot undo it. Wait
+	// for the peer's status instead of reporting a false cancellation.
+	timeout(OPEN, action.commit(&sftp))
+		.await
+		.map_err(|_| Error::Message("操作结果未知，请先刷新目录"))?
 }
 
 fn open_source(
@@ -74,28 +82,46 @@ pub(super) async fn run(
 	ssh: &client::Handle<Pinned>,
 	request: Request,
 	mut cancel: oneshot::Receiver<()>,
-	progress: &watch::Sender<(u64, u64)>,
+	mut pause: watch::Receiver<bool>,
+	progress: &watch::Sender<(u64, u64, bool)>,
 ) -> Result<Value> {
 	let mut last = Instant::now();
-	let report = |bytes, total| {
-		if bytes == 0 || last.elapsed() >= Duration::from_millis(100) {
-			progress.send_replace((bytes, total));
+	let report = async |bytes, total| {
+		// Stop only between copy chunks. Keep the checked source handle and
+		// exclusive staging file, and let the outer select handle cancellation.
+		let paused = bytes < total && *pause.borrow_and_update();
+		if paused {
+			progress.send_replace((bytes, total, true));
+			let _ = pause.wait_for(|held| !*held).await;
+		}
+		if paused || bytes == 0 || last.elapsed() >= Duration::from_millis(100) {
+			progress.send_replace((bytes, total, false));
 			last = Instant::now();
 		}
+		paused
 	};
 	match request {
 		Request::List { remote, offset, .. } => tokio::select! {
 			biased;
 			_ = cancel => Ok(cancelled()),
-			result = timeout(OPEN, list(ssh, &remote, offset)) => result.map_err(|_| TIMEOUT)?,
+			result = timeout(OPEN, file_ops::list(ssh, &remote, offset)) => result.map_err(|_| TIMEOUT)?,
 		},
-		Request::Get { remote, local, size, .. } => {
+		Request::Preview { remote, size, mtime, .. } => tokio::select! {
+			biased;
+			_ = cancel => Ok(cancelled()),
+			result = timeout(OPEN, file_ops::preview(ssh, &remote, size, mtime)) => result.map_err(|_| TIMEOUT)?,
+		},
+		Request::Mkdir { remote, .. } => change(ssh, Change::Mkdir(&remote), cancel).await,
+		Request::Rename { remote, to, expected, .. } => {
+			change(ssh, Change::Rename { from: &remote, to: &to, expected }, cancel).await
+		},
+		Request::Get { remote, local, size, mtime, .. } => {
 			browse::remote_path(&remote, false)?;
 			require(Path::new(&local).is_absolute(), "需要本地绝对路径")?;
 			let target = browse::destination(&local)?;
 			let copy = async {
 				let sftp = timeout(OPEN, open(ssh)).await.map_err(|_| TIMEOUT)??;
-				browse::download(&sftp, &remote, target, u64::MAX, size, report).await
+				browse::download(&sftp, &remote, target, u64::MAX, size, mtime, report).await
 			};
 			let result = tokio::select! {
 				biased;
@@ -149,24 +175,34 @@ pub(super) async fn run(
 					OpenFlags::CREATE | OpenFlags::WRITE | OpenFlags::EXCLUDE,
 				)
 				.await?;
-			let copy = async {
-				browse::copy_exact(&mut source, &mut out, bytes, report).await?;
-				out.close().await?;
-				require(
-					sftp.symlink_metadata(stage.as_str()).await?.size == Some(bytes),
-					"远端大小不匹配",
-				)?;
-				absent(&sftp, &remote).await
-			};
 			let copied = tokio::select! {
 				biased;
-				_ = cancel => None,
-				result = copy => Some(result),
+				_ = &mut cancel => None,
+				// open_source excludes local writers for the handle's lifetime.
+				result = browse::copy_exact(&mut source, &mut out, bytes, report, async |_| Ok(())) => Some(result),
+			};
+			// Drop queues a CLOSE without waiting for the server. Wait for its
+			// reply even on cancellation before attempting to unlink the stage.
+			let closed = timeout(OPEN, out.close()).await;
+			let checked = match copied {
+				Some(Ok(())) => tokio::select! {
+					biased;
+					_ = cancel => None,
+					result = async {
+						closed.map_err(|_| TIMEOUT)??;
+						require(
+							sftp.symlink_metadata(stage.as_str()).await?.size == Some(bytes),
+							"远端大小不匹配",
+						)?;
+						absent(&sftp, &remote).await
+					} => Some(result),
+				},
+				other => other,
 			};
 			// SSH_FXP_RENAME v3 must fail if the destination exists. Never
 			// request the overwriting posix-rename extension. A commit in
 			// flight is allowed to finish, even if cancellation arrives late.
-			let outcome = match copied {
+			let outcome = match checked {
 				None => Ok(cancelled()),
 				Some(Err(error)) => Err(error),
 				Some(Ok(())) => match sftp.rename(stage.as_str(), remote.as_str()).await {
@@ -174,13 +210,14 @@ pub(super) async fn run(
 					Err(error) => Err(error.into()),
 				},
 			};
-			sftp
-				.remove_file(stage)
-				.await
-				.map_err(|_| Error::Message("请检查远端目录，临时文件可能未清除"))?;
+			// Keep CLOSE + REMOVE within the disconnected client's cleanup grace.
+			require(
+				matches!(timeout(Duration::from_secs(8), sftp.remove_file(stage)).await, Ok(Ok(()))),
+				"请检查远端目录，临时文件可能未清除",
+			)?;
 			outcome
 		},
-		Request::Cancel { .. } => unreachable!(),
+		Request::Cancel { .. } | Request::Pause { .. } | Request::Resume { .. } => unreachable!(),
 	}
 }
 

@@ -92,17 +92,22 @@ fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
 	if !dialog.is_open(&app.ui) {
 		return;
 	}
+	if let Err(message) = begin(app, choice, Some(dialog)) {
+		dialog.set_error(&mut app.ui, Some(&message));
+	}
+}
+
+fn begin(app: &mut Tern, choice: &Selection, dialog: Option<DialogHandle>) -> Result<(), String> {
 	let targets = &choice.selected;
 	let Some(&(source, _)) = targets.first() else {
-		return;
+		return Err(tr!("sync_input.changed").into_owned());
 	};
 	if !(2..=16).contains(&targets.len())
 		|| app.session.broadcasting()
 		|| !valid(app, choice.tab, &choice.shown, targets)
 		|| !targets.iter().all(|&(id, _)| ready(app, id))
 	{
-		dialog.set_error(&mut app.ui, Some(&tr!("sync_input.changed")));
-		return;
+		return Err(tr!("sync_input.changed").into_owned());
 	}
 	let Some(client) = app
 		.session
@@ -110,12 +115,15 @@ fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
 		.filter(|c| c.supports_mint(wire::BROADCAST_LEVEL))
 		.cloned()
 	else {
-		dialog.set_error(&mut app.ui, Some(&tr!("sync_input.update")));
-		return;
+		return Err(tr!("sync_input.update").into_owned());
 	};
 	static NEXT: AtomicU64 = AtomicU64::new(1);
 	let token = NEXT.fetch_add(1, Ordering::Relaxed);
-	dialog.close(&mut app.ui);
+	if let Some(d) = dialog {
+		d.close(&mut app.ui)
+	} else {
+		app.ui.blur();
+	}
 	crate::view::stage::focus_grid(app);
 	client.broadcast(token, Broadcast::Start(targets.clone()));
 	app.session.start_sync(SyncInput {
@@ -126,6 +134,47 @@ fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
 		tab: choice.tab,
 		active: false,
 	});
+	Ok(())
+}
+
+/// Only currently visible, live, local terminals qualify. The selected
+/// process IDs and visible layout are both checked again when starting.
+pub(in crate::view) struct Candidates {
+	shown:      Vec<u64>,
+	tab:        u64,
+	pub source: Option<(u64, u32)>,
+	pub peers:  Vec<(u64, u32)>,
+}
+
+impl Candidates {
+	pub(in crate::view) fn capture(app: &Tern) -> Self {
+		let shown = terminals(app);
+		let source = app
+			.session
+			.focus_id()
+			.filter(|id| shown.contains(id))
+			.and_then(|id| target(app, id))
+			.filter(|t| ready(app, t.0));
+		let peers = shown
+			.iter()
+			.copied()
+			.filter_map(|id| target(app, id))
+			.filter(|&t| Some(t) != source && ready(app, t.0))
+			.collect();
+		let tab = app.session.tab().map_or(0, |t| t.id);
+		Self { shown, tab, source, peers }
+	}
+
+	pub(in crate::view) fn start(&self, app: &mut Tern, peers: &[(u64, u32)]) -> Result<(), String> {
+		let mut selected = vec![self.source.ok_or(tr!("sync_input.changed"))?];
+		for peer in peers {
+			if !self.peers.contains(peer) || selected.contains(peer) {
+				return Err(tr!("sync_input.changed").into_owned());
+			}
+			selected.push(*peer);
+		}
+		begin(app, &Selection { tab: self.tab, shown: self.shown.clone(), selected }, None)
+	}
 }
 
 pub(in crate::view) fn toggle(app: &mut Tern) {
@@ -133,25 +182,12 @@ pub(in crate::view) fn toggle(app: &mut Tern) {
 		app.session.toggle_broadcast();
 		return;
 	}
-	let shown = terminals(app);
-	let source = app
-		.session
-		.focus_id()
-		.filter(|id| shown.contains(id))
-		.and_then(|id| target(app, id))
-		.filter(|&(id, _)| ready(app, id));
-	let choices = shown
-		.iter()
-		.copied()
-		.filter_map(|id| target(app, id))
-		.filter(|&t| Some(t) != source && ready(app, t.0))
-		.collect::<Vec<_>>();
+	let Candidates { shown, tab, source, peers: choices } = Candidates::capture(app);
 	let supported = source.is_some_and(|(id, _)| {
 		app.session
 			.client_of(id)
 			.is_some_and(|c| c.supports_mint(wire::BROADCAST_LEVEL))
 	});
-	let tab = app.session.tab().map_or(0, |t| t.id);
 	let choice =
 		Rc::new(RefCell::new(Selection { shown, tab, selected: source.into_iter().collect() }));
 	let picked = choice.clone();

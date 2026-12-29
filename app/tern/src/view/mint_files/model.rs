@@ -1,4 +1,4 @@
-//! Listings and transfer previews are values, independent of a dialog or split.
+//! Listings and transfer previews are values, independent of a page or block.
 //! Only the helper performs transfers and rechecks both ends at commit time.
 use std::{
 	fs,
@@ -22,14 +22,28 @@ pub(super) enum Side {
 	Remote,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub(super) struct Entry {
-	pub name: String,
-	pub kind: String,
-	pub size: Option<u64>,
+	pub name:  String,
+	pub kind:  String,
+	pub size:  Option<u64>,
+	#[serde(default)]
+	pub mtime: Option<u64>,
+	#[serde(default)]
+	pub mode:  Option<u32>,
 }
 
 impl Entry {
+	pub fn label(&self) -> std::borrow::Cow<'_, str> {
+		if safe_path(&self.name) {
+			(&self.name[..]).into()
+		} else {
+			// Preserve the wire name for listing offsets and never put directional
+			// overrides or invisible path separators into visible or spoken text.
+			self.name.replace(hidden_path_char, "\u{fffd}").into()
+		}
+	}
+
 	pub fn enabled(&self) -> bool {
 		safe(&self.name) && (self.kind == "dir" || (self.kind == "file" && self.size.is_some()))
 	}
@@ -65,10 +79,18 @@ pub(super) fn safe(name: &str) -> bool {
 		&& safe_path(name)
 }
 
-fn safe_path(name: &str) -> bool {
-	!name
-		.chars()
-		.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+pub(super) fn safe_path(name: &str) -> bool {
+	!name.chars().any(hidden_path_char)
+}
+
+pub(super) fn directional_control(c: char) -> bool {
+	matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn hidden_path_char(c: char) -> bool {
+	c.is_control()
+		|| directional_control(c)
+		|| matches!(c, '\u{200b}' | '\u{2028}' | '\u{2029}' | '\u{feff}')
 }
 
 pub(super) fn child(dir: &str, name: &str) -> Option<String> {
@@ -150,6 +172,12 @@ pub(super) fn local(dir: Option<PathBuf>, offset: usize) -> Result<(PathBuf, Pag
 			name,
 			kind: kind.to_owned(),
 			size: meta.is_file().then_some(meta.len()),
+			mtime: meta
+				.modified()
+				.ok()
+				.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+				.map(|d| d.as_secs()),
+			mode: None,
 		});
 	}
 	page.sort();
@@ -159,6 +187,7 @@ pub(super) fn local(dir: Option<PathBuf>, offset: usize) -> Result<(PathBuf, Pag
 #[derive(Clone)]
 pub(super) struct Preview {
 	stamp:      Option<Stamp>,
+	mtime:      Option<u64>,
 	pub source: Side,
 	pub name:   String,
 	pub local:  PathBuf,
@@ -179,6 +208,7 @@ impl Preview {
 		}
 		Self {
 			stamp:  None,
+			mtime:  None,
 			source: Side::Local,
 			name:   name.into(),
 			local:  path.into(),
@@ -244,6 +274,7 @@ impl Preview {
 		}
 		Some(Self {
 			stamp: None,
+			mtime: entry.mtime,
 			source,
 			name: entry.name.clone(),
 			local: local.join(&entry.name),
@@ -277,12 +308,17 @@ impl Preview {
 		true
 	}
 
-	pub fn request(&self, id: u64) -> Option<Value> {
+	pub fn request(&self, id: u64, download_mtime: bool) -> Option<Value> {
 		let mut request =
 			json!({"op":"get","id":id,"local":self.local,"remote":self.remote,"size":self.size});
 		if self.source == Side::Local {
 			request["op"] = json!("put");
 			request["stamp"] = json!(self.stamp.as_ref()?);
+		} else if download_mtime && let Some(mtime) = self.mtime {
+			// Older helpers reject unknown fields, including a null timestamp.
+			// All retries and queued operations stay bound to the listing
+			// reviewed.
+			request["mtime"] = json!(mtime);
 		}
 		Some(request)
 	}
@@ -324,14 +360,15 @@ mod tests {
 	#[test]
 	fn preview_keeps_checked_paths_direction_and_exact_length() {
 		let dir = Path::new(r"D:\tmp");
-		let mut e = Entry { name: "板 1".into(), kind: "file".into(), size: Some(0) };
+		let mut e =
+			Entry { name: "板 1".into(), kind: "file".into(), size: Some(0), ..Default::default() };
 		for side in [Side::Remote, Side::Local] {
 			let transfer = Preview::new(dir, "/out", side, &e).unwrap();
 			if side == Side::Local {
-				assert!(transfer.request(15).is_none());
+				assert!(transfer.request(15, true).is_none());
 			} else {
 				assert_eq!(
-					transfer.request(15).unwrap(),
+					transfer.request(15, true).unwrap(),
 					json!({"id":15, "op":"get","remote":"/out/板 1","local":r"D:\tmp\板 1","size":0})
 				);
 			}
@@ -344,6 +381,26 @@ mod tests {
 		e.kind = "file".into();
 		e.size = None;
 		assert!(Preview::new(dir, ".", Side::Remote, &e).is_none());
+	}
+
+	#[test]
+	fn only_negotiated_downloads_carry_the_reviewed_timestamp() {
+		let entry = Entry {
+			name: "board.img".into(),
+			kind: "file".into(),
+			size: Some(16),
+			mtime: Some(123),
+			..Default::default()
+		};
+		let original = Preview::new(Path::new(r"D:\lab"), ".", Side::Remote, &entry).unwrap();
+		let mut retry = original.clone();
+		assert!(retry.rename_to("new.img"));
+		let legacy =
+			json!({"op":"get","id":3,"local":r"D:\lab\new.img","remote":"board.img","size":16});
+		assert_eq!(retry.request(3, false).unwrap(), legacy);
+		let mut current = legacy;
+		current["mtime"] = json!(123);
+		assert_eq!(retry.request(3, true).unwrap(), current);
 	}
 
 	#[test]
@@ -361,7 +418,7 @@ mod tests {
 			assert_eq!(p.local, path);
 			assert_eq!(p.size, 3);
 			assert!(!p.rename_to("../elsewhere"));
-			assert_eq!(p.request(8).unwrap()["remote"], child(dir, "new.bin").unwrap());
+			assert_eq!(p.request(8, true).unwrap()["remote"], child(dir, "new.bin").unwrap());
 		}
 	}
 
@@ -372,27 +429,34 @@ mod tests {
 		let other = temp.path().join("next.bin");
 		fs::write(&path, b"old").unwrap();
 		fs::write(&other, b"new").unwrap();
-		let entry = Entry { name: "firmware.bin".into(), kind: "file".into(), size: Some(3) };
+		let entry = Entry {
+			name: "firmware.bin".into(),
+			kind: "file".into(),
+			size: Some(3),
+			..Default::default()
+		};
 		let mut preview = Preview::new(temp.path(), ".", Side::Local, &entry)
 			.unwrap()
 			.checked()
 			.unwrap();
-		let request = preview.request(1).unwrap();
+		let request = preview.request(1, true).unwrap();
+		assert!(request.get("mtime").is_none());
 		assert_eq!(request["op"], "put");
 		assert!(request["stamp"].is_object());
 		assert!(preview.rename_to("retry.bin"));
 		let retry = preview.clone().checked().unwrap();
-		assert_eq!(retry.request(2).unwrap()["stamp"], request["stamp"]);
+		assert_eq!(retry.request(2, true).unwrap()["stamp"], request["stamp"]);
 		fs::rename(other, &path).unwrap();
 		assert!(retry.checked().is_none());
 		assert!(preview.checked().is_none());
 		let fresh = Preview::dropped(&path, ".").unwrap();
-		assert_ne!(fresh.request(3).unwrap()["stamp"], request["stamp"]);
+		assert_ne!(fresh.request(3, false).unwrap()["stamp"], request["stamp"]);
 	}
 
 	#[test]
 	fn save_as_changes_only_the_destination_leaf() {
-		let file = Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4) };
+		let file =
+			Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4), ..Default::default() };
 		for (source, dst) in [(Side::Remote, r"D:\out\other.txt"), (Side::Local, "/sub/other.txt")] {
 			let mut p = Preview::new(Path::new(r"D:\out"), "/sub", source, &file).unwrap();
 			let before = p.paths();

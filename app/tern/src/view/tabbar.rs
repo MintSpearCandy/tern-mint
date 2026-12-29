@@ -1029,6 +1029,15 @@ pub fn mount(app: &mut Tern) {
 		);
 		ui.insert_before(inner, save, before);
 		ui.insert_before(inner, files, before);
+		let label = stencil_i18n::tr!("workbench.title");
+		let workbench = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row" data-role="terminal-workbench" title={label.as_ref()}
+				aria-label={label.as_ref()} aria-pressed="false"
+				on:click={|doc,_|super::defer(doc,super::mint_workbench::toggle)}>
+				<i:dock-right/><span class="lbl">{label}</span>
+			</button>
+		);
+		ui.insert_before(inner, workbench, before);
 		ui.insert_before(inner, forward, before);
 		ui.insert_before(inner, device, before);
 		mint_actions = Some([files, forward, device, save, filter]);

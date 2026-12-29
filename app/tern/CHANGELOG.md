@@ -15,7 +15,9 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Terminal Workbench.** Open the right sidebar for scene-specific quick buttons, a scratchpad, snippets, synchronized input, logs, and tools.
 - **Verify commits before a remote build.** Choose **Require commits on host** to check each selected range and upload only the disk edits you chose.
+- **Give a snippet a quick button.** Pick its color and whether a click fills the line or sends it. Editing the command resets it to fill only.
 - **Identify terminals by tab and block.** Batch confirmations and live receipts pair each position with the same target number you see in run history.
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Inspect version differences in a tool block.** Python and Luau tools can offer compact rows with text and actions. Try the sample firmware comparison, expand one board, filter differences and finish in the same run.
@@ -111,7 +113,7 @@ versions (`src/changelog.rs`).
 - **Mint blocks** on Windows include SFTP, serial and TCP terminals and custom tools in the New tab strip, block chooser and command palette.
 - **Mint SSH** can remember a verified host's password in Windows Credential Manager. Login steps support prompt patterns, individual timeouts and optional prompts. Typing cancels the remaining steps.
 - **Mint SSH** on Windows offers passwords, keys and interactive login prompts, server verification, keepalives and connection timeouts.
-- **Mint SFTP** opens a two-pane browser in a connected SSH terminal. Drag a file to review an upload, revisit recent transfers and preview retries in the browser or its split.
+- **Mint SFTP** opens a two-pane file page over SSH. Filter and preview files, review a transfer batch, or open the page in a tab or split.
 - **Device inspector** on Windows shows raw serial and TCP bytes with timestamps. Preview and send text or HEX and manage named shortcuts from the terminal.
 - **First SSH connection** reuses the authenticated jump host or proxy after you approve the destination key. Cancelling the prompt leaves the destination untrusted.
 - **Upgrading Mint on Windows** moves the old dashboard and its standalone views into the command palette and connection settings. Import your existing catalogs there. Restoring an old dashboard or view opens a terminal with its scrollback and does not rerun the old command.

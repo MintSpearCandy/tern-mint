@@ -4811,6 +4811,10 @@ pub fn return_focus(app: &mut Tern, prev: Option<NodeId>) {
 ///
 /// * `app` - The window to check.
 pub(super) fn overlay_holds_keys(app: &Tern) -> bool {
+	#[cfg(windows)]
+	if super::mint_files::owns_surface(app) {
+		return true;
+	}
 	if super::account::is_shown(app)
 		|| super::widgets::editing(app)
 		|| palette::is_open(app)

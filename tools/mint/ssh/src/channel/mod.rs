@@ -1,5 +1,6 @@
 //! Optional file access for one authenticated interactive session. A GUI
 //! connection is one lease; no queue, retries, TCP listener or PTY input.
+mod file_ops;
 pub(crate) mod first;
 pub(crate) mod forwarding;
 mod pipe;
@@ -35,11 +36,28 @@ enum Request {
 		#[serde(default)]
 		offset: usize,
 	},
+	Mkdir {
+		id:     u64,
+		remote: String,
+	},
+	Rename {
+		id:       u64,
+		remote:   String,
+		to:       String,
+		expected: Option<file_ops::Expected>,
+	},
+	Preview {
+		id:     u64,
+		remote: String,
+		size:   u64,
+		mtime:  Option<u64>,
+	},
 	Get {
 		id:     u64,
 		remote: String,
 		local:  String,
 		size:   Option<u64>,
+		mtime:  Option<u64>,
 	},
 	Put {
 		stamp:  Option<stamp::Stamp>,
@@ -51,14 +69,25 @@ enum Request {
 	Cancel {
 		id: u64,
 	},
+	Pause {
+		id: u64,
+	},
+	Resume {
+		id: u64,
+	},
 }
 
 impl Request {
 	fn id(&self) -> u64 {
 		match self {
 			Self::List { id, .. }
+			| Self::Mkdir { id, .. }
+			| Self::Rename { id, .. }
+			| Self::Preview { id, .. }
 			| Self::Get { id, .. }
 			| Self::Put { id, .. }
+			| Self::Pause { id }
+			| Self::Resume { id }
 			| Self::Cancel { id } => *id,
 		}
 	}
@@ -112,7 +141,10 @@ async fn serve(
 	let mut line = Vec::new();
 	write(
 		&mut output,
-		json!({"event":"ready","version":1,"upload_stamp":1,"host":host.host,"port":host.port,"user":host.user}),
+		json!({
+			"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,"download_mtime":1,
+			"host":host.host,"port":host.port,"user":host.user
+		}),
 	)
 	.await?;
 	loop {
@@ -120,15 +152,18 @@ async fn serve(
 		if !gui.alive() {
 			return Ok(());
 		}
-		if matches!(request, Request::Cancel { .. }) {
-			continue; // a late cancel must never affect a subsequent request
+		if matches!(request, Request::Cancel { .. } | Request::Pause { .. } | Request::Resume { .. })
+		{
+			continue; // late controls must never affect a subsequent request
 		}
 		let id = request.id();
 		let (signal, cancel) = oneshot::channel();
 		let mut signal = Some(signal);
-		let (notify, mut progress) = watch::channel((0, 0));
-		let job = transfer::run(ssh, request, cancel, &notify);
+		let (suspend, pause) = watch::channel(false);
+		let (notify, mut progress) = watch::channel((0, 0, false));
+		let job = transfer::run(ssh, request, cancel, pause, &notify);
 		tokio::pin!(job);
+		let mut suspended = false;
 		let result = loop {
 			tokio::select! {
 				biased;
@@ -138,14 +173,27 @@ async fn serve(
 							let _ = signal.send(());
 						}
 					}
+					Ok(control @ (Request::Pause { .. } | Request::Resume { .. })) => {
+						if control.id() == id && signal.is_some() {
+							suspend.send_replace(matches!(control, Request::Pause { .. }));
+						}
+					}
 					// Malformed framing, a second operation or GUI close ends
 					// this lease. Allow staging cleanup without blocking the shell.
 					_ => break None,
 				},
 				_ = progress.changed() => {
-					let (bytes, total) = *progress.borrow_and_update();
-					let event = json!({"event":"progress","id":id,"bytes":bytes,"total":total});
+					let (bytes, total, paused) = *progress.borrow_and_update();
+					suspended = paused;
+					let event = json!({"event":"progress","id":id,"bytes":bytes,"total":total,"paused":paused});
 					if !gui.alive() || write(&mut output, event).await.is_err() {
+						break None;
+					}
+				},
+				// A paused transfer has no further I/O to signal owner loss.
+				// A duplicated pipe handle must not hold open its staged file.
+				_ = sleep(Duration::from_secs(1)), if suspended => {
+					if !gui.alive() || ssh.is_closed() {
 						break None;
 					}
 				},
@@ -222,6 +270,10 @@ mod tests {
 		for body in [
 			r#"{"op":"list","id":1,"remote":"."}"#.to_owned(),
 			"{\"op\":\"cancel\",\"id\":0}\n".to_owned(),
+			"{\"op\":\"preview\",\"id\":1,\"remote\":\"x\"}\n".to_owned(),
+			"{\"op\":\"pause\",\"id\":1,\"remote\":\"x\"}\n".to_owned(),
+			"{\"op\":\"rename\",\"id\":1,\"remote\":\"x\",\"to\":\"y\",\"overwrite\":true}\n"
+				.to_owned(),
 			"{\"op\":\"put\",\"id\":3,\"remote\":\"x\",\"local\":\"y\",\"overwrite\":true}\n"
 				.to_owned(),
 			format!("{}\n", " ".repeat(MAX_LINE as usize)),

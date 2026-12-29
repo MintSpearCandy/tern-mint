@@ -169,11 +169,19 @@ pub fn supported(app: &Tern) -> bool {
 
 /// The room the column takes beside the stage (px; 0 while folded).
 pub fn room(app: &Tern) -> f32 {
+	#[cfg(windows)]
+	if app.workbench.room() > 0.0 {
+		return app.workbench.room();
+	}
 	app.insp_dock.shown.map_or(0.0, |(_, w)| f32::from(w))
 }
 
 /// Whether keyboard focus is in the column or on its resize edge.
 pub fn has_focus(app: &Tern) -> bool {
+	#[cfg(windows)]
+	if app.workbench.has_focus(&app.ui) {
+		return true;
+	}
 	let Dock { host, grip, .. } = app.insp_dock;
 	app.ui
 		.focused()
@@ -257,6 +265,10 @@ fn sync(app: &mut Tern) {
 		place(app, want);
 	}
 	sync_toggles(app);
+	// Only one right-hand column may reserve space at a time. Give the
+	// chat inspector priority, restoring the terminal tools on return.
+	#[cfg(windows)]
+	super::mint_workbench::sync(app, app.insp_dock.full, want.is_some());
 	if let Some((pane, _)) = want {
 		let host = app.insp_dock.host;
 		super::inspector::sync(app, host, pane);

@@ -12,8 +12,23 @@ use tokio::sync::watch;
 use super::{Tern, defer, file, mint_blocks, mint_channels};
 use crate::session::hosts;
 
+#[derive(Clone, Copy)]
+enum Surface {
+	Window(DialogHandle),
+	Rail(NodeId),
+}
+
+impl Surface {
+	fn is_open(self, doc: &Document) -> bool {
+		match self {
+			Self::Window(h) => h.is_open(doc),
+			Self::Rail(n) => doc.contains(n),
+		}
+	}
+}
+
 struct Inspector {
-	dialog:   DialogHandle,
+	dialog:   Surface,
 	control:  Option<watch::Sender<reader::Settings>>,
 	snapshot: model::Snapshot,
 	source:   (u64, String),
@@ -165,6 +180,14 @@ fn source(app: &Tern) -> Option<(u64, String)> {
 }
 
 pub(super) fn open(app: &mut Tern) {
+	present(app, None)
+}
+
+pub(super) fn rail(app: &mut Tern, body: NodeId) {
+	present(app, Some(body))
+}
+
+fn present(app: &mut Tern, rail: Option<NodeId>) {
 	let Some((pane, launch)) = source(app) else {
 		return;
 	};
@@ -182,23 +205,28 @@ pub(super) fn open(app: &mut Tern) {
 	let Some(dir) = profile.parent().map(|p| p.join("mint-output")) else {
 		return;
 	};
-	let owner = Rc::new(Cell::new(None));
-	let close = owner.clone();
-	let dialog = Dialog::new(tr!("mint_filter.title"))
-		.subtitle(format!("{} #{} · RX", tr!("mint_filter.block"), hosts::native(pane)))
-		.no_cancel()
-		.on_close(move |doc| {
-			if let Some(body) = close.get() {
-				doc.with_node_state::<Inspector, _>(body, |_, state| state.control = None);
-			}
-		})
-		.open(&mut app.ui, app.regions.panel);
-	owner.set(Some(dialog.body));
-	let doc = &mut app.ui;
-	const STYLE: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-filter.css");
-	doc.add_class(dialog.layer, "tn-mint-filter");
-	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[STYLE]);
-	dialog.set_body(doc, |doc, body| {
+	let dialog = if let Some(n) = rail {
+		Surface::Rail(n)
+	} else {
+		let owner = Rc::new(Cell::new(None));
+		let close = owner.clone();
+		let dialog = Dialog::new(tr!("mint_filter.title"))
+			.subtitle(format!("{} #{} · RX", tr!("mint_filter.block"), hosts::native(pane)))
+			.no_cancel()
+			.on_close(move |doc| {
+				if let Some(body) = close.get() {
+					doc.with_node_state::<Inspector, _>(body, |_, state| state.control = None);
+				}
+			})
+			.open(&mut app.ui, app.regions.panel);
+		owner.set(Some(dialog.body));
+		const STYLE: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-filter.css");
+		app.ui.add_class(dialog.layer, "tn-mint-filter");
+		app.ui
+			.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[STYLE]);
+		Surface::Window(dialog)
+	};
+	let build = move |doc: &mut Document, body| {
 		let input = doc.create(Tag::Input);
 		doc.add_class(input, "mf-query");
 		doc.add_class(input, "pf-in");
@@ -259,8 +287,10 @@ pub(super) fn open(app: &mut Tern) {
 					}
 					// Restoring the source terminal would enqueue a focus event
 					// after the user has already asked to see the new log tab.
-					app.ui.set_layer_return_focus(handle.layer, None);
-					handle.dismiss(&mut app.ui);
+					if let Surface::Window(dialog) = handle {
+						app.ui.set_layer_return_focus(dialog.layer, None);
+						dialog.dismiss(&mut app.ui);
+					}
 					file::open(app, file::Open::new(file::FileRef::local(path), file::Where::Tab));
 				});
 			}
@@ -275,8 +305,13 @@ pub(super) fn open(app: &mut Tern) {
 				if source(app).as_ref() != Some(&expected) {
 					return mint_blocks::error(app, &tr!("core.commands.mint_target_changed"));
 				}
-				handle.close(&mut app.ui);
-				open(app);
+				match handle {
+					Surface::Window(d) => {
+						d.close(&mut app.ui);
+						open(app)
+					},
+					Surface::Rail(_) => super::mint_workbench::refresh(app),
+				}
 			});
 		});
 		let confirm = part(doc, body, "mf-confirm");
@@ -333,6 +368,12 @@ pub(super) fn open(app: &mut Tern) {
 		};
 		state.draw(doc);
 		doc.set_state(body, state);
-		doc.focus(input);
-	});
+		if matches!(dialog, Surface::Window(_)) {
+			doc.focus(input);
+		}
+	};
+	match dialog {
+		Surface::Window(h) => h.set_body(&mut app.ui, build),
+		Surface::Rail(n) => build(&mut app.ui, n),
+	}
 }
