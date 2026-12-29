@@ -236,7 +236,17 @@ fn button(
 		"btn",
 		"sm",
 		class,
-		if matches!(class, "ms-send" | "ms-preview" | "ms-add" | "ms-retry") {
+		if matches!(
+			class,
+			"ms-send"
+				| "ms-preview"
+				| "ms-add"
+				| "ms-retry"
+				| "ms-confirm"
+				| "ms-reselect"
+				| "ms-check"
+				| "ms-review-steps"
+		) {
 			"accent"
 		} else {
 			"ghost"

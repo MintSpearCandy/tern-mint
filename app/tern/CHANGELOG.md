@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Review a sequence suggested in chat.** Check each saved input, Enter and pause before choosing terminals, then stop the remaining steps at any time.
 - **Skip SSH login steps once.** In Settings › Connections, open a saved SSH profile’s More actions menu and choose **Skip login steps this time**. Regular opens keep the saved steps.
 - **Choose a test mode or device in a tool block.** Interactive Python and Luau tools can offer up to six named choices. Click once to reply or cancel the run. Late answers leave the timeout visible.
