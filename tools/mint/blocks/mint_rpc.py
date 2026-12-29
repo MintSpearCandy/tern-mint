@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import sys
 import threading
 import time
 import unicodedata
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 import mint_display
@@ -59,18 +61,69 @@ class Choice:
     labels: tuple[str, ...]
 
 
+def _label(label, seen):
+    name = _text(label, 16)
+    canonical = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+    if (name != name.strip() or not any(c.isalnum() for c in name)
+            or canonical in seen):
+        raise ValueError
+    seen.add(canonical)
+    return name
+
+
 def _choice(question, labels):
     if not isinstance(labels, list) or not 2 <= len(labels) <= 6:
         raise ValueError
     seen = set()
     for label in labels:
-        name = _text(label, 16)
-        canonical = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
-        if (name != name.strip() or not any(c.isalnum() for c in name)
-                or canonical in seen):
-            raise ValueError
-        seen.add(canonical)
+        _label(label, seen)
     return Choice(_text(question, 160), tuple(labels))
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    label: str
+    choices: tuple[str, ...]
+    initial: int
+
+
+@dataclass(frozen=True)
+class Form:
+    title: str
+    fields: tuple[Field, ...]
+    picks: tuple[int, ...]
+
+    @property
+    def dirty(self):
+        return any(pick != field.initial for field, pick in zip(self.fields, self.picks))
+
+    def values(self):
+        return {field.key: field.choices[pick] for field, pick in zip(self.fields, self.picks)}
+
+
+class Submit(Enum):
+    APPLY = "apply"
+    FINISH = "finish"
+
+
+def _form(title, fields):
+    if not isinstance(fields, list) or not 1 <= len(fields) <= 3:
+        raise ValueError
+    parsed, ids, labels = [], set(), set()
+    for entry in fields:
+        if not isinstance(entry, dict) or set(entry) != {"id", "label", "choices", "value"}:
+            raise ValueError
+        key = _text(entry["id"], 24)
+        if not re.fullmatch("[a-z][a-z0-9_]*", key) or key in ids:
+            raise ValueError
+        ids.add(key)
+        label = _label(entry["label"], labels)
+        options = _choice(label, entry["choices"]).labels
+        if len(options) > 4:
+            raise ValueError
+        parsed.append(Field(key, label, options, options.index(entry["value"])))
+    return Form(_text(title, 80), tuple(parsed), tuple(f.initial for f in parsed))
 
 
 def request(line, serial):
@@ -97,6 +150,8 @@ def request(line, serial):
         return method, _text(params["question"], 160)
     elif method == "run.choose" and set(params) == {"question", "labels"}:
         return method, _choice(params["question"], params["labels"])
+    elif method == "run.form" and set(params) == {"title", "fields"}:
+        return method, _form(params["title"], params["fields"])
     elif method == "run.result" and set(params) == {"text"}:
         return method, _text(params["text"], 512)
     raise ValueError
@@ -105,7 +160,7 @@ def request(line, serial):
 @dataclass(frozen=True)
 class State:
     progress: int | None
-    prompt: tuple[str, str | Choice] | None
+    prompt: tuple[str, str | Choice | Form] | None
     result: str | None
     stopped: str | None
     code: int | None
@@ -122,7 +177,7 @@ class Invocation:
     def __init__(self, argv, directory, run_id, digest, *, bootstrap=None):
         self._bootstrap = bootstrap
         self._grant = {
-            "display_version": 1, "choose_version": 1,
+            "display_version": 1, "choose_version": 1, "form_version": 1,
             "version": 1, "run_id": run_id, "sha256": digest.hex(),
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
             "max_questions": QUESTIONS, "timeout_seconds": TIMEOUT, "concurrency": 1,
@@ -138,6 +193,7 @@ class Invocation:
         self._progress = self._prompt = self._answer = self._result = None
         self._stopped = self._code = None
         self._connected = False
+        self._questions_closed = False
         # Only run.progress uses this single slot. Keep counts, not samples.
         self._writes = self._overwritten = 0
         self._pending_since = self._peak_wait = None
@@ -158,7 +214,9 @@ class Invocation:
             if self._pending_since is not None and self._code is None and not self._stopped:
                 self._peak_wait = max(self._peak_wait or 0, now - self._pending_since)
                 self._pending_since = None
-            data = self._display.read(now, final=self._code == 0)
+            # A question pauses the writer. Show the data behind that
+            # decision in the same frame, even within the sampling interval.
+            data = self._display.read(now, final=self._code == 0 or self._prompt is not None)
             return State(self._progress, self._prompt, self._result, self._stopped, self._code, data)
 
     def progress_report(self):
@@ -168,13 +226,38 @@ class Invocation:
             pending = int(self._pending_since is not None)
             return f"{self._writes}.{self._overwritten}.{pending}.{delay}.{int(self._done.is_set())}"
 
+    def _current(self, key):
+        # The caller holds the condition. Editing cannot extend a deadline
+        # or re-open a question after a submission, cancellation or exit.
+        if (self._prompt and self._prompt[0] == key and not self._stopped
+                and self._code is None and time.monotonic() < self._deadline):
+            return self._prompt[1]
+        return None
+
+    def pick(self, key, row, index):
+        with self._changed:
+            form = self._current(key)
+            if (not isinstance(form, Form) or type(row) is not int or type(index) is not int
+                    or not 0 <= row < len(form.fields)
+                    or not 0 <= index < len(form.fields[row].choices)):
+                return
+            picks = form.picks[:row] + (index,) + form.picks[row + 1:]
+            self._prompt = key, Form(form.title, form.fields, picks)
+
     def answer(self, key, value):
         with self._changed:
-            if (not self._prompt or self._prompt[0] != key or self._stopped
-                    or time.monotonic() >= self._deadline):
+            prompt = self._current(key)
+            if prompt is None:
                 return
-            prompt = self._prompt[1]
-            if isinstance(prompt, Choice):
+            if isinstance(prompt, Form):
+                if value is Submit.APPLY:
+                    value = {"event": "apply", "values": prompt.values()}
+                elif value is Submit.FINISH:
+                    self._questions_closed = True
+                    value = {"event": "finish"}
+                else:
+                    return
+            elif isinstance(prompt, Choice):
                 # Never accept an event-supplied label or treat a bool as an index.
                 if type(value) is not int or not 0 <= value < len(prompt.labels):
                     return
@@ -226,7 +309,9 @@ class Invocation:
                     self._overwritten += 1
                 self._pending_since = now
                 self._progress = value
-            elif method in ("run.ask", "run.choose"):
+            elif method in ("run.ask", "run.choose", "run.form"):
+                if self._questions_closed:
+                    raise ValueError
                 self._prompt = secrets.token_hex(12), value
                 while self._answer is None:
                     if self._stopped or self._job.child.poll() is not None:
@@ -253,7 +338,7 @@ class Invocation:
             while line := child.stdout.readline(FRAME + 1):
                 serial += 1
                 method, value = request(line, serial)
-                if method in ("run.ask", "run.choose"):
+                if method in ("run.ask", "run.choose", "run.form"):
                     questions += 1
                     if questions > QUESTIONS:
                         raise ValueError

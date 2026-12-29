@@ -20,6 +20,9 @@ from mint_tool import HERE, open_tool
 HEADER = "# mint-tool: rpc-v1\nimport mint_run as run\n"
 
 
+FORM_SCRIPT = """run.form("Samples", [dict(id="view", label="View", choices=["All","Top"], value="All")])"""
+
+
 def frame(serial, method, **params):
     return json.dumps({"jsonrpc": "2.0", "method": method, "id": serial,
                        "params": params}).encode() + b"\n"
@@ -83,6 +86,44 @@ class Sandboxed(unittest.TestCase):
             self.run_panel(panel)
             self.wait(panel)
             self.assertIn(".l.timeout.", panel.receipt)
+
+    def test_sandbox_form_shares_run_but_not_drafts_or_permissions(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "sandbox.json"
+            definition.write_bytes((HERE / "sandbox.json").read_bytes())
+            definition.with_suffix(".luau").write_text("""
+local fields = {{id="view", label="样本", choices={"全部", "最近"}, value="全部"}}
+local event = mint.form("Samples", fields)
+assert(event.event == "apply")
+fields[1].value = event.values.view
+mint.table({"Window"}, {{event.values.view}})
+local next = mint.form("Samples", fields)
+assert(next.event == "finish" and next.values == nil)
+return event.values.view
+""", encoding="utf-8")
+            panel = open_tool(definition)
+            self.run_panel(panel)
+            first = self.wait(panel, True)
+            saved = dict(panel.values)
+            panel.on_action("form-pick-0-1-" + first)
+            self.assertEqual(saved, panel.values)
+            panel.on_action("apply-" + first)
+            second = self.wait(panel, True)
+            self.assertNotEqual(first, second)
+            self.assertEqual(panel.frame.display.table[1][0], ("最近",))
+            self.assertFalse(panel.frame.prompt[1].dirty)
+            panel.on_action("form-pick-0-0-" + second)
+            panel.on_action("finish-" + second)
+            self.wait(panel)
+            self.assertEqual(panel.output, "最近")
+            self.assertIn(".l.exit.0", panel.receipt)
+            self.assertNotIn("最近", panel.receipt)
+            self.run_panel(panel)
+            third = self.wait(panel, True)
+            panel.on_action("apply-" + second)
+            self.assertEqual(panel.frame.prompt[0], third)
+            panel.on_action(panel.action("cancel"))
+            self.assertIn(".l.cancel.", panel.receipt)
 
     def test_sandbox_named_choice_and_boolean_do_not_share_answers(self):
         with tempfile.TemporaryDirectory() as d:
@@ -235,6 +276,47 @@ class Protocol(unittest.TestCase):
                 rpc.request(packet, 2)
         with self.assertRaises(ValueError):
             rpc.request(frame(2, "run.choose", question="?", labels=labels), 3)
+
+    def test_form_validates_fields_and_defaults_before_rendering(self):
+        field = {"id": "range", "label": "Range", "choices": ["All", "最近"], "value": "All"}
+        def decode(rows, title="Samples"):
+            return rpc.request(frame(2, "run.form", title=title, fields=rows), 2)[1]
+        form = decode([field])
+        self.assertFalse(form.dirty)
+        self.assertEqual(form.values(), {"range": "All"})
+        for bad in (
+            [], {}, [None], [field] * 4, [field, dict(field, id="other")],
+            [field, dict(field, label="Units")], [field, dict(field, id="other", label="ＲANGE")],
+            [dict(field, id="Field")], [dict(field, id="a" * 25)], [dict(field, id="x.y")],
+            [dict(field, label=" X")], [dict(field, label="x" * 17)], [dict(field, label="!-")],
+            [dict(field, value="all")], [dict(field, value=True)], [dict(field, extra=1)],
+            [dict(field, choices=["All", "Ａll"])], [dict(field, choices=["All", False])],
+            [dict(field, choices=["All", "B", "C", "D", "E"])], [dict(field, choices=["All"])],
+        ):
+            with self.assertRaises(ValueError):
+                decode(bad)
+        for title in ("", "x" * 81, "a\nb", "a\x1bb", None):
+            with self.assertRaises(ValueError):
+                decode([field], title)
+        with self.assertRaises(ValueError):
+            rpc.request(frame(2, "run.form", title="Samples", fields=[field], apply=True), 2)
+
+    def test_form_capability_and_response_are_specific_to_the_fields(self):
+        import mint_run
+        rows = [{"id": "view", "choices": ["Top", "All"], "value": "All", "label": "View"}]
+        with patch.object(mint_run, "_call") as call:
+            for version in (None, 2, True):
+                with patch.object(mint_run, "_form_version", version), self.assertRaises(RuntimeError):
+                    mint_run.form("Mode", rows)
+            call.assert_not_called()
+            with patch.object(mint_run, "_form_version", 1):
+                for reply in (None, {"event": "finish", "values": {}}, {"event": "run"},
+                              {"event": "apply", "values": {"view": "Other"}},
+                              {"event": "apply", "values": {"other": "Top"}},
+                              {"event": "apply", "values": {"view": "All", "extra": True}}):
+                    call.return_value = reply
+                    with self.assertRaises(ValueError):
+                        mint_run.form("Mode", rows)
 
     def test_choose_requires_an_explicit_grant_and_a_known_answer(self):
         import mint_run
@@ -486,6 +568,123 @@ class Interactive(unittest.TestCase):
             self.wait(panel)
         self.assertFalse((self.directory / "replacement").exists())
         self.assertNotEqual(panel.status, "Completed")
+
+    @patch.object(display, "INTERVAL", 120)
+    def test_documented_form_filters_in_the_same_process(self):
+        # No normal sample can occur before the run times out. A new
+        # question must publish its updated table alongside the controls.
+        example = (HERE / "interactive.md").read_text(encoding="utf-8").split(
+            "### Adjust more than one parameter", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
+        panel = self.panel(example)
+        self.start(panel)
+        first = self.wait(panel, True)
+        self.assertEqual(panel.frame.display.table[1][0], ("All", "20", "2"))
+        for pick in ("0-0", "1-0"):
+            panel.on_action(f"form-pick-{pick}-{first}")
+        self.assertEqual(panel.frame.display.table[1][0], ("All", "20", "2"))
+        panel.on_action("apply-" + first)
+        second = self.wait(panel, True)
+        self.assertEqual(panel.frame.display.table[1][0], ("Last 4", "10", "2"))
+        panel.on_action("form-pick-1-2-" + second)
+        panel.on_action("finish-" + second)
+        self.wait(panel)
+        self.assertEqual(panel.output, "2 above 10")
+
+    def test_edits_stay_local_until_apply_and_finish_discards_the_next_draft(self):
+        panel = self.panel("""
+fields = [
+    dict(id='window', label='Window', choices=['Last 4', 'All'], value='All'),
+    dict(id='limit', label='Limit', choices=['10', '20', '30'], value='20'),
+]
+values = run.form('Samples', fields)['values']
+run.table(['Window', 'Limit'], [[values['window'], values['limit']]])
+for field in fields:
+    field['value'] = values[field['id']]
+assert run.form('Samples', fields) == {'event': 'finish'}
+run.result(values['window'] + ' / ' + values['limit'])
+""")
+        child = self.start(panel)
+        run_id = panel.run_id
+        first = self.wait(panel, True)
+        original = child.snapshot().prompt
+        for wrong in (True, 1, {"event": "finish"}, "apply", None):
+            child.answer(first, wrong)
+        for row, col in ((0, True), (-1, 0), (2, 0), (1, 3), (False, 0)):
+            child.pick(first, row, col)
+        panel.on_action(f"pick-0-0-{first}")
+        panel.on_action(f"choose-0-{first}")
+        self.assertEqual(child.snapshot().prompt, original)
+        panel.on_action(f"form-pick-0-0-{first}")
+        panel.on_action(f"form-pick-1-2-{first}")
+        self.assertTrue(panel.frame.prompt[1].dirty)
+        self.assertEqual(panel.frame.prompt[1].picks, (0, 2))
+        self.assertFalse(panel.frame.display.table)
+        main = {n.props["key"]: n for n in panel.view()["main"]}
+        pick = main[f"param-{first}-1"].children[0].children[2].props
+        self.assertTrue(pick["on"])
+        self.assertEqual(pick["actions"]["click"], f"form-pick-1-2-{first}")
+        self.assertNotIn("Last 4", str(pick["actions"]))
+        panel.on_action(f"apply-{first}")
+        second = self.wait(panel, True)
+        self.assertNotEqual(first, second)
+        self.assertEqual(panel.run_id, run_id)
+        self.assertIs(panel.process, child)
+        self.assertEqual(panel.frame.display.table[1][0], ("Last 4", "30"))
+        self.assertFalse(panel.frame.prompt[1].dirty)
+        for event in ("form-pick-0-1-", "apply-", "finish-"):
+            panel.on_action(event + first)
+        self.assertEqual(child.snapshot().prompt[0], second)
+        self.assertFalse(child.snapshot().prompt[1].dirty)
+        panel.on_action("form-pick-0-1-" + second)
+        panel.on_action("finish-" + second)
+        self.wait(panel)
+        self.assertEqual(panel.output, "Last 4 / 30")
+        self.assertNotIn("Last 4", panel.receipt)
+        self.assertTrue(panel.receipt.endswith(".p.exit.0"))
+
+    def test_form_cancellation_removes_draft_and_replay_rights(self):
+        panel = self.panel(FORM_SCRIPT + "\nrun.result('accepted')")
+        child = self.start(panel)
+        first = self.wait(panel, True)
+        panel.on_action("form-pick-0-1-" + first)
+        panel.on_action(panel.action("cancel"))
+        self.assertTrue(child._done.wait(4))
+        self.assertIn(".p.cancel.", panel.receipt)
+        self.start(panel)
+        second = self.wait(panel, True)
+        for event in ("form-pick-0-1-", "apply-", "finish-"):
+            panel.on_action(event + first)
+        self.assertEqual(panel.frame.prompt[0], second)
+        self.assertFalse(panel.frame.prompt[1].dirty)
+        panel.on_action("apply-" + second)
+        self.wait(panel)
+        self.assertEqual(panel.output, "accepted")
+
+    def test_finish_closes_all_questions_and_form_shares_the_run_budget(self):
+        for trailing in ("run.ask('More?')", "run.choose('More?', ['Yes','No'])", FORM_SCRIPT):
+            with self.subTest(trailing=trailing):
+                panel = self.panel(FORM_SCRIPT + "\n" + trailing)
+                self.start(panel)
+                panel.on_action("finish-" + self.wait(panel, True))
+                self.wait(panel)
+                self.assertEqual(panel.status, "Protocol error")
+        panel = self.panel((FORM_SCRIPT + "\n") * 5)
+        self.start(panel)
+        for _ in range(4):
+            panel.on_action("apply-" + self.wait(panel, True))
+        self.wait(panel)
+        self.assertEqual(panel.status, "Protocol error")
+
+    def test_form_is_not_an_unbounded_lease(self):
+        with patch.object(rpc, "TIMEOUT", 1):
+            panel = self.panel(FORM_SCRIPT + "\nrun.result('accepted')")
+            job = self.start(panel)
+            key = self.wait(panel, True)
+            self.assertTrue(job._done.wait(4))
+            panel.on_action("apply-" + key)
+            self.assertIn(".p.timeout.", panel.receipt)
+            self.assertIsNone(panel.frame)
+            self.assertFalse(panel.output)
 
     def test_choose_cancel_replay_wrong_type_and_one_shot(self):
         panel = self.panel("""
