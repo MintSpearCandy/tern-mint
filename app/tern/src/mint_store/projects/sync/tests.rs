@@ -31,6 +31,37 @@ fn fixture() -> (tempfile::TempDir, Project, PathBuf) {
 }
 
 #[test]
+fn mint_sync_shared_matches_only_scanned_paths_in_the_same_repository() {
+	use compare::{Baseline, Outcome};
+	let (_tmp, a, home) = fixture();
+	let (_other, mut b, _) = fixture();
+	b.name = "Second".into();
+	let book = Book { projects: vec![a.clone()], ..Book::default() }
+		.add_or_edit(&a, b.clone(), MapNotes::default())
+		.unwrap();
+	let read = |pair| compare::inspect(&book, pair, &home).unwrap();
+	fs::write(b.root.join("Libs/core/a.c"), "other").unwrap();
+	let view = read([&a, &b]);
+	assert_eq!(view.changes.total, 1);
+	assert_eq!(view.shared.len(), 2);
+	let first = &view.shared[0];
+	assert_eq!(first.repo, "Libs/core");
+	assert_eq!(first.path, "Libs/core/a.c");
+	assert_eq!(first.result, Outcome::Different);
+	assert!(first.edits.iter().all(|e| e.untracked));
+	assert_eq!(view.rows[&first.repo].baseline(), Baseline::Unborn);
+	assert_eq!(view.shared[1].repo, "Components/core");
+	assert_eq!(view.shared[1].result, Outcome::EqualBytes);
+	assert!(view.skipped.iter().all(|&n| n > 0));
+	fs::write(a.root.join("Libs/core/.gitignore"), b"*.c\n*.o\n").unwrap();
+	let later = read([&b, &a]);
+	assert_eq!(later.shared.len(), 1);
+	assert_eq!(later.shared[0].repo, "Components/core");
+	assert_eq!(later.rows["Libs/core"].overlap, 0);
+	assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+}
+
+#[test]
 fn mint_sync_independent_checkouts_inside_a_primary_repo() {
 	let (_tmp, p, home) = fixture();
 	let git = p.root.join(".git");

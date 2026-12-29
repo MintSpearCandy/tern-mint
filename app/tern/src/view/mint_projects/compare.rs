@@ -1,9 +1,18 @@
 //! Compare two explicitly chosen checkouts without using the active session.
-use projects::sync::compare::{self, Baseline, Difference, Report, Status, Tracking};
+use projects::sync::compare::{
+	self, Baseline, Difference, Edit, Outcome, Report, Status, Tracking,
+};
 
 const PAGE: usize = 24;
 
 use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+	Repos,
+	Files,
+	Shared,
+}
 
 impl Picker {
 	pub(super) fn choose_side(
@@ -48,7 +57,7 @@ impl Picker {
 							target: t.clone(),
 							pair:   [(**a).clone(), item.clone()],
 						}
-						.scan(doc);
+						.scan(doc, Tab::Repos);
 					} else {
 						ui.choose_side(doc, &b, t.clone(), Some(&item));
 					}
@@ -71,22 +80,22 @@ struct Comparison {
 }
 
 impl Comparison {
-	fn scan(&self, doc: &mut Document) {
+	fn scan(&self, doc: &mut Document, tab: Tab) {
 		// Replace previous results before starting, including for a failed
 		// refresh.
-		self.show(doc, None, None);
+		self.show(doc, None, tab, 0);
 		let (book, [a, b], next) = ((*self.ui.book).clone(), self.pair.clone(), self.clone());
 		job(
 			doc,
 			self.ui.h,
 			move || compare::open(&book, [&a, &b]),
 			move |doc, data| {
-				next.show(doc, Some(Rc::new(data)), None);
+				next.show(doc, Some(Rc::new(data)), tab, 0);
 			},
 		);
 	}
 
-	fn show(&self, doc: &mut Document, data: Option<Rc<Report>>, start: Option<usize>) {
+	fn show(&self, doc: &mut Document, data: Option<Rc<Report>>, tab: Tab, start: usize) {
 		let [a, b] = &self.pair;
 		let base = self.ui.book.owner(a);
 		self
@@ -103,16 +112,17 @@ impl Comparison {
 				});
 				let next = self.clone();
 				button(doc, bar, "pj-compare-refresh", &tr!("mint_sync.rescan"), move |doc| {
-					next.scan(doc)
+					next.scan(doc, tab)
 				});
 				let header = node(doc, body, Tag::Div, "pj-lines");
 				self.ui.side_label(doc, header, "A", a);
 				self.ui.side_label(doc, header, "B", b);
-				if start.is_none() {
-					text(doc, header, "pj-note", &tr!("checkout.snapshot"));
-				} else {
-					text(doc, header, "pj-note", &tr!("checkout.disk_scope"));
-				}
+				let scope = match tab {
+					Tab::Repos => tr!("checkout.snapshot"),
+					Tab::Files => tr!("checkout.disk_scope"),
+					Tab::Shared => tr!("checkout.shared_scope"),
+				};
+				text(doc, header, "pj-note", &scope);
 				let Some(data) = data else { return };
 				let [left, right] = data.skipped;
 				text(
@@ -123,34 +133,34 @@ impl Comparison {
 				);
 				let tabs = node(doc, body, Tag::Div, "pj-bar");
 				for (target, class, label, n) in [
-					(None, "pj-basis", tr!("checkout.commits"), data.rows.len()),
-					(Some(0), "pj-bytes", tr!("checkout.disk"), data.changes.total),
+					(Tab::Repos, "pj-basis", tr!("checkout.commits"), data.rows.len()),
+					(Tab::Files, "pj-bytes", tr!("checkout.disk"), data.changes.total),
+					(Tab::Shared, "pj-shared", tr!("checkout.shared"), data.shared.len()),
 				] {
 					let (next, view) = (self.clone(), data.clone());
 					let button = button(doc, tabs, class, &format!("{label} · {n}"), move |doc| {
-						next.show(doc, Some(view.clone()), target)
+						next.show(doc, Some(view.clone()), target, 0)
 					});
-					let selected = start.is_some() == target.is_some();
+					let selected = tab == target;
 					doc.add_class(button, "pj-target");
 					doc.toggle_class(button, "on", selected);
 					doc.set_attr(button, "aria-pressed", selected.to_string());
 				}
 				let list = node(doc, body, Tag::Div, "pj-list pj-scroll pj-snapshot");
-				if let Some(start) = start {
-					self.files(doc, body, list, &data, start);
+				let shown = match tab {
+					Tab::Shared => Some(shared(doc, list, &data, start)),
+					Tab::Files => Some(files(doc, list, &data, start)),
+					Tab::Repos => None,
+				};
+				if let Some(shown) = shown {
+					self.pages(doc, body, &data, tab, start, shown);
 					return;
 				}
 				if data.rows.is_empty() {
 					text(doc, list, "pj-note", &tr!("mint_sync.none"));
 				}
 				for (path, row) in &data.rows {
-					let (class, label) = match row.baseline() {
-						Baseline::OnlyA => ("pj-only-a", tr!("checkout.only_a")),
-						Baseline::OnlyB => ("pj-only-b", tr!("checkout.only_b")),
-						Baseline::Same => ("pj-same", tr!("checkout.same")),
-						Baseline::Different => ("pj-diverged", tr!("checkout.different")),
-						Baseline::Unborn => ("pj-unborn", tr!("checkout.no_base")),
-					};
+					let (class, label) = baseline(row.baseline());
 					let line = node(doc, list, Tag::Div, "pj-row pj-comparison");
 					doc.add_class(line, class);
 					let info = node(doc, line, Tag::Div, "pj-info");
@@ -176,35 +186,15 @@ impl Comparison {
 			});
 	}
 
-	fn files(
+	fn pages(
 		&self,
 		doc: &mut Document,
 		body: NodeId,
-		list: NodeId,
 		report: &Rc<Report>,
+		tab: Tab,
 		start: usize,
+		shown: usize,
 	) {
-		let changes = &report.changes;
-		let shown = changes.files.len();
-		if changes.total == 0 {
-			text(doc, list, "pj-note", &tr!("checkout.no_difference"));
-			return;
-		}
-		if changes.total > shown {
-			text(doc, list, "pj-note", &tr!("checkout.first_files", n = shown));
-		}
-		for file in changes.files.iter().skip(start).take(PAGE) {
-			let (class, label) = match file.kind {
-				Difference::Bytes => ("pj-content", tr!("checkout.bytes")),
-				Difference::OnlyA => ("pj-file-a", tr!("checkout.only_a")),
-				Difference::OnlyB => ("pj-file-b", tr!("checkout.only_b")),
-			};
-			let row = node(doc, list, Tag::Div, "pj-row pj-file");
-			doc.add_class(row, class);
-			let info = node(doc, row, Tag::Div, "pj-info");
-			text(doc, info, "pj-label", &file.path);
-			text(doc, info, "pj-note", &format!("{label} · {}", file.repo));
-		}
 		if shown <= PAGE {
 			return;
 		}
@@ -212,17 +202,93 @@ impl Comparison {
 		if start > 0 {
 			let (next, view) = (self.clone(), report.clone());
 			button(doc, bar, "pj-prev", &tr!("mint_sync.prev"), move |doc| {
-				next.show(doc, Some(view.clone()), Some(start - PAGE))
+				next.show(doc, Some(view.clone()), tab, start - PAGE)
 			});
 		}
 		text(doc, bar, "pj-note", &format!("{} / {}", start / PAGE + 1, shown.div_ceil(PAGE)));
 		if start + PAGE < shown {
 			let (next, view) = (self.clone(), report.clone());
 			button(doc, bar, "pj-next", &tr!("mint_sync.next"), move |doc| {
-				next.show(doc, Some(view.clone()), Some(start + PAGE))
+				next.show(doc, Some(view.clone()), tab, start + PAGE)
 			});
 		}
 	}
+}
+
+fn baseline(value: Baseline) -> (&'static str, std::borrow::Cow<'static, str>) {
+	match value {
+		Baseline::OnlyA => ("pj-only-a", tr!("checkout.only_a")),
+		Baseline::OnlyB => ("pj-only-b", tr!("checkout.only_b")),
+		Baseline::Same => ("pj-same", tr!("checkout.same")),
+		Baseline::Different => ("pj-diverged", tr!("checkout.different")),
+		Baseline::Unborn => ("pj-unborn", tr!("checkout.no_base")),
+	}
+}
+
+fn files(doc: &mut Document, list: NodeId, report: &Report, start: usize) -> usize {
+	let changes = &report.changes;
+	let shown = changes.files.len();
+	if changes.total == 0 {
+		text(doc, list, "pj-note", &tr!("checkout.no_difference"));
+	}
+	if changes.total > shown {
+		text(doc, list, "pj-note", &tr!("checkout.first_files", n = shown));
+	}
+	for file in changes.files.iter().skip(start).take(PAGE) {
+		let (class, label) = match file.kind {
+			Difference::Bytes => ("pj-content", tr!("checkout.bytes")),
+			Difference::OnlyA => ("pj-file-a", tr!("checkout.only_a")),
+			Difference::OnlyB => ("pj-file-b", tr!("checkout.only_b")),
+		};
+		let row = node(doc, list, Tag::Div, "pj-row pj-file");
+		doc.add_class(row, class);
+		let info = node(doc, row, Tag::Div, "pj-info");
+		text(doc, info, "pj-label", &file.path);
+		text(doc, info, "pj-note", &format!("{label} · {}", file.repo));
+	}
+	shown
+}
+
+fn edit(side: Edit) -> String {
+	let mut labels = Vec::new();
+	if side.staged {
+		labels.push(tr!("mint_sync.staged"));
+	}
+	if side.modified {
+		labels.push(tr!("mint_sync.modified"));
+	}
+	if side.untracked {
+		labels.push(tr!("mint_sync.untracked"));
+	}
+	if side.mode {
+		labels.push(tr!("checkout.mode"));
+	}
+	labels.join(" + ")
+}
+
+fn shared(doc: &mut Document, list: NodeId, report: &Report, start: usize) -> usize {
+	if report.shared.is_empty() {
+		text(doc, list, "pj-note pj-no-shared", &tr!("checkout.no_shared"));
+	}
+	for item in report.shared.iter().skip(start).take(PAGE) {
+		let (class, outcome) = match item.result {
+			Outcome::DeletedA => ("pj-deleted-a", tr!("checkout.deleted_a")),
+			Outcome::DeletedB => ("pj-deleted-b", tr!("checkout.deleted_b")),
+			Outcome::Different => ("pj-different", tr!("checkout.bytes")),
+			Outcome::BothDeleted => ("pj-deleted-both", tr!("checkout.deleted_both")),
+			Outcome::EqualBytes => ("pj-equal", tr!("checkout.equal_bytes")),
+			Outcome::Unknown => ("pj-unverified", tr!("checkout.unverified")),
+		};
+		let row = node(doc, list, Tag::Div, "pj-row pj-shared-file");
+		doc.add_class(row, class);
+		let info = node(doc, row, Tag::Div, "pj-info");
+		let (_, head) = baseline(report.rows[&item.repo].baseline());
+		let [a, b] = item.edits.map(edit);
+		text(doc, info, "pj-label", &item.path);
+		text(doc, info, "pj-value", &format!("{outcome} · {head} · {}", item.repo));
+		text(doc, info, "pj-note", &format!("A   {a}   ·   B   {b}"));
+	}
+	report.shared.len()
 }
 
 fn tracking(doc: &mut Document, info: NodeId, track: &Tracking) {

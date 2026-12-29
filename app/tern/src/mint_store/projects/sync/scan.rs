@@ -473,6 +473,11 @@ impl Work<'_> {
 					.is_some_and(|m| !m.pattern.is_negative());
 			if meta.is_dir() {
 				if ignored && !state.tree.dirs.contains(&rel) {
+					// An ignored directory may have replaced a tracked file.
+					// Do not report an excluded path as a confirmed deletion.
+					if self.comparison.is_some() {
+						state.tree.omit(&rel);
+					}
 					self.skip(&path, &tr!("mint_sync.ignored"));
 				} else if exists(&dir.join(&name).join(".git"))? {
 					// A parent checkout and its sibling component checkouts may be
