@@ -16,6 +16,18 @@ _MESSAGES = {
         ("本机", "本機"),
     "Global":
         ("全局", "全域"),
+    "Source":
+        ("来源", "來源"),
+    "Interactive Luau · Sandbox":
+        ("交互式 Luau · 沙箱", "互動式 Luau · 沙箱"),
+    "Interactive Python · No sandbox":
+        ("交互式 Python · 无沙箱", "互動式 Python · 無沙箱"),
+    "Runs as you without a sandbox. Only run trusted programs.":
+        ("以当前用户权限运行，无沙箱。仅运行可信程序。", "以目前使用者權限執行，無沙箱。僅執行可信程式。"),
+    "Luau script and arguments":
+        ("Luau 脚本和参数", "Luau 指令碼與參數"),
+    "Run details":
+        ("运行详情", "執行詳情"),
     "Action":
         ("动作", "動作"),
     "Cancel":

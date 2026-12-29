@@ -136,59 +136,90 @@ class ReviewedPanel(Panel):
                         f"{slot}.{kind}.{state}.{code}")
         self.result_label = f"A{slot}/{self.source_stamp[:8]} · #{self.run_id}"
 
+    def permissions(self):
+        if self.index in self.luau:
+            return tr("Interactive Luau · {seconds} s · Sandbox blocks files, network, commands "
+                      "and terminal access.", seconds=mint_rpc.TIMEOUT)
+        if self.index in self.interactive:
+            return tr("Interactive Python · {seconds} s · Runs as you without a sandbox. "
+                      "Mint grants no terminal access. Trust the script before running.",
+                      seconds=mint_rpc.TIMEOUT)
+        return tr("Runs as you without a sandbox. Only run trusted programs.")
+
+    def review(self):
+        # The launch command and source must be visible again before any
+        # rerun, regardless of how the last disclosure was left.
+        if not self.process:
+            yield from self.launch_details()
+
+    def launch_details(self):
+        yield ui.text([ui.span(tr("Source") + " · ", "muted"), ui.span(str(self.path))],
+                      key="source", role="mint.source")
+        yield ui.code(self.command_line(self.argv()), wrap=True, key="preview", role="mint.command")
+        if self.index in self.luau:
+            # The helper receives script bytes and arguments over a private
+            # pipe. Its process command alone is not the complete review.
+            yield ui.text(tr("Luau script and arguments"), key="script-title")
+            yield ui.code(self.command_line(super().argv()[2:]), wrap=True,
+                          key="script", role="mint.script")
+
+    def activity(self):
+        interactive = self.index in self.interactive
+        permissions = ui.text(self.permissions(), key="scope",
+                              role="mint.rpc" if interactive else "mint.permissions")
+        if not self.process:
+            yield permissions
+        if not interactive:
+            yield from super().activity()
+        else:
+            yield from self.interaction()
+        if self.result_label:
+            receipt = ui.text(self.result_label, key="reference", role="mint.reference")
+            if self.process:
+                yield ui.section(permissions, *self.launch_details(), receipt, head=tr("Run details"),
+                                 key="running", collapsible=True, collapsed=True, role="mint.details")
+            else:
+                yield ui.section(receipt, head=tr("Run details"), key="receipt",
+                                 collapsible=True, collapsed=True, role="mint.details")
+
+    def interaction(self):
+        if self.status:
+            yield ui.text(self.status, key="status", role="mint.status")
+        if self.process:
+            scope = (tr("Interactive Luau · Sandbox") if self.index in self.luau
+                     else tr("Interactive Python · No sandbox"))
+            yield ui.text(scope, key="scope", role="mint.rpc")
+        if self.frame and self.frame.progress is not None:
+            yield ui.progress(self.frame.progress / 100, key="progress", role="mint.progress")
+        if self.frame and self.frame.prompt:
+            token, question = self.frame.prompt
+            yield ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
+                          key="origin", role="mint.origin")
+            yield ui.code(question, wrap=True, key="question", role="mint.question")
+            yield ui.row(
+                ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+                key=f"reply-{token}", gap="sm", wrap=True)
+        if self.output and self.output.startswith("mint-action:"):
+            yield ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
+                          key="result-origin")
+            yield ui.section(
+                ui.code(self.output.removeprefix("mint-action:"), wrap=True,
+                        key="envelope", role="mint.envelope"),
+                head=tr("Snippet suggestion"), collapsible=True, collapsed=True,
+                key="output", role="mint.proposal")
+        elif self.output:
+            yield ui.text(tr("Tool result"), key="result-origin")
+            yield ui.code(self.output, wrap=True, key="output", role="mint.result")
+        display = self.frame.display if self.frame else self.completed_display
+        if display:
+            yield from display.nodes(ui)
+
     def view(self):
         tree = super().view()
         if self.receipt:
             # Keep the last typed receipt even while editing the next invocation.
             tree["dock"][0].props["role"] = self.receipt
-        if self.result_label:
-            # Keep the run ID with its status. Both wrap as a single line of text.
-            for i, node in enumerate(tree["main"]):
-                if node.props.get("key") == "status":
-                    tree["main"][i] = ui.text(
-                        [ui.span(self.status), ui.span(" · " + self.result_label, "muted")],
-                        key="status", role="mint.status")
-                    break
-        if self.index in self.interactive:
-            main = tree["main"]
-            if self.index in self.luau:
-                scope = tr("Interactive Luau · {seconds} s · Sandbox blocks files, network, commands "
-                           "and terminal access.", seconds=mint_rpc.TIMEOUT)
-            else:
-                scope = tr("Interactive Python · {seconds} s · Runs as you without a sandbox. "
-                           "Mint grants no terminal access. Trust the script before running.",
-                           seconds=mint_rpc.TIMEOUT)
-            main.insert(2, ui.text(scope, key="scope", role="mint.rpc"))
-            # Keep decisions visible even above a long program and argument preview.
-            live = [node for node in main if node.props.get("key") == "status"]
-            main[:] = [node for node in main if node.props.get("key") not in
-                       {"status", "output"}]
-            if self.frame and self.frame.progress is not None:
-                live.append(ui.progress(self.frame.progress / 100, key="progress", role="mint.progress"))
-            if self.frame and self.frame.prompt:
-                token, question = self.frame.prompt
-                live.append(ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
-                                    key="origin", role="mint.origin"))
-                live.append(ui.code(question, wrap=True, key="question", role="mint.question"))
-                live.append(ui.row(
-                    ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
-                    ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
-                    key=f"reply-{token}", gap="sm", wrap=True))
-            if self.output and self.output.startswith("mint-action:"):
-                live.append(ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
-                                    key="result-origin"))
-                live.append(ui.section(
-                    ui.code(self.output.removeprefix("mint-action:"), wrap=True,
-                            key="envelope", role="mint.envelope"),
-                    head=tr("Snippet suggestion"), collapsible=True, collapsed=True,
-                    key="output", role="mint.proposal"))
-            elif self.output:
-                live.append(ui.text(tr("Tool result"), key="result-origin"))
-                live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
-            display = self.frame.display if self.frame else self.completed_display
-            if display:
-                live.extend(display.nodes(ui))
-            main[3:3] = live
         return tree
 
     def verify(self, expected):

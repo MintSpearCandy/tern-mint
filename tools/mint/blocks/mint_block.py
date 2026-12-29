@@ -160,8 +160,12 @@ class Panel:
         _, prefix, args = self.actions[self.index]
         return prefix + [self.values[a[6:]] if a.startswith("$form.") else a for a in args]
 
+    @staticmethod
+    def command_line(args):
+        return subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+
     def preview(self):
-        return subprocess.list2cmdline(self.argv()) if os.name == "nt" else shlex.join(self.argv())
+        return self.command_line(self.argv())
 
     def dispatch(self, event):
         if self.process:
@@ -288,11 +292,21 @@ class Panel:
             else:
                 yield from rows
 
+    def activity(self):
+        if self.status:
+            yield ui.text(self.status, key="status", role="mint.status")
+        if self.output:
+            yield ui.code(self.output, wrap=True, key="output")
+
+    def review(self):
+        yield ui.text([ui.span(str(self.path.parent), "muted")], key="source")
+        yield ui.code(self.preview(), wrap=True, key="preview")
+
     def view(self):
         busy = self.process is not None
         main = [
             ui.text([ui.span(f"{tr(self.scope)} · {self.path.name}", "title")], key="title"),
-            ui.text([ui.span(str(self.path.parent), "muted")], key="source"),
+            *self.activity(),
         ]
 
         def button(label, event, **props):
@@ -305,13 +319,9 @@ class Panel:
         ]
         main.append(ui.field(ui.row(*options, wrap=True, gap="xs" if self.compact else "sm",
                                     key="choices"), label=tr("Action"), key="actions"))
-        main.append(ui.code(self.preview(), wrap=True, key="preview"))
-        if self.status:
-            main.append(ui.text(self.status, key="status"))
-        if self.output:
-            main.append(ui.code(self.output, wrap=True, key="output"))
+        main.extend(self.review())
         if not self.allow_run:
-            main.append(ui.text(tr("Read-only. Review the files and enable Run in a new tool block to continue."), key="notice"))
+            main.insert(1, ui.text(tr("Read-only. Review the files and enable Run in a new tool block to continue."), key="notice"))
         primary = button(tr("Cancel"), "cancel", title=tr("Stop this process. Earlier changes may remain.")) if busy else button(
             tr("Run"), "run", variant="primary", disabled=not self.allow_run
         )

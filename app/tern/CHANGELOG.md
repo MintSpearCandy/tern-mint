@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Keep live tool results and questions in view.** Review the source, permissions and complete launch arguments before starting. Once a tool starts, expand Run details to inspect the command and receipt without losing the current question.
 - **Adjust SOCKS5 forwarding during a session.** Move, add or stop loopback listeners from the running terminal using its existing temporary SOCKS5 authorization. When no password is available, the panel explains how to reconnect and enable forwarding.
 - **Compare two registered local checkouts.** Match repositories by their project-relative paths and inspect commit IDs, working changes, untracked files and possible overlap without switching sessions or writing to either checkout.
 - **Inspect timing and cancellation in recent runs.** See how long the UI and approval steps took and whether the final notification arrived. A broken tool protocol has a separate outcome. Cancel waiting batches promptly without interpreting a late approval as permission.
