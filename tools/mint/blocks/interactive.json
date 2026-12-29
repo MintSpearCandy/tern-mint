@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Sample report",
+  "fields": [
+    {"id": "sample", "label": "Readings", "choices": ["1,2,3", "10,14,18"]}
+  ],
+  "actions": [
+    {"label": "Summarize", "python": "interactive.py", "args": ["$form.sample"]}
+  ]
+}

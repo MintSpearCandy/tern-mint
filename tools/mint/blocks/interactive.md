@@ -1,0 +1,90 @@
+# Interactive Python tools
+
+Use a trusted local script to report progress, ask a yes/no question and return
+a short result in a Mint tool block. This requires a Windows desktop kit with
+Surface support, uv and CPython 3.11 or later. Nothing needs to be installed by
+the tool. The child uses the same interpreter as the host, with the standard
+library only.
+
+## Try the sample
+
+1. Inspect [interactive.json](interactive.json) and [interactive.py](interactive.py).
+   They summarize sample numbers without connecting to a device.
+2. Right-click the new tab button and choose the Mint tool block. Choose a
+   local definition, enter the absolute path to `interactive.json` and review
+   the source. Enable running for this opening only. Opening a preview does
+   not execute the script.
+3. Choose readings and check the command preview. Select **Run**. The tool
+   reports 50% and asks whether to include the range. Select **Yes** to
+   include it or **No** for the mean alone. With the first sample, the
+   answers produce “Mean 2.0 · Range 1 to 3” and “Mean 2.0” respectively.
+4. Run again and select **Cancel** while the question is visible. The pending
+   answer is discarded. A new run gets a fresh ID and new questions.
+
+## Write a tool
+
+Use an ordinary version 1 Python action with a script below the definition
+directory. Keep the marker exactly on line one. An optional UTF-8 BOM is
+accepted. Use the Mint chooser for this mode. The standalone legacy runner
+cannot exchange messages.
+
+```python
+# mint-tool: rpc-v1
+import mint_run as run
+
+run.progress(25)
+include_units = run.ask("Include units in the sample report?")
+run.result("12 ms" if include_units else "12")
+```
+
+`run.run_id` is a short, opaque string for correlating the current run. Call
+the API sequentially on one thread. Selected arguments are in `sys.argv[1:]`,
+the working directory is the definition's directory, and imports are isolated
+from that directory. A normal exit requires exactly one final result.
+Only a zero exit publishes it. A question or result must be a nonblank,
+printable single line of at most 160 or 512 Unicode characters respectively.
+Progress is an integer from 0 to 100. The view may combine progress updates.
+
+### Trust and lifetime
+
+**Only run reviewed local code.** The process runs as your Windows account
+without a sandbox. It can independently access files, programs and networks
+available to that account. Never put secrets in the definition, arguments,
+questions or results. These are visible in the tool. Tool questions come from
+the script. Your answer returns one boolean and cannot grant Mint permissions.
+
+This channel has no terminal, device, Agent, file or session operations.
+No listener is opened. There is no attach, resume or retry. Closing the tool,
+cancelling, or timing out revokes the run and ends its Windows job. Moving the
+same live tool between layouts does not start a second run. Completed side
+effects cannot be undone. Windows limits the job to eight active processes and
+256 MiB committed memory in total. Mint refuses to run the script if it cannot
+bind the job. Normal Python actions without the marker keep their original
+execution and output behavior.
+
+### Protocol v1
+
+The packaged bootstrap and the reviewed tool host own a private pair of pipes.
+Before executing script bytes, the bootstrap checks their SHA-256 against the
+reviewed digest. It reserves the protocol streams, redirects ordinary Python
+prints to discarded stderr and provides no console input. Descendants see EOF
+on standard input. Do not write directly to stdout. Only the tool host talks
+to the Surface SDK. Tool history uses its existing typed run receipts and
+excludes script text, replies, questions and results.
+
+Each frame is one UTF-8 JSON-RPC 2.0 object terminated by LF. Request IDs are
+successive positive integers starting at 1. The bootstrap sends `run.hello`
+with version 1 and the ordered list `run.progress`, `run.ask`, `run.result`.
+Mint returns the same version and capabilities plus the run ID, script digest
+and limits. The three methods take exactly one parameter each, respectively
+`percent`, `question` and `text`. Acknowledgements return true except for the
+question, which returns the user's boolean answer. Limits are 4,096 bytes per
+line including LF, 128 requests including hello, four questions and one
+outstanding request. The handshake has five seconds. The 60-second deadline
+includes startup and waiting for answers.
+
+An unsupported method, unexpected field, malformed message or exhausted
+quota closes the channel. The tool shows a protocol error and the existing
+history records a cancelled run. Exceptions in the script report the exit
+code without exposing a traceback. The script must handle any private
+diagnostics outside this channel.
