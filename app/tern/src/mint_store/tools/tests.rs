@@ -33,6 +33,33 @@ fn definition(dir: &Path, tool: &str) -> PathBuf {
 }
 
 #[test]
+fn mint_tool_layout_survives_an_edited_copy_and_rejects_untrusted_props() {
+	let dir = tempfile::tempdir().unwrap();
+	let source = definition(dir.path(), "tool.json");
+	let mut raw: Value = json(&fs::read(&source).unwrap()).unwrap();
+	raw["layout"] = "pairs".into();
+	raw["density"] = "compact".into();
+	raw["fields"][0]["group"] = "Input".into();
+	fs::write(&source, raw.to_string()).unwrap();
+	let stamp = inspect(&source).unwrap().stamp;
+	let mut draft = builder::Draft::load(Some((source.clone(), stamp))).unwrap();
+	draft.def.title = "Copy".into();
+	let plan = draft.preview().unwrap();
+	assert_eq!(plan.review.form, Some(Form { paired: true, compact: true, groups: 1 }));
+	plan.save().unwrap();
+	let copy: Value = json(&fs::read(&plan.file).unwrap()).unwrap();
+	raw["title"] = "Copy".into();
+	assert_eq!(raw, copy);
+	for bad in [Value::Null, "body{}".into(), serde_json::json!({"pairs":null})] {
+		let mut invalid = raw.clone();
+		invalid["layout"] = bad;
+		assert!(inspect_bytes(&source, invalid.to_string().as_bytes()).is_err());
+	}
+	raw["fields"][0]["group"] = "x".repeat(49).into();
+	assert!(inspect_bytes(&source, raw.to_string().as_bytes()).is_err());
+}
+
+#[test]
 fn content_stamp_uses_the_reviewed_bytes_in_script_order() {
 	let tmp = tempfile::tempdir().unwrap();
 	let file = definition(tmp.path(), "test.json");
@@ -156,6 +183,7 @@ fn authoring_does_not_publish_before_confirmation_or_adopt_existing_paths() {
 	d.def.fields.push(Field {
 		id:      "name".into(),
 		label:   "Name".into(),
+		group:   String::new(),
 		choices: vec!["two words".into(), "other".into()],
 	});
 	d.def.actions[0] = Spec {

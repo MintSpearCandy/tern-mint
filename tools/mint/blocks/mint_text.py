@@ -90,6 +90,10 @@ _MESSAGES = {
         ("列表需包含 {minimum} 至 {limit} 项", "清單需包含 {minimum} 至 {limit} 項"),
     "Expected fields {fields}":
         ("需要字段 {fields}", "需要欄位 {fields}"),
+    "Choose stack or pairs and regular or compact spacing.":
+        ("布局请选择 stack 或 pairs，间距请选择 regular 或 compact。", "版面請選用 stack 或 pairs，間距請選用 regular 或 compact。"),
+    "Group names can have up to 48 characters.":
+        ("分组名最多 48 个字符。", "群組名稱最多 48 個字元。"),
     "Choose a local Python file under the definition directory":
         ("请选择工具定义目录内的本机 Python 文件", "請選擇工具定義目錄內的本機 Python 檔案"),
     "Choose a fixed program name on PATH":

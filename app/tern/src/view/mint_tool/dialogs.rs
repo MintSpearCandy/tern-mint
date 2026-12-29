@@ -220,6 +220,24 @@ fn forget(app: &mut Tern, menu: Rc<Menu>, entry: Entry) {
 	state.owner.set(Some(h));
 }
 
+pub(super) fn form_note(doc: &mut Document, body: NodeId, review: &Inspection) {
+	let Some(form) = &review.form else {
+		return;
+	};
+	let layout = if form.paired {
+		tr!("mint_builder.pairs")
+	} else {
+		tr!("mint_builder.stack")
+	};
+	let density = if form.compact {
+		tr!("mint_builder.compact")
+	} else {
+		tr!("mint_builder.regular")
+	};
+	let groups = tr!("mint_builder.groups", count = form.groups);
+	line(doc, body, "mt-note mb-layout-summary", &format!("{layout} · {density} · {groups}"));
+}
+
 pub(super) fn inspect(
 	app: &mut Tern,
 	menu: Rc<Menu>,
@@ -349,6 +367,7 @@ pub(super) fn inspect(
 				}
 			}
 		});
+		form_note(doc, body, review);
 		for (action, cmd) in &review.actions {
 			let row = node(doc, body, Tag::Div, "mt-action", "");
 			line(doc, row, "mt-action-label", action);
