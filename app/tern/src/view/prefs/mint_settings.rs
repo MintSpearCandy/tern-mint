@@ -1645,7 +1645,11 @@ impl Form<'_> {
 		hint: &str,
 		value: fn(&mut Target) -> &mut String,
 	) -> NodeId {
-		let ctl = self.slot(label, hint);
+		let ctl = if class == "tn-mint-identity" && self.target.value.kind == Kind::Ssh {
+			password::identity(self.doc, self.prefs, self.sec, label, self.target.value.prompt)
+		} else {
+			self.slot(label, hint)
+		};
 		if matches!(class, "tn-mint-port" | "tn-mint-baud" | "tn-mint-proxy-port") {
 			let item = self.doc.parent(ctl).unwrap();
 			self.doc.add_class(item, "tn-mint-number");
@@ -2373,14 +2377,6 @@ impl Form<'_> {
 			self.file("tn-mint-identity", &tr!("mint_settings.identity"), &hint, |d| {
 				&mut d.value.identity
 			});
-			if ssh {
-				self.toggle(
-					"tn-mint-prompt",
-					&tr!("mint_settings.prompt"),
-					&tr!("mint_settings.prompt_hint"),
-					|d| &mut d.prompt,
-				);
-			}
 		}
 		if self.target.value.can_remember() {
 			password::row(self.doc, self.prefs, self.sec, self.target.value.password);
@@ -2423,7 +2419,6 @@ impl Form<'_> {
 		caption(doc, text, "tn-mint-help", hint);
 		let toggle = kit::switch_frame(doc, ctl, *field(&mut self.target.value), label);
 		doc.add_class(toggle, class);
-		let prompt = class == "tn-mint-prompt";
 		doc.on_event(toggle, EventKind::Click, move |doc, _| {
 			let checked = with_model(doc, prefs, |model| {
 				let Screen::Edit(draft) = &mut model.mint.screen else {
@@ -2435,9 +2430,6 @@ impl Form<'_> {
 			});
 			doc.toggle_class(toggle, "on", checked);
 			doc.set_attr(toggle, "aria-checked", checked.to_string());
-			if prompt {
-				rebuild(doc, prefs, "tn-mint-prompt");
-			}
 		});
 	}
 }
@@ -2469,6 +2461,9 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, q
 			|m| matches!(&m.mint.screen, Screen::Edit(draft) if draft.vault == password::Status::Saved),
 		) {
 		caption(form.doc, meta, "tn-mint-help", &tr!("mint_settings.forgetting"));
+	}
+	if kind == Kind::Ssh {
+		caption(form.doc, meta, "tn-mint-help", &tr!("mint_settings.session_sftp"));
 	}
 	let detail = part(form.doc, sec, "tn-mint-detail");
 	form.sec = detail;
@@ -2509,9 +2504,6 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, q
 			} else if kind != Kind::Tcp {
 				form.field("tn-mint-user", &tr!("mint_settings.user"), "", |d| &mut d.value.user);
 				form.authentication();
-				if kind == Kind::Ssh {
-					caption(form.doc, form.sec, "tn-mint-help", &tr!("mint_settings.session_sftp"));
-				}
 			}
 		},
 		Kind::Serial => {

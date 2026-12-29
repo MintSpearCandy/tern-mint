@@ -135,18 +135,20 @@ pub(super) fn restore(
 ) {
 	let Some(slot) = find(doc, h, ".tn-mint-secret-slot") else {
 		if let Some(input) = retained {
+			doc.set_attr(input, "hidden", true);
 			doc.add_class(input, "tn-mint-secret-hidden");
 			doc.append(h.body, input);
 		}
 		return;
 	};
 	if let Some(input) = retained {
+		doc.remove_attr(input, "hidden");
 		doc.remove_class(input, "tn-mint-secret-hidden");
 		doc.append(slot, input);
 	} else {
 		let password = target.value.password;
 		let label = if password {
-			tr!("mint_settings.password")
+			tr!("mint_settings.login_password")
 		} else {
 			tr!("mint_settings.passphrase")
 		};
@@ -185,18 +187,50 @@ fn remember(doc: &mut Document, prefs: Prefs, enabled: bool) {
 	refresh(doc, prefs, h);
 }
 
-pub(super) fn row(doc: &mut Document, prefs: Prefs, parent: NodeId, password: bool) {
+fn option(
+	doc: &mut Document,
+	parent: NodeId,
+	label: &str,
+	setting: &str,
+	enabled: bool,
+) -> (NodeId, NodeId) {
 	let item = part(doc, parent, "tn-mint-item");
 	let heading = part(doc, item, "tn-mint-toggle");
+	caption(doc, heading, "tn-mint-label", label);
+	let options = part(doc, heading, "tn-mint-secret-options");
+	caption(doc, options, "tn-mint-label", setting);
+	let toggle = kit::switch_frame(doc, options, enabled, setting);
+	(item, toggle)
+}
+
+pub(super) fn identity(
+	doc: &mut Document,
+	prefs: Prefs,
+	parent: NodeId,
+	label: &str,
+	prompt: bool,
+) -> NodeId {
+	let (item, toggle) = option(doc, parent, label, &tr!("mint_settings.prompt"), prompt);
+	doc.add_class(toggle, "tn-mint-prompt");
+	doc.set_attr(toggle, "title", tr!("mint_settings.prompt_hint").into_owned());
+	doc.on_event(toggle, EventKind::Click, move |doc, _| {
+		with_model(doc, prefs, |m| {
+			if let Screen::Edit(draft) = &mut m.mint.screen {
+				draft.current.value.prompt = !prompt;
+			}
+		});
+		rebuild(doc, prefs, "tn-mint-prompt");
+	});
+	part(doc, item, "tn-mint-field")
+}
+
+pub(super) fn row(doc: &mut Document, prefs: Prefs, parent: NodeId, password: bool) {
 	let label = if password {
-		tr!("mint_settings.password")
+		tr!("mint_settings.login_password")
 	} else {
 		tr!("mint_settings.passphrase")
 	};
-	caption(doc, heading, "tn-mint-label", &label);
-	let options = part(doc, heading, "tn-mint-secret-options");
-	caption(doc, options, "tn-mint-label", &tr!("mint_settings.remember"));
-	let toggle = kit::switch_frame(doc, options, false, &tr!("mint_settings.remember"));
+	let (item, toggle) = option(doc, parent, &label, &tr!("mint_settings.remember"), false);
 	doc.add_class(toggle, "tn-mint-remember");
 	doc.on_event(toggle, EventKind::Click, move |doc, _| {
 		remember(doc, prefs, !doc.has_class(toggle, "on"));
@@ -205,6 +239,7 @@ pub(super) fn row(doc: &mut Document, prefs: Prefs, parent: NodeId, password: bo
 	doc.add_class(slot, "tn-mint-secret-slot");
 	let hint = part(doc, item, "tn-mint-help");
 	doc.add_class(hint, "tn-mint-secret-hint");
+	doc.set_attr(hint, "role", "status");
 }
 
 fn refresh(doc: &mut Document, prefs: Prefs, h: DialogHandle) {
@@ -271,6 +306,7 @@ fn refresh(doc: &mut Document, prefs: Prefs, h: DialogHandle) {
 					doc.focus(input);
 				});
 			doc.add_class(forget, "quiet");
+			doc.set_attr(forget, "aria-label", tr!("mint_settings.clear_credential").into_owned());
 		},
 		(false, Some(button)) => doc.remove(button),
 		_ => {},

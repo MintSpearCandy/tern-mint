@@ -66,11 +66,12 @@
 	}
 	.tn-mint-detail {
 		flex: 1 1 0;
-		padding: 18px 20px 0;
+		padding: 18px 12px 0 20px;
 	}
 	.tn-mint-parameters {
 		flex: 1 1 0;
-		padding: 20px 2px;
+		padding: 16px 12px 16px 2px;
+		gap: 12px;
 	}
 	.tn-mint-form .tn-mint-protocol-select {
 		min-height: 36px;

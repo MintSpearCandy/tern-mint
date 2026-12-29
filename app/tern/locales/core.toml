@@ -47792,15 +47792,25 @@ en = "Use 1 to 2048 UTF-8 bytes with no line breaks or NUL characters."
 zh-Hans = "请输入 1 至 2048 字节的 UTF-8 文本，不能含换行或空字符。"
 zh-Hant = "請輸入 1 至 2048 位元組的 UTF-8 文字，不能含換行或空字元。"
 
+[mint_settings.login_password]
+en = "Login password"
+zh-Hans = "登录密码"
+zh-Hant = "登入密碼"
+
+[mint_settings.clear_credential]
+en = "Clear saved credential"
+zh-Hans = "清除已存凭据"
+zh-Hant = "清除已存認證"
+
 [mint_settings.passphrase]
 en = "Key passphrase"
 zh-Hans = "私钥口令"
 zh-Hant = "私鑰密碼"
 
 [mint_settings.set_secret]
-en = "Enter to save on this PC"
-zh-Hans = "输入后随连接保存在本机"
-zh-Hant = "輸入後隨連線儲存在本機"
+en = "Optional, saved with this connection"
+zh-Hans = "可选，输入后随连接保存"
+zh-Hant = "選填，輸入後隨連線儲存"
 
 [mint_settings.keep_secret]
 en = "Leave blank to keep the saved value"
@@ -48008,9 +48018,9 @@ zh-Hans = "每项限一行。等待文本最多 256 字节，发送内容必填�
 zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必填，最多 1024 位元組。"
 
 [mint_settings.session_sftp]
-en = "Press Ctrl+] in the SSH terminal to open SFTP in the same session."
-zh-Hans = "在 SSH 终端中按 Ctrl+]，可用当前会话打开 SFTP。"
-zh-Hant = "在 SSH 終端機按 Ctrl+]，即可使用目前的工作階段開啟 SFTP。"
+en = "In the connected terminal, click SFTP or press Ctrl+] to browse files."
+zh-Hans = "连接后，点击终端的 SFTP 或按 Ctrl+] 打开文件管理。"
+zh-Hant = "連線後，點選終端機的 SFTP 或按 Ctrl+] 開啟檔案管理。"
 
 [mint_ssh.ports]
 en = "Ports"
