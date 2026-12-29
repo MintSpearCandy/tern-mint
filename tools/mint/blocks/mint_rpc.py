@@ -13,7 +13,7 @@ from pathlib import Path
 
 import mint_display
 from mint_job import Job
-from mint_text import tr
+from mint_text import language, tr
 
 METHODS = ["run.progress", "run.ask", "run.result"]
 FRAME = 4096
@@ -104,6 +104,8 @@ class Invocation:
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
             "max_questions": QUESTIONS, "timeout_seconds": TIMEOUT, "concurrency": 1,
         }
+        if bootstrap is None:  # Python SDK only. Keep the sandbox handshake unchanged.
+            self._grant["ui_language"] = language.get()
         self._display = mint_display.Stream()
         self._changed = threading.Condition()
         self._done = threading.Event()

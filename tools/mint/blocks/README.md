@@ -1,5 +1,11 @@
 # Local tools in a Tern pane
 
+To send a short test summary from a running Python session, select
+**Receive a Python test report** in the native tool chooser. Review
+the receiver and allow execution for this block. Select **Run** and
+[connect your test program](report.md). Verify its process ID before
+accepting. Closing the receiver leaves the external program running.
+
 From a Tern terminal, change to `tools/mint/blocks`. Use an installed uv,
 Python 3.11+ and Git. The host uses the checkout's Python SDK. No plugin
 installation or device is required.
@@ -11,7 +17,8 @@ Simplified Chinese and Traditional Chinese, with English as the fallback.
 The tool author controls field labels, questions, output and log text.
 For standalone previews, use `--ui-language en`, `--ui-language zh-Hans`
 or `--ui-language zh-Hant` on the host command. The host never passes
-this option to the tool script.
+this option as a script argument. Interactive Python scripts can read
+`mint_run.ui_language` to choose their own translations.
 
 ```powershell
 uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json

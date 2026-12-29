@@ -52351,3 +52351,28 @@ zh-Hant = "無法確認回覆、工具版本或目前工作階段。請關閉後
 en = "Check this untrusted suggestion. Luau runs in a sandbox with no file, network, command or terminal access. No results go back to the Agent."
 zh-Hans = "请核实这条未经信任的建议。Luau 沙箱不能访问文件、网络或终端，也不能执行系统命令。结果不会回传给 Agent。"
 zh-Hant = "請核實這則尚未信任的建議。Luau 沙箱無法存取檔案、網路或終端機，也無法執行系統命令。結果不會回傳給 Agent。"
+
+[mint_report.title]
+en = "Receive a Python test report"
+zh-Hans = "接收 Python 测试报告"
+zh-Hant = "接收 Python 測試報告"
+
+[mint_report.hint]
+en = "Local · one report"
+zh-Hans = "本机 · 单次"
+zh-Hant = "本機 · 單次"
+
+[mint_report.permission]
+en = "This block accepts progress and test counts for 60 seconds. It cannot send commands to a terminal."
+zh-Hans = "本块只接收进度和测试计数，有效期 60 秒，无法向终端发送命令。"
+zh-Hant = "本區塊只接收進度和測試計數，有效期 60 秒，無法向終端傳送命令。"
+
+[mint_report.steps]
+en = "Check Enable Run, then open the block and select Run. Enter the code in your test program and verify its process ID before accepting."
+zh-Hans = "先勾选「允许在此工具块中运行」。打开后点击「运行」，在测试程序中输入配对码，核对进程号再接收。"
+zh-Hant = "先勾選「允許在此工具區塊中執行」。開啟後按「執行」，在測試程式中輸入配對碼，核對處理程序識別碼再接收。"
+
+[mint_report.mismatch]
+en = "The report receiver does not match this build. Reopen a complete Mint kit."
+zh-Hans = "接收程序与本版本不匹配。请使用同一版本的完整安装包。"
+zh-Hant = "接收程式與本版本不符。請使用同一版本的完整安裝套件。"

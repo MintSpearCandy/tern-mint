@@ -136,6 +136,23 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 	inspect_bytes(file, &raw)
 }
 
+/// A built-in shortcut must always reference the single receiver shipped
+/// with this executable. Check the definition before following any paths.
+/// Opening and running it still use the regular stamp and permission checks.
+pub(crate) fn inspect_report(file: &Path) -> Result<Inspection, String> {
+	const DEFINITION: &[u8] = include_bytes!("../../../../tools/mint/blocks/report.json");
+	const RECEIVER: &[u8] = include_bytes!("../../../../tools/mint/blocks/mint_report.py");
+	filename(file, "json")?;
+	let mismatch = tr!("mint_report.mismatch");
+	require(bytes(file, JSON_LIMIT)? == DEFINITION, &mismatch)?;
+	let info = inspect_bytes(file, DEFINITION)?;
+	let mut hash = Sha256::new();
+	hash.update(Sha256::digest(DEFINITION));
+	hash.update(Sha256::digest(RECEIVER));
+	require(info.stamp == stencil_encoding::hex::encode(&hash.finalize()), &mismatch)?;
+	Ok(info)
+}
+
 fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	let def: Definition = json(raw)?;
 	require(

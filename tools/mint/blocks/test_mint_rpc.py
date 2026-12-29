@@ -297,6 +297,20 @@ class Interactive(unittest.TestCase):
         self.assertEqual(panel.progress_role, previous)
         self.assertTrue(panel.receipt.endswith(".p.cancel.0"))
 
+    def test_language_is_a_launch_snapshot_and_not_an_argument(self):
+        for current, resolved in (("zh-Hans", "zh-Hans"), ("zh-Hant", "zh-Hant"),
+                                  ("en", "en"), ("unexpected", "en")):
+            with self.subTest(language=current):
+                token = language.set(current)
+                try:
+                    panel = self.panel("import sys\nassert sys.argv[1:] == ['two words', '&']\n"
+                                       "run.result(run.ui_language)")
+                    self.start(panel)
+                finally:
+                    language.reset(token)
+                self.wait(panel)
+                self.assertEqual(panel.output, resolved)
+
     def test_translated_question_preserves_script_data_and_receipt(self):
         token = language.set("zh-Hant")
         self.addCleanup(language.reset, token)

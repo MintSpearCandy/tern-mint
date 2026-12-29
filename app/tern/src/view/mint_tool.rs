@@ -146,11 +146,34 @@ impl Menu {
 				None,
 			),
 			1 => builder::open(app, self, None),
-			2 => agent::choose(app, self),
-			3 => self.choose(app, false),
-			4 => self.choose(app, true),
+			2 => self.report(app),
+			3 => agent::choose(app, self),
+			4 => self.choose(app, false),
+			5 => self.choose(app, true),
 			_ => {},
 		}
+	}
+
+	fn report(self: Rc<Self>, app: &mut Tern) {
+		let ctx = self.context.clone();
+		work(
+			app,
+			&ctx,
+			move || {
+				let file = mint_blocks::bundled("report.json")?;
+				let info = tools::inspect_report(&file)?;
+				Ok((file, info))
+			},
+			move |app, result| {
+				if picker::is_open(app) {
+					return;
+				}
+				match result {
+					Ok((file, info)) => dialogs::report(app, self, file, info),
+					Err(e) => mint_blocks::error(app, &e),
+				}
+			},
+		);
 	}
 
 	fn choose(self: Rc<Self>, app: &mut Tern, import: bool) {
