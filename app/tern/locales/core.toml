@@ -50517,6 +50517,96 @@ en = "Can’t move this tool. Check that the original terminal is still running 
 zh-Hans = "无法移动工具。请确认原终端仍在当前会话运行，且广播已关闭。"
 zh-Hant = "無法移動工具。請確認原終端仍在目前工作階段執行，且廣播已關閉。"
 
+[mint_env.title]
+en = "Remote build environments"
+zh-Hans = "远程编译环境"
+zh-Hant = "遠端編譯環境"
+
+[mint_env.local]
+en = "Local / WSL tasks"
+zh-Hans = "本机 / WSL 任务"
+zh-Hant = "本機 / WSL 工作"
+
+[mint_env.search]
+en = "Search environments or SSH hosts"
+zh-Hans = "搜索环境或 SSH 主机"
+zh-Hant = "搜尋環境或 SSH 主機"
+
+[mint_env.unbound]
+en = "Host or checkout changed. Choose a host again."
+zh-Hans = "主机或工作副本已变更，请重新选择主机。"
+zh-Hant = "主機或工作副本已變更，請重新選擇主機。"
+
+[mint_env.first]
+en = "Choose an SSH host to set up an environment for this checkout. Start builds from a change package."
+zh-Hans = "选择 SSH 主机，为当前工作副本配置环境。发起编译请从本地变更包进入。"
+zh-Hant = "選擇 SSH 主機，為目前的工作副本設定環境。請從本機變更套件啟動編譯。"
+
+[mint_env.save]
+en = "Save environment…"
+zh-Hans = "保存环境…"
+zh-Hant = "儲存環境…"
+
+[mint_env.delete]
+en = "Remove build environment?"
+zh-Hans = "移除编译环境？"
+zh-Hant = "移除編譯環境？"
+
+[mint_env.name]
+en = "Environment name"
+zh-Hans = "环境名称"
+zh-Hant = "環境名稱"
+
+[mint_env.warning]
+en = "This local profile stores paths and arguments in plain text. Never include secrets. Saving does not upload or run anything."
+zh-Hans = "路径和参数将以明文保存在本机配置中，请勿填写密码或令牌。保存不会上传或执行。"
+zh-Hant = "路徑和參數將以明文儲存在本機設定中，請勿填入密碼或權杖。儲存不會上傳或執行。"
+
+[mint_env.remove_hint]
+en = "Only this checkout’s saved environment will be removed. The SSH connection and remote files stay intact."
+zh-Hans = "仅移除当前工作副本的环境配置，保留 SSH 连接和远端文件。"
+zh-Hant = "僅移除目前工作副本的環境設定，保留 SSH 連線和遠端檔案。"
+
+[mint_env.create]
+en = "Save locally"
+zh-Hans = "保存到本机"
+zh-Hant = "儲存到本機"
+
+[mint_env.update]
+en = "Update environment"
+zh-Hans = "更新环境"
+zh-Hant = "更新環境"
+
+[mint_env.source]
+en = "Based on"
+zh-Hans = "参数来源"
+zh-Hant = "參數來源"
+
+[mint_env.limit]
+en = "Up to 32 environments per checkout, 64 KiB each and 1 MiB in total."
+zh-Hans = "每个工作副本最多 32 个环境，单个最多 64 KiB，合计最多 1 MiB。"
+zh-Hant = "每個工作副本最多 32 個環境，單一環境最多 64 KiB，合計最多 1 MiB。"
+
+[mint_env.stale]
+en = "The environment or SSH connection changed. Reopen it, select the host and review again."
+zh-Hans = "环境或 SSH 连接已变更，请重新打开并选择主机后核对。"
+zh-Hant = "環境或 SSH 連線已變更，請重新開啟並選擇主機後核對。"
+
+[mint_env.invalid]
+en = "Cannot read or save this checkout’s environments. Check the local profile."
+zh-Hans = "无法读写此工作副本的环境，请检查本机配置。"
+zh-Hant = "無法讀寫此工作副本的環境，請檢查本機設定。"
+
+[mint_env.bad_name]
+en = "Use a unique name without leading or trailing spaces (up to 160 UTF-8 bytes)."
+zh-Hans = "环境名称不可重名或带首尾空格，最多 160 个 UTF-8 字节。"
+zh-Hant = "環境名稱不可重複或包含前後空格，最多 160 個 UTF-8 位元組。"
+
+[mint_env.secret]
+en = "Remove possible credentials before saving an environment."
+zh-Hans = "请移除可能包含凭据的内容再保存环境。"
+zh-Hant = "請移除可能包含認證資料的內容再儲存環境。"
+
 [mint_build.title]
 en = "Remote build…"
 zh-Hans = "远程编译…"

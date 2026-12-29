@@ -154,6 +154,9 @@
 		border-radius: 6px;
 		padding: 10px;
 	}
+	.pj-bar .pj-env {
+		flex: 1 1 0;
+	}
 	.pj-project:hover, .pj-project:focus-visible {
 		background: var(--fill-2);
 	}
