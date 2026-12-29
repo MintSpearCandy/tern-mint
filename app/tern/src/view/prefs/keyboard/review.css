@@ -1,0 +1,29 @@
+@scope (.tn-key-check) {
+	.mdl-body {
+		gap: 10px;
+	}
+	.tn-key-query.pf-in {
+		width: 100%;
+		min-width: 0;
+		min-height: 32px;
+		flex: none;
+	}
+	.tn-key-note, .tn-key-context {
+		font-size: 12px;
+		line-height: 1.45;
+		color: var(--t2);
+	}
+	.tn-key-results {
+		flex: none;
+		font-size: 13px;
+		line-height: 1.45;
+		overflow-wrap: anywhere;
+	}
+	.tn-key-command, .tn-key-prefix {
+		font-weight: 550;
+		margin-top: 8px;
+	}
+	.tn-key-invalid {
+		color: var(--bad-ink);
+	}
+}
