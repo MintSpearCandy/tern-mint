@@ -15,7 +15,7 @@ use super::{Sending, Tern, terminals};
 use crate::{
 	daemon::wire::{self, Broadcast},
 	session::{SyncInput, hosts},
-	view::defer,
+	view::{defer, mint_channels, mint_snippets},
 };
 
 type Target = (u64, u32);
@@ -25,6 +25,9 @@ fn target(app: &Tern, id: u64) -> Option<Target> {
 	let p = s.pane(id)?;
 	if hosts::host_of(id) != hosts::LOCAL
 		|| !s.window_focused
+		|| !app.ui.window_focused()
+		|| s.is_locked(s.space)
+		|| !mint_channels::input_ready(app, id)
 		|| p.shows_chat()
 		|| p.waking
 		|| p.error.is_some()
@@ -47,7 +50,7 @@ fn ready(app: &Tern, id: u64) -> bool {
 	app.session
 		.pane(id)
 		.and_then(|p| p.term.as_ref())
-		.is_some_and(Broadcast::ready)
+		.is_some_and(Broadcast::start_ready)
 }
 
 fn valid(app: &Tern, tab: u64, shown: &[u64], targets: &[Target]) -> bool {
@@ -85,7 +88,26 @@ fn label(app: &Tern, (pane, pid): Target) -> String {
 struct Selection {
 	shown:    Vec<u64>,
 	tab:      u64,
+	guard:    Guard,
 	selected: Vec<Target>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct Guard {
+	epoch:     u64,
+	instances: Vec<Option<u64>>,
+}
+
+impl Guard {
+	fn capture(app: &Tern, shown: &[u64]) -> Self {
+		Self {
+			epoch:     mint_snippets::focus_epoch(&app.ui),
+			instances: shown
+				.iter()
+				.map(|&id| app.session.pane(id)?.snippet_instance())
+				.collect(),
+		}
+	}
 }
 
 fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
@@ -98,12 +120,14 @@ fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
 }
 
 fn begin(app: &mut Tern, choice: &Selection, dialog: Option<DialogHandle>) -> Result<(), String> {
+	app.stage.reclaim_terms(&mut app.session);
 	let targets = &choice.selected;
 	let Some(&(source, _)) = targets.first() else {
 		return Err(tr!("sync_input.changed").into_owned());
 	};
 	if !(2..=16).contains(&targets.len())
 		|| app.session.broadcasting()
+		|| choice.guard != Guard::capture(app, &choice.shown)
 		|| !valid(app, choice.tab, &choice.shown, targets)
 		|| !targets.iter().all(|&(id, _)| ready(app, id))
 	{
@@ -137,18 +161,22 @@ fn begin(app: &mut Tern, choice: &Selection, dialog: Option<DialogHandle>) -> Re
 	Ok(())
 }
 
-/// Only currently visible, live, local terminals qualify. The selected
-/// process IDs and visible layout are both checked again when starting.
+/// Includes authenticated helper shells owned by the local daemon. The
+/// process IDs, input readiness and layout are checked again when starting.
+#[derive(Clone, PartialEq, Eq)]
 pub(in crate::view) struct Candidates {
-	shown:      Vec<u64>,
+	pub shown:  Vec<u64>,
 	tab:        u64,
+	guard:      Guard,
 	pub source: Option<(u64, u32)>,
 	pub peers:  Vec<(u64, u32)>,
 }
 
 impl Candidates {
-	pub(in crate::view) fn capture(app: &Tern) -> Self {
+	pub(in crate::view) fn capture(app: &mut Tern) -> Self {
+		app.stage.reclaim_terms(&mut app.session);
 		let shown = terminals(app);
+		let guard = Guard::capture(app, &shown);
 		let source = app
 			.session
 			.focus_id()
@@ -162,7 +190,7 @@ impl Candidates {
 			.filter(|&t| Some(t) != source && ready(app, t.0))
 			.collect();
 		let tab = app.session.tab().map_or(0, |t| t.id);
-		Self { shown, tab, source, peers }
+		Self { shown, tab, guard, source, peers }
 	}
 
 	pub(in crate::view) fn start(&self, app: &mut Tern, peers: &[(u64, u32)]) -> Result<(), String> {
@@ -173,7 +201,16 @@ impl Candidates {
 			}
 			selected.push(*peer);
 		}
-		begin(app, &Selection { tab: self.tab, shown: self.shown.clone(), selected }, None)
+		begin(
+			app,
+			&Selection {
+				tab: self.tab,
+				shown: self.shown.clone(),
+				guard: self.guard.clone(),
+				selected,
+			},
+			None,
+		)
 	}
 }
 
@@ -182,14 +219,18 @@ pub(in crate::view) fn toggle(app: &mut Tern) {
 		app.session.toggle_broadcast();
 		return;
 	}
-	let Candidates { shown, tab, source, peers: choices } = Candidates::capture(app);
+	let Candidates { shown, tab, guard, source, peers: choices } = Candidates::capture(app);
 	let supported = source.is_some_and(|(id, _)| {
 		app.session
 			.client_of(id)
 			.is_some_and(|c| c.supports_mint(wire::BROADCAST_LEVEL))
 	});
-	let choice =
-		Rc::new(RefCell::new(Selection { shown, tab, selected: source.into_iter().collect() }));
+	let choice = Rc::new(RefCell::new(Selection {
+		shown,
+		tab,
+		guard,
+		selected: source.into_iter().collect(),
+	}));
 	let picked = choice.clone();
 	let handle = Rc::new(Cell::new(None));
 	let on_start = handle.clone();

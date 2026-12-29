@@ -49408,9 +49408,19 @@ zh-Hans = "停止同步"
 zh-Hant = "停止同步"
 
 [workbench.split]
-en = "Split the terminal in this tab, then refresh to choose recipients."
-zh-Hans = "在当前标签页分屏打开其他终端，刷新后选择接收端。"
-zh-Hant = "在目前分頁分割畫面開啟其他終端，重新整理後選擇接收端。"
+en = "Open another terminal in a split in this tab. Local shells, signed-in SSH sessions and connected devices appear here."
+zh-Hans = "请在当前标签页分屏打开另一终端。这里会列出本机终端、已登录的 SSH 和在线设备。"
+zh-Hant = "請在目前分頁分割畫面開啟另一個終端。這裡會列出本機終端、已登入的 SSH 和連線中的裝置。"
+
+[workbench.wait_login]
+en = "Waiting for connection or sign-in"
+zh-Hans = "等待连接或登录"
+zh-Hant = "等待連線或登入"
+
+[workbench.busy]
+en = "Check the prompt and clear any pending input"
+zh-Hans = "请检查提示并清空未提交的输入"
+zh-Hant = "請檢查提示並清空未送出的輸入"
 
 [workbench.recording]
 en = "Leaving this view ends capture."
@@ -51998,9 +52008,9 @@ zh-Hans = "目标已变化或暂不可用。请重新打开并选择。"
 zh-Hant = "目標已變更或暫時無法使用。請重新開啟並選擇。"
 
 [sync_input.unavailable]
-en = "Focus a local terminal and show at least two ready terminals in this tab."
-zh-Hans = "请聚焦本机终端，当前标签页需同时显示至少两个就绪的本机终端。"
-zh-Hant = "請聚焦本機終端，目前分頁需同時顯示至少兩個就緒的本機終端。"
+en = "Focus a ready terminal. Show at least two idle local, SSH or device terminals in this tab. Complete sign-in and clear any pending input first."
+zh-Hans = "请聚焦已就绪的终端，并在当前标签页分屏显示至少两个本机、SSH 或设备终端。先完成登录并清空未提交的输入。"
+zh-Hant = "請聚焦已就緒的終端，並在目前分頁分割畫面顯示至少兩個本機、SSH 或裝置終端。先完成登入並清空未送出的輸入。"
 
 [sync_input.update]
 en = "Update the local daemon before copying input."

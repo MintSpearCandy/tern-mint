@@ -75,6 +75,56 @@ impl Broadcast {
 		Self::PROMPTS.iter().any(|word| lower.contains(word))
 	}
 
+	// OpenSSH's historical banner often sits directly above the first prompt.
+	// Ignore only the dated prefix on that row, never a live "login:" prompt
+	// or a second credential prompt on the same line.
+	fn previous_row(text: &str) -> &str {
+		let Some(tail) = text.strip_prefix("Last login: ") else {
+			return text;
+		};
+		let mut words = tail.split_ascii_whitespace();
+		let day = words.next().unwrap_or_default();
+		let month = words.next().unwrap_or_default();
+		let date = words.next().unwrap_or_default();
+		let time = words.next().unwrap_or_default();
+		let year = words.next().unwrap_or_default();
+		let mut hms = time.split(':');
+		let mut part = |max: u8| {
+			hms.next().is_some_and(|s| {
+				s.len() == 2
+					&& s.bytes().all(|b| b.is_ascii_digit())
+					&& s.parse::<u8>().is_ok_and(|n| n <= max)
+			})
+		};
+		if matches!(day, "Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun")
+			&& matches!(
+				month,
+				"Jan"
+					| "Feb"
+					| "Mar"
+					| "Apr"
+					| "May"
+					| "Jun"
+					| "Jul"
+					| "Aug"
+					| "Sep"
+					| "Oct"
+					| "Nov"
+					| "Dec"
+			)
+			&& date.parse::<u8>().is_ok_and(|n| (1..=31).contains(&n))
+			&& part(23)
+			&& part(59)
+			&& part(60)
+			&& hms.next().is_none()
+			&& year.len() == 4
+			&& year.bytes().all(|b| b.is_ascii_digit())
+		{
+			return tail;
+		}
+		text
+	}
+
 	/// Fail closed outside a small cursor neighborhood, never scan scrollback.
 	pub(crate) fn ready(term: &stencil_term::Terminal) -> bool {
 		let screen = term.screen();
@@ -96,8 +146,55 @@ impl Broadcast {
 				sample.push_str(&run.text);
 			}
 			sample.truncate(sample.trim_end().len());
+			if n < row {
+				let skip = sample.len() - Self::previous_row(&sample).len();
+				sample.drain(..skip);
+			}
 		}
 		!Self::sensitive(&sample)
+	}
+
+	/// Only when arming a new operation. Once a broadcast is active, its
+	/// own keystrokes naturally make the input line non-empty.
+	pub(crate) fn start_ready(term: &stencil_term::Terminal) -> bool {
+		if !Self::ready(term) {
+			return false;
+		}
+		let screen = term.screen();
+		if screen.prompt_redraw_pending() {
+			return false;
+		}
+		if let Some(empty) = screen.shell_input_empty() {
+			return empty;
+		}
+		let row = screen.cursor_cell_range().0;
+		let line: String = screen
+			.runs_at_range(row)
+			.into_iter()
+			.map(|r| r.text)
+			.collect();
+		!Self::unfinished(&line)
+	}
+
+	// Unmarked shells are common over SSH. Reject recognisable partially
+	// typed command lines without requiring a prompt from a device console.
+	fn unfinished(line: &str) -> bool {
+		let line = line.trim_start();
+		if (line.starts_with("PS ") || line.as_bytes().get(1) == Some(&b':'))
+			&& let Some((_, rest)) = line.split_once('>')
+		{
+			return !rest.trim().is_empty();
+		}
+		["$ ", "# ", "% ", "❯ ", "➜ "].iter().any(|mark| {
+			line.split_once(mark).is_some_and(|(prompt, rest)| {
+				!rest.trim().is_empty()
+					&& (prompt.is_empty()
+						|| prompt.contains('@')
+						|| prompt.ends_with(']')
+						|| prompt.ends_with(' ')
+						|| prompt.ends_with('~'))
+			})
+		})
 	}
 
 	/// Direct text and short, plain pastes may contain spaces, never controls.
@@ -1204,4 +1301,42 @@ pub struct Spawn {
 	/// ran when [`Request::Kill`] closed it, or runs now; `None`, or a block
 	/// the daemon no longer keeps: the program afresh.
 	pub reopens:   Option<u64>,
+}
+
+#[cfg(test)]
+mod broadcast_tests {
+	use super::Broadcast;
+
+	#[test]
+	fn historical_login_banner_does_not_hide_active_prompts() {
+		const BANNER: &str = "Last login: Mon Dec  7 14:51:36 2026 from 192.0.2.1";
+		assert!(Broadcast::sensitive(BANNER));
+		assert!(!Broadcast::sensitive(Broadcast::previous_row(BANNER)));
+		for prompt in
+			["Last login:", "Last login: root", "login: ", "Last login: Mon Dec 7 99:99:99 2026"]
+		{
+			assert!(Broadcast::sensitive(Broadcast::previous_row(prompt)));
+		}
+		for extra in [" Password:", " login:", " PIN: enter pin", " Token:"] {
+			assert!(Broadcast::sensitive(Broadcast::previous_row(&format!("{BANNER}{extra}"))));
+		}
+	}
+
+	#[test]
+	fn stale_input_blocks_new_operations_but_unmarked_consoles_work() {
+		for line in
+			["$ echo ", "root@host:~# whoami", "PS C:\\> ls", "C:\\tmp>dir", "[user@host ~]$ pending"]
+		{
+			assert!(Broadcast::unfinished(line), "{line}");
+		}
+		for line in ["", "$ ", "PS C:\\> ", "C:\\tmp>", "test@vm:~$ ", "UART RX: 1", "device> "] {
+			assert!(!Broadcast::unfinished(line), "{line}");
+		}
+		let mut screen = stencil_term::Screen::new(60, 5);
+		assert_eq!(screen.shell_input_empty(), None);
+		screen.feed(b"\x1b]133;A\x07$ \x1b]133;B\x07");
+		assert_eq!(screen.shell_input_empty(), Some(true));
+		screen.feed(b"echo\x1b[4D");
+		assert_eq!(screen.shell_input_empty(), Some(false));
+	}
 }

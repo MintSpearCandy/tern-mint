@@ -203,7 +203,7 @@ impl Daemon {
 			} else {
 				None
 			};
-			if !Broadcast::ready(&self.panes[&pane].term) {
+			if !Broadcast::start_ready(&self.panes[&pane].term) {
 				return None;
 			}
 			targets.push(Recipient {

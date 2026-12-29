@@ -418,6 +418,19 @@ impl Screen {
 		if self.alt_screen() || self.shell.command_running || !self.prompt_bar_up() {
 			return false;
 		}
+		self.blank_prompt_input()
+	}
+
+	/// Whether shell integration marks an empty, complete command line.
+	/// A terminal without prompt marks (including most serial consoles)
+	/// cannot answer this question.
+	#[must_use]
+	pub fn shell_input_empty(&self) -> Option<bool> {
+		self.shell.prompt_input?;
+		Some(self.shell_prompt_ready() && self.blank_prompt_input())
+	}
+
+	fn blank_prompt_input(&self) -> bool {
 		let (Some(first), Some((below, col))) = (self.prompt_row(), self.shell.prompt_input) else {
 			return false;
 		};

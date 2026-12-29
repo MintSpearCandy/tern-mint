@@ -14,6 +14,27 @@ fn heading(app: &mut Tern, body: NodeId, label: &str) {
 	});
 }
 
+// The helper can finish authenticating without adding/removing a pane.
+// Poll only the open chooser, and leave checked rows alone while the
+// eligibility and identity of every candidate stay the same.
+fn watch(app: &mut Tern, body: NodeId, previous: Candidates) {
+	app.ui.after_for(body, 350.0, move |doc| {
+		defer(doc, move |app| {
+			if !app.ui.contains(body)
+				|| app.workbench.section != Section::Sync
+				|| app.session.broadcasting()
+			{
+				return;
+			}
+			if Candidates::capture(app) != previous {
+				refresh(app);
+			} else {
+				watch(app, body, previous);
+			}
+		});
+	});
+}
+
 pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	heading(app, body, &tr!("core.commands.broadcast_input"));
 	if app.session.broadcasting() {
@@ -45,12 +66,14 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 		return;
 	}
 	let choices = Candidates::capture(app);
-	if choices.source.is_none() || choices.peers.is_empty() {
-		text(&mut app.ui, body, "mw-note", &tr!("sync_input.unavailable"));
+	watch(app, body, choices.clone());
+	if choices.shown.len() < 2 {
 		text(&mut app.ui, body, "mw-note", &tr!("workbench.split"));
 		return;
 	}
-	let help = if choices.source.iter().chain(&choices.peers).any(|t| {
+	let help = if choices.source.is_none() || choices.peers.is_empty() {
+		tr!("sync_input.unavailable")
+	} else if choices.source.iter().chain(&choices.peers).any(|t| {
 		app.session
 			.pane(t.0)
 			.is_some_and(|p| p.mint_channel.is_some())
@@ -61,6 +84,22 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	};
 	text(&mut app.ui, body, "mw-note", &help);
 	let list = node(&mut app.ui, body, "mw-list");
+	for &id in &choices.shown {
+		if choices.source.is_some_and(|s| s.0 == id) || choices.peers.iter().any(|p| p.0 == id) {
+			continue;
+		}
+		let why = if mint_channels::input_ready(app, id) {
+			tr!("workbench.busy")
+		} else {
+			tr!("workbench.wait_login")
+		};
+		let label = format!("{} · {why}", name(app, id));
+		let row = text(&mut app.ui, list, "mw-note mw-unavailable", &label);
+		app.ui.set_attr(row, "aria-disabled", "true");
+	}
+	if choices.source.is_none() || choices.peers.is_empty() {
+		return;
+	}
 	let peers = Rc::new(RefCell::new(Vec::new()));
 	let selected = peers.clone();
 	let candidates = choices.peers.clone();
