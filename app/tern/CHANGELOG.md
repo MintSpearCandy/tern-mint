@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Verify a portable Windows kit.** Release builds can now carry the native desktop launcher, three helpers, Python SDK, console host and matching notices in one manifest. Keep the extracted folder separate from development and older kits.
 - **Copy the most recent WebView2 interruption in a window.** When a page loses its controller, the web profile menu offers a summary with runtime, failure category, exit code and relative timings. It omits website data and process IDs.
 - **Run a local service in a session terminal.** Review the command and directory before opening it. Find it from Services, keep it when closing a tab, or run a separate background service as before.
 - **Read long plain-text terminal histories with less memory.** Capture now visits packed history one page at a time when no live surface is present. Wrapped lines, styled spaces and the existing output format are preserved.
