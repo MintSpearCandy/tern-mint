@@ -1,6 +1,6 @@
 @scope (.tn-mint-context) {
 	:scope { padding: 12px; }
-	.mdl { width: 100%; max-width: 448px; height: 430px; max-height: 100%; }
+	.mdl { width: 100%; max-width: 448px; height: 364px; max-height: 100%; }
 	.mdl-foot { display: none; }
 	.mdl-body, .mh-list {
 		display: flex;

@@ -357,7 +357,7 @@ fn button(
 	class: &str,
 	label: &str,
 	action: impl Fn(&mut Document) + 'static,
-) {
+) -> NodeId {
 	let id = doc.create(Tag::Button);
 	for name in [
 		"btn",
@@ -377,9 +377,22 @@ fn button(
 		e.stop();
 		action(doc);
 	});
+	id
 }
 
 impl Card {
+	fn selection_state(&self, doc: &mut Document, preview: NodeId) {
+		let n = self.items.iter().filter(|(_, tick)| tick.get()).count();
+		doc.set_attr(preview, "disabled", !(1..=LIMIT).contains(&n));
+		let text = doc.children(preview)[0];
+		doc.set_text(text, &format!("{} · {n}/{LIMIT}", tr!("handoff.preview")));
+		if n > LIMIT {
+			self.h.set_error(doc, Some(&tr!("handoff.limit")));
+		} else {
+			self.h.set_error(doc, None);
+		}
+	}
+
 	fn choose(self: Rc<Self>, doc: &mut Document) {
 		let h = self.h;
 		h.set_error(doc, None);
@@ -396,6 +409,21 @@ impl Card {
 				),
 			);
 			let list = line(doc, body, "mh-list", "");
+			let bar = line(doc, body, "mh-bar", "");
+			let me = self.clone();
+			button(doc, bar, "mh-back", &tr!("handoff.refresh"), move |doc| {
+				me.h.close(doc);
+				defer(doc, open);
+			});
+			if self.items.is_empty() {
+				line(doc, list, "mh-hint", &tr!("handoff.none"));
+				return;
+			}
+			let me = self.clone();
+			let preview = button(doc, bar, "mh-preview", &tr!("handoff.preview"), move |doc| {
+				me.clone().verify(doc, None)
+			});
+			self.selection_state(doc, preview);
 			for (index, (source, tick)) in self.items.iter().enumerate() {
 				let control = Checkbox::<()>::default()
 					.checked(tick.get())
@@ -406,30 +434,15 @@ impl Card {
 				doc.on_action::<CheckAction>(control.root, move |doc, change| {
 					let CheckAction::Changed(on) = *change;
 					me.items[index].1.set(on);
-					me.h.set_error(doc, None);
+					me.selection_state(doc, preview);
 					true
 				});
 				if matches!(source.data, Data::Selection(..)) {
 					line(doc, list, "mh-risk", &tr!("handoff.risk"));
 				}
 			}
-			if self.items.is_empty() {
-				line(doc, list, "mh-hint", &tr!("handoff.none"));
-			}
 			if self.overflow {
 				line(doc, list, "mh-hint", &tr!("handoff.overflow"));
-			}
-			let bar = line(doc, body, "mh-bar", "");
-			let me = self.clone();
-			button(doc, bar, "mh-back", &tr!("handoff.refresh"), move |doc| {
-				me.h.close(doc);
-				defer(doc, open);
-			});
-			if !self.items.is_empty() {
-				let me = self.clone();
-				button(doc, bar, "mh-preview", &tr!("handoff.preview"), move |doc| {
-					me.clone().verify(doc, None)
-				});
 			}
 		});
 	}
