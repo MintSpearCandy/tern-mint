@@ -228,6 +228,36 @@ impl WebViews {
 				host.request_frame();
 			}
 		}
+		#[cfg(windows)]
+		if doc
+			.ui()
+			.ext_ref::<TraceSlot>()
+			.is_some_and(|slot| slot.0.is_some())
+			&& let Some(mut watch) = doc.ui().ext::<TraceSlot>().0.take()
+		{
+			let id = self.views.id_of(watch.page);
+			if id.is_none()
+				|| watch
+					.trace
+					.as_ref()
+					.is_some_and(|t| !t.active() && !t.failed())
+				|| watch.bound.is_some_and(|old| Some(old) != id)
+				|| crate::views::place(doc.ui(), watch.page).is_none()
+			{
+				if let Some(trace) = watch.trace {
+					trace.stop();
+				}
+			} else {
+				if watch.bound.is_none() {
+					watch.bound = id;
+					watch.trace = Some(
+						id.and_then(|id| host.trace_webview(id))
+							.unwrap_or_else(stencil_platform::WebTrace::unavailable),
+					);
+				}
+				doc.ui().ext::<TraceSlot>().0 = Some(watch);
+			}
+		}
 		self.push_calls(host, doc);
 		placing
 	}
@@ -480,4 +510,33 @@ fn answer_headless(doc: &mut Lent<'_>) -> bool {
 		app.web_report(node, WebReport::Answer { call, result });
 	}
 	!calls.is_empty()
+}
+
+#[cfg(windows)]
+struct Watch {
+	page:  NodeId,
+	bound: Option<WebViewId>,
+	trace: Option<stencil_platform::WebTrace>,
+}
+#[cfg(windows)]
+#[derive(Default)]
+struct TraceSlot(Option<Watch>);
+
+/// Start a metadata trace on the visible page. One trace per window.
+#[cfg(windows)]
+pub fn start_trace(doc: &mut Document, page: NodeId) {
+	let old = doc
+		.ext::<TraceSlot>()
+		.0
+		.replace(Watch { page, bound: None, trace: None });
+	if let Some(trace) = old.and_then(|w| w.trace) {
+		trace.stop();
+	}
+}
+
+/// Trace for this page, including a failed request.
+#[cfg(windows)]
+pub fn page_trace(doc: &Document, page: NodeId) -> Option<stencil_platform::WebTrace> {
+	let watch = doc.ext_ref::<TraceSlot>()?.0.as_ref()?;
+	watch.trace.clone().filter(|_| watch.page == page)
 }

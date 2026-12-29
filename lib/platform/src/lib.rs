@@ -498,10 +498,13 @@ pub use webview::{
 	WebRelease, WebStore, WebViewEvent, WebViewHole, WebViewId, WebViewLook, WebViewPolicy,
 	WebViewSnapshot, set_webview_policy, webview_policy, webview_proxies,
 };
-#[cfg(all(windows, feature = "webview"))]
-pub use win::set_webview_directory;
 #[cfg(windows)]
 pub use win::{Host, Proxy, Window};
+#[cfg(all(windows, feature = "webview"))]
+pub use win::{
+	set_webview_directory,
+	trace::{WebMetric, WebSample, WebTrace},
+};
 
 /// Configuration of a window: the first one, opened by [`run`], and on
 /// macOS, Linux and Windows the ones opened through `Host::open_window`.

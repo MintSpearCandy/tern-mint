@@ -38,6 +38,13 @@
 		min-height: 96px;
 		gap: 2px;
 	}
+	.ms-run {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		gap: 4px;
+		padding-block: 6px;
+	}
 	.ms-row {
 		display: flex;
 		flex: none;

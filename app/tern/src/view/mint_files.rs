@@ -27,6 +27,19 @@ pub(super) struct Sessions {
 	items: BTreeMap<String, Browser>,
 }
 
+impl Sessions {
+	pub(super) fn copying(&self) -> bool {
+		self.items.values().any(Browser::copying)
+	}
+
+	/// Use the monotonically increasing request number, never a path or
+	/// byte counter. Progress must not invalidate an in-flight decision.
+	pub(super) fn copy_ticket(&self, key: &str, terminal: u64) -> Option<u64> {
+		let b = self.items.get(key)?;
+		(b.terminal == terminal && b.copying()).then_some(b.serial)
+	}
+}
+
 struct Browser {
 	key:         String,
 	terminal:    u64,
@@ -773,6 +786,29 @@ fn sync(app: &mut Tern, pane: u64) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn close_ticket_tracks_the_owner_and_request_not_the_view() {
+		let mut sessions = Sessions::default();
+		let file = model::Entry { name: "a.txt".into(), kind: "file".into(), size: Some(7) };
+		let p = Preview::new(std::path::Path::new(r"D:\out"), "/sub", Side::Remote, &file).unwrap();
+		let mut browser = Browser::new("first", 1);
+		browser.serial = 30;
+		browser.block = Some(4);
+		browser.job = Some(Job::Copy(p));
+		sessions.items.insert("first".into(), browser);
+		assert_eq!(sessions.copy_ticket("first", 4), None);
+		assert_eq!(sessions.copy_ticket("second", 1), None);
+		assert_eq!(sessions.copy_ticket("first", 1), Some(30));
+		let browser = sessions.items.get_mut("first").unwrap();
+		browser.block = None;
+		browser.progress = 4;
+		assert_eq!(sessions.copy_ticket("first", 1), Some(30));
+		sessions.items.get_mut("first").unwrap().serial += 1;
+		assert_eq!(sessions.copy_ticket("first", 1), Some(31));
+		sessions.items.get_mut("first").unwrap().job = None;
+		assert_eq!(sessions.copy_ticket("first", 1), None);
+	}
 
 	#[test]
 	fn history_only_retains_recent_transfers_on_its_own_launch() {

@@ -46,6 +46,8 @@ use std::any::Any;
 
 pub use call::{WebCalls, WebReport};
 pub use extension::WebViews;
+#[cfg(windows)]
+pub use extension::{page_trace, start_trace};
 pub use slot::{
 	WebAddresses, WebCapture, WebDocument, WebEvent, WebInspector, WebLayer, WebNav, WebNeeds,
 	WebProfile, WebProxy, WebRequests, WebRoute, WebSlot, deliver,

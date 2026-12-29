@@ -12,7 +12,7 @@ use super::{
 	dispatch::{Event, Front, Gate, Request, stopped},
 	*,
 };
-use crate::mint_store::snippets::plan::{Action, Plan};
+use crate::mint_store::snippets::plan::{Action, Location, Plan};
 
 fn background<T: Send + 'static>(
 	doc: &mut Document,
@@ -61,6 +61,14 @@ fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
 
 pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 	if !Plan::supported(entry) {
+		if let Some(location) = Plan::invalid_step(entry) {
+			text(
+				doc,
+				body,
+				"ms-meta",
+				&format!("{} · {}", location.label(), tr!("snips.unsupported")),
+			);
+		}
 		text(doc, body, "ms-meta", &tr!("snips.readonly"));
 		return;
 	}
@@ -70,6 +78,7 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 	text(doc, body, "ms-meta", &tr!("snips.compile_hint"));
 	let row = part(doc, body, "ms-row");
 	button(doc, row, body, "ms-plan", &tr!("snips.plan"), |doc, p| {
+		let journal = history::Journal::for_library(doc, &p.library);
 		let library = p.library.clone();
 		let entry = p.entry.clone();
 		background(
@@ -77,8 +86,8 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 			p.dialog,
 			move || {
 				library.current()?;
-				let plan = Plan::prepare(&entry)?;
-				let keys = plan.keys()?;
+				let plan = Plan::prepare(&entry).map_err(|issue| journal.review(issue))?;
+				let keys = plan.keys().map_err(|issue| journal.review(issue))?;
 				Ok((plan, keys))
 			},
 			|doc, p, (plan, keys)| {
@@ -139,7 +148,9 @@ pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(Str
 }
 
 fn choose(doc: &mut Document, p: &Panel, plan: Plan, args: Vec<(String, String)>) -> Result {
-	let steps = plan.expand(&args)?;
+	let steps = plan
+		.expand(&args)
+		.map_err(|issue| history::Journal::for_library(doc, &p.library).review(issue))?;
 	let dialog = p.dialog;
 	let original = p.pane;
 	let library = p.library.clone();
@@ -336,6 +347,7 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 }
 
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
+	let journal = history::Journal::for_library(doc, &req.library);
 	let cancel = Arc::new(AtomicBool::new(false));
 	// At most 32 steps × 16 terminals × (check + receipt), then a final report.
 	let (tx, rx) = flume::bounded(2 * 32 * 16 + 1);
@@ -418,6 +430,7 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 						p.list(doc);
 						Ok(())
 					});
+					history::button_in(doc, row, body);
 					if offer {
 						let mut next = live.as_ref().clone();
 						let (targets, expected): (Vec<_>, Vec<_>) = live
@@ -440,12 +453,35 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 	});
 	let wake = signal.ok_or_else(stopped)?;
 	stencil_thread::blocking::run(stencil_thread::Qos::User, move || {
+		let tally = std::cell::Cell::new(history::Tally::default());
 		let report = |event| {
+			let mut progress = tally.get();
+			match &event {
+				Event::Done(_, _, None) => progress.accepted += 1,
+				Event::Done(_, _, Some(_)) => progress.captured += 1,
+				Event::Failed(_, _, fault) => progress.fault = Some(*fault),
+				_ => {},
+			}
+			tally.set(progress);
 			if tx.try_send(event).is_ok() {
 				wake.wake();
 			}
 		};
-		let result = req.execute(&front, cancel, &report);
+		let mut step = None;
+		let result = req.execute(&front, cancel.clone(), &report, &mut step);
+		let place = step.filter(|_| result.is_err()).map(Location::Step);
+		journal.finish(
+			&req.plan,
+			req.targets.len(),
+			tally.get(),
+			place,
+			result.is_ok(),
+			cancel.load(Ordering::Acquire),
+		);
+		let result = match (place, result) {
+			(Some(location), Err(reason)) => Err(format!("{} · {reason}", location.label())),
+			(_, result) => result,
+		};
 		report(Event::Final(result));
 	})
 	.map_err(|_| stopped())

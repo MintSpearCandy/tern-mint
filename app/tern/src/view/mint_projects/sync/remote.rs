@@ -395,10 +395,12 @@ impl Picker {
 							return;
 						}
 						if !ui.valid(app)
-							|| !app
-								.session
-								.project_open(&ui.current, false, root, Some((title, request)))
-						{
+							|| !app.session.project_open(
+								&ui.current,
+								false,
+								root,
+								Some((title, request, crate::session::mint_keep::Purpose::Build)),
+							) {
 							h.set_error(&mut app.ui, Some(&projects::stale()));
 						} else {
 							h.close(&mut app.ui);
