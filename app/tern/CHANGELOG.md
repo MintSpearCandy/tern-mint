@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Open restored pages when you view them.** In Mint on Windows, restoring a session leaves background web tabs unloaded until first shown. You can turn this off in General settings. Pages paused by an interruption still need explicit recovery.
+- **Use interactive tools in the window language.** New tool blocks use English, Simplified Chinese or Traditional Chinese for built-in prompts, confirmations and results. Script output and argument values stay as written.
 - **Inspect a run from recent actions.** Filter by a run ID, expand its observed events or copy a redacted summary. Timelines distinguish dispatch acknowledgement, tool reports, cancellation, gaps and an unknown result. History stays in the current window.
 - **Collect remote build output on Windows.** Choose an existing folder at review to receive up to 64 MiB of named files after a successful build. Mint checks the run, inputs, file list and each digest before publishing a new folder with its receipt. It never overwrites earlier results.
 - **Discard delayed clipboard data when its destination changes.** If a clipboard read finishes after Escape, a focus change or input replacement, it no longer pastes into the new field. An explicit paste to a selected terminal keeps its original destination.

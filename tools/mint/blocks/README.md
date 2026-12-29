@@ -4,6 +4,15 @@ From a Tern terminal, change to `tools/mint/blocks`. Use an installed uv,
 Python 3.11+ and Git. The host uses the checkout's Python SDK. No plugin
 installation or device is required.
 
+The native tool chooser uses the current Tern window language when it opens
+a block. After changing languages, open a new block to see the change.
+Existing runs keep their language. Built-in controls support English,
+Simplified Chinese and Traditional Chinese, with English as the fallback.
+The tool author controls field labels, questions, output and log text.
+For standalone previews, use `--ui-language en`, `--ui-language zh-Hans`
+or `--ui-language zh-Hant` on the host command. The host never passes
+this option to the tool script.
+
 ```powershell
 uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json
 ```

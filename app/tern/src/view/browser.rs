@@ -554,20 +554,32 @@ pub(in crate::view) static FACTORY: super::block::Factory = super::block::Factor
 /// out of sight too: a page pointed elsewhere in a tab not shown, or a PiP
 /// not placed, still loads.
 fn sync_page(app: &mut Tern, id: u64) {
-	let Tern { ui, stage, session, .. } = app;
 	let (Some(&web), Some(tabs)) =
-		(stage.registered::<Browser>(id), session.pane(id).and_then(Pane::tabs))
+		(app.stage.registered::<Browser>(id), app.session.pane(id).and_then(Pane::tabs))
 	else {
 		return;
 	};
 	// Its store's name follows switches and session renames.
-	let store = super::webdata::chip_label(session, id);
+	let store = super::webdata::chip_label(&app.session, id);
 	// Its pages load from its host, named in its toolbar.
-	let route = route(session, id);
+	let route = route(&app.session, id);
 	// Its host's files and `localhost` load from there.
 	#[cfg(native)]
-	let served = super::file::served::addresses(session, id);
-	web.with(ui, |ui, view| {
+	let served = super::file::served::addresses(&app.session, id);
+	// Release only the selected inner tab on its first presentation. Keep
+	// its sent counter and identity intact. Hiding it again changes nothing.
+	let tabs = if tabs.shown().deferred && !tabs.shown().paused && super::stage::presents(app, id) {
+		let Some(tabs) = app.session.pane_mut(id).and_then(Pane::tabs_mut) else {
+			return;
+		};
+		let page = tabs.shown_mut();
+		page.deferred = false;
+		page.loading = (!page.url.is_empty()).then_some(0.0);
+		&*tabs
+	} else {
+		tabs
+	};
+	web.with(&mut app.ui, |ui, view| {
 		view.show(ui, tabs);
 		// The phone's address capsule names the shown page's site.
 		if let Some(fld) = ui.parent(view.field()) {
@@ -1362,6 +1374,83 @@ impl Script {
 mod tests {
 	use super::*;
 	use crate::{session::Session, settings::Settings};
+
+	#[test]
+	fn deferred_restore_loads_once_per_visible_tab_and_never_resumes_a_crash() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		let shell = session.focus_id().expect("initial tab");
+		let id = session.new_browser("http://127.0.0.1/one", Where::Tab);
+		assert!(session.open_web_tab(id, "http://127.0.0.1/two", 0));
+		let tabs = session.pane_mut(id).and_then(Pane::tabs_mut).expect("tabs");
+		let second = tabs.shown_key();
+		for page in tabs.pages_mut() {
+			page.deferred = true;
+			page.loading = None;
+		}
+		session.focus(shell);
+		let mut app = Tern::new(session);
+		app.render();
+		let browser = web(&app, id).expect("mounted off stage");
+		let two = browser.page(&app.ui).expect("second");
+		assert!(app.ui.web_slot(two).expect("slot").suspended);
+		assert!(!app.ui.take_web_requests(two).load);
+		app.session.focus(id);
+		app.render();
+		assert!(app.ui.take_web_requests(two).load);
+		assert_eq!(app.ui.web_slot(two).expect("slot").url, "http://127.0.0.1/two");
+		let hidden = browser
+			.view(&app.ui)
+			.expect("block")
+			.pages()
+			.find(|(key, _)| *key == 0)
+			.expect("first")
+			.1;
+		assert!(app.ui.web_slot(hidden).expect("hidden").suspended);
+		assert!(!app.ui.take_web_requests(hidden).load);
+		assert!(app.session.edit_tabs(id, TabEdit::Select(0)));
+		app.render();
+		let one = browser.page(&app.ui).expect("first");
+		assert_ne!(one, two);
+		assert!(app.ui.take_web_requests(one).load);
+		assert!(!app.ui.web_slot(two).expect("slot").suspended);
+		assert!(app.session.edit_tabs(id, TabEdit::Select(second)));
+		app.render();
+		assert!(!app.ui.take_web_requests(two).load);
+		app.session
+			.pane_mut(id)
+			.and_then(Pane::page_mut)
+			.expect("page")
+			.pause();
+		app.session.focus(shell);
+		app.render();
+		app.session.focus(id);
+		app.render();
+		assert!(app.ui.web_slot(two).expect("slot").suspended);
+		assert!(!app.ui.take_web_requests(two).load);
+	}
+
+	#[test]
+	fn deferred_restore_transferring_an_unseen_tab_loads_the_destination() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		let from = session.new_browser("http://127.0.0.1/first", Where::Tab);
+		let page = session
+			.pane_mut(from)
+			.and_then(Pane::page_mut)
+			.expect("page");
+		page.deferred = true;
+		page.loading = None;
+		assert!(session.open_web_tab(from, "about:blank", 0));
+		let to = session.new_browser("about:blank", Where::Beside);
+		let mut app = Tern::new(session);
+		app.render();
+		let target = web(&app, to).expect("destination");
+		transfer(&mut app, from, 0, target.root(), 0);
+		let el = target.page(&app.ui).expect("selected tab");
+		assert_eq!(app.ui.web_slot(el).expect("loaded").url, "http://127.0.0.1/first");
+		assert!(app.ui.take_web_requests(el).load);
+	}
 
 	#[test]
 	fn page_recovery_discards_queued_load_and_ignores_late_progress() {

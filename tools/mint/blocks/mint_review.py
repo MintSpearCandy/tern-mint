@@ -10,6 +10,7 @@ import stat
 from pathlib import Path
 
 import mint_rpc
+from mint_text import failure, tr
 from mint_block import Panel, entries, keys, text, ui, unique
 
 
@@ -17,9 +18,9 @@ def local_file(path, limit):
     for item in (*reversed(path.parents), path):
         meta = item.lstat()
         if stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError("工具目录、定义和脚本不能使用链接。")
+            raise ValueError(tr("Links are not allowed for tool folders, definitions or scripts."))
     if not stat.S_ISREG(meta.st_mode) or meta.st_size > limit:
-        raise ValueError(f"需要不超过 {limit // 1024} KiB 的本地文件 · {path}")
+        raise ValueError(tr("Expected a local file of at most {size} KiB · {path}", size=limit // 1024, path=path))
 
 
 def program_stamp(program):
@@ -36,13 +37,13 @@ class ReviewedPanel(Panel):
         keys(action, ("label", "luau", "args"))
         name = Path(text(action["luau"]))
         if name.anchor or ".." in name.parts or ":" in str(name) or name.suffix != ".luau":
-            raise ValueError("Choose a relative .luau script within the tool directory.")
+            raise ValueError(tr("Choose a relative .luau script within the tool directory."))
         path = directory / name
         local_file(path, 65536)
         with path.open("rb") as stream:
             data = stream.read(65537)
         if len(data) > 65536:
-            raise ValueError("Luau script exceeds 64 KiB.")
+            raise ValueError(tr("Luau script exceeds 64 KiB."))
         # Resolve only within the host kit. No project, PATH or cwd fallback.
         target = Path(__file__).resolve().parents[1] / "luau" / "target"
         exe = "mint-luau.exe" if os.name == "nt" else "mint-luau"
@@ -62,17 +63,17 @@ class ReviewedPanel(Panel):
         keys(spec, ("version", "title", "fields", "actions"))
         for action in entries(spec["actions"], 6):
             if not isinstance(action, dict):
-                raise ValueError("工具动作需要 JSON 对象。")
+                raise ValueError(tr("Each action must be a JSON object."))
             if "python" in action:
                 name = Path(text(action["python"]))
                 if name.anchor or ".." in name.parts or ":" in str(name) or name.suffix != ".py":
-                    raise ValueError("Python 脚本需要在工具定义目录内。")
+                    raise ValueError(tr("Python scripts must be in the tool directory."))
                 local_file(path.parent / name, 1024 * 1024)
         super().__init__(path, scope, allow_run)
         if any(hashlib.sha256(data).digest() != self.scripts[i] for i, data in self.luau.items()):
-            raise ValueError("Changed tool source.")
+            raise ValueError(tr("Changed tool source."))
         if path.read_bytes() != raw:
-            raise ValueError("读取时工具定义发生变化。")
+            raise ValueError(tr("Tool definition changed while reading."))
         # The native chooser reads only local data, never resolves programs.
         # Bind this instance to the same definition and ordered script bytes.
         sources = hashlib.sha256(hashlib.sha256(raw).digest())
@@ -153,38 +154,46 @@ class ReviewedPanel(Panel):
             # Keep the last typed receipt even while editing the next invocation.
             tree["dock"][0].props["role"] = self.receipt
         if self.result_label:
-            tree["main"].insert(-2 if self.output else -1,
-                                ui.text(self.result_label, key="correlation"))
+            # Keep the run ID with its status. Both wrap as a single line of text.
+            for i, node in enumerate(tree["main"]):
+                if node.props.get("key") == "status":
+                    tree["main"][i] = ui.text(
+                        [ui.span(self.status), ui.span(" · " + self.result_label, "muted")],
+                        key="status", role="mint.status")
+                    break
         if self.index in self.interactive:
             main = tree["main"]
-            scope = (f"Interactive Luau · {mint_rpc.TIMEOUT} s limit. Sandboxed. "
-                     "No file, network, command or terminal access." if self.index in self.luau else
-                     f"Interactive Python · {mint_rpc.TIMEOUT} s limit. Runs as you, without a sandbox. "
-                     "Mint shares no terminal access. Only run trusted scripts.")
+            if self.index in self.luau:
+                scope = tr("Interactive Luau · {seconds} s · Sandbox blocks files, network, commands "
+                           "and terminal access.", seconds=mint_rpc.TIMEOUT)
+            else:
+                scope = tr("Interactive Python · {seconds} s · Runs as you without a sandbox. "
+                           "Mint grants no terminal access. Trust the script before running.",
+                           seconds=mint_rpc.TIMEOUT)
             main.insert(2, ui.text(scope, key="scope", role="mint.rpc"))
             # Keep decisions visible even above a long program and argument preview.
-            live = [node for node in main if node.props.get("key") in {"correlation", "status"}]
+            live = [node for node in main if node.props.get("key") == "status"]
             main[:] = [node for node in main if node.props.get("key") not in
-                       {"correlation", "status", "output"}]
+                       {"status", "output"}]
             if self.frame and self.frame.prompt:
                 token, question = self.frame.prompt
-                live.append(ui.text("Tool question · Your answer goes to this script only. "
-                                    "It does not grant Mint permissions.", key="origin"))
-                live.append(ui.code(question, wrap=True, key="question"))
+                live.append(ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
+                                    key="origin", role="mint.origin"))
+                live.append(ui.code(question, wrap=True, key="question", role="mint.question"))
                 live.append(ui.row(
-                    ui.button("No", key="no", role="mint.no", actions={"click": f"no-{token}"}),
-                    ui.button("Yes", key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
-                    key=f"reply-{token}", gap="sm"))
+                    ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                    ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+                    key=f"reply-{token}", gap="sm", wrap=True))
             if self.output and self.output.startswith("mint-action:"):
-                live.append(ui.text("Open Snippets to review. No terminal input has been sent.",
+                live.append(ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
                                     key="result-origin"))
                 live.append(ui.section(
                     ui.code(self.output.removeprefix("mint-action:"), wrap=True,
                             key="envelope", role="mint.envelope"),
-                    head="Snippet suggestion", collapsible=True, collapsed=True,
+                    head=tr("Snippet suggestion"), collapsible=True, collapsed=True,
                     key="output", role="mint.proposal"))
             elif self.output:
-                live.append(ui.text("Tool result", key="result-origin"))
+                live.append(ui.text(tr("Tool result"), key="result-origin"))
                 live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
             display = self.frame.display if self.frame else self.completed_display
             if display:
@@ -194,7 +203,7 @@ class ReviewedPanel(Panel):
 
     def verify(self, expected):
         if self.digest != expected:
-            raise ValueError("工具定义、脚本或程序已变化，请重新打开工具并核对预览。")
+            raise ValueError(tr("The definition, script or program changed. Reopen the tool and check the preview."))
 
     def recheck(self):
         ReviewedPanel(self.path, self.scope).verify(self.digest)
@@ -208,7 +217,7 @@ class ReviewedPanel(Panel):
             self.recheck()
         except (OSError, ValueError, RecursionError) as error:
             self.output = ""
-            self.status = str(error)
+            self.status = failure(error)
             self._report("denied")
             return
         if self.index in self.interactive:
@@ -224,10 +233,12 @@ class ReviewedPanel(Panel):
                 argv = self.argv()
                 directory = Path(argv[0]).parent if self.index in self.luau else self.path.parent
                 self.process = mint_rpc.Invocation(argv, directory, self.run_id, digest, **options)
-                self.status = ("Running · Interactive Luau" if self.index in self.luau
-                               else "Running · Interactive Python")
-            except (OSError, RuntimeError, ValueError):
-                self.status = "Could not start a managed tool process."
+                self.status = (tr("Running · Interactive Luau") if self.index in self.luau
+                               else tr("Running · Interactive Python"))
+            except (OSError, UnicodeError) as error:
+                self.status = tr("Could not start · {reason}", reason=failure(error))
+            except (RuntimeError, ValueError):
+                self.status = tr("Could not start the managed tool process.")
         else:
             super()._start()
         self._report("running" if self.process else "denied")
@@ -242,7 +253,7 @@ class ReviewedPanel(Panel):
         if frame.code is not None or frame.stopped:
             self.finish()
         elif frame.progress is not None:
-            self.status = f"Tool progress · {frame.progress}%"
+            self.status = tr("Tool progress · {percent}%", percent=frame.progress)
         return True
 
     def finish(self, stop=None):
@@ -255,10 +266,10 @@ class ReviewedPanel(Panel):
             self.completed_display = frame.display if frame.code == 0 and not frame.stopped else None
             self.frame = self.process = None
             if frame.stopped:
-                self.status = frame.stopped
+                self.status = tr(frame.stopped)
                 self._report("timeout" if frame.stopped == "Timed out" else "cancel")
             else:
-                self.status = "Completed" if frame.code == 0 else f"Exited with code {frame.code}"
+                self.status = tr("Completed") if frame.code == 0 else tr("Exited with code {code}", code=frame.code)
                 self.output = frame.result if frame.code == 0 else ""
                 self._report("exit", frame.code)
             return frame.code, frame.stopped

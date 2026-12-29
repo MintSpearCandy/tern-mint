@@ -676,6 +676,20 @@ fn on_block(app: &mut Tern, to: &To, block: u64, name: &str, op: &Json) -> Optio
 	if app.ui.web_slot(node).is_some_and(|s| s.suspended)
 		&& !matches!(name, "close" | "release" | "state" | "events")
 	{
+		if app
+			.session
+			.pane(block)
+			.and_then(Pane::page)
+			.is_some_and(|p| p.deferred && !p.paused)
+		{
+			// An explicit destination supersedes the saved one. Other
+			// commands must not create a controller for an unseen address.
+			return Some(if name == "goto" {
+				goto(app, block, op)
+			} else {
+				Err(Fail::new("failed", tr!("stage.mint_web.deferred")))
+			});
+		}
 		return Some(Err(Fail::new("failed", tr!("stage.mint_web.paused"))));
 	}
 	let target = Target { to, block, node };
@@ -1454,7 +1468,7 @@ fn shown(app: &Tern, visible: &[u64], block: u64) -> bool {
 
 /// The address `page` shows (`about:blank` while blank).
 fn shown_url(page: &Page) -> &str {
-	if page.paused || page.url.is_empty() {
+	if page.paused || page.deferred || page.url.is_empty() {
 		"about:blank"
 	} else {
 		&page.url
@@ -1561,7 +1575,13 @@ fn state(app: &mut Tern, block: u64, node: NodeId) -> Json {
 		"height": height,
 		"shown": shown,
 		"focused": focused,
-		"error": if page.paused { Some(tr!("stage.mint_web.paused").into_owned()) } else { page.error.clone() },
+		"error": if page.paused {
+			Some(tr!("stage.mint_web.paused").into_owned())
+		} else if page.deferred {
+			Some(tr!("stage.mint_web.deferred").into_owned())
+		} else {
+			page.error.clone()
+		},
 	})
 }
 
@@ -1826,6 +1846,50 @@ mod tests {
 		] {
 			assert!(remote_may(name, &op).is_ok(), "{name}");
 		}
+	}
+
+	#[cfg(native)]
+	#[test]
+	fn deferred_restore_accepts_only_an_explicit_agent_destination() {
+		use crate::{
+			session::{Session, file::Where},
+			settings::Settings,
+		};
+
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		let block = session.new_browser("http://127.0.0.1/old", Where::Tab);
+		let page = session
+			.pane_mut(block)
+			.and_then(Pane::page_mut)
+			.expect("browser");
+		page.deferred = true;
+		page.loading = None;
+		session.new_tab();
+		let mut app = Tern::new(session);
+		app.render();
+		let to = To::Lua { lua: Lua::new(), id: 1 };
+		let op = json!({"url": "http://127.0.0.1/new"});
+		assert!(matches!(
+			on_block(&mut app, &to, block, "nav", &json!({"go":"reload"})),
+			Some(Err(_))
+		));
+		assert!(matches!(on_block(&mut app, &to, block, "goto", &json!({})), Some(Err(_))));
+		let state = on_block(&mut app, &to, block, "state", &op)
+			.expect("reply")
+			.expect("state");
+		assert_eq!(state["url"], "about:blank");
+		assert!(matches!(on_block(&mut app, &to, block, "goto", &op), Some(Ok(_))));
+		let page = app
+			.session
+			.pane_mut(block)
+			.and_then(Pane::page_mut)
+			.expect("browser");
+		assert!(!page.deferred);
+		assert_eq!(page.url, "http://127.0.0.1/new");
+		page.pause();
+		app.render();
+		assert!(matches!(on_block(&mut app, &to, block, "goto", &op), Some(Err(_))));
 	}
 
 	#[cfg(native)]
