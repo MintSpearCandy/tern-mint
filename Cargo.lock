@@ -9919,6 +9919,7 @@ dependencies = [
  "xutf",
  "xxhash-rust",
  "yaml-rust",
+ "zeroize",
  "zstd",
 ]
 
