@@ -1,0 +1,40 @@
+@scope (.tn-mint-context) {
+	:scope { padding: 12px; }
+	.mdl { width: 100%; max-width: 448px; height: 430px; max-height: 100%; }
+	.mdl-foot { display: none; }
+	.mdl-body, .mh-list {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		flex: 1 1 0;
+		gap: 10px;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		padding: 0 16px 14px;
+	}
+	.mh-list {
+		min-height: 96px;
+		border-block: 1px solid var(--l1);
+		padding: 10px 2px;
+		gap: 8px;
+	}
+	.mh-list > * { flex: none; }
+	.mh-bar {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+	}
+	.mh-hint, .mh-risk, .mh-text {
+		flex: none;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		line-height: 1.45;
+	}
+	.mh-hint, .mh-risk { color: var(--t2); font-size: 12px; }
+	.mh-risk { padding-left: 22px; }
+	.mh-text { white-space: pre-wrap; }
+}

@@ -1736,6 +1736,8 @@ impl Doc for Tern {
 			super::file::window_blurred(self);
 			#[cfg(windows)]
 			super::mint_snippets::window_blurred(self);
+			#[cfg(windows)]
+			super::mint_context::window_blurred(self);
 			super::carly::dictate::window_blurred(self);
 			super::surface::hold::window_blurred(self);
 			// The lock badge goes with the window's focus, as do the
