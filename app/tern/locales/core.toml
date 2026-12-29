@@ -49547,6 +49547,81 @@ en = "Local change package"
 zh-Hans = "本地变更包"
 zh-Hant = "本機變更套件"
 
+[mint_sync.older]
+en = "Earlier base…"
+zh-Hans = "较早基线…"
+zh-Hant = "較早基準…"
+
+[mint_sync.reset_range]
+en = "Use HEAD"
+zh-Hans = "改用 HEAD"
+zh-Hant = "改用 HEAD"
+
+[mint_sync.ancestor_hint]
+en = "Choose the exact commit checked out on the build host. Only the nearest 32 linear ancestors are listed. No remote lookup or push."
+zh-Hans = "请选择编译机该仓当前检出的完整提交号。只列最近 32 个线性祖先，不访问远端，不推送。"
+zh-Hant = "請選擇建置機該存放庫目前簽出的完整提交編號。只列最近 32 個線性祖先，不存取遠端，不推送。"
+
+[mint_sync.previous]
+en = "Base · {n} commits behind"
+zh-Hans = "基线 · 落后 {n} 次提交"
+zh-Hant = "基準 · 落後 {n} 次提交"
+
+[mint_sync.compare]
+en = "Compare"
+zh-Hans = "查看差异"
+zh-Hant = "查看差異"
+
+[mint_sync.net]
+en = "Committed changes"
+zh-Hans = "已提交的净变更"
+zh-Hant = "已提交的淨變更"
+
+[mint_sync.range_hint]
+en = "Includes all net changes from the base to HEAD. Selected disk versions take precedence. Review sensitive files. No history or push."
+zh-Hans = "包含基线到 HEAD 的全部净变更。勾选的磁盘版本优先，请核对敏感文件。不会传送历史或推送。"
+zh-Hant = "包含基準到 HEAD 的全部淨變更。勾選的磁碟版本優先，請核對敏感檔案。不會傳送歷程或推送。"
+
+[mint_sync.include_range]
+en = "Include this range"
+zh-Hans = "纳入此提交范围"
+zh-Hant = "納入此提交範圍"
+
+[mint_sync.ranges]
+en = "Earlier base in {n} repositories. Committed changes included. Tick files to use disk versions instead."
+zh-Hans = "{n} 个仓库使用较早基线，已纳入提交净变更。勾选文件将改用磁盘版本。"
+zh-Hant = "{n} 個存放庫使用較早基準，已納入提交淨變更。勾選檔案將改用磁碟版本。"
+
+[mint_sync.origin_commit]
+en = "Committed HEAD"
+zh-Hans = "HEAD 提交版本"
+zh-Hant = "HEAD 提交版本"
+
+[mint_sync.origin_disk]
+en = "Disk"
+zh-Hans = "磁盘版本"
+zh-Hant = "磁碟版本"
+
+[mint_sync.origin_overlay]
+en = "Disk overrides HEAD"
+zh-Hans = "磁盘覆盖提交版本"
+zh-Hant = "磁碟覆蓋提交版本"
+
+[mint_sync.no_base]
+en = "No earlier linear commit. A root or merge commit cannot be crossed."
+zh-Hans = "没有更早的线性提交。不能越过初始提交或合并提交。"
+zh-Hant = "沒有更早的線性提交。無法越過初始提交或合併提交。"
+
+[mint_sync.no_delta]
+en = "No net file changes in this range. Choose another base."
+zh-Hans = "这段提交没有净文件变化，请选择其他基线。"
+zh-Hant = "這段提交沒有淨檔案變化，請選擇其他基準。"
+
+[mint_sync.range_blocked]
+en = "Cannot safely reproduce this range. Check the repository state, excluded paths, file types, modes and size. No partial range is allowed."
+zh-Hans = "无法安全还原此范围。请检查仓库状态、排除路径、文件类型、权限和大小。不能只纳入部分提交差异。"
+zh-Hant = "無法安全還原此範圍。請檢查存放庫狀態、排除路徑、檔案類型、權限與大小。不能只納入部分提交差異。"
+
 [mint_sync.limit]
 en = "Scan limit reached or selection exceeds 128 files or 64 MiB. Narrow the selection or checkout."
 zh-Hans = "扫描达到上限，或所选项超过 128 个文件或 64 MiB。请缩小选择或副本范围。"
@@ -49643,9 +49718,9 @@ zh-Hans = "重新扫描"
 zh-Hant = "重新掃描"
 
 [mint_sync.hint]
-en = "Compare disk bytes without Git filters or global ignore rules. Line endings can appear as changes."
-zh-Hans = "按磁盘字节比较，不运行 Git 过滤器，不读取全局忽略规则。换行差异也会显示。"
-zh-Hant = "按磁碟位元組比較，不執行 Git 篩選器，不讀取全域忽略規則。換行差異也會顯示。"
+en = "Raw disk bytes, no Git filters or global ignores. For local commits choose an earlier base under Repositories."
+zh-Hans = "按磁盘字节比较，不运行 Git 过滤器或读取全局忽略规则。纳入本地提交请在仓库页选较早基线。"
+zh-Hant = "按磁碟位元組比較，不執行 Git 篩選器或讀取全域忽略規則。納入本機提交請在存放庫頁選較早基準。"
 
 [mint_sync.changes]
 en = "Changes"
@@ -49673,9 +49748,9 @@ zh-Hans = "下一页"
 zh-Hant = "下一頁"
 
 [mint_sync.selected]
-en = "{n} selected"
-zh-Hans = "已选 {n} 项"
-zh-Hant = "已選 {n} 項"
+en = "Disk selections · {n}"
+zh-Hans = "工作区已选 {n} 项"
+zh-Hant = "工作區已選 {n} 項"
 
 [mint_sync.review]
 en = "Review package"
@@ -50838,9 +50913,9 @@ zh-Hans = "搜索已保存的 SSH 连接"
 zh-Hant = "搜尋已儲存的 SSH 連線"
 
 [mint_build.requires]
-en = "Use a trusted, non-root Linux account with Python 3.9+ and Git 2.31+. Choose a full clone at matching commits. Prefer read-only access to that clone."
-zh-Hans = "使用可信的 Linux 普通账户，需要 Python 3.9+ 和 Git 2.31+。基线须为提交一致的完整克隆，建议基线只读。"
-zh-Hant = "使用可信的 Linux 一般帳戶，需要 Python 3.9+ 和 Git 2.31+。基準須為提交一致的完整複本，建議基準唯讀。"
+en = "Use a trusted, non-root Linux account with Python 3.9+ and Git 2.31+. Use full clones at the reviewed base commits, preferably read-only."
+zh-Hans = "使用可信的 Linux 普通账户，需要 Python 3.9+ 和 Git 2.31+。基线须为匹配所选提交的完整克隆，建议基线只读。"
+zh-Hant = "使用可信的 Linux 一般帳戶，需要 Python 3.9+ 和 Git 2.31+。基準須為符合所選提交的完整複本，建議基準唯讀。"
 
 [mint_build.no_hosts]
 en = "No verified SSH connections. Save an SSH connection and verify its host key first."
