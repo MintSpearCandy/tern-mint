@@ -1,5 +1,7 @@
 //! Compare two explicitly chosen checkouts without using the active session.
-use projects::sync::compare::{self, Baseline, Report};
+use projects::sync::compare::{self, Baseline, Difference, Report, Status, Tracking};
+
+const PAGE: usize = 24;
 
 use super::*;
 
@@ -72,19 +74,19 @@ impl Comparison {
 	fn scan(&self, doc: &mut Document) {
 		// Replace previous results before starting, including for a failed
 		// refresh.
-		self.show(doc, None);
+		self.show(doc, None, None);
 		let (book, [a, b], next) = ((*self.ui.book).clone(), self.pair.clone(), self.clone());
 		job(
 			doc,
 			self.ui.h,
 			move || compare::open(&book, [&a, &b]),
 			move |doc, data| {
-				next.show(doc, Some(data));
+				next.show(doc, Some(Rc::new(data)), None);
 			},
 		);
 	}
 
-	fn show(&self, doc: &mut Document, data: Option<Report>) {
+	fn show(&self, doc: &mut Document, data: Option<Rc<Report>>, start: Option<usize>) {
 		let [a, b] = &self.pair;
 		let base = self.ui.book.owner(a);
 		self
@@ -106,7 +108,11 @@ impl Comparison {
 				let header = node(doc, body, Tag::Div, "pj-lines");
 				self.ui.side_label(doc, header, "A", a);
 				self.ui.side_label(doc, header, "B", b);
-				text(doc, header, "pj-note", &tr!("checkout.snapshot"));
+				if start.is_none() {
+					text(doc, header, "pj-note", &tr!("checkout.snapshot"));
+				} else {
+					text(doc, header, "pj-note", &tr!("checkout.disk_scope"));
+				}
 				let Some(data) = data else { return };
 				let [left, right] = data.skipped;
 				text(
@@ -115,11 +121,29 @@ impl Comparison {
 					"pj-note pj-exclusions",
 					&tr!("checkout.excluded", left = left, right = right),
 				);
+				let tabs = node(doc, body, Tag::Div, "pj-bar");
+				for (target, class, label, n) in [
+					(None, "pj-basis", tr!("checkout.commits"), data.rows.len()),
+					(Some(0), "pj-bytes", tr!("checkout.disk"), data.changes.total),
+				] {
+					let (next, view) = (self.clone(), data.clone());
+					let button = button(doc, tabs, class, &format!("{label} · {n}"), move |doc| {
+						next.show(doc, Some(view.clone()), target)
+					});
+					let selected = start.is_some() == target.is_some();
+					doc.add_class(button, "pj-target");
+					doc.toggle_class(button, "on", selected);
+					doc.set_attr(button, "aria-pressed", selected.to_string());
+				}
 				let list = node(doc, body, Tag::Div, "pj-list pj-scroll pj-snapshot");
+				if let Some(start) = start {
+					self.files(doc, body, list, &data, start);
+					return;
+				}
 				if data.rows.is_empty() {
 					text(doc, list, "pj-note", &tr!("mint_sync.none"));
 				}
-				for (path, row) in data.rows {
+				for (path, row) in &data.rows {
 					let (class, label) = match row.baseline() {
 						Baseline::OnlyA => ("pj-only-a", tr!("checkout.only_a")),
 						Baseline::OnlyB => ("pj-only-b", tr!("checkout.only_b")),
@@ -131,15 +155,16 @@ impl Comparison {
 					doc.add_class(line, class);
 					let info = node(doc, line, Tag::Div, "pj-info");
 					text(doc, info, "pj-label", &format!("{path}  ·  {label}"));
-					for (name, side) in ["A", "B"].into_iter().zip(row.sides) {
+					for (name, side) in ["A", "B"].into_iter().zip(&row.sides) {
 						if let Some(side) = side {
 							let head = side.head.as_deref().map_or("—", |h| &h[..12]);
 							let summary =
 								tr!("checkout.edits", tracked = side.tracked, new = side.untracked);
 							text(doc, info, "pj-path", &format!("{name}   {head}  ·  {summary}"));
+							tracking(doc, info, &side.tracking);
 						}
 					}
-					if let Some(path) = row.example {
+					if let Some(path) = row.example.as_deref() {
 						text(
 							doc,
 							info,
@@ -150,4 +175,81 @@ impl Comparison {
 				}
 			});
 	}
+
+	fn files(
+		&self,
+		doc: &mut Document,
+		body: NodeId,
+		list: NodeId,
+		report: &Rc<Report>,
+		start: usize,
+	) {
+		let changes = &report.changes;
+		let shown = changes.files.len();
+		if changes.total == 0 {
+			text(doc, list, "pj-note", &tr!("checkout.no_difference"));
+			return;
+		}
+		if changes.total > shown {
+			text(doc, list, "pj-note", &tr!("checkout.first_files", n = shown));
+		}
+		for file in changes.files.iter().skip(start).take(PAGE) {
+			let (class, label) = match file.kind {
+				Difference::Bytes => ("pj-content", tr!("checkout.bytes")),
+				Difference::OnlyA => ("pj-file-a", tr!("checkout.only_a")),
+				Difference::OnlyB => ("pj-file-b", tr!("checkout.only_b")),
+			};
+			let row = node(doc, list, Tag::Div, "pj-row pj-file");
+			doc.add_class(row, class);
+			let info = node(doc, row, Tag::Div, "pj-info");
+			text(doc, info, "pj-label", &file.path);
+			text(doc, info, "pj-note", &format!("{label} · {}", file.repo));
+		}
+		if shown <= PAGE {
+			return;
+		}
+		let bar = node(doc, body, Tag::Div, "pj-bar");
+		if start > 0 {
+			let (next, view) = (self.clone(), report.clone());
+			button(doc, bar, "pj-prev", &tr!("mint_sync.prev"), move |doc| {
+				next.show(doc, Some(view.clone()), Some(start - PAGE))
+			});
+		}
+		text(doc, bar, "pj-note", &format!("{} / {}", start / PAGE + 1, shown.div_ceil(PAGE)));
+		if start + PAGE < shown {
+			let (next, view) = (self.clone(), report.clone());
+			button(doc, bar, "pj-next", &tr!("mint_sync.next"), move |doc| {
+				next.show(doc, Some(view.clone()), Some(start + PAGE))
+			});
+		}
+	}
+}
+
+fn tracking(doc: &mut Document, info: NodeId, track: &Tracking) {
+	let (class, label) = match track.status {
+		Status::Detached => ("pj-detached", tr!("checkout.detached").into_owned()),
+		Status::Unborn => ("pj-new", tr!("checkout.no_base").into_owned()),
+		Status::Unknown => ("pj-unknown", tr!("checkout.unknown").into_owned()),
+		Status::Missing => ("pj-missing", tr!("checkout.unavailable").into_owned()),
+		Status::Unconfigured => ("pj-unconfigured", tr!("checkout.unconfigured").into_owned()),
+		Status::Counts { ahead: 0, behind: 0 } => ("pj-even", tr!("checkout.even").into_owned()),
+		Status::Counts { ahead, behind: 0 } => ("pj-ahead", tr!("checkout.ahead", n = ahead)),
+		Status::Counts { ahead: 0, behind } => ("pj-behind", tr!("checkout.behind", n = behind)),
+		Status::Counts { ahead, behind } => {
+			("pj-split", tr!("checkout.split", ahead = ahead, behind = behind))
+		},
+	};
+	let mut line = track.branch.clone().unwrap_or_default();
+	if let Some(name) = &track.upstream {
+		line.push_str(&format!(" ↔ {name}"));
+	}
+	if !line.is_empty() {
+		line.push_str(" · ");
+	}
+	line.push_str(&label);
+	if track.excluded {
+		line.push_str(&format!(" · {}", tr!("checkout.no_fetch")));
+	}
+	let status = text(doc, info, "pj-path pj-tracking", &line);
+	doc.add_class(status, class);
 }

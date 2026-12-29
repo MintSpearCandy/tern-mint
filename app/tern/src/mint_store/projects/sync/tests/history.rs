@@ -72,6 +72,82 @@ fn change(dir: &Path, name: &str, bytes: &[u8]) {
 }
 
 #[test]
+fn mint_sync_compare_tracking_and_disk_are_independent() {
+	use compare::{Difference, Status};
+	let (_tmp, a, home) = checkout();
+	let (_other, mut b, _) = checkout();
+	b.name = "Second".into();
+	let book = Book { projects: vec![a.clone()], ..Book::default() }
+		.add_or_edit(&a, b.clone(), MapNotes::default())
+		.unwrap();
+	let read = || compare::inspect(&book, [&a, &b], &home).unwrap();
+	let root = &a.root;
+	let view = read();
+	assert_eq!(view.changes.total, 0);
+	assert_eq!(view.rows["."].sides[0].as_ref().unwrap().tracking.status, Status::Unconfigured);
+	// The mapped destination differs from the remote's own name. The
+	// push destination and default origin ref must be irrelevant.
+	git(root, &["config", "branch.main.remote", "lab"]);
+	git(root, &["config", "branch.main.merge", "refs/heads/release"]);
+	git(root, &["config", "branch.main.pushRemote", "origin"]);
+	git(root, &["config", "remote.lab.url", "invalid-placeholder"]);
+	git(root, &["config", "remote.lab.fetch", "+refs/heads/*:refs/remotes/review/*"]);
+	git(root, &["config", "--add", "remote.lab.fetch", "^refs/heads/release"]);
+	let status = || read().rows["."].sides[0].as_ref().unwrap().tracking.status;
+	assert_eq!(status(), Status::Missing);
+	let target = "refs/remotes/review/release";
+	git(root, &["update-ref", target, "HEAD"]);
+	assert_eq!(status(), Status::Counts { ahead: 0, behind: 0 });
+	let base = git(root, &["rev-parse", "HEAD"]);
+	let tree = git(root, &["rev-parse", "HEAD^{tree}"]);
+	let next = git(root, &["commit-tree", &tree, "-p", &base, "-m", "upstream"]);
+	git(root, &["update-ref", target, &next]);
+	assert_eq!(status(), Status::Counts { ahead: 0, behind: 1 });
+	change(root, "file.txt", b"committed locally");
+	git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+	git(root, &["pack-refs", "--include=refs/remotes/*"]);
+	let packed = root.join(".git/packed-refs");
+	let saved = fs::read(&packed).unwrap();
+	git(&b.root, &["checkout", "--detach", "-q"]);
+	fs::write(b.root.join("Components/core/file.txt"), b"disk only").unwrap();
+	fs::write(a.root.join("Components/core/id_omitted"), b"sample").unwrap();
+	fs::write(b.root.join("Components/core/extra.c"), b"local").unwrap();
+	let untouched = [audit(&a), audit(&b)];
+	let result = read();
+	assert_eq!(fs::read(&packed).unwrap(), saved);
+	assert_eq!([audit(&a), audit(&b)], untouched);
+	let [left, right] = &result.rows["."].sides;
+	let left = left.as_ref().unwrap();
+	assert_eq!(left.tracked, 0);
+	assert_eq!(left.tracking.status, Status::Counts { ahead: 1, behind: 1 });
+	assert_eq!(left.tracking.upstream.as_deref(), Some("review/release"));
+	assert!(left.tracking.excluded);
+	assert_eq!(right.as_ref().unwrap().tracking.status, Status::Detached);
+	assert_eq!(result.changes.total, 3);
+	for (path, kind) in [
+		("file.txt", Difference::Bytes),
+		("Components/core/file.txt", Difference::Bytes),
+		("Components/core/extra.c", Difference::OnlyB),
+	] {
+		assert!(
+			result
+				.changes
+				.files
+				.iter()
+				.any(|f| f.path == path && f.kind == kind)
+		);
+	}
+	git(root, &["update-ref", target, &base]);
+	assert_eq!(status(), Status::Counts { ahead: 1, behind: 0 });
+	git(root, &["branch", "paired", &base]);
+	git(root, &["config", "branch.main.remote", "."]);
+	git(root, &["config", "branch.main.merge", "refs/heads/paired"]);
+	assert_eq!(status(), Status::Counts { ahead: 1, behind: 0 });
+	git(root, &["config", "--add", "branch.main.merge", "refs/heads/other"]);
+	assert_eq!(status(), Status::Unknown);
+}
+
+#[test]
 fn mint_sync_compare_registered_checkouts_without_writes() {
 	use compare::Baseline;
 	let (_tmp, a, home) = checkout();

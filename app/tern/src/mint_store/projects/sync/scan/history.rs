@@ -29,6 +29,34 @@ struct Reader {
 	budget: Budget,
 }
 
+pub(super) fn ordinary(repo: &gix::Repository, budget: &mut Budget) -> Result<(), String> {
+	let git = repo.git_dir();
+	for name in [
+		"refs/replace",
+		"info/grafts",
+		"MERGE_HEAD",
+		"CHERRY_PICK_HEAD",
+		"REVERT_HEAD",
+		"rebase-apply",
+		"rebase-merge",
+		"sequencer",
+	] {
+		require(!exists(&git.join(name))?, &refuse())?;
+	}
+	let packed = git.join("packed-refs");
+	if exists(&packed)? {
+		let refs = budget.read(&packed, 8 * LIMIT)?;
+		require(
+			!refs
+				.windows(b" refs/replace/".len())
+				.any(|w| w == b" refs/replace/"),
+			&refuse(),
+		)?;
+	}
+
+	Ok(())
+}
+
 impl Reader {
 	fn new(p: &Preview, seq: usize) -> Result<Self, String> {
 		let selected = p.repos.get(seq).ok_or_else(stale)?;
@@ -41,29 +69,7 @@ impl Reader {
 		local(&root)?;
 		let mut budget = Budget::default();
 		let repo = open(&root, &mut budget)?;
-		let git = repo.git_dir();
-		for name in [
-			"refs/replace",
-			"info/grafts",
-			"MERGE_HEAD",
-			"CHERRY_PICK_HEAD",
-			"REVERT_HEAD",
-			"rebase-apply",
-			"rebase-merge",
-			"sequencer",
-		] {
-			require(!exists(&git.join(name))?, &refuse())?;
-		}
-		let packed = git.join("packed-refs");
-		if exists(&packed)? {
-			let refs = budget.read(&packed, 8 * LIMIT)?;
-			require(
-				!refs
-					.windows(b" refs/replace/".len())
-					.any(|w| w == b" refs/replace/"),
-				&refuse(),
-			)?;
-		}
+		ordinary(&repo, &mut budget)?;
 		let head = repo.head_id().map_err(|_| refuse())?.detach();
 		require(
 			selected.head.as_deref() == Some(head.to_string().as_str()),
