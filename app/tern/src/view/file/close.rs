@@ -446,3 +446,25 @@ pub(super) fn answer(app: &mut Tern, ask: Ask, result: &DialogResult) {
 	}
 	app.render();
 }
+
+#[cfg(all(test, windows))]
+#[test]
+fn close_ticket_rejects_a_late_discard_for_the_same_tab() {
+	let root = tempfile::tempdir().unwrap();
+	let mut app = Tern::new(crate::session::Session::new(
+		crate::settings::Settings::default(),
+		root.path().to_owned(),
+		true,
+	));
+	let tab = app.session.tab().unwrap().id;
+	let target = guard::Target::Tab(tab);
+	let old = std::sync::Arc::new(crate::view::mint_close::Plan::for_targets(&app, &[target]));
+	let fresh = std::sync::Arc::new((*old).clone());
+	app.files.settling.closing = Some((target, fresh.clone()));
+	let discard = DialogResult::Message { button: 1, checked: false };
+	let answer = |plan| Ask::CloseAll { blocks: vec![], target, plan };
+	close::answer(&mut app, answer(old), &discard);
+	assert!(app.session.tabs.iter().any(|t| t.id == tab));
+	close::answer(&mut app, answer(fresh), &discard);
+	assert!(!app.session.tabs.iter().any(|t| t.id == tab));
+}
