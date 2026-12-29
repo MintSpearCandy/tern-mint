@@ -105,7 +105,7 @@ pub(crate) fn forget(program: &str, mut args: Vec<String>) -> Vec<String> {
 			return vec!["--mint-expired-rejoin".into()];
 		}
 		if matches!(launch, [first, flag, _, _, _, command]
-			if first == "--first-route" && flag == "--expected-sha256"
+			if matches!(first.as_str(), "--first-route" | "--first-route-skip-login") && flag == "--expected-sha256"
 			&& matches!(command.as_str(), "shell" | "files"))
 		{
 			return vec!["--mint-expired-route".into()];

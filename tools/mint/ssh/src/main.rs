@@ -508,6 +508,7 @@ async fn start() -> Result<ExitCode> {
 				"--expected-sha256"
 					| "--quick-shell"
 					| "--first-route"
+					| "--first-route-skip-login"
 					| "--skip-login"
 					| "--run-login"
 			),
@@ -517,19 +518,20 @@ async fn start() -> Result<ExitCode> {
 	} else {
 		None
 	};
-	// A reviewed retry is never an ordinary CLI action. Reject these options
+	// An explicit login choice belongs to one desktop launch. Reject it
 	// in restored arguments (the per-launch desktop channel was stripped).
-	let retry = match first.as_str() {
+	let login_choice = match first.as_str() {
 		"--skip-login" => Some(false),
 		"--run-login" => Some(true),
 		_ => None,
 	};
-	if retry.is_some() {
+	if login_choice.is_some() {
 		require(cfg!(windows) && files_channel.is_some(), USAGE)?;
 		first = args.next().ok_or(Error::Message(USAGE))?;
 		require(first == "--expected-sha256", USAGE)?;
 	}
-	let first_route = first == "--first-route";
+	let skip_first = first == "--first-route-skip-login";
+	let first_route = first == "--first-route" || skip_first;
 	if first_route {
 		require(cfg!(windows) && files_channel.is_some(), USAGE)?;
 		first = args.next().ok_or(Error::Message(USAGE))?;
@@ -607,10 +609,14 @@ async fn start() -> Result<ExitCode> {
 		.iter_mut()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
-	if let Some(run) = retry {
+	if login_choice.is_some() || skip_first {
 		require(
 			single
-				&& valid_pin(&h.fingerprint)
+				&& (if skip_first {
+					h.fingerprint.is_empty() && !h.login.is_empty()
+				} else {
+					valid_pin(&h.fingerprint)
+				})
 				&& h.id.len() == 32
 				&& h
 					.id
@@ -623,7 +629,7 @@ async fn start() -> Result<ExitCode> {
 				&& std::io::stdout().is_terminal(),
 			USAGE,
 		)?;
-		if !run {
+		if login_choice == Some(false) {
 			h.login.clear();
 		}
 	}
@@ -642,7 +648,12 @@ async fn start() -> Result<ExitCode> {
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		drop(catalog);
 		let launch = channel::Launch::prepare(address)?;
-		let verified = channel::first::confirm(h, &path, &bytes, &launch).await?;
+		let mut verified = channel::first::confirm(h, &path, &bytes, &launch).await?;
+		// Compare the complete catalog, including steps, before applying the
+		// user's choice to this shell. Leave the credential binding intact.
+		if skip_first {
+			verified.host.login.clear();
+		}
 		return dispatch(
 			&verified.host,
 			args,
@@ -683,9 +694,10 @@ async fn start() -> Result<ExitCode> {
 		return Ok(ExitCode::SUCCESS);
 	}
 	// Keep the process object pinned through authentication. Normal launches
-	// can tolerate an unavailable optional files channel. A retry cannot.
+	// can tolerate an unavailable optional files channel. An explicit login
+	// choice cannot.
 	#[cfg(windows)]
-	let launch = if retry.is_some() {
+	let launch = if login_choice.is_some() {
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		Some(Ok(channel::Launch::prepare(address)?))
 	} else {

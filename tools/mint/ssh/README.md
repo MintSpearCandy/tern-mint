@@ -164,6 +164,11 @@ profile can also select a route.
   Older builds keep their original list, even when the new list includes
   dynamic forwards. Do not replace a v9 file with a v10 copy. Older builds
   cannot read dynamic rules. Changes in separate lists are not synchronized.
+- To open a saved SSH shell without running its login steps, choose
+  **Settings › Connections › More actions › Skip login steps this time**.
+  This action appears only on saved SSH profiles with steps. It still checks
+  host keys and uses the saved route and authentication. It leaves the
+  profile intact. The next regular open runs the steps as usual.
 - **Login steps** send up to eight single lines in order after PTY and
   shell acceptance. Leave the prompt empty for an immediate send, or
   specify literal text such as `board$`. Each send appends CR. Manual input,

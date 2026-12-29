@@ -47182,6 +47182,11 @@ en = "Follow team uses {builtin} until configured."
 zh-Hans = "未配置时，跟随团队使用内置值 {builtin}。"
 zh-Hant = "未設定時，跟隨團隊使用內建值 {builtin}。"
 
+[mint_tree.skip_login]
+en = "Skip login steps this time"
+zh-Hans = "本次跳过登录脚本"
+zh-Hant = "本次略過登入指令碼"
+
 [mint_tree.more]
 en = "More actions"
 zh-Hans = "更多操作"

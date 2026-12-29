@@ -236,11 +236,14 @@ mod tests {
 	#[test]
 	fn first_route_does_not_replay_after_restore() {
 		let program = r"C:\Tern Mint\mint-ssh.exe";
-		for action in ["shell", "files"] {
-			let mut argv =
-				[program, "--first-route", "--expected-sha256", "hash", "catalog", "id", action]
-					.map(str::to_owned)
-					.to_vec();
+		for (mode, action) in [
+			("--first-route", "shell"),
+			("--first-route", "files"),
+			("--first-route-skip-login", "shell"),
+		] {
+			let mut argv = [program, mode, "--expected-sha256", "hash", "catalog", "id", action]
+				.map(str::to_owned)
+				.to_vec();
 			let without_ipc = crate::mint_channel::forget(program, argv[1..].to_vec());
 			assert!(expired_route(program, &without_ipc));
 			crate::mint_channel::Launch::attach(&mut argv).unwrap();
