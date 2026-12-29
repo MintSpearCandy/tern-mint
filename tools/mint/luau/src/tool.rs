@@ -82,12 +82,21 @@ fn read(limit: u64) -> Result<Json> {
 #[derive(Default)]
 struct Channel {
 	display:   bool,
+	choose:    bool,
 	id:        u32,
 	questions: u8,
 	wait:      Rc<RefCell<Duration>>,
 }
 
 impl Channel {
+	fn question(&mut self, method: &str, params: Json) -> Result<Json> {
+		if self.questions >= 4 {
+			return Err(invalid());
+		}
+		self.questions += 1;
+		self.call(method, params)
+	}
+
 	fn call(&mut self, method: &str, params: Json) -> Result<Json> {
 		self.id += 1;
 		let msg = json!({"jsonrpc":"2.0","method":method,"id":self.id,"params":params}).to_string();
@@ -211,6 +220,26 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 		displays(&lua, &api, &ch)?;
 	}
 	api.set("propose", lua.create_function(propose)?)?;
+	if ch.borrow().choose {
+		let choices = ch.clone();
+		api.set(
+			"choose",
+			lua.create_function(move |_, (question, labels): (Value, mlua::Table)| {
+				let question = text(question, 160)?;
+				let labels = array(labels, 2, 6, |v| text(v, 16).map(Json::String))?;
+				let answer = choices
+					.borrow_mut()
+					.question("run.choose", json!({"question": question, "labels": labels}))?;
+				if !labels
+					.as_array()
+					.is_some_and(|items| items.contains(&answer))
+				{
+					return Err(invalid());
+				}
+				answer.as_str().map(str::to_owned).ok_or_else(invalid)
+			})?,
+		)?;
+	}
 	let progress = ch.clone();
 	api.set(
 		"progress",
@@ -232,12 +261,8 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 		"ask",
 		lua.create_function(move |_, v: Value| {
 			let question = text(v, 160)?;
-			let mut ch = ch.borrow_mut();
-			ch.questions += 1;
-			if ch.questions > 4 {
-				return Err(invalid());
-			}
-			ch.call("run.ask", json!({"question":question}))?
+			ch.borrow_mut()
+				.question("run.ask", json!({"question":question}))?
 				.as_bool()
 				.ok_or_else(invalid)
 		})?,
@@ -271,6 +296,7 @@ pub(super) fn run() -> Result<()> {
 		return Err(invalid());
 	}
 	ch.borrow_mut().display = grant["display_version"] == 1;
+	ch.borrow_mut().choose = grant["choose_version"] == 1;
 	let result = invoke(source, args, ch.clone())?;
 	if ch.borrow_mut().call("run.result", json!({"text":result}))? != true {
 		return Err(invalid());
@@ -298,6 +324,23 @@ mod tests {
 			"return mint.propose('{}', {})",
 		] {
 			assert!(call(s).is_err(), "{s}");
+		}
+	}
+
+	#[test]
+	fn choose_needs_grant_and_dense_bounded_labels() {
+		assert_eq!(invoke("return type(mint.choose)", &[], Rc::default()).unwrap(), "nil");
+		for s in [
+			"return mint.choose('q', {'A'})",
+			"return mint.choose('q', {'A','B','C','D','E','F','G'})",
+			"return mint.choose('q', {'A',label='B'})",
+			"return mint.choose('q', {'A',false})",
+			"return mint.choose('q', {'A',string.rep('b',17)})",
+			"return mint.choose('', {'A','B'})",
+		] {
+			let channel = Rc::new(RefCell::new(Channel { choose: true, ..Channel::default() }));
+			assert!(invoke(s, &[], channel.clone()).is_err(), "{s}");
+			assert_eq!(channel.borrow().id, 0);
 		}
 	}
 

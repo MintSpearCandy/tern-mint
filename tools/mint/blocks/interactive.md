@@ -1,9 +1,9 @@
 # Interactive Python tools
 
-Use a trusted local script to report progress, ask a yes/no question and return
-a short result in a Mint tool block. This requires a Windows desktop kit with
-Surface support, uv and CPython 3.11 or later. Nothing needs to be installed by
-the tool. The child uses the same interpreter as the host, with the standard
+Use a trusted local script to report progress, ask a yes/no or multiple-choice
+question and return a short result in a Mint tool block. This requires a Windows
+desktop kit with Surface support, uv and CPython 3.11 or later. Nothing needs
+to be installed by the tool. The child uses the same interpreter as the host, with the standard
 library only.
 
 ## Try the sample
@@ -126,13 +126,41 @@ Only a zero exit publishes it. A question or result must be a nonblank,
 printable single line of at most 160 or 512 Unicode characters respectively.
 Progress is an integer from 0 to 100. The view may combine progress updates.
 
+### Named choices
+
+Use a choice when one run needs a device, action or test mode. Each button
+replies immediately with its original label. There is no default answer.
+**Cancel** stops the run. A fresh run starts with no previous selection.
+
+```python
+# mint-tool: rpc-v1
+import mint_run as run
+
+mode = run.choose("Test mode?", ["Quick", "Full", "Receive only"])
+run.result("Selected " + mode)
+```
+
+A restricted Luau action can ask the same question.
+
+```luau
+local mode = mint.choose("Test mode?", {"Quick", "Full", "Receive only"})
+return "Selected " .. mode
+```
+
+Supply 2–6 labels of 1–16 printable Unicode characters each. Include a letter
+or number in each label and omit leading and trailing spaces. Labels must
+remain distinct after NFKC normalization, case folding and collapsing spaces.
+Use short names that are easy to distinguish in a narrow panel. Branch on
+known labels in the reviewed script. Never interpret an answer as a command.
+Both kinds of question share the four-question limit and 60-second deadline.
+
 ### Trust and lifetime
 
 **Only run reviewed local code.** The process runs as your Windows account
 without a sandbox. It can independently access files, programs and networks
 available to that account. Never put secrets in the definition, arguments,
 questions or results. These are visible in the tool. Tool questions come from
-the script. Your answer returns one boolean and cannot grant Mint permissions.
+the script. Your reply is a boolean or a selected label. Neither grants Mint permissions.
 
 This channel has no terminal, device, Agent, file or session operations.
 No listener is opened. There is no attach, resume or retry. Closing the tool,
@@ -196,7 +224,14 @@ and limits. The optional `display_version: 1` grant enables `run.display`
 with exactly one shape (`label, points`, `columns, rows` or `line`) and a
 Boolean acknowledgement. The three original methods take exactly one parameter each, respectively
 `percent`, `question` and `text`. Acknowledgements return true except for the
-question, which returns the user's boolean answer. Limits are 4,096 bytes per
+question, which returns the user's boolean answer.
+
+The optional `choose_version: 1` grant enables `run.choose` with exactly
+`question` and `labels` (an array of strings). It returns the selected string.
+Without this grant, the Python SDK rejects the call and Luau omits the function.
+The original hello list stays unchanged.
+
+Limits are 4,096 bytes per
 line including LF, 128 requests including hello, four questions and one
 outstanding request. The handshake has five seconds. The 60-second deadline
 includes startup and waiting for answers.

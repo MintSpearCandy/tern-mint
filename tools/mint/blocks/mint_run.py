@@ -15,6 +15,7 @@ _serial = 0
 run_id = None
 ui_language = "en"
 _display_version = None
+_choose_version = None
 
 
 def _call(method, **params):
@@ -45,6 +46,16 @@ def progress(percent: int) -> None:
 def ask(question: str) -> bool:
     """Ask for a decision within this tool. This never changes permissions."""
     return _call("run.ask", question=question)
+
+
+def choose(question: str, labels: list[str]) -> str:
+    """Return one of the 2–6 displayed labels. Cancelling ends this run."""
+    if type(_choose_version) is not int or _choose_version != 1:
+        raise RuntimeError("This Mint host does not support named choices.")
+    answer = _call("run.choose", question=question, labels=labels)
+    if not isinstance(answer, str) or answer not in labels:
+        raise ValueError("Unexpected choice.")
+    return answer
 
 
 def _display(**data):
@@ -109,7 +120,7 @@ def propose(reference: str, values: dict[str, str]) -> None:
 
 
 def _main():
-    global _reader, _writer, run_id, _display_version, ui_language
+    global _reader, _writer, run_id, _display_version, _choose_version, ui_language
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -130,6 +141,7 @@ def _main():
     if grant["version"] != 1 or grant["capabilities"] != methods:
         raise ValueError("Unsupported host.")
     _display_version = grant.get("display_version")
+    _choose_version = grant.get("choose_version")
     run_id = grant["run_id"]
     locale = grant.get("ui_language")
     ui_language = locale if locale in ("zh-Hans", "zh-Hant") else "en"
