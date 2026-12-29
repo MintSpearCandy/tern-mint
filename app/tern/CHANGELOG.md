@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Review recent tool runs alongside snippets and scripts.** Mint distinguishes a tool's report from results confirmed by the host. Cancellation is tied to the displayed run and cannot undo previous effects. History stays in the current window and excludes command text and output.
 - **Resume interrupted web tabs on your terms.** On Windows, Mint pauses a tab after its web process exits unexpectedly. Choose Reload to visit the address again, type another address, or close the tab. The tab stays paused across a layout restore. In-memory sign-in state may be lost.
 - **Named remote build environments.** Save local build settings for one checkout with a pinned SSH transport. Selecting an environment fills a draft, never starts work. A changed checkout or target requires a new review. Arguments are stored as plain text, so keep secrets out.
 - **Review active transfers before closing.** An SFTP copy can keep going after you hide its file view. Closing the owning SSH terminal asks first, even with ordinary close prompts disabled. A changed transfer, task or terminal invalidates the old confirmation.
