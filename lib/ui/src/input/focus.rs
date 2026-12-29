@@ -113,6 +113,7 @@ pub(super) fn set_focus(doc: &mut Document, node: Option<NodeId>, kind: FocusTyp
 	if old == node {
 		return;
 	}
+	doc.input.paste_epoch = doc.input.paste_epoch.wrapping_add(1);
 	match kind {
 		FocusType::Mouse => {
 			doc.input.last_focus_mouse = true;
