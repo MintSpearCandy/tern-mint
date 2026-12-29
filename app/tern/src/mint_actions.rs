@@ -88,7 +88,9 @@ impl Outcome {
 		match (completed, stop) {
 			(true, _) => Self::Dispatched,
 			(false, Some(Cause::Revoked)) => Self::Revoked,
-			(false, Some(Cause::User | Cause::Context | Cause::Closed)) => Self::Stopped,
+			(false, Some(Cause::User | Cause::Context | Cause::Suggestion | Cause::Closed)) => {
+				Self::Stopped
+			},
 			(false, None) => Self::Failed,
 		}
 	}
@@ -281,6 +283,7 @@ mod tests {
 		}
 		assert_eq!(Outcome::batch(false, None), Outcome::Failed);
 		assert_eq!(Outcome::batch(false, Some(Cause::User)), Outcome::Stopped);
+		assert_eq!(Outcome::batch(false, Some(Cause::Suggestion)), Outcome::Stopped);
 		assert_eq!(Outcome::batch(true, Some(Cause::Closed)), Outcome::Dispatched);
 	}
 

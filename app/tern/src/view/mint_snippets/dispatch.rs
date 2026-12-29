@@ -421,6 +421,7 @@ mod tests {
 			(None, Cause::Revoked, Phase::Revoked),
 			(Some(Cause::User), Cause::User, Phase::Cancel),
 			(Some(Cause::Context), Cause::Context, Phase::Cancel),
+			(Some(Cause::Suggestion), Cause::Suggestion, Phase::Cancel),
 		] {
 			let mut trace = Timeline::default();
 			let cancel = Cancellation::new();

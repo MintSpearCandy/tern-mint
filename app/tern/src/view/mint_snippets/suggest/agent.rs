@@ -89,6 +89,19 @@ impl Agent {
 		(now == self).then_some(doc)
 	}
 
+	// Screen-only deliveries can occur while the grid holds a pane's
+	// terminal. Never treat that temporary loan as a closed chat.
+	pub(in crate::view::mint_snippets) fn current_screen(self, app: &mut Tern) -> bool {
+		if app
+			.session
+			.pane(self.revision.pane)
+			.is_some_and(|p| p.term.is_none())
+		{
+			app.stage.reclaim_terms(&mut app.session);
+		}
+		self.current(app)
+	}
+
 	pub(in crate::view) fn current(self, app: &Tern) -> bool {
 		self.current_doc(app).is_some()
 	}
@@ -244,6 +257,30 @@ mod tests {
 		let surface = screen.surfaces().live().expect("live chat");
 		assert!(surface.chat());
 		reply(surface.doc()).map(str::to_owned)
+	}
+
+	#[test]
+	fn suggestion_expiry_tracks_restored_text_but_ignores_dock_changes() {
+		let mut screen = frame(
+			json!({"id":"r","k":"col","p":{"chatPart":"reply"},"c":[{"id":"out","k":"md","p":{"text":"{}"}}]}),
+		);
+		let stamp = |screen: &Screen| {
+			let doc = screen.surfaces().live().unwrap().doc();
+			doc.subtree_epoch(doc.get("main").unwrap())
+		};
+		let before = stamp(&screen);
+		for (seq, op) in [
+			(2, json!(["add","draft","dock",null,{"id":"draft","k":"text","p":{"text":"draft"}}])),
+			(3, json!(["set","out",{"text":"changed"}])),
+			(4, json!(["set","out",{"text":"{}"}])),
+		] {
+			let body = json!({"sf":"chat","s":seq,"ops":[op]});
+			screen.feed(format!("\x1b_tsp;f;{body}\x1b\\").as_bytes());
+			assert_eq!(stamp(&screen) == before, seq == 2);
+		}
+		let doc = screen.surfaces().live().unwrap().doc();
+		assert!(doc.get("draft").is_some());
+		assert_eq!(reply(doc), Some("{}"));
 	}
 
 	#[test]

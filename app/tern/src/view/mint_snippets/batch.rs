@@ -356,10 +356,66 @@ fn preview(
 	)
 }
 
-fn approval_bar(doc: &mut Document, actions: NodeId, dialog: DialogHandle, focus: u64) -> NodeId {
+// Only chat-backed approvals subscribe to screen-only updates. The retained
+// component lives on its own confirmation or run row, never on the window.
+struct AgentApproval;
+impl reactive::Reaction for AgentApproval {
+	type Props = (DialogHandle, u64, ReplySource);
+
+	const PHASE: reactive::Phase = reactive::Phase::Dialogs;
+	const SCREENS: bool = true;
+
+	fn react(
+		app: &mut Tern,
+		owner: NodeId,
+		&(dialog, focus, source): &Self::Props,
+		change: reactive::Change,
+	) {
+		if !owns_approval(&app.ui, owner, dialog) {
+			return;
+		}
+		<Approval as reactive::Reaction>::react(app, owner, &(dialog, focus), change);
+		if !source.current_screen(app) {
+			expire(&mut app.ui, owner, dialog);
+		}
+	}
+}
+
+fn owns_approval(doc: &Document, owner: NodeId, dialog: DialogHandle) -> bool {
+	doc.contains(owner)
+		&& dialog.is_open(doc)
+		&& doc
+			.state::<VisibleApproval>(doc.root())
+			.is_some_and(|v| v.owner == owner && v.dialog == dialog)
+		&& doc
+			.state::<Stop>(owner)
+			.is_none_or(|s| s.0.requested().is_none())
+}
+
+fn expire(doc: &mut Document, owner: NodeId, dialog: DialogHandle) {
+	if owns_approval(doc, owner, dialog) {
+		revoke_with(doc, owner, Cause::Suggestion);
+		dialog.set_error(doc, Some(&tr!("action_ref.expired")));
+	}
+}
+
+fn watch(doc: &mut Document, owner: NodeId, dialog: DialogHandle, req: &Request) {
+	doc.set_state(doc.root(), VisibleApproval { owner, dialog });
+	if let Some(agent) = req.proposal.as_ref().and_then(suggest::Context::agent) {
+		reactive::install::<AgentApproval>(doc, owner, (dialog, req.origin.focus, agent));
+	} else {
+		reactive::install::<Approval>(doc, owner, (dialog, req.origin.focus));
+	}
+}
+
+fn approval_bar(
+	doc: &mut Document,
+	actions: NodeId,
+	dialog: DialogHandle,
+	req: &Request,
+) -> NodeId {
 	let bar = review_buttons(doc, actions);
-	doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
-	reactive::install::<Approval>(doc, bar, (dialog, focus));
+	watch(doc, bar, dialog, req);
 	bar
 }
 
@@ -398,7 +454,7 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_r
 			text(doc, list, "ms-meta", &tr!("snips.reserve"));
 		}
 		review_back(doc, actions, body);
-		let bar = approval_bar(doc, actions, dialog, req.origin.focus);
+		let bar = approval_bar(doc, actions, dialog, &req);
 		let label = if repeated {
 			tr!("agent_repeat.confirm")
 		} else {
@@ -417,14 +473,15 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_r
 					dialog.set_error(&mut app.ui, Some(&tr!("snip_target.again")));
 					return;
 				}
-				match gate(app, &req, 0, 0) {
+				match gate(app, dialog, bar, &req, 0, 0) {
+					Gate::WindowChanged if !app.ui.contains(bar) => return,
 					Gate::Allow => {},
 					Gate::TargetChanged(_) if can_reselect => {
 						// A queued second click must not reuse the expired approval.
 						// The replacement can only open a new, empty selection.
 						let doc = &mut app.ui;
 						revoke(doc, bar);
-						let fresh = approval_bar(doc, actions, dialog, req.origin.focus);
+						let fresh = approval_bar(doc, actions, dialog, &req);
 						dialog.set_error(doc, Some(&tr!("snip_reselect.changed")));
 						button(doc, fresh, body, "ms-reselect", &tr!("snips.targets"), move |doc, p| {
 							if p.library != req.library || p.binding.origin.as_ref() != Some(&req.origin) {
@@ -454,8 +511,12 @@ struct Stop(Arc<Cancellation>, NodeId);
 // Keep the result receiver alive for an in-flight command on focus loss.
 // Removing the confirmation itself is sufficient before dispatch begins.
 pub(super) fn revoke(doc: &mut Document, owner: NodeId) {
+	revoke_with(doc, owner, Cause::Context);
+}
+
+fn revoke_with(doc: &mut Document, owner: NodeId, cause: Cause) {
 	if let Some(stop) = doc.state::<Stop>(owner) {
-		stop.0.request(Cause::Context);
+		stop.0.request(cause);
 		doc.set_text(stop.1, &tr!("run_health.stopping"));
 		doc.set_attr(doc.children(owner)[0], "disabled", true);
 		handoff::finish(doc, owner);
@@ -495,16 +556,28 @@ pub(super) fn stop(doc: &mut Document, owner: NodeId) -> bool {
 	true
 }
 
-fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
+fn gate(
+	app: &mut Tern,
+	dialog: DialogHandle,
+	owner: NodeId,
+	req: &Request,
+	i: usize,
+	n: usize,
+) -> Gate {
 	if !req.origin.current(app)
-		|| req
-			.proposal
-			.as_ref()
-			.is_some_and(|source| !source.current(app))
 		|| app.session.space != req.space
 		|| app.session.current_space().name != req.name
 		|| app.session.window_key() != req.window
 	{
+		return Gate::WindowChanged;
+	}
+	// A queued gate can run before the next presentation of a reply edit.
+	if let Some(source) = &req.proposal
+		&& !source.current(app)
+	{
+		if source.from_agent() {
+			expire(&mut app.ui, owner, dialog);
+		}
 		return Gate::WindowChanged;
 	}
 	let allowed = |t: &Target, first: bool| {
@@ -594,8 +667,7 @@ fn run(
 		let timer = doc.append_text(wait, "");
 		let mut waiting = false;
 		let reviewed = front.clone();
-		doc.set_state(doc.root(), VisibleApproval { owner: row, dialog });
-		reactive::install::<Approval>(doc, row, (dialog, req.origin.focus));
+		watch(doc, row, dialog, &req);
 		doc.set_state(row, Stop(cancel.clone(), current));
 		let pending = cancel.clone();
 		let live = req.clone();
@@ -618,7 +690,7 @@ fn run(
 						let began = Instant::now();
 						app.stage.reclaim_terms(&mut app.session);
 						let verdict = if dialog.is_open(&app.ui) && app.ui.contains(row) {
-							gate(app, &live, i, n)
+							gate(app, dialog, row, &live, i, n)
 						} else {
 							Gate::WindowChanged
 						};
@@ -647,8 +719,9 @@ fn run(
 					let handoff = doc.take_state::<handoff::Choice>(row);
 					doc.remove(row);
 					doc.remove(wait);
-					let can_restart =
-						result.is_err() && live.steps.iter().any(|op| matches!(op, Action::Input(..)));
+					let can_restart = result.is_err()
+						&& !matches!(pending.requested(), Some((Cause::Suggestion, _)))
+						&& live.steps.iter().any(|op| matches!(op, Action::Input(..)));
 					let untouched = rows.iter().map(|r| r.finish(doc)).collect::<Vec<_>>();
 					let summary = result
 						.err()
@@ -745,6 +818,45 @@ mod tests {
 		doc.set_state(owner, Stop(cancel.clone(), current));
 		doc.set_state(doc.root(), VisibleApproval { owner, dialog });
 		(owner, cancel)
+	}
+
+	#[test]
+	fn suggestion_expiry_drops_only_its_confirmation_and_preserves_receipts() {
+		let mut doc = Document::new();
+		let root = doc.body();
+		let dialog = Dialog::new("Test").open(&mut doc, root);
+		let preview = part(&mut doc, dialog.body, "ms-row");
+		doc.set_state(doc.root(), VisibleApproval { owner: preview, dialog });
+		expire(&mut doc, preview, dialog);
+		assert!(!doc.contains(preview));
+
+		let (owner, first) = run_controls(&mut doc, dialog);
+		let details = part(&mut doc, dialog.body, "ms-r-detail");
+		handoff::offer(&mut doc, details, true, dialog, owner, 0);
+		expire(&mut doc, owner, dialog);
+		assert_eq!(first.requested().unwrap().0, Cause::Suggestion);
+		assert!(doc.contains(owner) && doc.contains(details));
+		assert!(doc.children(details).is_empty());
+		assert!(!stop(&mut doc, owner));
+		let (later, second) = run_controls(&mut doc, dialog);
+		expire(&mut doc, owner, dialog);
+		assert!(second.requested().is_none());
+		assert!(stop(&mut doc, later));
+		expire(&mut doc, later, dialog);
+		assert_eq!(second.requested().unwrap().0, Cause::User);
+	}
+
+	#[test]
+	fn late_suggestion_callback_cannot_revoke_the_next_visible_owner() {
+		let mut doc = Document::new();
+		let root = doc.body();
+		let dialog = Dialog::new("Test").open(&mut doc, root);
+		let (old, previous) = run_controls(&mut doc, dialog);
+		let (owner, current) = run_controls(&mut doc, dialog);
+		expire(&mut doc, old, dialog);
+		assert!(previous.requested().is_none());
+		assert!(current.requested().is_none());
+		assert!(can_stop(&doc, owner));
 	}
 
 	#[test]

@@ -9,6 +9,7 @@ use std::{
 pub(crate) enum Cause {
 	User,
 	Context,
+	Suggestion,
 	Closed,
 	Revoked,
 }

@@ -51037,6 +51037,11 @@ en = "Stop click to worker return"
 zh-Hans = "点击停止至线程返回"
 zh-Hant = "點擊停止至執行緒回傳"
 
+[run_health.suggestion]
+en = "Time from suggestion expiry to worker return"
+zh-Hans = "建议失效至线程返回"
+zh-Hant = "建議失效至執行緒回傳"
+
 [run_health.context]
 en = "Context change to worker return"
 zh-Hans = "上下文变化至线程返回"
