@@ -1,13 +1,7 @@
 //! One stable row per selected terminal. Only counts and step outcomes are
 //! retained. A failed transport is never evidence that a write did not arrive.
 use super::{Document, EventKind, NodeId, Tag, Target, part, text, tr};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fault {
-	Blocked,
-	Rejected,
-	Unknown,
-}
+pub(super) use crate::mint_actions::Fault;
 
 #[derive(Default)]
 struct Progress {

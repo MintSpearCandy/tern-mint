@@ -32680,6 +32680,11 @@ en = "Mint kept this terminal's history. To use the tool again, open Tool librar
 zh-Hans = "Mint 已保留终端历史。请从命令面板打开「工具库」，重新审阅工具后再允许运行。"
 zh-Hant = "Mint 已保留終端機歷史。請從命令面板開啟「工具庫」，重新檢閱工具後再允許執行。"
 
+[daemon.server_persist.mint_rejoin_expired]
+en = "SSH history only. To connect again, choose a saved connection."
+zh-Hans = "已保留 SSH 历史。需要连接时，请重新选择已保存的连接。"
+zh-Hant = "已保留 SSH 歷史。需要連線時，請重新選擇已儲存的連線。"
+
 [daemon.server_persist.mint_route_expired]
 en = "The temporary SSH route has expired. Reconnect from Settings → Connections."
 zh-Hans = "临时 SSH 路由已失效。请从「设置 → 连接」重新连接。"

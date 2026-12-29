@@ -142,6 +142,7 @@ impl Menu {
 				vec!["--example".into()],
 				tr!("core.commands.new_mint_tool_block").into_owned(),
 				panels::Placement::new(app, self.context.target),
+				None,
 			),
 			1 => builder::open(app, self, None),
 			2 => self.choose(app, false),
@@ -255,9 +256,15 @@ fn preview(
 	args: Vec<String>,
 	title: String,
 	placement: panels::Placement,
+	review: Option<(&str, String)>,
 ) {
 	match mint_blocks::surface("mint_tool.py", args) {
-		Ok(argv) => placement.open(app, target, argv, title),
+		Ok(argv) => {
+			let (scope, stamp) = review.map_or(("", None), |(root, stamp)| (root, Some(stamp)));
+			let journal = crate::mint_actions::Journal::for_scope(&mut app.ui, scope);
+			let observer = crate::mint_actions::Observer::new(journal, stamp);
+			placement.open(app, target, argv, title, observer);
+		},
 		Err(message) => mint_blocks::error(app, &message),
 	}
 }
@@ -280,22 +287,34 @@ fn launch(
 			if !lib.visible(&entry) || tools::inspect(&entry.file)?.stamp != entry.stamp {
 				return Err(tr!("mint_library.changed").into_owned());
 			}
-			Ok(entry)
+			// Resolve the same canonical scope used by the snippet library on
+			// this worker. An invalid project must never fall back to global.
+			let scope = entry
+				.scope
+				.as_ref()
+				.map(|scope| crate::mint_store::snippets::project(scope.root()))
+				.transpose()?
+				.unwrap_or_default();
+			Ok((entry, scope))
 		},
 		move |app, result| match result {
-			Ok(entry) => {
+			Ok((entry, scope)) => {
 				let Some(path) = local_json(&entry.file) else {
 					return mint_blocks::error(app, &tr!("mint_tool.local"));
 				};
-				let mut args =
-					vec!["--local".into(), path.to_string(), "--source-stamp".into(), entry.stamp];
+				let mut args = vec![
+					"--local".into(),
+					path.to_string(),
+					"--source-stamp".into(),
+					entry.stamp.clone(),
+				];
 				if read_only {
 					args.push("--read-only".into())
 				}
 				if entry.scope.is_some() {
-					args.push("--project".into())
+					args.push("--project".into());
 				}
-				preview(app, ctx.target, args, entry.title, placement)
+				preview(app, ctx.target, args, entry.title, placement, Some((&scope, entry.stamp)))
 			},
 			Err(e) => mint_blocks::error(app, &e),
 		},

@@ -300,6 +300,14 @@ impl Session {
 	/// Moves browser block `id`'s tabs to `profile`'s store (each page loads
 	/// again there in every window); whether it changed.
 	pub fn set_page_profile(&mut self, id: u64, profile: WebProfile) -> bool {
+		if self
+			.pane(id)
+			.and_then(super::Pane::tabs)
+			.is_some_and(|tabs| tabs.iter().any(|(_, page)| page.paused))
+		{
+			return false;
+		}
+
 		let moved = self
 			.pane_mut(id)
 			.and_then(super::Pane::tabs_mut)

@@ -34,7 +34,8 @@ def check(value):
 
 async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
                   action="shell", steps=None, cwd=None, checked=False, files_channel=None,
-                  started=None, timeout=10, first_route=False, prompted=None, expected_code=None):
+                  started=None, timeout=10, first_route=False, prompted=None, expected_code=None,
+                  host_id="one", rejoin=None):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -61,9 +62,11 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
                               flags=subprocess.STARTF_USESTDHANDLES, stdin=-1, stdout=-1, stderr=-1)
         info = ProcessInfo()
         action_args = action if isinstance(action, list) else [action]
-        args = [catalog, "one", *action_args] if quick is None else ["--quick-shell", *quick]
+        args = [catalog, host_id, *action_args] if quick is None else ["--quick-shell", *quick]
         if checked:
             args = ["--expected-sha256", hashlib.sha256(catalog.read_bytes()).hexdigest(), *args]
+        if rejoin is not None:
+            args = [rejoin, *args]
         if first_route:
             args = ["--first-route", *args]
         if files_channel is not None:

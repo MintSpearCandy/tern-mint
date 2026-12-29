@@ -850,27 +850,31 @@ pub struct SavedWebTabs {
 /// One tab of a browser block, as saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedWebTab {
+	/// Process loss requires explicit recovery even after restoring the layout.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub(crate) paused: bool,
 	/// Its key ([`Tabs`]), the same in every window.
-	pub(crate) key:  u64,
+	pub(crate) key:    u64,
 	/// Its address.
-	pub(crate) url:  String,
+	pub(crate) url:    String,
 	/// Its page zoom over the font size's (`None`: 1).
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub(crate) zoom: Option<f32>,
+	pub(crate) zoom:   Option<f32>,
 	/// How many times it was sent somewhere ([`Page::sent`]).
 	#[serde(default, skip_serializing_if = "is_zero")]
-	pub(crate) sent: u64,
+	pub(crate) sent:   u64,
 }
 
 impl SavedWebTabs {
 	/// What `tabs` keep: `None` for the one tab keyed 0 every block starts
 	/// with, which the shown tab's fields say all of.
 	fn of(tabs: &Tabs) -> Option<Self> {
-		(tabs.len() > 1 || tabs.shown_key() != 0).then(|| Self {
+		(tabs.len() > 1 || tabs.shown_key() != 0 || tabs.shown().paused).then(|| Self {
 			shown: tabs.shown_key(),
 			list:  tabs
 				.iter()
 				.map(|(key, page)| SavedWebTab {
+					paused: page.paused,
 					key,
 					url: page.url.clone(),
 					zoom: Some(page.zoom).filter(|&zoom| zoom != 1.0),
@@ -894,7 +898,15 @@ impl SavedPane {
 			id,
 			cwd: p.dir.path.clone(),
 			command: p.agent.command.clone(),
-			browser: p.page().map(|w| w.url.clone()),
+			// A paused address appears only once, in the keyed tab. Never
+			// duplicate it in the single-page fallback or in restore notices.
+			browser: p.page().map(|w| {
+				if w.paused {
+					String::new()
+				} else {
+					w.url.clone()
+				}
+			}),
 			profile: p.page().and_then(|w| match &w.profile {
 				WebProfile::Named(name) => Some(name.clone()),
 				WebProfile::Default | WebProfile::Private => None,
@@ -1015,7 +1027,13 @@ impl SavedPane {
 				let list = tabs
 					.list
 					.iter()
-					.map(|tab| (tab.key, page(&tab.url, tab.zoom, tab.sent)))
+					.map(|tab| {
+						let mut p = page(&tab.url, tab.zoom, tab.sent);
+						if tab.paused {
+							p.pause();
+						}
+						(tab.key, p)
+					})
 					.collect();
 				Tabs::from_list(list, tabs.shown)
 			})
@@ -3308,7 +3326,7 @@ impl Session {
 							.hibernate_meta
 							.as_ref()
 							.is_some_and(|held| held.rebuilt && held.shows_as(&meta));
-					p.instance = instance;
+					observe_instance(p, instance);
 					p.cold_search = None;
 					p.hibernated = true;
 					p.waking = false;
@@ -3350,7 +3368,7 @@ impl Session {
 				},
 				Update::Waking { pane, instance } => {
 					if let Some(p) = self.pane_mut(tag(pane)) {
-						p.instance = instance;
+						observe_instance(p, instance);
 						p.waking = true;
 						p.wake_error = None;
 					}
@@ -3505,7 +3523,7 @@ impl Session {
 		for pane in self.panes.iter_mut().filter(|p| host_of(p.id) == host) {
 			pane.cancel_restart();
 			// The next daemon counts screens from 1 again.
-			pane.instance = 0;
+			observe_instance(pane, 0);
 			// Its sleep went with the daemon that kept it; a reattach says
 			// again whether it sleeps.
 			if std::mem::take(&mut pane.hibernated) {
@@ -4483,6 +4501,18 @@ impl stencil_term::Link for Asleep {
 	}
 }
 
+// An exited card must never offer the previous program's SSH identity
+// after a replacement in another window or the loss of its daemon.
+fn observe_instance(pane: &mut Pane, instance: u64) {
+	#[cfg(windows)]
+	if (instance == 0 || (pane.instance != 0 && pane.instance != instance))
+		&& let Some(channel) = &mut pane.mint_channel
+	{
+		channel.rejoin = None;
+	}
+	pane.instance = instance;
+}
+
 /// Installs a live mirror taken from a daemon onto `pane`, clearing any
 /// hibernated/waking state and resolving an atomic restart only when its
 /// request id matches.
@@ -4499,7 +4529,7 @@ fn install_taken_terminal(
 	} else {
 		pane.wake_error = None;
 	}
-	pane.instance = taken.instance;
+	observe_instance(pane, taken.instance);
 	if let Some(histories) = histories {
 		histories.retain(|(id, inst, _)| *id != pane.id || *inst == taken.instance);
 	}

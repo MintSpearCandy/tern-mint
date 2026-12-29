@@ -168,6 +168,9 @@ pub struct Pane {
 	/// permission.
 	#[cfg(windows)]
 	pub(crate) mint_tool:     Option<super::ToolOrigin>,
+	/// Bound only by the native reviewed-tool launcher. Never restored.
+	#[cfg(windows)]
+	pub(crate) mint_reports:  Option<Box<crate::mint_actions::Observer>>,
 	/// Stable id (the view's grid key).
 	pub id:                   u64,
 	/// The program, `None` before it starts, after it exits or when it
@@ -648,6 +651,7 @@ impl Pane {
 			self.mint_channel = None;
 			self.mint_purpose = None;
 			self.mint_tool = None;
+			self.mint_reports = None;
 		}
 		self.wake_error = None;
 		if self.restarting
@@ -1155,6 +1159,8 @@ impl Pane {
 			mint_purpose: None,
 			#[cfg(windows)]
 			mint_tool: None,
+			#[cfg(windows)]
+			mint_reports: None,
 			agent: AgentTurn {
 				command,
 				pending: false,

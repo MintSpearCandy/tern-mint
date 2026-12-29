@@ -2119,6 +2119,10 @@ fn restart_ended(app: &mut Tern) -> bool {
 		return false;
 	};
 	let id = pane.id;
+	#[cfg(windows)]
+	if super::mint_rejoin::intercept(app, id) {
+		return true;
+	}
 	app.session.retry(id);
 	app.render();
 	true

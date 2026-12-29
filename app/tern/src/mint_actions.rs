@@ -1,0 +1,269 @@
+//! A window's local action receipts. Admission, arguments, process handles
+//! and any cancellation capability stay with the executor. This value-only
+//! interface grants neither permission to execute nor a way to replay input.
+mod tool;
+use std::{
+	collections::VecDeque,
+	fmt,
+	sync::{
+		Arc,
+		atomic::{AtomicU64, Ordering},
+	},
+};
+
+use parking_lot::Mutex;
+use sha2::{Digest as _, Sha256};
+use stencil_ui::Document;
+pub(crate) use tool::Observer;
+
+use crate::mint_store::snippets::plan::Location;
+
+const LIMIT: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Source {
+	Snippet,
+	Batch,
+	Plan,
+	Luau,
+	Preview,
+	Tool,
+	PythonTool,
+}
+
+/// Slots are one-based within a reviewed revision. The short revision and
+/// run IDs are for correlation only, never a substitute for authorization.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
+	Insert,
+	Send,
+	Capture,
+	Steps,
+	Review,
+	Program { revision: u32, slot: u8 },
+}
+
+impl fmt::Display for Action {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::Insert => f.write_str("input.fill"),
+			Self::Send => f.write_str("input.send"),
+			Self::Capture => f.write_str("screen.capture"),
+			Self::Steps => f.write_str("plan.run"),
+			Self::Review => f.write_str("plan.check"),
+			Self::Program { revision, slot } => write!(f, "A{slot}/{revision:08x}"),
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+	Blocked,
+	Rejected,
+	Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+	Requested,
+	Dispatched,
+	Failed,
+	Stopped,
+	Fault(Fault),
+	// Tool self-reports. Exit code zero says nothing about a device.
+	Exited(i64),
+	NotStarted,
+	Cancelled,
+	TimedOut,
+}
+
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Tally {
+	pub accepted: usize,
+	pub captured: usize,
+	pub fault:    Option<Fault>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RunId(u64);
+
+impl fmt::Display for RunId {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "#{:012x}", self.0)
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Report {
+	pub id:       RunId,
+	pub source:   Source,
+	pub action:   Action,
+	pub result:   Outcome,
+	pub location: Option<Location>,
+	pub targets:  usize,
+	pub tally:    Tally,
+}
+
+#[derive(Clone)]
+pub(crate) struct Record {
+	scope:       [u8; 32],
+	pub at:      jiff::civil::Time,
+	pub summary: Report,
+}
+
+type Window = Arc<Mutex<VecDeque<Record>>>;
+
+#[derive(Clone)]
+pub(crate) struct Journal {
+	scope:  [u8; 32],
+	window: Window,
+}
+
+impl Journal {
+	fn new(window: Window, root: &str) -> Self {
+		Self { window, scope: Sha256::digest(root.as_bytes()).into() }
+	}
+
+	pub fn for_scope(doc: &mut Document, scope: &str) -> Self {
+		let root = doc.root();
+		let window = doc.state::<Window>(root).cloned().unwrap_or_else(|| {
+			let window = Window::default();
+			doc.set_state(root, window.clone());
+			window
+		});
+		Self::new(window, scope)
+	}
+
+	pub fn global(&self) -> bool {
+		self.scope == <[u8; 32]>::from(Sha256::digest([]))
+	}
+
+	pub fn begin(&self, source: Source, action: Action, targets: usize) -> Run {
+		static FALLBACK: AtomicU64 = AtomicU64::new(1);
+		let mut bytes = [0; 8];
+		let n = if getrandom::fill(&mut bytes).is_ok() {
+			u64::from_le_bytes(bytes)
+		} else {
+			FALLBACK.fetch_add(1, Ordering::Relaxed)
+		};
+		self.run(RunId(n & 0xffff_ffff_ffff), source, action, targets)
+	}
+
+	fn run(&self, id: RunId, source: Source, action: Action, targets: usize) -> Run {
+		let report = Report {
+			id,
+			source,
+			action,
+			targets,
+			location: None,
+			result: Outcome::Fault(Fault::Unknown),
+			tally: Tally::default(),
+		};
+		Run { journal: self.clone(), report }
+	}
+
+	fn push(&self, summary: Report) {
+		let at = jiff::Zoned::now().time();
+		let mut rows = self.window.lock();
+		if rows.len() == LIMIT {
+			rows.pop_back();
+		}
+		rows.push_front(Record { scope: self.scope, at, summary });
+	}
+
+	pub fn list(&self) -> Vec<Record> {
+		self
+			.window
+			.lock()
+			.iter()
+			.filter(|r| r.scope == self.scope)
+			.cloned()
+			.collect()
+	}
+
+	pub fn clear(&self) {
+		self.window.lock().retain(|r| r.scope != self.scope);
+	}
+}
+
+/// One owner, one terminal report. If the owner is lost after admission,
+/// retain an unknown result. A dropped handle cannot retry or cancel.
+pub(crate) struct Run {
+	journal: Journal,
+	report:  Report,
+}
+
+impl Run {
+	pub fn id(&self) -> RunId {
+		self.report.id
+	}
+
+	pub fn finish(mut self, result: Outcome, location: Option<Location>, tally: Tally) {
+		self.report.result = tally.fault.map(Outcome::Fault).unwrap_or(result);
+		self.report.location = location;
+		self.report.tally = tally;
+	}
+}
+
+impl Drop for Run {
+	fn drop(&mut self) {
+		self.journal.push(self.report);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn abandoned_run_is_unknown_and_a_late_reply_keeps_its_original_scope() {
+		let window = Window::default();
+		let global = Journal::new(window.clone(), "");
+		let project = Journal::new(window.clone(), "A");
+		let pending = project.begin(Source::Luau, Action::Steps, 2);
+		let id = pending.id();
+		drop(project);
+		drop(global.begin(Source::Snippet, Action::Send, 1));
+		assert_eq!(global.list()[0].summary.result, Outcome::Fault(Fault::Unknown));
+		global.clear();
+		pending.finish(Outcome::Dispatched, None, Tally::default());
+		assert!(global.list().is_empty());
+		assert_eq!(Journal::new(window.clone(), "A").list()[0].summary.id, id);
+		assert!(Journal::new(window, "B").list().is_empty());
+		assert!(Journal::new(Window::default(), "A").list().is_empty());
+	}
+
+	#[test]
+	fn unconfirmed_input_is_not_reported_as_a_safe_stop() {
+		let journal = Journal::new(Window::default(), "original");
+		journal.begin(Source::Batch, Action::Steps, 2).finish(
+			Outcome::Stopped,
+			Some(Location::Step(1)),
+			Tally { accepted: 1, captured: 0, fault: Some(Fault::Unknown) },
+		);
+		let report = journal.list()[0].summary;
+		assert_eq!(report.result, Outcome::Fault(Fault::Unknown));
+		assert_eq!(report.location, Some(Location::Step(1)));
+		assert_eq!((report.targets, report.tally.accepted), (2, 1));
+	}
+
+	#[test]
+	fn newest_reports_replace_oldest_across_scopes() {
+		let window = Window::default();
+		let old = Journal::new(window.clone(), "old");
+		drop(old.begin(Source::Snippet, Action::Send, 1));
+		let live = Journal::new(window, "");
+		for _ in 0..LIMIT {
+			live.begin(Source::Snippet, Action::Insert, 1).finish(
+				Outcome::Requested,
+				None,
+				Tally::default(),
+			);
+		}
+		assert!(old.list().is_empty());
+		let rows = live.list();
+		assert_eq!(rows.len(), LIMIT);
+		assert_eq!(rows[0].summary.result, Outcome::Requested);
+		assert_ne!(rows[0].summary.id, rows[1].summary.id);
+	}
+}

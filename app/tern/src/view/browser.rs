@@ -152,6 +152,39 @@ pub(super) fn with_web<R>(
 /// and leave what only Tern decides to it ([`act`]).
 pub(super) fn receive(ui: &mut Document, web: Browser, id: u64) {
 	ui.provide(web.root(), POLICY);
+	if id != super::quicklook::BLOCK {
+		#[cfg(windows)]
+		if super::mint::enabled() {
+			ui.provide(web.root(), stencil_kit::browser::ManualRecovery);
+		}
+		ui.on_action::<stencil_kit::browser::RecoveryRequest>(web.root(), move |doc, action| {
+			let action = *action;
+			super::defer(doc, move |app| {
+				if self::web(app, id).map(|current| current.root()) != Some(web.root()) {
+					return;
+				}
+				let Some(tabs) = app.session.pane(id).and_then(Pane::tabs) else {
+					return;
+				};
+				if tabs.shown_key() != action.tab
+					|| !tabs.shown().paused
+					|| tabs.shown().sent != action.sent
+				{
+					return;
+				}
+				if action.close {
+					if tabs.len() == 1 {
+						super::guard::close(app, super::guard::Target::Pane(id));
+					} else {
+						edit_tabs(app, id, TabEdit::Close(action.tab));
+					}
+				} else if app.session.recover_page(id, action.tab, action.sent) {
+					app.render();
+				}
+			});
+			true
+		});
+	}
 	ui.on_action::<BrowserAction>(web.root(), move |doc, action| {
 		let action = action.clone();
 		super::defer(doc, move |app| act(app, id, &action));
@@ -474,7 +507,10 @@ pub fn load(app: &mut Tern, id: u64, url: &str) {
 	navigating(id, url);
 	let page = web(app, id).and_then(|web| web.page(&app.ui));
 	if let Some(page) = page
-		&& app.ui.web_slot(page).is_some_and(|s| s.url == url)
+		&& app
+			.ui
+			.web_slot(page)
+			.is_some_and(|s| !s.suspended && s.url == url)
 	{
 		app.ui.web_nav(page, WebNav::Reload);
 		return;
@@ -1292,6 +1328,26 @@ impl Script {
 mod tests {
 	use super::*;
 	use crate::{session::Session, settings::Settings};
+
+	#[test]
+	fn page_recovery_discards_queued_load_and_ignores_late_progress() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
+		let ui = &mut app.ui;
+		let body = ui.body();
+		let web =
+			BrowserView::mount(ui, body, Tabs::new(Page::new("http://127.0.0.1/fixture".into())));
+		ui.provide(web.root(), stencil_kit::browser::ManualRecovery);
+		let page = web.page(ui).expect("page");
+		ui.web_nav(page, WebNav::Reload);
+		stencil_webview::deliver(ui, page, WebEvent::Gone("never display".into()));
+		stencil_webview::deliver(ui, page, WebEvent::Progress(0.2));
+		ui.update(45000.0);
+		assert!(ui.web_slot(page).expect("slot").suspended);
+		let pending = ui.take_web_requests(page);
+		assert!(pending.navs.is_empty() && !pending.load);
+		assert!(ui.input_value(web.field()).is_empty());
+	}
 
 	#[test]
 	fn the_font_size_keys_zoom_the_focused_browser_page() {
