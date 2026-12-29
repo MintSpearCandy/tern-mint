@@ -94,8 +94,32 @@ profile can also select a route.
   Remote reverses those roles. Only request remote forwards on trusted
   servers. The client requests 127.0.0.1, rejects non-loopback origins and
   checks reported bindings. The server controls its actual listener.
-  Startup fails if a requested listener cannot be established. Closing
-  the shell releases its listeners. A second shell needs free ports.
+  Failure to establish a fixed listener stops shell startup. Closing
+  the shell releases all listeners and relays, even if a file view keeps
+  the transport open. All rules share a limit of 64 active connections,
+  including connections awaiting authentication.
+- **Local SOCKS5** is an optional forwarding rule for an interactive SSH
+  shell. Choose a free local port under **Forwarding**. After SSH login,
+  check the displayed `127.0.0.1` ports before setting a separate temporary
+  password (12–128 printable ASCII characters without spaces, input hidden).
+  Press Enter with an empty password to skip all dynamic rules. A skipped
+  rule or occupied dynamic port leaves the SSH shell and fixed rules
+  available. Change the port in connection settings and reconnect to retry.
+  Local fixed and SOCKS5 listeners cannot share a port.
+
+  Configure a password-capable SOCKS5 client for `127.0.0.1`, the selected
+  port, username `mint` and the password just set. Never reuse your SSH
+  password or save this temporary password in a profile or login step.
+  SOCKS5 authentication is cleartext on the loopback link. Any local process
+  with the password can use the tunnel. Use only trusted clients. The
+  helper retains this password in memory for this shell only. It requires
+  a fresh choice on reconnect. Only TCP CONNECT is supported. The SSH
+  server opens the destination connection subject to its forwarding policy.
+
+  **Switching builds.** The first change saves a v10 connection list.
+  Older builds keep their original list, even when the new list includes
+  dynamic forwards. Do not replace a v9 file with a v10 copy. Older builds
+  cannot read dynamic rules. Changes in separate lists are not synchronized.
 - **Login steps** send up to eight single lines in order after PTY and
   shell acceptance. Leave the prompt empty for an immediate send, or
   specify literal text such as `board$`. Each send appends CR. Manual input,
@@ -134,7 +158,11 @@ to test password routes against temporary loopback servers. Run
 Shell options are arrays such as
 `"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
 and `"login":[{"expect":"board$","send":"pwd"}]`. The remote direction is
-`remote`. Use only trusted inventories.
+`remote`. A local SOCKS5 rule uses
+`{"direction":"dynamic","listen":1080,"host":"","port":0}`.
+The destination comes from the authenticated client. Use only trusted inventories.
+On Windows, test this mode with
+`uv run check_socks.py target/debug/mint-ssh.exe` against temporary loopback fixtures.
 
 For prompts that vary, use a login sequence like this one.
 

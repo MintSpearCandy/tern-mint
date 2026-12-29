@@ -1,4 +1,6 @@
 //! Listener and relay futures are scoped to the foreground shell.
+mod socks;
+
 use std::{
 	collections::HashSet,
 	net::{IpAddr, SocketAddr},
@@ -26,6 +28,7 @@ const MAX_CONNECTIONS: usize = 64;
 enum Direction {
 	Local,
 	Remote,
+	Dynamic,
 }
 
 #[derive(Deserialize)]
@@ -41,11 +44,15 @@ pub fn validate(rules: &[Rule]) -> Result<()> {
 	require(rules.len() <= 8, "每个 SSH 会话最多设置 8 条转发")?;
 	let mut seen = HashSet::new();
 	for rule in rules {
+		let target = match rule.direction {
+			Direction::Dynamic => rule.port == 0 && rule.host.is_empty(),
+			_ => rule.port > 0 && route::valid_host(&rule.host),
+		};
+		require(rule.listen > 0 && target, "请检查转发主机和端口")?;
 		require(
-			rule.listen > 0 && rule.port > 0 && route::valid_host(&rule.host),
-			"请检查转发主机和端口",
+			seen.insert((rule.direction == Direction::Remote, rule.listen)),
+			"同一端的监听端口不能重复",
 		)?;
-		require(seen.insert((rule.direction, rule.listen)), "同一方向的监听端口不能重复")?;
 	}
 	Ok(())
 }
@@ -85,9 +92,9 @@ pub fn offer(
 async fn accept(
 	rule: &Rule,
 	listener: TcpListener,
-) -> Result<(&Rule, TcpListener, TcpStream, SocketAddr)> {
-	let (socket, peer) = listener.accept().await?;
-	Ok((rule, listener, socket, peer))
+) -> (&Rule, TcpListener, std::io::Result<(TcpStream, SocketAddr)>) {
+	let accepted = listener.accept().await;
+	(rule, listener, accepted)
 }
 
 async fn local(
@@ -96,16 +103,38 @@ async fn local(
 	mut socket: TcpStream,
 	peer: SocketAddr,
 	limit: Duration,
+	password: Option<&str>,
 ) {
+	let target = if rule.direction == Direction::Dynamic {
+		let Some(password) = password else { return };
+		let Ok(Ok(target)) =
+			timeout(limit.min(Duration::from_secs(10)), socks::request(&mut socket, password)).await
+		else {
+			return;
+		};
+		Some(target)
+	} else {
+		None
+	};
+	let (host, port) = target
+		.as_ref()
+		.map_or((&rule.host, rule.port), |(host, port)| (host, *port));
 	let open = session.channel_open_direct_tcpip(
-		&rule.host,
-		rule.port.into(),
+		host,
+		port.into(),
 		peer.ip().to_string(),
 		peer.port().into(),
 	);
-	if let Ok(Ok(channel)) = timeout(limit, open).await {
-		let _ = copy_bidirectional(&mut socket, &mut channel.into_stream()).await;
+	let Ok(Ok(channel)) = timeout(limit, open).await else {
+		if target.is_some() {
+			let _ = socks::reply(&mut socket, 1).await;
+		}
+		return;
+	};
+	if target.is_some() && socks::reply(&mut socket, 0).await.is_err() {
+		return;
 	}
+	let _ = copy_bidirectional(&mut socket, &mut channel.into_stream()).await;
 }
 
 async fn remote(rule: &Rule, request: Incoming, limit: Duration) {
@@ -126,12 +155,23 @@ pub async fn shell(
 	if rules.is_empty() {
 		return action.await;
 	}
+	let password = socks::authorize(rules);
 	let mut listeners = FuturesUnordered::new();
 	let remotes = || rules.iter().filter(|r| r.direction == Direction::Remote);
-	for rule in rules.iter().filter(|r| r.direction == Direction::Local) {
-		let listener = TcpListener::bind((LOOPBACK, rule.listen))
-			.await
-			.map_err(|_| Error::Message("无法监听本地转发端口，请检查端口是否被占用"))?;
+	for rule in rules.iter().filter(|r| {
+		r.direction == Direction::Local || (r.direction == Direction::Dynamic && password.is_some())
+	}) {
+		let listener = match TcpListener::bind((LOOPBACK, rule.listen)).await {
+			Ok(listener) => listener,
+			Err(_) if rule.direction == Direction::Dynamic => {
+				socks::unavailable(rule.listen);
+				continue;
+			},
+			Err(_) => return Err(Error::Message("无法监听本地转发端口，请检查端口是否被占用")),
+		};
+		if rule.direction == Direction::Dynamic {
+			println!("SOCKS5 · {LOOPBACK}:{} · mint · 仅本次 SSH 终端有效", rule.listen);
+		}
 		listeners.push(accept(rule, listener));
 	}
 	// No callbacks can reach a local destination until every request has
@@ -158,11 +198,18 @@ pub async fn shell(
 	let result = loop {
 		tokio::select! {
 			result = &mut action => break result,
-			Some(incoming) = listeners.next(), if !listeners.is_empty() => {
-				let (rule, listener, socket, peer) = incoming?;
+			Some((rule, listener, accepted)) = listeners.next(), if !listeners.is_empty() => {
+				let (socket, peer) = match accepted {
+					Ok(pair) => pair,
+					Err(_) if rule.direction == Direction::Dynamic => {
+						socks::unavailable(rule.listen);
+						continue;
+					}
+					Err(e) => return Err(e.into()),
+				};
 				listeners.push(accept(rule, listener));
-				if relays.len() < MAX_CONNECTIONS {
-					relays.push(Box::pin(local(session, rule, socket, peer, limit)));
+				if peer.ip().is_loopback() && relays.len() < MAX_CONNECTIONS {
+					relays.push(Box::pin(local(session, rule, socket, peer, limit, password.as_ref().map(|s| s.as_str()))));
 				}
 			},
 			Some(request) = rx.recv() => {
@@ -208,6 +255,18 @@ mod tests {
 		] {
 			assert_eq!(remote_port(address, port, origin), None);
 		}
+	}
+
+	#[test]
+	fn dynamic_ports_require_empty_targets_and_share_the_local_namespace() {
+		use Direction::{Dynamic, Local, Remote};
+		let dynamic =
+			|| Rule { direction: Dynamic, listen: 1080, host: String::new(), port: 0 };
+		assert!(validate(&[dynamic(), rule(Remote, 1080)]).is_ok());
+		assert!(validate(&[dynamic(), rule(Local, 1080)]).is_err());
+		assert!(validate(&[dynamic(), dynamic()]).is_err());
+		assert!(validate(&[rule(Dynamic, 1080)]).is_err());
+		assert!(validate(&[Rule { listen: 0, ..dynamic() }]).is_err());
 	}
 
 	#[test]

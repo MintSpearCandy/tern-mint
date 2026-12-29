@@ -47643,9 +47643,19 @@ zh-Hans = "添加转发"
 zh-Hant = "新增轉送"
 
 [mint_settings.forward_hint]
-en = "SSH shell only. The listener requests 127.0.0.1 on the selected side. The other side connects to the destination."
-zh-Hans = "仅用于 SSH 终端。在所选一端请求监听 127.0.0.1，另一端连接目标。"
-zh-Hant = "僅用於 SSH 終端機。在所選的一端要求監聽 127.0.0.1，由另一端連線至目標。"
+en = "SSH shell only. Listen on 127.0.0.1 and connect from the other end. Local and SOCKS5 rules need separate ports."
+zh-Hans = "仅用于 SSH 终端。请求监听 127.0.0.1，由另一端连接目标。本机与 SOCKS5 不能共用端口。"
+zh-Hant = "僅用於 SSH 終端機。要求監聽 127.0.0.1，由另一端連線至目標。本機與 SOCKS5 不可共用連接埠。"
+
+[mint_settings.dynamic]
+en = "Local SOCKS5"
+zh-Hans = "本机 SOCKS5"
+zh-Hant = "本機 SOCKS5"
+
+[mint_settings.dynamic_hint]
+en = "TCP only. Use the client username mint and a separate temporary password, or leave it blank at login to skip. Older builds keep their own list."
+zh-Hans = "仅支持 TCP。客户端用户名为 mint。连接时单独设置临时密码，留空则跳过。旧版仍使用原连接列表。"
+zh-Hant = "僅支援 TCP。用戶端使用者名稱為 mint。連線時另設臨時密碼，留空則略過。舊版仍使用原連線清單。"
 
 [mint_settings.forward_invalid]
 en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
