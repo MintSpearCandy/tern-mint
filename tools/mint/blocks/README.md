@@ -29,6 +29,13 @@ to calculate the Git object ID without writing an object, or count lines in a
 separate Python process. Changing a choice clears the previous result. **Cancel**
 ends the current child. **Close**, Escape or Q exits the tool.
 
+In a block opened from the native tool chooser, check permissions under
+the title and review the source and complete command below the options.
+For Luau, check both the host command and the script with its arguments.
+While the tool runs, expand **Run details** to see that information and the
+run reference without answering a pending question. After completion,
+the source and command are visible again below the options.
+
 On Windows, Tern needs the matching `conpty.dll` and `OpenConsole.exe` beside
 `tern.exe` to pass Surface messages. The inbox console host can drop them.
 If TSP is unavailable, the tool prints the first command preview and exits

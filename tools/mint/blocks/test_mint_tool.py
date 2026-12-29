@@ -133,6 +133,26 @@ class NativeToolTests(unittest.TestCase):
                 self.assertFalse(self.result.exists())
         self.assertNotEqual(self.child("--local", self.path, "--ui-language", "zh-Hant --project").returncode, 0)
 
+    def test_source_command_and_permissions_are_visible_before_run(self):
+        raw = json.loads(self.path.read_text())
+        raw["actions"][0]["args"] = ['two words', 'say "hello"', '結果']
+        self.path.write_text(json.dumps(raw))
+        for locale, scope in (("en", "without a sandbox"), ("zh-Hans", "无沙箱"),
+                              ("zh-Hant", "無沙箱")):
+            with self.subTest(locale=locale):
+                token = language.set(locale)
+                try:
+                    panel = open_tool(self.path)
+                    main = {n.props["key"]: n for n in panel.view()["main"]}
+                    self.assertIn(scope, main["scope"].props["text"])
+                    self.assertEqual(main["source"].props["spans"][-1]["t"], str(self.path))
+                    self.assertEqual(main["preview"].props["text"], panel.preview())
+                    self.assertEqual(panel.argv()[-3:], raw["actions"][0]["args"])
+                    self.assertNotIn("running", main)
+                    self.assertFalse(self.result.exists())
+                finally:
+                    language.reset(token)
+
     def test_localized_validation_keeps_location_and_type(self):
         self.path.write_text("{\n!!")
         invalid = self.child("--local", self.path, "--ui-language", "zh-Hans")
