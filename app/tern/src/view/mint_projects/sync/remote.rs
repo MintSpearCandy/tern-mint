@@ -379,7 +379,7 @@ impl Builder {
 				let note = if let Some(bytes) = review.verified_upload() {
 					tr!("mint_build.verified", bytes = bytes)
 				} else {
-					tr!("mint_build.net_files")
+					tr!("mint_build.net_files").into_owned()
 				};
 				text(doc, list, "pj-note pj-verify-note", &note);
 			}
