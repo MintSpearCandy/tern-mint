@@ -81,6 +81,10 @@ impl Session {
 		let parsed = self.parse_wake();
 		for pane in &mut self.panes {
 			let Some(term) = pane.term.as_mut() else {
+				#[cfg(windows)]
+				if let Some(reports) = &mut pane.mint_reports {
+					reports.detached();
+				}
 				continue;
 			};
 			if held.contains(&hosts::host_of(pane.id)) {
@@ -98,6 +102,10 @@ impl Session {
 			screen.set_allow_hyperlinks(hyperlinks);
 			let listened = term.screen().surfaces().listening();
 			screens |= term.pump();
+			#[cfg(windows)]
+			if let Some(reports) = &mut pane.mint_reports {
+				reports.observe(pane.instance, term.screen().surfaces());
+			}
 			let events = term.events();
 			let seen = focus == Some(pane.id);
 			#[cfg(native)]
@@ -430,6 +438,10 @@ impl Session {
 				}
 			}
 			if let Some(status) = term.exit_status() {
+				#[cfg(windows)]
+				if let Some(reports) = &mut pane.mint_reports {
+					reports.retire();
+				}
 				term.screen_mut().close_live_surfaces();
 				term.screen_mut().program_exited();
 				if pane.handing_over() {

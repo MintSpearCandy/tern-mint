@@ -3,7 +3,10 @@
 mod batch;
 mod dispatch;
 mod history;
+pub(super) use history::tool_history;
 mod receipts;
+
+const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 
 use std::path::{Path, PathBuf};
 
@@ -850,7 +853,6 @@ pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<us
 		.no_cancel()
 		.dismiss_on_backdrop()
 		.open(&mut app.ui, app.regions.panel);
-	const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 	let doc = &mut app.ui;
 	doc.add_class(dialog.layer, "tn-mint-snippets");
 	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);

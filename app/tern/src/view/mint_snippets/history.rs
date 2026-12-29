@@ -1,203 +1,101 @@
-//! One bounded journal per window. Only typed metadata crosses into it.
-//! A dispatch may outlive its dialog, so pin its scope before spawning.
-use std::{collections::VecDeque, sync::Arc};
-
-use parking_lot::Mutex;
-use sha2::{Digest as _, Sha256};
-
-use super::{receipts::Fault, *};
-use crate::mint_store::snippets::plan::{Issue, Location, Plan};
-
-const LIMIT: usize = 32;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-	Fill,
-	Send,
-	Batch,
-	Plan,
-	Luau,
-	Review,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
-	Requested,
-	Finished,
-	Failed,
-	Stopped,
-	Fault(Fault),
-}
-
-#[derive(Clone, Copy)]
-struct Summary {
-	kind:     Kind,
-	result:   Outcome,
-	location: Option<Location>,
-	targets:  usize,
-	accepted: usize,
-	captured: usize,
-}
-
-#[derive(Clone)]
-struct Record {
-	scope:   [u8; 32],
-	at:      jiff::civil::Time,
-	summary: Summary,
-}
-
-type Window = Arc<Mutex<VecDeque<Record>>>;
-
-pub(super) struct Journal {
-	scope:  [u8; 32],
-	window: Window,
-}
+//! Render typed, window-local receipts. No runnable input or handle is
+//! available to this view.
+use super::*;
+pub(super) use crate::mint_actions::{Journal, Outcome, Tally};
+use crate::{
+	mint_actions::{Action, Fault, Record, Run, Source},
+	mint_store::snippets::plan::{Action as Step, Issue, Location, Plan},
+};
 
 impl Journal {
-	fn new(window: Window, root: &str) -> Self {
-		Self { window, scope: Sha256::digest(root.as_bytes()).into() }
+	pub(in crate::view) fn for_library(doc: &mut Document, library: &Library) -> Self {
+		Self::for_scope(doc, &library.root)
 	}
 
-	pub fn for_library(doc: &mut Document, library: &Library) -> Self {
-		let root = doc.root();
-		let window = doc.state::<Window>(root).cloned().unwrap_or_else(|| {
-			let window = Window::default();
-			doc.set_state(root, window.clone());
-			window
-		});
-		Self::new(window, &library.root)
-	}
-
-	fn push(&self, summary: Summary) {
-		let at = jiff::Zoned::now().time();
-		let mut rows = self.window.lock();
-		if rows.len() == LIMIT {
-			rows.pop_back();
-		}
-		rows.push_front(Record { scope: self.scope, at, summary });
-	}
-
-	fn list(&self) -> Vec<Record> {
+	pub(in crate::view) fn single(&self, send: bool, requested: bool) {
+		let action = if send { Action::Send } else { Action::Insert };
+		let result = if requested {
+			Outcome::Requested
+		} else {
+			Outcome::Fault(Fault::Blocked)
+		};
 		self
-			.window
-			.lock()
-			.iter()
-			.filter(|r| r.scope == self.scope)
-			.cloned()
-			.collect()
+			.begin(Source::Snippet, action, 1)
+			.finish(result, None, Tally::default());
 	}
 
-	fn clear(&self) {
-		self.window.lock().retain(|r| r.scope != self.scope);
-	}
-
-	pub fn single(&self, send: bool, requested: bool) {
-		self.push(Summary {
-			kind:     if send { Kind::Send } else { Kind::Fill },
-			result:   if requested {
-				Outcome::Requested
-			} else {
-				Outcome::Fault(Fault::Blocked)
-			},
-			location: None,
-			targets:  1,
-			accepted: 0,
-			captured: 0,
-		});
-	}
-
-	pub fn review(&self, issue: Issue) -> String {
-		self.push(Summary {
-			kind:     Kind::Review,
-			result:   Outcome::Failed,
-			location: issue.location,
-			targets:  0,
-			accepted: 0,
-			captured: 0,
-		});
+	pub(in crate::view) fn review(&self, issue: Issue) -> String {
+		self.begin(Source::Preview, Action::Review, 0).finish(
+			Outcome::Failed,
+			issue.location,
+			Tally::default(),
+		);
 		issue.into()
 	}
 
-	pub fn finish(
-		&self,
-		plan: &Plan,
-		targets: usize,
-		tally: Tally,
-		location: Option<Location>,
-		success: bool,
-		stopped: bool,
-	) {
-		let kind = if plan.plain {
-			Kind::Batch
+	pub(in crate::view) fn batch(&self, plan: &Plan, targets: usize) -> Run {
+		let source = if plan.plain {
+			Source::Batch
 		} else if plan
 			.script()
 			.and_then(Path::extension)
 			.is_some_and(|ext| ext.eq_ignore_ascii_case("luau"))
 		{
-			Kind::Luau
+			Source::Luau
 		} else {
-			Kind::Plan
+			Source::Plan
 		};
-		let result = if let Some(fault) = tally.fault {
-			Outcome::Fault(fault)
-		} else if success {
-			Outcome::Finished
-		} else if stopped {
-			Outcome::Stopped
-		} else {
-			Outcome::Failed
+		let action = match plan.steps.as_slice() {
+			[Step::Input(_, true)] => Action::Send,
+			[Step::Input(_, false)] => Action::Insert,
+			[Step::Capture] => Action::Capture,
+			_ => Action::Steps,
 		};
-		self.push(Summary {
-			kind,
-			result,
-			location,
-			targets,
-			accepted: tally.accepted,
-			captured: tally.captured,
-		});
+		self.begin(source, action, targets)
 	}
-}
-
-#[derive(Default, Clone, Copy)]
-pub(super) struct Tally {
-	pub accepted: usize,
-	pub captured: usize,
-	pub fault:    Option<Fault>,
 }
 
 impl Record {
 	fn draw(&self, doc: &mut Document, parent: NodeId) {
 		let s = self.summary;
-		let kind = match s.kind {
-			Kind::Fill => tr!("snips.fill"),
-			Kind::Send => tr!("snips.send"),
-			Kind::Batch => tr!("snips.batch_kind"),
-			Kind::Luau => "Luau".into(),
-			Kind::Plan => tr!("snips.plan_kind"),
-			Kind::Review if matches!(s.location, Some(Location::Line(_))) => "Luau".into(),
-			Kind::Review => tr!("snips.review_kind"),
+		let kind = match s.source {
+			Source::Snippet if s.action == Action::Insert => tr!("snips.fill"),
+			Source::Snippet => tr!("snips.send"),
+			Source::Batch => tr!("snips.batch_kind"),
+			Source::Luau => "Luau".into(),
+			Source::Plan => tr!("snips.plan_kind"),
+			Source::Preview if matches!(s.location, Some(Location::Line(_))) => "Luau".into(),
+			Source::Preview => tr!("snips.review_kind"),
+			Source::Tool => tr!("action_run.tool"),
+			Source::PythonTool => tr!("action_run.python"),
 		};
 		let result = match s.result {
 			Outcome::Requested => tr!("snips.requested"),
-			Outcome::Finished => tr!("snips.dispatched"),
+			Outcome::Dispatched => tr!("snips.dispatched"),
 			Outcome::Failed => tr!("snips.failed"),
 			Outcome::Stopped => tr!("snips.halted"),
 			Outcome::Fault(Fault::Blocked) => tr!("snips.check_failed"),
 			Outcome::Fault(Fault::Rejected) => tr!("snips.declined"),
 			Outcome::Fault(Fault::Unknown) => tr!("snips.unknown"),
+			Outcome::Exited(0) => tr!("action_run.success"),
+			Outcome::Exited(code) => format!("{} {code}", tr!("action_run.exit")).into(),
+			Outcome::NotStarted => tr!("action_run.not_started"),
+			Outcome::Cancelled => tr!("action_run.cancelled"),
+			Outcome::TimedOut => tr!("action_run.timed_out"),
 		};
 		let row = part(doc, parent, "ms-run");
 		let heading = format!("{}   {kind} · {result}", self.at.strftime("%H:%M:%S"));
 		text(doc, row, "ms-title", &heading);
+		text(doc, row, "ms-meta", &format!("{} · {}", s.action, s.id));
 		let mut detail = Vec::new();
 		if let Some(location) = s.location {
 			detail.push(location.label());
 		}
 		if s.targets != 0 {
 			detail.push(format!("{} {}", tr!("snips.target_count"), s.targets));
-			if matches!(s.kind, Kind::Batch | Kind::Plan | Kind::Luau) {
-				detail.push(format!("{} {}", tr!("snips.sent"), s.accepted));
-				detail.push(format!("{} {}", tr!("snips.captured"), s.captured));
+			if matches!(s.source, Source::Batch | Source::Plan | Source::Luau) {
+				detail.push(format!("{} {}", tr!("snips.sent"), s.tally.accepted));
+				detail.push(format!("{} {}", tr!("snips.captured"), s.tally.captured));
 			}
 		}
 		if !detail.is_empty() {
@@ -228,68 +126,34 @@ fn show(doc: &mut Document, p: &Panel) {
 			});
 		}
 		text(doc, body, "ms-meta", &p.scope());
-		text(doc, body, "ms-meta", &tr!("snips.history_hint"));
-		let list = part(doc, body, "ms-results");
-		if records.is_empty() {
-			text(doc, list, "ms-meta", &tr!("snips.no_runs"));
-		}
-		for record in records {
-			record.draw(doc, list);
-		}
+		draw(doc, body, records);
 	});
 }
 
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn scopes_survive_dialog_rebuild_and_never_cross_windows() {
-		let window = Window::default();
-		let global = Journal::new(window.clone(), "");
-		let project = Journal::new(window.clone(), "A");
-		project.single(false, true);
-		global.single(true, false);
-		assert_eq!(Journal::new(window.clone(), "A").list().len(), 1);
-		assert!(Journal::new(window, "B").list().is_empty());
-		assert!(Journal::new(Window::default(), "A").list().is_empty());
-		global.clear();
-		assert!(global.list().is_empty());
-		assert_eq!(project.list()[0].summary.result, Outcome::Requested);
+fn draw(doc: &mut Document, body: NodeId, records: Vec<Record>) {
+	text(doc, body, "ms-meta", &tr!("snips.history_hint"));
+	let list = part(doc, body, "ms-results");
+	if records.is_empty() {
+		text(doc, list, "ms-meta", &tr!("snips.no_runs"));
 	}
-
-	#[test]
-	fn unconfirmed_input_is_not_reported_as_a_safe_stop() {
-		let journal = Journal::new(Window::default(), "original");
-		let plan =
-			Plan::text(&Entry { text: "never retained".into(), ..Entry::default() }, true).unwrap();
-		journal.finish(
-			&plan,
-			2,
-			Tally { accepted: 1, captured: 0, fault: Some(Fault::Unknown) },
-			Some(Location::Step(1)),
-			false,
-			true,
-		);
-		let report = journal.list()[0].summary;
-		assert_eq!(report.result, Outcome::Fault(Fault::Unknown));
-		assert_eq!(report.location, Some(Location::Step(1)));
-		assert_eq!((report.targets, report.accepted), (2, 1));
+	for record in records {
+		record.draw(doc, list);
 	}
+}
 
-	#[test]
-	fn newest_reports_replace_oldest_across_scopes() {
-		let window = Window::default();
-		let old = Journal::new(window.clone(), "old");
-		old.single(true, true);
-		let live = Journal::new(window, "");
-		for i in 0..LIMIT {
-			live.single(true, i != LIMIT - 1);
-		}
-		assert!(old.list().is_empty());
-		let rows = live.list();
-		assert_eq!(rows.len(), LIMIT);
-		assert_eq!(rows[0].summary.result, Outcome::Fault(Fault::Blocked));
-		assert_eq!(rows[1].summary.result, Outcome::Requested);
-	}
+pub(in crate::view) fn tool_history(app: &mut Tern, journal: &Journal) {
+	let subtitle = if journal.global() {
+		tr!("snips.global")
+	} else {
+		tr!("snips.project")
+	};
+	let dialog = Dialog::new(tr!("snips.history"))
+		.subtitle(subtitle)
+		.no_cancel()
+		.dismiss_on_backdrop()
+		.open(&mut app.ui, app.regions.panel);
+	let doc = &mut app.ui;
+	doc.add_class(dialog.layer, "tn-mint-snippets");
+	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
+	dialog.set_body(doc, |doc, body| draw(doc, body, journal.list()));
 }

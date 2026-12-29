@@ -1,0 +1,275 @@
+//! Self-reports from the reviewed tool actor, not execution authority.
+//! Only the native launcher assigns this observer to a pane. Ordinary
+//! surfaces, restored panes and restarted programs have no observer.
+use stencil_term::{
+	Surfaces,
+	surface::{EpochId, SurfaceMode},
+};
+
+use super::{Action, Journal, Outcome, Run, RunId, Source, Tally};
+
+#[derive(Debug, PartialEq, Eq)]
+struct Notice {
+	sequence: u32,
+	id:       RunId,
+	action:   Action,
+	source:   Source,
+	result:   Option<Outcome>,
+}
+
+fn decimal<T: std::str::FromStr + std::fmt::Display>(s: &str) -> Option<T> {
+	let n = s.parse::<T>().ok()?;
+	(n.to_string() == s).then_some(n)
+}
+
+fn hex(s: &str, width: usize) -> bool {
+	s.len() == width
+		&& s
+			.bytes()
+			.all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+}
+
+impl Notice {
+	fn parse(role: &str, expected: Option<&str>) -> Option<Self> {
+		if role.len() > 128 {
+			return None;
+		}
+		let mut fields = role.strip_prefix("mint.r1.")?.split('.');
+		let stamp = fields.next()?;
+		if !hex(stamp, 64) || expected.is_some_and(|s| s != stamp) {
+			return None;
+		}
+		let revision = u32::from_str_radix(&stamp[..8], 16).ok()?;
+		let sequence = decimal::<u32>(fields.next()?)?;
+		let token = fields.next()?;
+		let slot = decimal::<u8>(fields.next()?)?;
+		if sequence == 0 || !hex(token, 12) || !(1..=6).contains(&slot) {
+			return None;
+		}
+		let id = RunId(u64::from_str_radix(token, 16).ok()?);
+		let source = match fields.next()? {
+			"p" => Source::PythonTool,
+			"c" => Source::Tool,
+			_ => return None,
+		};
+		let state = fields.next()?;
+		let code = decimal::<i64>(fields.next()?)?;
+		let result = match (state, code) {
+			("running", 0) => None,
+			("exit", n) if (i64::from(i32::MIN)..=i64::from(u32::MAX)).contains(&n) => {
+				Some(Outcome::Exited(n))
+			},
+			("cancel", 0) => Some(Outcome::Cancelled),
+			("timeout", 0) => Some(Outcome::TimedOut),
+			("denied", 0) => Some(Outcome::NotStarted),
+			_ => return None,
+		};
+		if fields.next().is_some() {
+			return None;
+		}
+		Some(Self { sequence, id, action: Action::Program { revision, slot }, source, result })
+	}
+}
+
+pub(crate) struct Observer {
+	pub journal: Journal,
+	expected:    Option<String>,
+	instance:    Option<u64>,
+	epoch:       Option<EpochId>,
+	sequence:    u32,
+	pending:     Option<Run>,
+	retired:     bool,
+}
+
+impl Observer {
+	pub fn new(journal: Journal, expected: Option<String>) -> Self {
+		Self {
+			journal,
+			expected,
+			instance: None,
+			epoch: None,
+			sequence: 0,
+			pending: None,
+			retired: false,
+		}
+	}
+
+	pub fn retire(&mut self) {
+		self.retired = true;
+		self.pending = None;
+	}
+
+	pub fn detached(&mut self) {
+		if self.epoch.is_some() {
+			self.retire();
+		}
+	}
+
+	pub fn observe(&mut self, instance: u64, surfaces: &Surfaces) {
+		if self.retired {
+			return;
+		}
+		let Some(surface) = surfaces.live() else {
+			self.detached();
+			return;
+		};
+		let doc = surface.doc();
+		let epoch = doc.epoch();
+		if self.instance.is_some_and(|v| v != instance)
+			|| self.epoch.is_some_and(|v| v.instance() != epoch.instance())
+			|| surfaces.app() != Some("mint-tools")
+			|| surface.id() != "tool"
+			|| surface.mode() != SurfaceMode::Screen
+			|| !surface.listens()
+		{
+			self.retire();
+			return;
+		}
+		if self.epoch == Some(epoch) {
+			return;
+		}
+		self.epoch = Some(epoch);
+		self.instance = Some(instance);
+		// Only one row in the dock. Never traverse the main region, which
+		// contains arguments, labels and child output.
+		if let Some(role) = doc
+			.get("dock")
+			.and_then(|dock| doc.children(dock).next())
+			.and_then(|row| row.prop("role"))
+			.and_then(serde_json::Value::as_str)
+			&& let Some(notice) = Notice::parse(role, self.expected.as_deref())
+		{
+			self.receive(notice);
+		}
+	}
+
+	fn receive(&mut self, notice: Notice) {
+		if self.retired || notice.sequence < self.sequence {
+			return;
+		}
+		// A denial is a pre-launch report only. Once we saw the process
+		// running it cannot become safe to assume that nothing happened.
+		if notice.sequence == self.sequence && notice.result == Some(Outcome::NotStarted) {
+			return;
+		}
+		if notice.sequence > self.sequence {
+			// A fast process can finish in the first frame. A newer sequence
+			// never supplies a missing exit status for an earlier invocation.
+			self.pending = None;
+			self.sequence = notice.sequence;
+			self.pending = Some(self.journal.run(notice.id, notice.source, notice.action, 0));
+		}
+		if let Some(result) = notice.result
+			&& let Some(run) = self.pending.as_ref()
+			&& run.id() == notice.id
+			&& run.report.action == notice.action
+			&& run.report.source == notice.source
+			&& let Some(run) = self.pending.take()
+		{
+			run.finish(result, None, Tally::default());
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::mint_actions::{Fault, Window};
+
+	fn notice(s: &str) -> Notice {
+		Notice::parse(&format!("mint.r1.{}.{}", "a".repeat(64), s), None).unwrap()
+	}
+
+	fn screen(app: &str, role: &str) -> stencil_term::Screen {
+		use serde_json::json;
+		let mut screen = stencil_term::Screen::with_config(90, 30, stencil_term::Config {
+			surfaces: true,
+			..Default::default()
+		});
+		for (verb, body) in [
+			("q", json!({"q":"hello","v":[1],"app":app})),
+			("o", json!({"id":"tool","mode":"screen","listen":true})),
+			(
+				"f",
+				json!({"sf":"tool","s":1,"ops":[
+					["add","main","tool",null,{"id":"main","k":"col"}],
+					["add","dock","tool",null,{"id":"dock","k":"col"}],
+					["add","controls","dock",null,{"id":"controls","k":"row","p":{"role":role}}]
+				]}),
+			),
+		] {
+			screen.feed(format!("\x1b_tsp;{verb};{body}\x1b\\").as_bytes());
+		}
+		screen
+	}
+
+	#[test]
+	fn only_the_original_live_tool_can_report_its_own_child_exit() {
+		let journal = Journal::new(Window::default(), "");
+		let stamp = "b".repeat(64);
+		let role = format!("mint.r1.{stamp}.1.abcdefabcdef.1.p.exit.0");
+		let unrelated = screen("other", &role);
+		let correct = screen("mint-tools", &role);
+		let mut observer = Observer::new(journal.clone(), Some(stamp.clone()));
+		observer.observe(1, unrelated.surfaces());
+		observer.observe(1, correct.surfaces());
+		assert!(journal.list().is_empty());
+		let mut observer = Observer::new(journal.clone(), Some(stamp.clone()));
+		observer.observe(1, correct.surfaces());
+		observer.observe(1, correct.surfaces());
+		let rows = journal.list();
+		assert_eq!(rows.len(), 1);
+		assert_eq!(rows[0].summary.source, Source::PythonTool);
+		assert_eq!(rows[0].summary.result, Outcome::Exited(0));
+		let mut observer = Observer::new(journal.clone(), Some(stamp));
+		let started = screen("mint-tools", &role.replace("exit", "running"));
+		observer.observe(1, started.surfaces());
+		observer.observe(2, correct.surfaces());
+		assert_eq!(journal.list()[0].summary.result, Outcome::Fault(Fault::Unknown));
+	}
+	#[test]
+	fn reject_wrong_revisions_and_arbitrary_text() {
+		let stamp = "a".repeat(64);
+		let parse = |s: &str| Notice::parse(&format!("mint.r1.{stamp}.{s}"), Some(&stamp));
+		for value in [
+			"0.123456789abc.1.c.exit.0",
+			"1.0123456789ab.7.p.exit.0",
+			"1.0123456789ab.1.p.exit.1.private",
+			"1.0123456789ab.1.p.exit.+0",
+			"1.0123456789ab.1.p.cancel.1",
+			"1.0123456789ab.1.p.dispatched.0",
+			"1.0123456789ab.1.s.exit.0",
+			"1.0123456789ab.1.p.exit.4294967296",
+		] {
+			assert!(parse(value).is_none());
+		}
+		let role = format!("mint.r1.{stamp}.1.0123456789ab.1.p.exit.0");
+		assert!(Notice::parse(&role, Some(&"b".repeat(64))).is_none());
+	}
+
+	#[test]
+	fn ignore_replayed_frames_and_never_credit_another_action() {
+		let journal = Journal::new(Window::default(), "project");
+		let mut owner = Observer::new(journal.clone(), None);
+		owner.receive(notice("1.123456abcdef.1.c.running.0"));
+		owner.receive(notice("1.123456abcdef.1.c.denied.0"));
+		owner.receive(notice("1.123456abcdee.1.c.exit.0"));
+		owner.receive(notice("1.123456abcdef.2.c.exit.0"));
+		assert!(journal.list().is_empty());
+		owner.receive(notice("2.123456abcdff.2.p.exit.7"));
+		owner.receive(notice("1.123456abcdef.1.c.exit.0"));
+		owner.receive(notice("2.123456abcdff.2.p.exit.0"));
+		let rows = journal.list();
+		assert_eq!(rows.len(), 2);
+		assert_eq!(rows[1].summary.result, Outcome::Fault(Fault::Unknown));
+		assert_eq!(rows[0].summary.result, Outcome::Exited(7));
+		assert_eq!(rows[0].summary.source, Source::PythonTool);
+		journal.clear();
+		owner.receive(notice("2.123456abcdff.2.p.exit.7"));
+		assert!(journal.list().is_empty());
+		owner.receive(notice("3.123456abcdff.1.p.running.0"));
+		owner.retire();
+		owner.receive(notice("3.123456abcdff.1.p.exit.0"));
+		assert_eq!(journal.list()[0].summary.result, Outcome::Fault(Fault::Unknown));
+	}
+}

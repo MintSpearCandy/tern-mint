@@ -2024,10 +2024,22 @@ impl Session {
 	#[cfg(windows)]
 	pub(crate) fn open_mint_terminal(
 		&mut self,
+		argv: Vec<String>,
+		landing: Landing,
+		title: String,
+		quick_address: Option<String>,
+	) -> bool {
+		self.open_mint_program(argv, landing, title, quick_address, None)
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn open_mint_program(
+		&mut self,
 		mut argv: Vec<String>,
 		landing: Landing,
 		title: String,
 		quick_address: Option<String>,
+		mint_reports: Option<crate::mint_actions::Observer>,
 	) -> bool {
 		if argv.is_empty()
 			|| self.current_host() != hosts::LOCAL
@@ -2054,7 +2066,12 @@ impl Session {
 		if let Some(channel) = &mut mint_channel {
 			channel.quick_address = quick_address;
 		}
-		self.push_pane(Pane { title, mint_channel, ..Pane::new(id, cwd, None) });
+		self.push_pane(Pane {
+			title,
+			mint_channel,
+			mint_reports: mint_reports.map(Box::new),
+			..Pane::new(id, cwd, None)
+		});
 		let program = argv.remove(0);
 		self.start_process(id, limits, false, Some((program, argv)));
 		let restore = std::mem::replace(&mut self.nav.landing, landing);

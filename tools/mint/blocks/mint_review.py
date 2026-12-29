@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import stat
 from pathlib import Path
 
-from mint_block import Panel, entries, keys, text, unique
+from mint_block import Panel, entries, keys, text, ui, unique
 
 
 def local_file(path, limit):
@@ -54,6 +55,51 @@ class ReviewedPanel(Panel):
         snapshot = [str(self.path), hashlib.sha256(raw).hexdigest(), stamps,
                     [digest.hex() for digest in self.scripts.values()]]
         self.digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
+        self.sequence = 0
+        self.review_token = secrets.token_hex(6)
+        self.run_id = None
+        self.receipt = None
+        self.result_label = None
+
+    def action(self, event):
+        if event == "run":
+            return f"run-{self.review_token}"
+        if event == "cancel":
+            return f"cancel-{self.run_id}"
+        return event
+
+    def on_action(self, event):
+        # Compare the identity shown in the frame that supplied the click.
+        # A delayed cancel must not stop the next invocation.
+        if event in ("run", "cancel"):
+            return
+        if event == self.action("run"):
+            self.review_token = secrets.token_hex(6)
+            self.dispatch("run")
+        elif event == self.action("cancel") and self.process:
+            self.dispatch("cancel")
+        elif event.startswith(("pick-", "action-")) and not self.process:
+            self.review_token = secrets.token_hex(6)
+            self.dispatch(event)
+            self.result_label = None
+
+    def _report(self, state, code=0):
+        kind = "p" if self.index in self.scripts else "c"
+        slot = self.index + 1
+        # No labels, arguments, paths, errors or process output cross this boundary.
+        self.receipt = (f"mint.r1.{self.source_stamp}.{self.sequence}.{self.run_id}."
+                        f"{slot}.{kind}.{state}.{code}")
+        self.result_label = f"A{slot}/{self.source_stamp[:8]} · #{self.run_id}"
+
+    def view(self):
+        tree = super().view()
+        if self.receipt:
+            # Keep the last typed receipt even while editing the next invocation.
+            tree["dock"][0].props["role"] = self.receipt
+        if self.result_label:
+            tree["main"].insert(-2 if self.output else -1,
+                                ui.text(self.result_label, key="correlation"))
+        return tree
 
     def verify(self, expected):
         if self.digest != expected:
@@ -63,10 +109,24 @@ class ReviewedPanel(Panel):
         ReviewedPanel(self.path, self.scope).verify(self.digest)
 
     def _start(self):
+        self.sequence += 1
+        self.run_id = secrets.token_hex(6)
         try:
             self.recheck()
         except (OSError, ValueError, RecursionError) as error:
             self.output = ""
             self.status = str(error)
+            self._report("denied")
             return
         super()._start()
+        self._report("running" if self.process else "denied")
+
+    def finish(self, stop=None):
+        result = super().finish(stop)
+        if result is not None:
+            code, stopped = result
+            if stopped:
+                self._report("timeout" if stopped == "Timed out" else "cancel")
+            else:
+                self._report("exit", code)
+        return result
