@@ -65,6 +65,15 @@ struct Recent {
 
 impl Recent {
 	fn push(&mut self, at: u64, step: Step) {
+		// Resizing and closing can animate the host rect every frame. Keep
+		// the last change in each uninterrupted burst as one observation.
+		if step == Step::Bounds {
+			let previous = (self.next + KEEP - 1) % KEEP;
+			if let Some((last, Step::Bounds)) = &mut self.tail[previous] {
+				*last = at;
+				return;
+			}
+		}
 		if self.tail[self.next].replace((at, step)).is_some() {
 			self.dropped = self.dropped.saturating_add(1);
 		}
@@ -348,7 +357,7 @@ mod tests {
 	fn events_keep_ties_in_order_and_disclose_omitted_callbacks() {
 		let mut r = Recent::default();
 		for _ in 0..(2 * KEEP + 1) {
-			r.push(3, Step::Bounds);
+			r.push(3, Step::NavStart);
 		}
 		r.push(4, Step::NavStart);
 		r.push(4, Step::Content);
@@ -356,12 +365,39 @@ mod tests {
 		assert_eq!(r.dropped, KEEP as u64 + 4);
 		let events: Vec<_> = r.events().collect();
 		assert_eq!(events.len(), KEEP);
-		assert!(events[..KEEP - 3].iter().all(|&e| e == (3, Step::Bounds)));
+		assert!(events[..KEEP - 3].iter().all(|&e| e == (3, Step::NavStart)));
 		assert_eq!(&events[KEEP - 3..], &[
 			(4, Step::NavStart),
 			(4, Step::Content),
 			(4, Step::NavEnd)
 		]);
+	}
+
+	#[test]
+	fn resize_bursts_keep_final_time_and_do_not_erase_navigation() {
+		let mut r = Recent::default();
+		r.push(1, Step::NavStart);
+		for at in 2..100 {
+			r.push(at, Step::Bounds);
+		}
+		r.push(100, Step::Hide);
+		r.push(100, Step::Bounds);
+		r.push(101, Step::Bounds);
+		assert_eq!(r.dropped, 0);
+		assert_eq!(r.events().collect::<Vec<_>>(), [
+			(1, Step::NavStart),
+			(99, Step::Bounds),
+			(100, Step::Hide),
+			(101, Step::Bounds),
+		]);
+		// The last slot wraps back to a cursor at zero.
+		for _ in 4..KEEP - 1 {
+			r.push(102, Step::Content);
+		}
+		r.push(103, Step::Bounds);
+		r.push(104, Step::Bounds);
+		assert_eq!(r.dropped, 0);
+		assert_eq!(r.events().last(), Some((104, Step::Bounds)));
 	}
 
 	#[test]
