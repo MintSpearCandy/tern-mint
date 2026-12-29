@@ -1299,6 +1299,11 @@ impl Keymap {
 			.collect();
 	}
 
+	/// Read a settings spelling on this map's keyboard without editing it.
+	pub(super) fn read_binding(&self, text: &str) -> Option<Vec<Shortcut>> {
+		keybind_keys(self.keyboard, text.trim()).ok()
+	}
+
 	/// `keys`' actions in priority order (empty when unbound).
 	pub fn get(&self, keys: &[Shortcut]) -> &[Action] {
 		self.index.get(keys).map_or(&[], |&i| &self.binds[i].1)

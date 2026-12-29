@@ -47,6 +47,8 @@ use crate::{
 	},
 };
 
+mod review;
+
 /// The page's sections, in order.
 const TOPICS: &[&str] = &[
 	"topic_tabs_and_sessions",
@@ -176,6 +178,7 @@ pub fn build(doc: &mut Document, prefs: kit::Prefs, model: &mut TernPrefsModel) 
 			edit,
 		);
 	}
+	review::row(doc, prefs, sec);
 	let ctl = actions(
 		doc,
 		prefs,
