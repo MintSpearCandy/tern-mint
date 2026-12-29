@@ -163,11 +163,13 @@ pub async fn shell(
 	session: &client::Handle<Pinned>,
 	opens: mpsc::Sender<opening::Open>,
 	#[cfg(windows)] control: Option<crate::channel::forwarding::Control>,
-	rules: &[Rule],
+	host: &crate::Host,
 	gate: Gate,
-	limit: Duration,
+	login: &crate::Login,
 	action: impl Future<Output = Result<u8>>,
 ) -> Result<u8> {
+	let rules = &host.forwards;
+	let limit = crate::network_limit(host.timeout, 15);
 	#[cfg(windows)]
 	let mut enabled = control.is_some();
 	#[cfg(not(windows))]
@@ -175,7 +177,7 @@ pub async fn shell(
 	if rules.is_empty() && !enabled {
 		return action.await;
 	}
-	let password = socks::authorize(rules);
+	let password = socks::authorize(rules, login).await?;
 	#[cfg(windows)]
 	let dynamic_ready = password.is_some();
 	let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));

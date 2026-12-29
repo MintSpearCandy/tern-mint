@@ -424,10 +424,11 @@ async fn prompt(
 	}
 }
 
-pub(super) async fn files(session: &client::Handle<Pinned>) -> Result<u8> {
+pub(super) async fn files(session: &client::Handle<Pinned>, login: &crate::Login) -> Result<u8> {
 	require(std::io::stdin().is_terminal(), "SFTP prompt requires a terminal")?;
 	terminal::enable_raw_mode()?;
 	let _console = Console;
+	login.ready(false).await?;
 	prompt(session, &mut tokio::io::stdin(), &mut ".".to_owned()).await?;
 	Ok(0)
 }
@@ -502,6 +503,7 @@ pub(super) async fn run(
 	session: &client::Handle<Pinned>,
 	command: Option<&str>,
 	steps: &[LoginStep],
+	login: &crate::Login,
 ) -> Result<u8> {
 	let mut channel = session.channel_open_session().await?;
 	let mut stdin = tokio::io::stdin();
@@ -539,20 +541,27 @@ pub(super) async fn run(
 	let mut raw = crate::raw_stream::Feed::default();
 	let mut sync = crate::sync_input::Receiver::default();
 	let mut ended = false;
+	let mut announced = !login.gui();
 	loop {
-		let online = input
+		let usable = input
 			&& console.is_some()
 			&& !ended
 			&& status.is_none()
 			&& acks == 2
 			&& script.steps.is_empty()
-			&& send.is_empty()
-			&& reported == script.total;
+			&& send.is_empty();
+		let online = usable && reported == script.total;
 		sync.online(online);
 		if online {
 			raw.open();
 		} else {
 			raw.close().await;
+		}
+		if usable && !announced {
+			// An interrupted or required timed-out script allows manual input,
+			// but the normal automation guard must still remain in force.
+			login.ready(online).await?;
+			announced = true;
 		}
 		if acks == 2 && !script.steps.is_empty() && send.is_empty() {
 			let next = script.total - script.steps.len() + 1;

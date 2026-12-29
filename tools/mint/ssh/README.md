@@ -21,9 +21,10 @@ attempts. Leave the input empty to cancel. Never put a password in the
 inventory or command line. Redirected input or output, tasks and background SFTP
 require key authentication.
 
-Remembering a password is off by default. For a saved Windows connection,
-opt in with `"remember": true` and password authentication. The first
-successful manual login saves a local Windows Credential Manager entry.
+Remembering a secret is off by default. For a saved Windows connection,
+opt in with `"remember": true` and password authentication or an encrypted
+private key with `"prompt": true`. The first successful manual login saves a
+local Windows Credential Manager entry unless the user opts out.
 The client verifies the pinned host before trying the saved password.
 A rejected saved password counts as one attempt. Entering a new password
 updates the entry only after successful authentication. Cancellation leaves
@@ -32,12 +33,27 @@ the previous entry intact. Quick connections do not use stored passwords.
 The desktop passes `--expected-sha256 HEX` and a single-record catalog at
 an absolute `<profile>/shell-<id>.json` path. The credential is scoped to
 that profile directory, record ID, username, host, port and host key pin.
+Key passphrases use a separate namespace bound to the absolute identity path.
 With the same arguments, replace `shell` with `credential-status` for
 `saved` or `missing`, or `credential-forget` to invalidate the generated
 catalog and remove the credential. Neither management command contacts
 the server or prints a password. Test this flow on Windows with
 `uv run --python 3.14 check_vault.py target/debug/mint-ssh.exe`. It uses
-a random temporary profile and cleans up its own loopback credential.
+a random temporary profile and cleans up its own loopback credentials.
+
+Connection settings may use a separate `credential-<id>.json` in the same
+directory for these commands. It holds one `manager` profile with a 32-digit
+lowercase hexadecimal ID. Pass `--expected-sha256 HEX CATALOG ID credential-set`
+with 1–2048 UTF-8 bytes on redirected stdin. Close stdin after the secret,
+without a newline. NUL, CR, LF, invalid UTF-8 and oversize input fail before
+writing. Success prints `saved`. The helper makes no network request.
+
+An empty pin places this setting in a pending entry inaccessible to login.
+After the user confirms the host key, write the reviewed profile with that pin
+and call `credential-promote` with the updated digest. This consumes the
+matching pending entry, preserving an existing pinned credential. The result
+is `saved` or `missing`. Status and forget only address the supplied scope.
+Invalidate the old shell catalog when changing the profile or its secret.
 
 For a server that requests a password and then a one-time code through
 SSH keyboard-interactive, choose `"auth": "interactive"` with the same
@@ -318,6 +334,31 @@ Unknown codes, extra output and older clients use the generic error.
 Successful probes still print only the fingerprint. The first connection
 through a password jump uses the interactive terminal and the original
 approval flow instead.
+
+## Windows login overlay
+
+`--gui-login-version` returns `1`. To opt in on a new `shell`, `files` or
+`--quick-shell` launch, put `--gui-login` immediately after
+`--files-channel <id>:<pid>`, before any route or script choice. Connect
+within 15 seconds to `\\.\pipe\tern-mint-auth-<id>` using the same process
+checks as the files channel below. The helper sends `start` before opening
+any required first-route trust pipe. Terminal launches without this flag
+keep their console prompts.
+
+The UTF-8 JSON Lines stream includes connection stages and one masked
+`prompt` at a time. The client replies with `{"op":"answer","id":1,"secret":"…"}`
+or `{"op":"cancel","id":1}`, using the current prompt ID. An optional
+`"remember":false` disables saving that answer. An answer cannot enable
+storage for a profile which has it off. Jump, proxy, keyboard-interactive
+and local SOCKS5 answers are never saved. Only a `dynamic` prompt accepts
+an empty answer to skip local SOCKS5 without closing the shell.
+
+There is no timer on user input. Disconnecting before `ready` cancels the
+launch. After `ready`, closing the overlay leaves the SSH session running.
+`input:true` indicates the shell accepted its PTY and finished all login
+steps. A required step timing out restores manual control with `input:false`.
+Use `uv run --python 3.14 check_gui_login.py target/debug/mint-ssh.exe`
+to exercise this flow with synthetic identities in an isolated console.
 
 ## Share a shell login with the Windows file view
 

@@ -35,7 +35,7 @@ def check(value):
 async def console(binary, catalog, attempts, success, *, quick=None, visible=(), absent=(),
                   action="shell", steps=None, cwd=None, checked=False, files_channel=None,
                   started=None, timeout=10, first_route=False, prompted=None, expected_code=None,
-                  host_id="one", rejoin=None):
+                  host_id="one", rejoin=None, gui_login=False):
     with ExitStack() as stack:
         def pipe():
             reader, writer = os.pipe()
@@ -69,6 +69,8 @@ async def console(binary, catalog, attempts, success, *, quick=None, visible=(),
             args = [rejoin, *args]
         if first_route:
             args = ["--first-route", *args]
+        if gui_login:
+            args = ["--gui-login", *args]
         if files_channel is not None:
             args = ["--files-channel", f"{files_channel}:{os.getpid()}", *args]
         cmd = c.create_unicode_buffer(subprocess.list2cmdline([binary, *args]))
