@@ -150,7 +150,8 @@
 		gap: 7px;
 		min-height: 54px;
 		max-height: 43%;
-		flex: none;
+		/* Scroll the shortcut grid before pushing draft actions below the rail. */
+		flex: 0 1 auto;
 		overflow-y: auto;
 		scrollbar-width: thin;
 		padding: 0 0 4px;
@@ -202,7 +203,7 @@
 	.mw-grid.list .mw-mode { position: static; }
 	.mw-grid.four .mw-key-label { font-size: 12px; }
 	.mw-pad {
-		flex: 1 1 0;
+		flex: 1 0 118px;
 		display: flex;
 		flex-direction: column;
 		background: var(--bg-2);
@@ -347,6 +348,8 @@
 	.mw-output { padding: 10px; background: var(--bg-2); border-radius: var(--r-ctl); }
 	@container workbench (width < 310px) {
 		.mw-grid.auto { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.mw-grid.four .mw-key { padding-left: 2px; padding-right: 2px; }
+		.mw-grid.four .mw-mode { right: 4px; }
 		.mw-head .mw-tip { display: none; }
 		.mw-compose { gap: 3px; padding: 6px; }
 		.mw-compose .btn { padding: 0 6px; }
@@ -354,5 +357,12 @@
 	}
 	@container workbench (width >= 444px) {
 		.mw-grid.auto { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	}
+	@media (max-height: 520px) {
+		.mw-head { min-height: 34px; padding: 4px 0; }
+		.mw-grid { min-height: 46px; }
+		.mw-grid:not(.list) .mw-key { height: 42px; padding-top: 14px; padding-bottom: 2px; }
+		.mw-pad { flex: 1 0 94px; min-height: 94px; }
+		.mw-draft { min-height: 48px; padding: 6px 8px 2px; }
 	}
 }
