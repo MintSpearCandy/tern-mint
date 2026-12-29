@@ -27,22 +27,26 @@ pub(super) fn occupied(s: &Session, name: &str) -> bool {
 
 #[derive(Clone, Copy)]
 pub(super) struct Controls {
-	buttons: [NodeId; 4],
-	owner:   Option<u64>,
+	background: Option<[NodeId; 2]>,
+	run:        NodeId,
+	show:       NodeId,
+	owner:      Option<u64>,
 }
 
 impl Watch {
 	pub(super) fn session_controls(
 		self: &Rc<Self>,
 		doc: &mut Document,
-		start: NodeId,
-		manual: NodeId,
+		background: Option<[NodeId; 2]>,
 	) {
 		let w = self.clone();
 		let run =
 			button(doc, self.actions, "ms-session", &tr!("mint_services.session"), None, move |app| {
 				w.review(app)
 			});
+		if background.is_none() {
+			doc.add_class(run, "accent");
+		}
 		let w = self.clone();
 		let show = button(
 			doc,
@@ -68,7 +72,7 @@ impl Watch {
 		doc.add_class(show, "ms-hidden");
 		self
 			.controls
-			.set(Some(Controls { buttons: [start, manual, run, show], owner: None }));
+			.set(Some(Controls { background, run, show, owner: None }));
 	}
 
 	pub(super) fn sync_session(&self, doc: &mut Document, s: &Session) {
@@ -78,11 +82,20 @@ impl Watch {
 		let owner = live(s, self.purpose);
 		if controls.owner != owner {
 			controls.owner = owner;
-			let [start, manual, run, show] = controls.buttons;
-			for b in [start, manual, run] {
-				doc.toggle_class(b, "ms-hidden", owner.is_some());
+			if let Some(buttons) = controls.background {
+				for b in buttons {
+					doc.toggle_class(b, "ms-hidden", owner.is_some());
+				}
+			} else {
+				let status = if owner.is_some() {
+					tr!("mint_services.wsl_active")
+				} else {
+					tr!("mint_services.wsl_ready")
+				};
+				doc.set_text(self.status, &status);
 			}
-			doc.toggle_class(show, "ms-hidden", owner.is_none());
+			doc.toggle_class(controls.run, "ms-hidden", owner.is_some());
+			doc.toggle_class(controls.show, "ms-hidden", owner.is_none());
 			self.controls.set(Some(controls));
 		}
 	}
@@ -120,17 +133,27 @@ impl Watch {
 					panel.message(&mut app.ui, &tr!("mint_services.stale"));
 					return;
 				}
-				let mut detail = format!(
-					"{} · {}\n{}\n{}",
-					w.item.spec.name,
-					target.name,
-					command(&w.item.spec),
-					plan.root.display()
-				);
-				if let Some(port) = w.item.spec.port {
-					detail.push_str(&format!("\nTCP {port}"));
-				}
-				detail.push_str(&format!("\n\n{}", tr!("mint_services.session_hint")));
+				let detail = if w.item.spec.distro.is_some() {
+					format!(
+						"{}\n{}\n\n{}",
+						description(&w.item.spec),
+						target.name,
+						tr!("mint_services.wsl_confirm")
+					)
+				} else {
+					let mut detail = format!(
+						"{} · {}\n{}\n{}",
+						w.item.spec.name,
+						target.name,
+						command(&w.item.spec),
+						plan.root.display()
+					);
+					if let Some(port) = w.item.spec.port {
+						detail.push_str(&format!("\nTCP {port}"));
+					}
+					detail.push_str(&format!("\n\n{}", tr!("mint_services.session_hint")));
+					detail
+				};
 				ask(app, &tr!("mint_services.run_session"), &detail, move |app| {
 					w.start_session(app, target, snap, plan)
 				});
@@ -161,7 +184,10 @@ impl Watch {
 				Ok((plan.root, args))
 			},
 			move |panel, app, (root, args)| {
-				let title = format!("{} · {}", tr!("mint_services.temporary"), w.item.spec.name);
+				let mut title = format!("{} · {}", tr!("mint_services.temporary"), w.item.spec.name);
+				if let Some(distro) = &w.item.spec.distro {
+					title.push_str(&format!(" · WSL · {distro}"));
+				}
 				if w.target(app).as_ref() != Some(&target)
 					|| !app
 						.session
