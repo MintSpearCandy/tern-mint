@@ -300,6 +300,7 @@ pub(super) fn epoch(doc: &Document) -> u64 {
 	doc.state::<Epoch>(doc.root()).map_or(0, |e| e.0)
 }
 pub(super) fn invalidate(doc: &mut Document) {
+	handoff::invalidate(doc);
 	doc.set_state(doc.root(), Epoch(epoch(doc).wrapping_add(1)));
 }
 struct Watch;

@@ -52511,3 +52511,23 @@ zh-Hant = "多步操作需要核對原始回覆。請選擇提供建議的對話
 en = "The terminal changed. No input was sent."
 zh-Hans = "终端状态已改变，本次未发送。"
 zh-Hant = "終端機狀態已改變，本次未傳送。"
+
+[snip_handoff.scope]
+en = "This stops all targets. Sent input cannot be recalled."
+zh-Hans = "所有终端将停止后续步骤，已发送的输入无法撤回。"
+zh-Hant = "所有終端機將停止後續步驟，已傳送的輸入無法撤回。"
+
+[snip_handoff.stop]
+en = "Stop batch and review before returning"
+zh-Hans = "停止整批，核对后返回此终端"
+zh-Hant = "停止整批，核對後返回此終端機"
+
+[snip_handoff.back]
+en = "Return to terminal"
+zh-Hans = "返回终端"
+zh-Hant = "返回終端機"
+
+[snip_handoff.changed]
+en = "The reply, window or terminal changed. Check the receipts and choose a terminal manually."
+zh-Hans = "回复、窗口或终端已变更。请核对回执后手动打开终端。"
+zh-Hant = "回覆、視窗或終端機已變更。請核對回執後手動開啟終端機。"
