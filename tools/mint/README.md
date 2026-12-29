@@ -19,6 +19,20 @@ It does not restart a program after reboot. A separate session called
 [Kept terminals](terminals.md) to review and migrate a running terminal
 from the older script-managed `Mint-Retained` session.
 
+### Input when more than one window shows a terminal
+
+Opening an SSH profile normally starts an independent session. Keeping or
+moving a terminal preserves its process. When two local desktop views
+explicitly share a window key, Mint sends manual input from the focused
+view. Switching views ends synchronized typing and invalidates queued keys
+and unfinished requests to interrupt a script. After returning to the
+terminal, review any active script again and retype the intended input.
+A read-only subscriber never acquires keyboard control.
+
+Focus handoff requires Windows Mint and a local daemon at protocol 104 or
+later. It does not change the existing authorization of command line clients
+or remote peers. Older daemons retain the previous behavior.
+
 ## Start with a terminal
 
 On Windows x64, double-click **TernMint.exe** at the root of a desktop kit.

@@ -15,6 +15,9 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Read long plain-text terminal histories with less memory.** Capture now visits packed history one page at a time when no live surface is present. Wrapped lines, styled spaces and the existing output format are preserved.
+- **Prepare a local Agent handoff.** Pick up to eight sources in the current session, review the exact summary and copy it yourself. Including an existing terminal selection requires a separate choice. Changing sources or losing focus invalidates the preview. Mint never sends the summary automatically.
+- **Hand off input between shared views.** When local Windows Mint views share a window, only the foreground view can type. Focus changes stop synchronized typing and invalidate queued writes and stale requests to take control from a script. Ordinary SSH tabs keep independent connections.
 - **Reconnect a saved SSH terminal after it exits.** Check the saved destination, route and server identity before opening a new tab. Keep the old output visible. Login steps are skipped unless reviewed and enabled for this connection only. Changes to the profile or keys require opening it again from Connections.
 - **Review recent tool runs alongside snippets and scripts.** Mint distinguishes a tool's report from results confirmed by the host. Cancellation is tied to the displayed run and cannot undo previous effects. History stays in the current window and excludes command text and output.
 - **Resume interrupted web tabs on your terms.** On Windows, Mint pauses a tab after its web process exits unexpectedly. Choose Reload to visit the address again, type another address, or close the tab. The tab stays paused across a layout restore. In-memory sign-in state may be lost.

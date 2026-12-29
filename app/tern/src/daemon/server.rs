@@ -143,6 +143,7 @@ mod fork;
 mod handoff;
 mod hibernate;
 mod host_settings;
+mod input_focus;
 mod input_lease;
 mod live;
 mod notebooks;
@@ -2376,6 +2377,7 @@ impl Daemon {
 				self.leases.leave(id);
 				self.streams.leave(id);
 				if let Some(mut client) = self.clients.remove(&id) {
+					self.leases.focus.leave(id, &client.key.window);
 					window_left = client.conn.ready && client.conn.kind.is_window();
 					legacy_left = window_left && client.conn.version < wire::HIBERNATE_LEVEL;
 					#[cfg(hosts)]
@@ -2566,6 +2568,9 @@ impl Daemon {
 		if !greeted && !matches!(request, Request::Hello { .. } | Request::Whoami { .. }) {
 			tracing::warn!(id = from, "daemon request before hello");
 			self.note(Note::Gone(from));
+			return;
+		}
+		if self.refuse_stale_view(from, &request, None) {
 			return;
 		}
 		self.groups.check_writer(from, &request, &self.clients);
@@ -3174,6 +3179,8 @@ impl Daemon {
 
 	/// Delivers previously accepted input, including after its sender left.
 	fn deliver_input(&mut self, from: u64, request: Request) {
+		// Focus has already been checked by request() or when flushing the
+		// wake queue. In-process writers still obey groups and script leases.
 		self.groups.check_writer(from, &request, &self.clients);
 		if self.reject_reserved_input(from, &request) {
 			return;

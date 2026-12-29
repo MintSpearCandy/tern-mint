@@ -23,6 +23,19 @@ use crate::{
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-services.css");
 
+/// The service currently shown by this block. Never load a service file,
+/// refresh the process, copy logs or expose its configuration for a handoff.
+pub(super) fn displayed(app: &Tern, pane: u64) -> Option<(NodeId, State, Option<u32>, bool)> {
+	let panel = app.stage.registered::<Rc<Panel>>(pane)?;
+	let watch = panel.watch.borrow().upgrade()?;
+	if !app.ui.contains(watch.page) || panel.busy.get() || watch.sending.get() {
+		return None;
+	}
+	let last = watch.last.borrow();
+	let snap = last.as_ref()?;
+	Some((watch.page, snap.state, snap.pid, snap.incomplete))
+}
+
 pub(crate) fn open(app: &mut Tern) {
 	if super::mint::enabled() && app.session.current_host() == hosts::LOCAL {
 		app.session.new_mint_services();
