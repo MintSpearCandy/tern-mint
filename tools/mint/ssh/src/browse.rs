@@ -162,7 +162,7 @@ impl Request<'_> {
 				Self::List(path) => {
 					let sftp = RawSftpSession::new(channel.into_stream());
 					sftp.init().await?;
-					let (mut list, skipped) = page(&sftp, path, 0).await?;
+					let (mut list, skipped) = page(&sftp, path, 0, false).await?;
 					if skipped {
 						list["truncated"] = json!(true);
 					}
@@ -170,7 +170,8 @@ impl Request<'_> {
 				},
 				Self::Get { source, target, limit } => {
 					let sftp = SftpSession::new(channel.into_stream()).await?;
-					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, |_, _| {}).await
+					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, async |_, _| {})
+						.await
 				},
 			}
 		};
@@ -188,6 +189,7 @@ pub(super) async fn page(
 	sftp: &RawSftpSession,
 	path: &str,
 	offset: usize,
+	metadata: bool,
 ) -> Result<(serde_json::Value, bool)> {
 	require(offset <= 100_000, "Directory offset is too large")?;
 	for prefix in parents(path).chain([path]) {
@@ -245,7 +247,18 @@ pub(super) async fn page(
 				FileType::Symlink => "link",
 				FileType::Other => "other",
 			};
-			entries.push(json!({"name":name, "kind":kind, "size":file.attrs.size}));
+			let mut item = json!({"name":name, "kind":kind, "size":file.attrs.size});
+			// Keep list-json's wire format. The graphical view gets optional
+			// attributes directly from READDIR, without one stat per row.
+			if metadata {
+				if let Some(time) = file.attrs.mtime {
+					item["mtime"] = json!(time);
+				}
+				if let Some(mode) = file.attrs.permissions {
+					item["mode"] = json!(mode & 0o7777);
+				}
+			}
+			entries.push(item);
 		}
 	}
 	sftp.close(handle).await?;
@@ -257,18 +270,18 @@ pub(super) async fn copy_exact(
 	input: &mut (impl tokio::io::AsyncRead + Unpin),
 	output: &mut (impl tokio::io::AsyncWrite + Unpin),
 	size: u64,
-	mut report: impl FnMut(u64, u64),
+	mut report: impl AsyncFnMut(u64, u64),
 ) -> Result<()> {
 	let mut bytes = 0;
 	let mut buf = vec![0; 64 * 1024];
-	report(0, size);
+	report(0, size).await;
 	while bytes < size {
 		let max = (size - bytes).min(buf.len() as u64) as usize;
 		let n = input.read(&mut buf[..max]).await?;
 		require(n != 0, "Source size mismatch")?;
 		output.write_all(&buf[..n]).await?;
 		bytes += n as u64;
-		report(bytes, size);
+		report(bytes, size).await;
 	}
 	require(input.read(&mut [0]).await? == 0, "Source size mismatch")
 }
@@ -279,7 +292,7 @@ pub(super) async fn download(
 	target: PathBuf,
 	limit: u64,
 	expected: Option<u64>,
-	report: impl FnMut(u64, u64),
+	report: impl AsyncFnMut(u64, u64),
 ) -> Result<Reply> {
 	for prefix in parents(source) {
 		require(

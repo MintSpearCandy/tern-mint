@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,65 @@ async def attach(path, pid):
         client.__exit__(None, None, None)
 
 
+async def check_file_ops(request, remote):
+    await request("mkdir", "inspect", "changed")
+    folder = remote / "inspect"
+    assert folder.is_dir()
+    await request("mkdir", "inspect", "error")
+    await request("mkdir", "inspect/新目录", "changed")
+    await request("rename", "inspect/新目录", "changed", to="inspect/config")
+    assert (folder / "config").is_dir() and not (folder / "新目录").exists()
+
+    content = 'name: "样例"\r\n\tport: 8008\n'.encode()
+    source = folder / "draft.yaml"
+    source.write_bytes(content)
+    os.utime(source, (1700000000, 1700000000))
+    page = await request("list", "inspect", "listing")
+    row = next(e for e in page["entries"] if e["name"] == "draft.yaml")
+    assert row["size"] == len(content) and row["mtime"] == 1700000000
+    assert row["mode"] == stat.S_IMODE(source.stat().st_mode)
+    preview = await request("preview", "inspect/draft.yaml", "text",
+                            size=row["size"], mtime=row["mtime"])
+    assert preview["text"].encode() == content
+    await request("preview", "inspect/draft.yaml", "error", size=len(content) - 1)
+    await request("preview", "inspect/draft.yaml", "error", size=len(content), mtime=row["mtime"] - 1)
+    attrs = {k: row[k] for k in ("kind", "size", "mtime")}
+    for stale in [dict(kind="dir"), dict(size=len(content) + 1), dict(mtime=row["mtime"] - 1)]:
+        await request("rename", "inspect/draft.yaml", "error", to="inspect/stale", expected=attrs | stale)
+    await request("rename", "inspect/draft.yaml", "error", to="inspect/config")
+    await request("rename", "inspect/draft.yaml", "error", to="other.yaml")
+    await request("rename", "inspect/draft.yaml", "error", to="inspect/raced.yaml")
+    assert (folder / "raced.yaml").read_bytes() == b"other writer"
+    assert source.read_bytes() == content and not (remote / "other.yaml").exists()
+    await request("rename", "inspect/draft.yaml", "changed", to="inspect/最终.yaml", expected=attrs)
+    assert not source.exists() and (folder / "最终.yaml").read_bytes() == content
+
+    limit = 64 * 1024
+    text = folder / "tail.txt"
+    text.write_bytes(b"\n" * limit)
+    largest = await request("preview", "inspect/tail.txt", "text", size=limit)
+    assert largest["text"] == "\n" * limit
+    assert (await request("preview", "empty", "text", size=0))["text"] == ""
+    for data in [b"a" * (limit + 1), b"bad\x00", b"bad\xff", b"\x1b[3m", "a\u202eb".encode()]:
+        text.write_bytes(data)
+        refused = await request("preview", "inspect/tail.txt", "error", size=len(data))
+        assert "text" not in refused
+    # LSTAT said these were regular, short files. The helper must check
+    # the opened file and stop exactly at the selected byte count.
+    for name in ["changed-at-open", "extra-data", "missing-eof"]:
+        (folder / name).write_bytes(b"abc")
+        refused = await request("preview", f"inspect/{name}", "error", size=3)
+        assert "text" not in refused
+    for name in ["virtual-link", "virtual-fifo", "inspect/config"]:
+        await request("preview", name, "error", size=0)
+    for name in ["virtual-link", "virtual-fifo"]:
+        await request("mkdir", name + "/folder", "error")
+        await request("rename", name, "error", to="renamed")
+    await request("mkdir", "inspect/../escaped", "error")
+    await request("mkdir", "inspect/\u202ehidden", "error")
+    assert not (remote / "escaped").exists()
+
+
 async def check(binary, root):
     local, remote = root / "local", root / "remote"
     local.mkdir()
@@ -100,10 +160,34 @@ async def check(binary, root):
             return passwords[-1]
 
     write_opens = 0
+    refused_attempts = []
 
     class Files(asyncssh.SFTPServer):
+        def lstat(self, path):
+            for name, kind in [(b"virtual-link", stat.S_IFLNK), (b"virtual-fifo", stat.S_IFIFO)]:
+                if path.endswith(name):
+                    return asyncssh.SFTPAttrs(permissions=kind | 0o644, size=0)
+            return super().lstat(path)
+
+        def rename(self, oldpath, newpath):
+            if oldpath.startswith(b"virtual-"):
+                refused_attempts.append(oldpath)
+            if newpath.endswith(b"/raced.yaml"):
+                (remote / "inspect" / "raced.yaml").write_bytes(b"other writer")
+            return super().rename(oldpath, newpath)
+
+        def mkdir(self, path, attrs):
+            if path.startswith(b"virtual-"):
+                refused_attempts.append(path)
+            return super().mkdir(path, attrs)
+
         def open(self, path, pflags, attrs):
             nonlocal write_opens
+            if path.startswith(b"virtual-"):
+                refused_attempts.append(path)
+            self.filename = path.rsplit(b"/", 1)[-1]
+            if self.filename == b"changed-at-open":
+                (remote / "inspect" / "changed-at-open").write_bytes(b"other")
             if pflags & asyncssh.FXF_WRITE:
                 write_opens += 1
             return super().open(path, pflags, attrs)
@@ -116,6 +200,10 @@ async def check(binary, root):
                 yield entry
 
         async def read(self, file_obj, offset, size):
+            if self.filename == b"extra-data" and offset == 0:
+                return b"abcd"
+            if self.filename == b"missing-eof" and offset == 3:
+                return b"!"
             if offset == 0:
                 if gated_download:
                     # Do not release any bytes until the PTY channel has closed.
@@ -169,17 +257,21 @@ async def check(binary, root):
 
         sequence = 0
 
-        async def request(op, remote, expected, cancel=False, finish=False, race=None, **fields):
+        async def request(op, remote, expected_event, cancel=False, finish=False, race=None,
+                          after_pause=None, **fields):
             nonlocal sequence
             sequence += 1
             await send(op=op, id=sequence, remote=remote, **fields)
             progress = []
+            held, released = False, False
             while True:
                 event = await read()
                 assert event["id"] == sequence
                 if event["event"] != "progress":
-                    assert event["event"] == expected, event
-                    if expected == "done":
+                    assert event["event"] == expected_event, event
+                    if after_pause:
+                        assert held and (after_pause == "cancel" or released)
+                    if expected_event == "done":
                         assert event["bytes"] == event["total"]
                     if cancel or finish or race:
                         assert progress
@@ -187,6 +279,21 @@ async def check(binary, root):
                 assert 0 <= event["bytes"] <= event["total"]
                 assert not progress or event["bytes"] >= progress[-1]
                 progress.append(event["bytes"])
+                if after_pause:
+                    if len(progress) == 1:
+                        assert not event["paused"] and event["bytes"] < event["total"]
+                        await send(op="pause", id=sequence)
+                    elif event["paused"]:
+                        assert not held and event["bytes"] < event["total"]
+                        held = True
+                        if op == "get":
+                            assert not Path(fields["local"]).exists()
+                        if after_pause == "close":
+                            return event
+                        await send(op=after_pause, id=sequence)
+                    elif held:
+                        assert after_pause == "resume"
+                        released = True
                 if len(progress) == 1 and cancel:
                     await send(op="cancel", id=sequence)
                 if len(progress) == 1 and race:
@@ -195,7 +302,8 @@ async def check(binary, root):
                     end_shell.set()
                     await asyncio.wait_for(closed.wait(), 3)
 
-        ready = dict(event="ready", version=1, upload_stamp=1, host=host["host"], port=host["port"], user=host["user"])
+        ready = dict(event="ready", version=1, upload_stamp=1, file_ops=1, transfer_pause=1,
+                     host=host["host"], port=host["port"], user=host["user"])
         original = str(local / "upload.bin")
         async with attach(name, pid[0]) as (pipe, reader):
             assert await read() == ready
@@ -204,6 +312,10 @@ async def check(binary, root):
             assert first["truncated"] and not second["truncated"]
             assert len({e["name"] for e in first["entries"] + second["entries"]}) == 205
             await request("list", "..", "error")
+            await check_file_ops(request, remote)
+            assert not refused_attempts
+            print("PASS: directory metadata, mkdir, same-directory rename, race refusal, "
+                  "bounded UTF-8 preview and link/special-file rejection")
             sequence += 1
             await send(op="put", id=sequence, local=original, remote="interrupted")
             assert (await read())["event"] == "progress"
@@ -230,20 +342,33 @@ async def check(binary, root):
             await request("put", "new", "cancelled", cancel=True, local=original)
             await request("get", "data.bin", "cancelled", cancel=True, local=target)
             assert not Path(target).exists() and not (remote / "new").exists()
+            await request("put", "suspended", "cancelled", after_pause="cancel", local=original)
+            assert not (remote / "suspended").exists()
             assert not list(root.rglob(".mint-*.part"))
+            resumed = local / "resumed.bin"
+            await request("get", "data.bin", "done", after_pause="resume", local=str(resumed))
+            assert resumed.read_bytes() == payload
+            await send(op="pause", id=sequence)  # stale controls leave the next operation alone
+            await send(op="resume", id=sequence)
             await request("get", "empty", "done", local=str(local / "blank"), size=0)
             await request("put", "新 文件", "done", local=str(local / "empty"), size=0)
             assert (local / "blank").read_bytes() == (remote / "新 文件").read_bytes() == b""
-            await request("put", "new", "done", local=original, size=len(payload))
+            await request("put", "new", "done", after_pause="resume", local=original, size=len(payload))
             assert (remote / "new").read_bytes() == payload
             gated_download = True
             await request("get", "data.bin", "done", local=target, finish=True)
             assert after_exit and Path(target).read_bytes() == payload
             assert closed.is_set() and not process.done()
             await request("list", ".", "listing")
+            gated_download = False
+            held_target = local / "paused-at-close"
+            await request("get", "data.bin", "progress", after_pause="close", local=str(held_target))
         await asyncio.wait_for(process, 5)
         assert passwords == [True] and shell_input == ["hello\n"]
+        assert not held_target.exists()
         assert not list(root.rglob(".mint-*.part"))
+        print("PASS: upload and download pause/resume, paused cancellation, stale controls, "
+              "closing a paused download after shell exit releases process and staged file")
         # A pre-existing listener must neither receive data nor stop the shell.
         kernel.CreateNamedPipeW.restype = c.c_void_p
         blocker = kernel.CreateNamedPipeW(name, 3, 8, 1, 4096, 4096, 0, None)

@@ -334,9 +334,10 @@ and verify the server PID and trusted executable before sending paths.
 
 The byte stream carries UTF-8 JSON Lines. Requests are at most 32 KiB
 and replies 256 KiB, including the newline. Check the first message
-`{"event":"ready","version":1,"upload_stamp":1,"host":"…","port":22,"user":"…"}`
+`{"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,"host":"…","port":22,"user":"…"}`
 against the selected running shell. Send one operation at a time with
-a fresh positive integer ID. Only a cancellation may overlap it.
+a fresh positive integer ID. Only its controls can overlap it. A missing
+capability means the corresponding requests must not be sent.
 
 ```jsonl
 {"op":"list","id":1,"remote":".","offset":0}
@@ -346,7 +347,9 @@ a fresh positive integer ID. Only a cancellation may overlap it.
 ```
 
 Replies echo the request ID. A `listing` has up to 200 entries with
-`name`, `kind` and nullable `size`. When `truncated` is true, increase
+`name`, `kind` and nullable `size`. Optional `mtime` (Unix seconds)
+and `mode` (numeric permission and special bits, mask `0o7777`) come
+from the directory listing. When `truncated` is true, increase
 the optional offset by the number returned, up to 100,000. Each page
 rereads the directory, so a changing directory can reorder entries.
 `skipped` indicates invalid names or a directory response limit.
@@ -354,6 +357,46 @@ rereads the directory, so a changing directory can reorder entries.
 a message. After progress, wait for a terminal reply before sending another
 operation. Unknown fields, malformed frames or overlapping operations
 close the file connection. No operations are replayed.
+
+### File actions
+
+When `file_ops` is 1, a user can open a small text preview, create one
+directory or rename an entry within its current directory. Use full
+SFTP paths and confirm the new name before submitting a change.
+
+```jsonl
+{"op":"preview","id":4,"remote":"build/notes.txt","size":236,"mtime":1700000000}
+{"op":"mkdir","id":5,"remote":"build/logs"}
+{"op":"rename","id":6,"remote":"build/notes.txt","to":"build/notes.old","expected":{"kind":"file","size":236,"mtime":1700000000}}
+```
+
+A preview requires the listed size, at most 65,536 bytes. The `text` event
+returns a UTF-8 `text` string. The helper checks the opened file, length
+and end of file. It rejects control characters other than tab, CR and LF,
+as well as invisible direction controls. Nothing is written to the terminal
+or to a local file.
+
+Both name changes return `changed` on success. Refresh the directory
+afterward. A rename uses the non-replacing v3 operation. Files and
+directories are eligible, links and special files are refused. Pass the
+listed `kind` (`file` or `dir`), `size` and `mtime` in `expected` when
+renaming and the listed `mtime` when previewing. Unavailable sizes or
+times in `expected` can be null. The helper checks supplied values before
+acting. This detects common changes but cannot lock remote paths against
+concurrent edits. Cancellation after a change was sent cannot undo it.
+If the channel disconnects, refresh before retrying.
+
+### Transfers
+
+When `transfer_pause` is 1, a `get` or `put` can pause and resume within
+the same connection. After the first progress report and while bytes
+remain, send `{"op":"pause","id":7}` using the transfer's ID. Wait for
+a `progress` event with `paused: true`. The copy stops between chunks
+and keeps its source and staging handles open. The underlying transport
+may finish buffered I/O. Send `{"op":"resume","id":7}` to continue, or
+cancel to discard the staged transfer. A terminal event takes precedence
+if the transfer finishes first. Interrupted transfers cannot resume after
+reconnecting.
 
 Transfers require a local absolute disk path and a remote path without
 traversal or links. Optional `size` checks the selected source length.
