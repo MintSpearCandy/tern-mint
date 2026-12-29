@@ -89,6 +89,7 @@ class ReviewedPanel(Panel):
         }
         self.frame = None
         self.sequence = 0
+        self.completed_display = None
         self.review_token = secrets.token_hex(6)
         self.run_id = None
         self.receipt = None
@@ -134,6 +135,7 @@ class ReviewedPanel(Panel):
         elif event.startswith(("pick-", "action-")) and not self.process:
             self.review_token = secrets.token_hex(6)
             self.dispatch(event)
+            self.completed_display = None
             self.frame = None
             self.result_label = None
 
@@ -184,6 +186,9 @@ class ReviewedPanel(Panel):
             elif self.output:
                 live.append(ui.text("Tool result", key="result-origin"))
                 live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
+            display = self.frame.display if self.frame else self.completed_display
+            if display:
+                live.extend(display.nodes(ui))
             main[3:3] = live
         return tree
 
@@ -195,6 +200,7 @@ class ReviewedPanel(Panel):
         ReviewedPanel(self.path, self.scope).verify(self.digest)
 
     def _start(self):
+        self.completed_display = None
         self.frame = None
         self.sequence += 1
         self.run_id = secrets.token_hex(6)
@@ -246,6 +252,7 @@ class ReviewedPanel(Panel):
             frame = self.process.snapshot()
             if frame.code is None and not frame.stopped:
                 return
+            self.completed_display = frame.display if frame.code == 0 and not frame.stopped else None
             self.frame = self.process = None
             if frame.stopped:
                 self.status = frame.stopped

@@ -81,6 +81,7 @@ fn read(limit: u64) -> Result<Json> {
 
 #[derive(Default)]
 struct Channel {
+	display:   bool,
 	id:        u32,
 	questions: u8,
 	wait:      Rc<RefCell<Duration>>,
@@ -120,6 +121,76 @@ fn text(v: Value, n: usize) -> Result<String> {
 	Ok(s.to_string())
 }
 
+// Read dense arrays without indexing through script metatables. Bound each
+// dimension before allocating a host vector. Sparse and mixed keys fail.
+fn array(
+	table: mlua::Table,
+	lo: usize,
+	hi: usize,
+	f: impl Fn(Value) -> Result<Json>,
+) -> Result<Json> {
+	let n = table.raw_len();
+	if !(lo..=hi).contains(&n) || table.pairs::<Value, Value>().take(n + 1).count() != n {
+		return Err(invalid());
+	}
+	(1..=n)
+		.map(|i| f(table.raw_get(i)?))
+		.collect::<Result<Vec<_>>>()
+		.map(Json::Array)
+}
+
+fn displays(lua: &Lua, api: &mlua::Table, ch: &Rc<RefCell<Channel>>) -> Result<()> {
+	let send = || {
+		let ch = ch.clone();
+		move |data| {
+			if ch.borrow_mut().call("run.display", data)? == true {
+				Ok(())
+			} else {
+				Err(invalid())
+			}
+		}
+	};
+	let log = send();
+	api.set(
+		"log",
+		lua.create_function(move |_, line: Value| log(json!({"line":text(line,160)?})))?,
+	)?;
+	let trend = send();
+	api.set(
+		"trend",
+		lua.create_function(move |_, (label, points): (Value, mlua::Table)| {
+			let points = array(points, 2, 64, |v| {
+				let n = match v {
+					Value::Integer(i) => i as f64,
+					Value::Number(n) => n,
+					_ => return Err(invalid()),
+				};
+				if !n.is_finite() || n.abs() > 1e12 {
+					return Err(invalid());
+				}
+				Ok(json!(n))
+			})?;
+			trend(json!({"label":text(label,40)?,"points":points}))
+		})?,
+	)?;
+	let table = send();
+	api.set(
+		"table",
+		lua.create_function(move |_, (columns, rows): (mlua::Table, mlua::Table)| {
+			let n = columns.raw_len();
+			let columns = array(columns, 1, 4, |v| text(v, 24).map(Json::String))?;
+			let rows = array(rows, 1, 10, |v| {
+				let Value::Table(row) = v else {
+					return Err(invalid());
+				};
+				array(row, n, n, |s| text(s, 64).map(Json::String))
+			})?;
+			table(json!({"columns":columns,"rows":rows}))
+		})?,
+	)?;
+	Ok(())
+}
+
 fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<String> {
 	if source.len() > MAX_SCRIPT as usize || args.len() > 32 {
 		return Err(invalid());
@@ -136,6 +207,9 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 	}
 	data.set_readonly(true);
 	api.set("args", data)?;
+	if ch.borrow().display {
+		displays(&lua, &api, &ch)?;
+	}
 	api.set("propose", lua.create_function(propose)?)?;
 	let progress = ch.clone();
 	api.set(
@@ -196,6 +270,7 @@ pub(super) fn run() -> Result<()> {
 	{
 		return Err(invalid());
 	}
+	ch.borrow_mut().display = grant["display_version"] == 1;
 	let result = invoke(source, args, ch.clone())?;
 	if ch.borrow_mut().call("run.result", json!({"text":result}))? != true {
 		return Err(invalid());

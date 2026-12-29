@@ -13,6 +13,7 @@ from pathlib import Path
 _reader = _writer = None
 _serial = 0
 run_id = None
+_display_version = None
 
 
 def _call(method, **params):
@@ -43,6 +44,27 @@ def progress(percent: int) -> None:
 def ask(question: str) -> bool:
     """Ask for a decision within this tool. This never changes permissions."""
     return _call("run.ask", question=question)
+
+
+def _display(**data):
+    if _display_version != 1:
+        raise RuntimeError("This Mint host does not support tool displays.")
+    _call("run.display", **data)
+
+
+def table(columns: list[str], rows: list[list[str]]) -> None:
+    """Replace the read-only table (1–4 columns, 1–10 rows)."""
+    _display(columns=columns, rows=rows)
+
+
+def trend(label: str, points: list[float]) -> None:
+    """Replace one trend with 2–64 equally spaced numeric samples."""
+    _display(label=label, points=points)
+
+
+def log(line: str) -> None:
+    """Append one printable line. The host keeps the last eight."""
+    _display(line=line)
 
 
 def result(text: str) -> None:
@@ -86,7 +108,7 @@ def propose(reference: str, values: dict[str, str]) -> None:
 
 
 def _main():
-    global _reader, _writer, run_id
+    global _reader, _writer, run_id, _display_version
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -106,6 +128,7 @@ def _main():
     grant = _call("run.hello", version=1, capabilities=methods)
     if grant["version"] != 1 or grant["capabilities"] != methods:
         raise ValueError("Unsupported host.")
+    _display_version = grant.get("display_version")
     run_id = grant["run_id"]
     sys.argv = sys.argv[1:]
     path = Path(sys.argv[0])

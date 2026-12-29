@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Show measurements inside interactive tool blocks.** Python and Luau actions can update a compact table, a line trend and an eight-line log without scripting the UI. Updates are batched and bounded. Cancelled or failed runs clear their measurements.
 - **Manage local forwarding in a live SSH block.** Review, add, move or stop loopback forwards for this session without editing the saved profile. To change a destination on the same port, stop the old rule first. Remote and dynamic forwards are listed read-only.
 - **Optional local SOCKS5 in SSH sessions.** Add a loopback port, then opt in with a separate temporary password at each login. The proxy supports authenticated TCP connections only. Updated connections are saved in a separate v10 list so older builds can still read v9.
 - **Run interactive Luau tools in a block.** Review arguments and source, follow progress, answer a bounded prompt or cancel the run. The sandbox has no terminal, file, process or network API. A returned snippet suggestion still needs manual review and target selection.
