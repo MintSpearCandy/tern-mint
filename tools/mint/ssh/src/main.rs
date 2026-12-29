@@ -134,6 +134,10 @@ fn valid_pin(pin: &str) -> bool {
 }
 
 fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
+	parse_catalog(bytes, probe, false)
+}
+
+fn parse_catalog(bytes: &[u8], probe: Option<&str>, credentials: bool) -> Result<Vec<Host>> {
 	let mut hosts: Vec<Host> =
 		serde_json::from_slice(bytes.strip_prefix(&[239, 187, 191]).unwrap_or(bytes))
 			.map_err(|e| Error::Inventory(e.line(), e.column()))?;
@@ -160,12 +164,16 @@ fn parse(bytes: &[u8], probe: Option<&str>) -> Result<Vec<Host>> {
 				"使用密码或交互式验证时请清空私钥路径并关闭私钥口令提示",
 			)?,
 		}
-		require(!h.remember || h.auth == Auth::Password, "只有密码登录可保存密码")?;
+		require(
+			!h.remember || h.auth == Auth::Password || h.auth == Auth::Key && h.prompt,
+			"仅支持保存登录密码或私钥口令",
+		)?;
 		require(!h.jump.as_ref().is_some_and(|jump| jump.remember), "跳板不可保存密码")?;
 		route::validate(h)?;
 		forward::validate(&h.forwards)?;
 		terminal::validate(&h.login)?;
-		let probing = probe == Some(h.id.as_str()) && (h.jump.is_some() || h.proxy.is_some());
+		let probing =
+			probe == Some(h.id.as_str()) && (credentials || h.jump.is_some() || h.proxy.is_some());
 		require(
 			valid_pin(&h.fingerprint) || (probing && h.fingerprint.is_empty()),
 			"请提供已核对的 OpenSSH SHA256 主机指纹",
@@ -529,6 +537,15 @@ fn manager_catalog(path: &str, host: &Host) -> bool {
 			.is_some_and(|name| name.eq_ignore_ascii_case(format!("shell-{}.json", host.id).as_str()))
 }
 
+fn managed_id(h: &Host) -> bool {
+	h.group == "manager"
+		&& h.id.len() == 32
+		&& h
+			.id
+			.bytes()
+			.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 async fn start() -> Result<ExitCode> {
 	let mut args = std::env::args().skip(1);
 	let mut first = args.next().ok_or(Error::Message(USAGE))?;
@@ -630,7 +647,13 @@ async fn start() -> Result<ExitCode> {
 	let desktop = matches!(args.as_slice(), [op] if op == "probe-route");
 	let probe = desktop || matches!(args.as_slice(), [op] if op == "probe");
 	require(!probe || expected.is_some(), "指纹探测需要核对清单摘要")?;
-	let mut hosts = parse(&bytes, id.as_deref().filter(|_| probe || first_route))?;
+	let credential = matches!(args.as_slice(), [op] if matches!(op.as_str(),
+		"credential-set" | "credential-promote" | "credential-status" | "credential-forget"));
+	let mut hosts = if credential {
+		parse_catalog(&bytes, id.as_deref(), true)?
+	} else {
+		parse(&bytes, id.as_deref().filter(|_| probe || first_route))?
+	};
 	let single = hosts.len() == 1;
 	let Some(id) = id else {
 		for h in hosts {
@@ -650,11 +673,7 @@ async fn start() -> Result<ExitCode> {
 				} else {
 					valid_pin(&h.fingerprint)
 				})
-				&& h.id.len() == 32
-				&& h
-					.id
-					.bytes()
-					.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+				&& managed_id(h)
 				&& expected.is_some()
 				&& manager_catalog(&path, h)
 				&& matches!(args.as_slice(), [op] if op == "shell")
@@ -714,26 +733,42 @@ async fn start() -> Result<ExitCode> {
 	}
 	let binding = if h.remember {
 		require(single && expected.is_some(), "保存密码需要单个已核对摘要的连接")?;
-		Some(vault::Binding::new(h, &path, bytes, &catalog)?)
+		let dedicated = credential && managed_id(h);
+		if credential
+			&& (h.fingerprint.is_empty()
+				|| matches!(args[0].as_str(), "credential-set" | "credential-promote"))
+		{
+			require(dedicated, "请在连接设置中管理凭据")?;
+		}
+		Some(vault::Binding::new(h, &path, bytes, &catalog, dedicated)?)
 	} else {
 		None
 	};
 	drop(catalog);
-	if let [op] = args.as_slice()
-		&& matches!(op.as_str(), "credential-status" | "credential-forget")
-	{
+	if credential {
 		let binding = binding.ok_or(Error::Message("请先启用保存密码"))?;
-		if op == "credential-status" {
-			println!(
+		match args[0].as_str() {
+			"credential-set" => {
+				vault::set(&binding)?;
+				println!("saved");
+			},
+			"credential-promote" => println!(
+				"{}",
+				if binding.promote()? {
+					"saved"
+				} else {
+					"missing"
+				}
+			),
+			"credential-status" => println!(
 				"{}",
 				if binding.exists()? {
 					"saved"
 				} else {
 					"missing"
 				}
-			);
-		} else {
-			binding.forget()?;
+			),
+			_ => binding.forget()?,
 		}
 		return Ok(ExitCode::SUCCESS);
 	}
@@ -775,7 +810,7 @@ async fn dispatch(
 				&& valid_pin(&h.fingerprint),
 			"Build requires a console and a verified host",
 		)?;
-	} else if h.auth != Auth::Key || files || route::requires_input(h) {
+	} else if h.auth != Auth::Key || h.remember || files || route::requires_input(h) {
 		require(
 			(files || matches!(args.as_slice(), [op] if op == "shell"))
 				&& std::io::stdin().is_terminal()

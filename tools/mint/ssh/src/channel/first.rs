@@ -138,7 +138,7 @@ pub(crate) async fn confirm(
 	let (catalog, data) = snapshot(source, original.len() + 512)?;
 	let host = compare(original, &data, &pin, &digest)?;
 	let binding = if host.remember {
-		Some(vault::Binding::new(&host, path, data, &catalog)?)
+		Some(vault::Binding::new(&host, path, data, &catalog, false)?)
 	} else {
 		None
 	};

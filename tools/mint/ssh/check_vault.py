@@ -17,6 +17,70 @@ import asyncssh
 from conpty_fixture import console
 
 
+async def managed(binary, root, host, secret):
+    """Exercise only credentials scoped to this disposable, randomly named profile."""
+    pinned = dict(host, id=secrets.token_hex(16), group="manager")
+    pending = dict(pinned, fingerprint="")
+    phrase = dict(pinned, auth="key", identity=str(root / "private.key"), prompt=True)
+    other = root / "other"
+    other.mkdir()
+
+    async def command(entry, operation, expected=b"", *, data=b"", directory=root,
+                      fail=False, signed=True, digest_ok=True, filename="credential"):
+        path = directory / f"{filename}-{entry['id']}.json"
+        path.write_bytes(json.dumps([entry]).encode())
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if digest_ok else "0" * 64
+        flags = ["--expected-sha256", digest] if signed else []
+        result = await asyncio.to_thread(subprocess.run,
+            [binary, *flags, path, entry["id"], "credential-" + operation],
+            input=data, capture_output=True, timeout=10)
+        assert result.returncode == int(fail) and bool(result.stderr) == fail, operation
+        assert result.stdout.strip() == expected
+        assert secret.encode() not in result.stderr
+        if path.exists():
+            assert secret.encode() not in path.read_bytes()
+        if operation == "forget" and not fail:
+            assert not path.exists()
+
+    try:
+        await command(pending, "set", b"saved", data=secret.encode())
+        await command(pending, "status", b"saved")
+        await command(pinned, "status", b"missing")
+        for update in (dict(user="another"), dict(host="elsewhere"), dict(port=1)):
+            await command(dict(pinned, **update), "promote", b"missing")
+        await command(pinned, "promote", b"missing", directory=other)
+        await command(phrase, "promote", b"missing")
+        await command(pending, "promote", fail=True)
+        await command(pinned, "promote", b"saved")
+        await command(pending, "status", b"missing")
+        await command(pinned, "status", b"saved", filename="shell")
+        for invalid in (b"", b"secret\n", b"secret\r", b"a\0b", b"\xff", b"x"*2049):
+            await command(pinned, "set", data=invalid, fail=True)
+        for options in (dict(signed=False), dict(digest_ok=False), dict(filename="wrong")):
+            await command(pinned, "set", data=b"invalid", fail=True, **options)
+        await command(dict(pinned, group="lab"), "set", data=b"invalid", fail=True)
+        await command(dict(pinned, remember=False), "set", data=b"invalid", fail=True)
+        # A second pending secret must never replace an already pinned one.
+        await command(pending, "set", b"saved", data=b"x"*2048)
+        await command(pinned, "promote", b"saved")
+        await command(pending, "status", b"missing")
+        await command(phrase, "status", b"missing")
+        await command(phrase, "set", b"saved", data=secrets.token_hex(24).encode())
+        await command(phrase, "status", b"saved")
+        await command(dict(phrase, identity=str(root / "different.key")), "status", b"missing")
+        await command(phrase, "forget")
+        await command(pinned, "status", b"saved")
+        shell = root / f"shell-{pinned['id']}.json"
+        shell.write_bytes(json.dumps([pinned]).encode())
+        await console(binary, shell, [], True, checked=True, host_id=pinned["id"], absent=[secret])
+    finally:
+        for entry in (pending, pinned, phrase):
+            await command(entry, "forget")
+            await command(entry, "status", b"missing")
+    print("PASS: managed password before trust, explicit promotion, no overwrite on invalid input, "
+          "host/profile/key separation, sign-in and forget")
+
+
 async def check(binary, root):
     host_key = asyncssh.generate_private_key("ssh-ed25519")
     other_key = asyncssh.generate_private_key("ssh-ed25519")
@@ -59,6 +123,8 @@ async def check(binary, root):
             return path
 
         catalog = write()
+        await managed(binary, root, host, old)
+        attempts.clear()
 
         async def manage(action="credential-status", expected=b"missing", entry=host,
                          directory=root, invalid=False, fail=False):
