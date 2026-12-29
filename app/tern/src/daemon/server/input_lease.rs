@@ -297,7 +297,12 @@ impl Daemon {
 		let c = self
 			.clients
 			.get(&from)
-			.filter(|c| c.conn.ready && c.conn.version >= wire::INPUT_LEASE_LEVEL && !c.key.every)
+			.filter(|c| {
+				c.native_local()
+					&& c.conn.ready
+					&& c.conn.version >= wire::INPUT_LEASE_LEVEL
+					&& !c.key.every
+			})
 			.ok_or(DENIED)?;
 		match action {
 			InputAction::ViewerFocus(_) => Err(DENIED),
@@ -488,6 +493,7 @@ mod tests {
 				window: window.into(),
 				fresh: false,
 				every: false,
+				native: !remote,
 			});
 			heard(&rx);
 			rx
@@ -498,6 +504,14 @@ mod tests {
 		let _old = connect(4, ClientKind::Cli, false, "", wire::INPUT_LEASE_LEVEL - 1);
 		let _other = connect(5, ClientKind::Window, false, "other", wire::VERSION);
 		let agent = connect(6, ClientKind::Cli, false, "", wire::VERSION);
+		let delegated = connect(17, ClientKind::Cli, false, "", wire::VERSION);
+		d.request(17, Request::ActFor { identity: d.local.clone() });
+		assert!(!d.is_native_local(17));
+		assert!(
+			d.lease_action(17, InputAction::Claim(vec![(7, pid)]))
+				.is_err()
+		);
+		drop(delegated);
 		let claim = || InputAction::Claim(vec![(7, pid)]);
 		let write = |grant, sequence, text: &str, enter| InputAction::Write {
 			grant,

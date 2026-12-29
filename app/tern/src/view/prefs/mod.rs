@@ -965,7 +965,10 @@ impl PrefsModel for TernPrefsModel {
 					&& (old.mint_defaults != next.mint_defaults
 						|| old.font_size != next.font_size
 						|| old.scrollback_lines != next.scrollback_lines));
+			let old_chrome = old.window_chrome();
+			let new_chrome = next.window_chrome();
 			app.session.settings = next;
+			app.session.apply_settings_chrome(&old_chrome, &new_chrome);
 			app.session.save_settings();
 			if keys {
 				super::keys::apply(app);

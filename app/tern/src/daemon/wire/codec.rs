@@ -6,7 +6,7 @@ impl From<&Request> for pb::Request {
 	fn from(request: &Request) -> Self {
 		use request::Kind;
 		let kind = match request {
-			Request::Hello { version, identity, kind, window, fresh, every } => {
+			Request::Hello { version, identity, kind, window, fresh, every, native } => {
 				Kind::Hello(request::Hello {
 					version:  *version,
 					identity: identity.as_ref().map(pb::Identity::from),
@@ -14,6 +14,7 @@ impl From<&Request> for pb::Request {
 					window:   window.clone(),
 					fresh:    *fresh,
 					every:    *every,
+					native:   *native,
 				})
 			},
 			Request::Spawn(spawn) => Kind::Spawn(pb::Spawn::from(spawn)),
@@ -46,6 +47,7 @@ impl From<&Request> for pb::Request {
 			Request::CloseWindow => Kind::CloseWindow(request::CloseWindow {}),
 			Request::FollowViewers => Kind::FollowViewers(request::FollowViewers {}),
 			Request::Viewed => Kind::Viewed(request::Viewed {}),
+			Request::SessionEnv(vars) => Kind::SessionEnv(request::SessionEnv { vars: vars.clone() }),
 			Request::ListDir { id, path, depth, dirs_only } => {
 				let (depth, hidden) = match *depth {
 					Depth::Tree => (request::Depth::Tree, false),
@@ -338,6 +340,9 @@ impl From<&Request> for pb::Request {
 				Kind::PushRevoke(request::PushRevoke { grant: grant.clone() })
 			},
 			&Request::Presence { active } => Kind::Presence(request::Presence { active }),
+			Request::ActFor { identity } => {
+				Kind::ActFor(request::ActFor { identity: Some(pb::Identity::from(identity)) })
+			},
 			Request::SharedHosts => Kind::SharedHosts(request::SharedHosts {}),
 			Request::WidgetAction { plugin, widget, row, act, value } => {
 				Kind::WidgetAction(request::WidgetAction {
@@ -406,6 +411,7 @@ impl TryFrom<pb::Request> for Request {
 				window:   m.window,
 				fresh:    m.fresh,
 				every:    m.every,
+				native:   m.native,
 			},
 			Kind::Spawn(m) => Self::Spawn(m.try_into()?),
 			Kind::RestartPane(m) => Self::RestartPane {
@@ -431,6 +437,7 @@ impl TryFrom<pb::Request> for Request {
 			Kind::CloseWindow(_) => Self::CloseWindow,
 			Kind::FollowViewers(_) => Self::FollowViewers,
 			Kind::Viewed(_) => Self::Viewed,
+			Kind::SessionEnv(m) => Self::SessionEnv(m.vars),
 			Kind::ListDir(m) => Self::ListDir {
 				id:        m.id,
 				path:      m.path,
@@ -666,6 +673,7 @@ impl TryFrom<pb::Request> for Request {
 				grant: m.grant.ok_or(DecodeError::Malformed)?.try_into()?,
 			},
 			Kind::PushRevoke(m) => Self::PushRevoke { grant: m.grant },
+			Kind::ActFor(m) => Self::ActFor { identity: identity_of(m.identity)? },
 			Kind::Presence(m) => Self::Presence { active: m.active },
 			Kind::SharedHosts(_) => Self::SharedHosts,
 			Kind::WidgetAction(m) => Self::WidgetAction {
@@ -771,6 +779,7 @@ impl From<&Reply> for pb::Reply {
 				plugins,
 				window,
 				room,
+				mint_input,
 			} => Kind::Welcome(reply::Welcome {
 				ids:        *ids,
 				layout:     layout.clone(),
@@ -783,6 +792,7 @@ impl From<&Reply> for pb::Reply {
 				window:     window.clone(),
 				cpus:       room.map(|r| u32::from(r.cpus)),
 				memory_mib: room.map(|r| r.memory_mib),
+				mint_input: *mint_input,
 			}),
 			Reply::Snapshot { pane, cols, rows, exited, keep_open, screen, instance, restart_id } => {
 				Kind::Snapshot(reply::Snapshot {
@@ -1132,16 +1142,17 @@ impl TryFrom<pb::Reply> for Reply {
 		use reply::Kind;
 		Ok(match pb.kind.ok_or(DecodeError::Unknown)? {
 			Kind::Welcome(m) => Self::Welcome {
-				ids:      m.ids,
-				layout:   m.layout,
-				panes:    m.panes,
-				identity: identity_of(m.identity)?,
-				conn:     m.conn,
-				build:    m.build,
-				version:  m.version,
-				plugins:  m.plugins,
-				window:   m.window,
-				room:     match (m.cpus, m.memory_mib) {
+				ids:        m.ids,
+				layout:     m.layout,
+				panes:      m.panes,
+				identity:   identity_of(m.identity)?,
+				conn:       m.conn,
+				build:      m.build,
+				version:    m.version,
+				plugins:    m.plugins,
+				window:     m.window,
+				mint_input: m.mint_input,
+				room:       match (m.cpus, m.memory_mib) {
 					(Some(cpus), Some(memory_mib)) => Some(Room { cpus: u16_of(cpus)?, memory_mib }),
 					_ => None,
 				},

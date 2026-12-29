@@ -43,32 +43,35 @@ pub enum Reply {
 	/// [`Reply::History`], then their [`Reply::PasswordInput`].
 	Welcome {
 		/// First id of the window's block.
-		ids:      u64,
+		ids:        u64,
 		/// The saved structure (JSON) of the window's key, if any.
-		layout:   Option<String>,
+		layout:     Option<String>,
 		/// How many snapshots follow.
-		panes:    u32,
+		panes:      u32,
 		/// Who the daemon takes the window for.
-		identity: Identity,
+		identity:   Identity,
 		/// The connection's id at the daemon: the `conn` its [`ClientInfo`]
 		/// and client [`Event`]s carry.
-		conn:     u64,
+		conn:       u64,
 		/// The commit the daemon's build was made from (`None`: a
 		/// development build), so a window of another build can offer to
 		/// restart it.
-		build:    Option<String>,
+		build:      Option<String>,
 		/// [`VERSION`] as the daemon knows it: a window of a higher level
 		/// tells the user to restart the daemon.
-		version:  u32,
+		version:    u32,
 		/// The plugin catalog (JSON); `None` from a daemon before level 14.
-		plugins:  Option<String>,
+		plugins:    Option<String>,
 		/// The window key the window attached as ([`Request::Hello`]'s
 		/// `fresh` may give another than it asked for); `None` from a daemon
 		/// before level 16.
-		window:   Option<String>,
+		window:     Option<String>,
 		/// The daemon's machine, the most a tab's resource ceilings can be
 		/// there; `None` from a daemon before level 35.
-		room:     Option<Room>,
+		room:       Option<Room>,
+		/// This native, local connection explicitly supports Mint input
+		/// arbitration and observation. Absent on upstream peers.
+		mint_input: bool,
 	},
 	/// Pane `pane`'s screen for a fresh `cols`×`rows` screen
 	/// (`stencil_term::Screen::save`).

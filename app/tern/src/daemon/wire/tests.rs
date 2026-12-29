@@ -83,6 +83,7 @@ fn every_message_round_trips_through_a_frame() {
 		window: window.to_owned(),
 		fresh: false,
 		every: false,
+		native: false,
 	};
 	let requests = vec![
 		hello(None, ClientKind::Window, ""),
@@ -94,6 +95,7 @@ fn every_message_round_trips_through_a_frame() {
 			window:   String::new(),
 			fresh:    true,
 			every:    false,
+			native:   true,
 		},
 		Request::Hello {
 			version:  VERSION,
@@ -102,6 +104,7 @@ fn every_message_round_trips_through_a_frame() {
 			window:   String::new(),
 			fresh:    false,
 			every:    true,
+			native:   false,
 		},
 		hello(Some(chain.clone()), ClientKind::Cli, ""),
 		hello(Some(chain.clone()), ClientKind::Cli, "3"),
@@ -188,6 +191,12 @@ fn every_message_round_trips_through_a_frame() {
 		Request::CloseWindow,
 		Request::FollowViewers,
 		Request::Viewed,
+		Request::SessionEnv(BTreeMap::from([
+			(String::from("DISPLAY"), String::from(":0")),
+			(String::from("WAYLAND_DISPLAY"), String::from("wayland-0")),
+			(String::from("XDG_SESSION_TYPE"), String::from("wayland")),
+		])),
+		Request::SessionEnv(BTreeMap::new()),
 		Request::Stop,
 		Request::Upgrade {
 			id:       4,
@@ -399,6 +408,7 @@ fn every_message_round_trips_through_a_frame() {
 			},
 		},
 		Request::PushRevoke { grant: String::from("EBESExQVFhcYGRobHB0eHw") },
+		Request::ActFor { identity: super::super::identity::Identity::local() },
 		Request::Presence { active: true },
 		Request::Presence { active: false },
 		Request::SharedHosts,
@@ -482,28 +492,30 @@ fn every_message_round_trips_through_a_frame() {
 	}
 	let replies = vec![
 		Reply::Welcome {
-			ids:      1 << 32,
-			layout:   Some(String::from("{}")),
-			panes:    3,
-			identity: chain.clone(),
-			conn:     u64::MAX,
-			build:    Some(String::from("abcdef0123")),
-			version:  VERSION,
-			plugins:  Some(String::from("{\"blocks\":[]}")),
-			window:   Some(String::from("2")),
-			room:     Some(Room { cpus: 16, memory_mib: 131_072 }),
+			ids:        1 << 32,
+			layout:     Some(String::from("{}")),
+			panes:      3,
+			identity:   chain.clone(),
+			conn:       u64::MAX,
+			build:      Some(String::from("abcdef0123")),
+			version:    VERSION,
+			plugins:    Some(String::from("{\"blocks\":[]}")),
+			window:     Some(String::from("2")),
+			room:       Some(Room { cpus: 16, memory_mib: 131_072 }),
+			mint_input: true,
 		},
 		Reply::Welcome {
-			ids:      1,
-			layout:   None,
-			panes:    0,
-			identity: Identity::local(),
-			conn:     1,
-			build:    None,
-			version:  0,
-			plugins:  None,
-			window:   None,
-			room:     None,
+			ids:        1,
+			layout:     None,
+			panes:      0,
+			identity:   Identity::local(),
+			conn:       1,
+			build:      None,
+			version:    0,
+			plugins:    None,
+			window:     None,
+			room:       None,
+			mint_input: false,
 		},
 		Reply::Snapshot {
 			pane:       2,
@@ -1006,6 +1018,7 @@ fn a_hello_written_by_hand_as_raw_protobuf_decodes() {
 			window:   String::new(),
 			fresh:    false,
 			every:    false,
+			native:   false,
 		})
 	);
 }
@@ -1307,6 +1320,7 @@ fn unknown_kinds_and_values_are_a_newer_peers_and_garbage_is_malformed() {
 			window:   String::new(),
 			fresh:    false,
 			every:    false,
+			native:   false,
 		})),
 	};
 	assert_eq!(Request::decode(newer.encode_to_vec().into()), Err(DecodeError::Unknown));
@@ -1420,6 +1434,7 @@ fn empty_missing_or_oversized_identity_chains_are_malformed() {
 			window:     None,
 			cpus:       None,
 			memory_mib: None,
+			mint_input: false,
 		})),
 	};
 	assert_eq!(Reply::decode(missing.encode_to_vec().into()), Err(DecodeError::Malformed));

@@ -227,7 +227,8 @@ impl Daemon {
 	fn raw_ticket(&self, from: u64, pane: u64) -> Option<(u32, String)> {
 		let c = self.clients.get(&from)?;
 		let reader = c.conn.pid.filter(|&p| p != 0)?;
-		if !c.conn.ready
+		if !self.is_native_local(from)
+			|| !c.conn.ready
 			|| c.conn.kind != ClientKind::Cli
 			|| c.conn.version < wire::RAW_LEVEL
 			|| c.key.every
@@ -264,7 +265,7 @@ impl Daemon {
 		let result = self.observe_page(from, pane, start, replay, sink);
 		let reply = match result {
 			Ok(page) => Reply::Observed { id, page },
-			Err(why) => Reply::Error { id, error: why.into() },
+			Err(error) => Reply::Error { id, error },
 		};
 		self.send(from, &reply);
 	}
@@ -276,19 +277,22 @@ impl Daemon {
 		start: bool,
 		replay: bool,
 		sink: u64,
-	) -> Result<Observation, &'static str> {
+	) -> Result<Observation, String> {
 		// The daemon stamps every network hello as Remote regardless of
 		// its claimed role. An observer has no window, focus or input lease.
 		let client = self
 			.clients
 			.get(&from)
 			.filter(|c| {
-				c.conn.ready
+				c.native_local()
+					&& c.conn.ready
 					&& c.conn.kind == ClientKind::Cli
 					&& c.conn.version >= wire::OBSERVE_LEVEL
 					&& !c.key.every
 			})
-			.ok_or("Local CLI required.")?;
+			.ok_or_else(|| {
+				stencil_i18n::tr!("daemon.cli.observe_client", level = wire::OBSERVE_LEVEL)
+			})?;
 		if start {
 			self
 				.panes
@@ -306,7 +310,7 @@ impl Daemon {
 				.ok_or("Select a live local terminal outside password entry.")?;
 			self.streams.start(from, pane, replay, sink)?;
 		}
-		self.streams.pull(from, pane)
+		self.streams.pull(from, pane).map_err(Into::into)
 	}
 }
 
@@ -458,6 +462,7 @@ mod tests {
 				window: String::new(),
 				fresh: false,
 				every: false,
+				native: !remote,
 			});
 			heard(&rx);
 			rx
@@ -465,10 +470,27 @@ mod tests {
 		let client = connect(1, false, wire::VERSION);
 		let remote = connect(2, true, wire::VERSION);
 		let old = connect(3, false, wire::OBSERVE_LEVEL - 1);
+		let relay = join(&mut daemon, 4);
+		daemon.request(4, Request::Hello {
+			version:  wire::VERSION,
+			identity: None,
+			kind:     ClientKind::Cli,
+			window:   String::new(),
+			fresh:    false,
+			every:    false,
+			native:   false,
+		});
+		assert!(
+			heard(&relay)
+				.iter()
+				.any(|r| matches!(r, Reply::Welcome { mint_input: false, .. }))
+		);
 		let request = |daemon: &mut Daemon, id, pane, start| {
 			daemon.request(id, Request::Observe { id: 27, pane, start, replay: true, sink: 0 });
 		};
-		for (id, pane, rx) in [(2, 7, &remote), (3, 7, &old), (1, 8, &client), (1, 42, &client)] {
+		for (id, pane, rx) in
+			[(2, 7, &remote), (3, 7, &old), (4, 7, &relay), (1, 8, &client), (1, 42, &client)]
+		{
 			request(&mut daemon, id, pane, true);
 			assert!(
 				heard(rx)

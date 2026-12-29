@@ -28,6 +28,7 @@ use std::{
 };
 
 pub use blob::Stored;
+pub use cli::{InProcess, set_in_process};
 pub use excludes::Excludes;
 pub use rules::census_standalone;
 

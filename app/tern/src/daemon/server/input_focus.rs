@@ -88,7 +88,8 @@ impl Daemon {
 		let Some(c) = self.clients.get(&from) else {
 			return;
 		};
-		if !c.conn.ready
+		if !self.is_native_local(from)
+			|| !c.conn.ready
 			|| c.conn.kind != ClientKind::Window
 			|| c.conn.version < wire::VIEW_FOCUS_LEVEL
 			|| c.key.every
@@ -197,6 +198,7 @@ mod tests {
 				window: window.into(),
 				fresh: false,
 				every: false,
+				native: true,
 			});
 			heard(&rx);
 			rx
@@ -206,6 +208,10 @@ mod tests {
 		let _other = connect(3, ClientKind::Window, "second", wire::VERSION);
 		let _old = connect(4, ClientKind::Window, "", wire::VIEW_FOCUS_LEVEL - 1);
 		let _cli = connect(5, ClientKind::Cli, "", wire::VERSION);
+		let _web = connect(8, ClientKind::Window, "", wire::VERSION);
+		d.clients.get_mut(&8).unwrap().conn.native = false;
+		d.viewer_focus(8, true);
+		assert_eq!(d.manual_epoch(1), Some(0));
 		let focus =
 			|front| Request::InputLease { id: 0, action: InputAction::ViewerFocus(front) };
 		let input = |pane| Request::Input { pane, bytes: vec![b'x'].into() };

@@ -270,14 +270,15 @@ impl Shelf {
 			None => {
 				b = Binding { space: s.id_on(LOCAL), key: webdata::space_key(), held: Vec::new() };
 				Some(Space {
-					id:        b.space,
-					name:      NAME.to_owned(),
-					key:       b.key.clone(),
-					locked:    false,
-					protected: Vec::new(),
-					folded:    false,
-					note:      None,
-					park:      Default::default(),
+					id:         b.space,
+					shared_tab: None,
+					name:       NAME.to_owned(),
+					key:        b.key.clone(),
+					locked:     false,
+					protected:  Vec::new(),
+					folded:     false,
+					note:       None,
+					park:       Default::default(),
 				})
 			},
 		};

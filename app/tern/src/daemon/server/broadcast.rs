@@ -227,7 +227,7 @@ impl Daemon {
 			}) {
 			return;
 		}
-		if self.manual_epoch(from).is_none() {
+		if !self.is_native_local(from) || self.manual_epoch(from).is_none() {
 			self.groups.leave(from);
 			self.send(from, &Reply::Broadcast { token, active: false });
 			return;
@@ -426,6 +426,7 @@ mod tests {
 				window: String::new(),
 				fresh: false,
 				every: false,
+				native: !remote,
 			});
 			heard(&rx);
 			rx
@@ -434,6 +435,11 @@ mod tests {
 		let cli = connect(2, ClientKind::Cli, false, wire::VERSION);
 		let _remote = connect(3, ClientKind::Window, true, wire::VERSION);
 		let _old = connect(4, ClientKind::Window, false, wire::BROADCAST_LEVEL - 1);
+		let relay = connect(9, ClientKind::Window, false, wire::VERSION);
+		d.clients.get_mut(&9).unwrap().conn.native = false;
+		d.copy_input(9, 1, Broadcast::Start(targets.clone()));
+		assert!(heard(&relay).contains(&Reply::Broadcast { token: 1, active: false }));
+		assert!(d.groups.owners.is_empty());
 		let start = || Broadcast::Start(targets.clone());
 		let send = |d: &mut Daemon, token, action| d.request(1, Request::Broadcast { token, action });
 		for id in [2, 3, 4] {

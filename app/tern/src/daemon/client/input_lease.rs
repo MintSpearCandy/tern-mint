@@ -29,7 +29,7 @@ impl Client {
 	/// window first acts after attaching, then send only changes in focus.
 	#[cfg(windows)]
 	pub(crate) fn viewer_focus(&self, front: bool) {
-		if self.level() < wire::VIEW_FOCUS_LEVEL {
+		if !self.supports_mint(wire::VIEW_FOCUS_LEVEL) {
 			return;
 		}
 		let state = if front { 1 } else { 2 };
@@ -47,7 +47,7 @@ impl Client {
 	}
 
 	fn lease_request(&self, action: InputAction) -> io::Result<u64> {
-		if self.level() < wire::INPUT_LEASE_LEVEL {
+		if !self.supports_mint(wire::INPUT_LEASE_LEVEL) {
 			return Err(io::Error::new(
 				io::ErrorKind::Unsupported,
 				"Update the daemon to use reserved input.",
@@ -60,7 +60,7 @@ impl Client {
 	}
 
 	pub(in crate::daemon) fn claim_input(&self, targets: &[(u64, u32)]) -> io::Result<InputLease> {
-		if cfg!(windows) && self.level() < wire::LIVE_SCRIPT_LEVEL {
+		if cfg!(windows) && !self.supports_mint(wire::LIVE_SCRIPT_LEVEL) {
 			return Err(io::Error::new(
 				io::ErrorKind::Unsupported,
 				"Update the daemon to reserve live terminal input.",
@@ -81,7 +81,7 @@ impl Client {
 	/// # Errors
 	/// If the pane isn't visible or the daemon cannot answer.
 	pub fn input_lease(&self, pane: u64) -> io::Result<Option<u64>> {
-		if self.level() < wire::INPUT_LEASE_LEVEL {
+		if !self.supports_mint(wire::INPUT_LEASE_LEVEL) {
 			return Ok(None);
 		}
 		let grant = self.lease_request(InputAction::Inspect(pane))?;
@@ -173,6 +173,21 @@ impl Drop for InputLease {
 mod tests {
 	use super::*;
 
+	#[cfg(desktop)]
+	#[test]
+	fn mint_capability_is_required_even_on_future_upstream_versions() {
+		for version in [98, 99, 100, 101, 102, 103, 104, wire::VERSION, wire::VERSION + 5] {
+			let client = Client::replaying(version);
+			assert!(!client.supports_mint(wire::BROADCAST_LEVEL));
+			assert_eq!(client.input_lease(2).unwrap(), None);
+			assert_eq!(
+				client.claim_input(&[(2, 1)]).err().unwrap().kind(),
+				io::ErrorKind::Unsupported
+			);
+		}
+		let (native, _) = super::super::recording(wire::VERSION, None);
+		assert!(native.supports_mint(wire::BROADCAST_LEVEL));
+	}
 	#[cfg(desktop)]
 	#[test]
 	fn input_lease_legacy_never_downgrades() {

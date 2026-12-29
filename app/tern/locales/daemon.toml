@@ -361,9 +361,9 @@ zh-Hans = "`tern copy` 将 TEXT（未提供时则读取标准输入）复制到\
 zh-Hant = "`tern copy` 將 TEXT（未提供時則讀取標準輸入）複製到\n顯示此終端機的 Tern 視窗所在電腦的剪貼簿。在遠端主機上的區塊中\n或透過 ssh 執行時，複製到的是你正在使用的電腦，而非遠端\n主機。對於透過遠端連線在 macOS 或 Linux 主機上開啟的區塊，\npbcopy 也有同樣的效果。"
 
 [daemon.cli.raw_old]
-en = "Raw RX requires a level 103 or newer local daemon."
-zh-Hans = "原始接收流需要协议版本 103 或更高的本机守护进程。"
-zh-Hant = "原始接收串流需要協定版本 103 或更新的本機背景服務。"
+en = "Raw RX requires a local Mint daemon with protocol level {level} or newer."
+zh-Hans = "原始接收流需要本机 Mint 守护进程支持协议版本 {level} 或更高版本。"
+zh-Hant = "原始接收串流需要本機 Mint 背景服務支援協定版本 {level} 或更新版本。"
 
 [daemon.cli.raw_usage]
 en = "On Windows, pipe tern observe ID --raw --json to a reader. No filters, replay or commands."
@@ -380,10 +380,15 @@ en = "Raw RX interrupted. The final offset is unknown. Select a live source agai
 zh-Hans = "原始接收流中断，最终偏移未知。请重新选择在线来源。"
 zh-Hant = "原始接收串流中斷，最終偏移未知。請重新選擇線上來源。"
 
+[daemon.cli.observe_client]
+en = "Use the local Mint CLI that came with this daemon. Observing terminal output requires protocol level {level} or newer."
+zh-Hans = "请使用与当前守护进程配套的本机 Mint CLI。观察终端输出需要协议版本 {level} 或更高版本。"
+zh-Hant = "請使用與目前背景服務配套的本機 Mint CLI。觀察終端機輸出需要協定版本 {level} 或更新版本。"
+
 [daemon.cli.observe_old]
-en = "This daemon cannot observe terminal output. Update and restart it first."
-zh-Hans = "当前守护进程不支持终端观察，请先更新并重启守护进程。"
-zh-Hant = "目前的常駐程式不支援終端機觀察，請先更新並重新啟動常駐程式。"
+en = "This daemon cannot observe terminal output. Use a local Mint daemon with protocol level {level} or newer."
+zh-Hans = "当前守护进程不支持终端观察。请使用协议版本 {level} 或更高的本机 Mint 守护进程。"
+zh-Hant = "目前的背景服務不支援終端機觀察。請使用協定版本 {level} 或更新的本機 Mint 背景服務。"
 
 [daemon.cli.observe_self]
 en = "Observe a different terminal to avoid a feedback loop."
