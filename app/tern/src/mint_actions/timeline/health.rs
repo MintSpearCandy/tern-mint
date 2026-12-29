@@ -10,6 +10,7 @@ pub(crate) enum Cause {
 	User,
 	Context,
 	Closed,
+	Revoked,
 }
 
 #[derive(Clone, Default)]
@@ -220,6 +221,17 @@ mod tests {
 		assert!(matches!(journal.delivery(), Some(Delivery::Handled(_))));
 		assert_eq!(earlier.delivery(), Some(Delivery::Dropped));
 	}
+	#[test]
+	fn takeover_latency_counts_only_a_revocation_observed_before_return() {
+		let t = Instant::now();
+		let mut health = Health::default();
+		let delay = Duration::from_micros(25);
+		health.returned(Some((Cause::Revoked, t + delay)), t);
+		assert!(health.stop.is_none());
+		health.returned(Some((Cause::Revoked, t)), t + delay);
+		assert_eq!(health.stop, Some((Cause::Revoked, delay)));
+	}
+
 	#[test]
 	fn independent_peaks_keep_the_original_review_ordinals() {
 		let mut h = Health::default();
