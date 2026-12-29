@@ -107,8 +107,8 @@ profile can also select a route.
   active streams. To change the destination, choose a different local
   port or stop the old rule first, then add a new one on the same port.
   An occupied port leaves the previous rule intact.
-  Refresh to check the list after an interruption. SOCKS5 is read-only
-  here. These changes apply only to this shell.
+  Refresh to check the list after an interruption. These changes apply
+  only to this shell.
   Closing the dialog after confirmation does not cancel the request.
   Temporary rules also stop relaying if the managing desktop exits.
   Edit the connection settings separately for future launches.
@@ -134,8 +134,15 @@ profile can also select a route.
   password (12–128 printable ASCII characters without spaces, input hidden).
   Press Enter with an empty password to skip all dynamic rules. A skipped
   rule or occupied dynamic port leaves the SSH shell and fixed rules
-  available. Change the port in connection settings and reconnect to retry.
-  Local fixed and SOCKS5 listeners cannot share a port.
+  available. If you set the temporary password, **Add SOCKS5** can start
+  another listener from the shell's Forwarding panel, even if the saved
+  port was busy. Edit to move to a free port or stop to close a listener.
+  Moving or stopping closes active streams for that rule. A failed move
+  leaves the original listener and streams intact. Local fixed and SOCKS5
+  listeners cannot share a port. All SOCKS5 listeners in one shell use
+  the same temporary password until the shell ends, even if all listeners
+  have been stopped. Without a temporary password, configure a Local
+  SOCKS5 rule and reconnect to set one. Older helpers show read-only rules.
 
   Configure a password-capable SOCKS5 client for `127.0.0.1`, the selected
   port, username `mint` and the password just set. Never reuse your SSH
