@@ -6,7 +6,7 @@ use stencil_term::{
 	surface::{EpochId, SurfaceMode},
 };
 
-use super::{Action, Journal, Outcome, Run, RunId, Source, Tally};
+use super::{Action, Journal, Outcome, Run, RunId, Source, Tally, timeline::Phase};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Notice {
@@ -99,7 +99,9 @@ impl Observer {
 
 	pub fn retire(&mut self) {
 		self.retired = true;
-		self.pending = None;
+		if let Some(mut prev) = self.pending.take() {
+			prev.timeline.mark(Phase::Detached);
+		}
 	}
 
 	pub fn detached(&mut self) {
@@ -196,10 +198,18 @@ impl Observer {
 		if notice.sequence > self.sequence {
 			// A fast process can finish in the first frame. A newer sequence
 			// never supplies a missing exit status for an earlier invocation.
-			self.pending = None;
+			if let Some(mut prev) = self.pending.take() {
+				prev.timeline.mark(Phase::Replaced);
+			}
+			let skipped = notice.sequence - self.sequence - 1;
 			self.sequence = notice.sequence;
 			self.completed = None;
-			self.pending = Some(self.journal.run(notice.id, notice.source, notice.action, 0));
+			let mut run = self.journal.run(notice.id, notice.source, notice.action, 0);
+			run.timeline.skipped = skipped;
+			if notice.result.is_none() {
+				run.timeline.mark(Phase::Running);
+			}
+			self.pending = Some(run);
 		}
 		if let Some(result) = notice.result
 			&& let Some(run) = self.pending.as_ref()
@@ -225,6 +235,24 @@ mod tests {
 
 	fn notice(s: &str) -> Notice {
 		Notice::parse(&format!("mint.r1.{}.{}", "a".repeat(64), s), None).unwrap()
+	}
+
+	#[test]
+	fn missing_tool_reports_do_not_create_fake_timing_or_exit() {
+		let journal = Journal::new(Window::default(), "");
+		let mut observer = Observer::new(journal.clone(), None);
+		observer.receive(notice("1.123456abcdef.1.l.running.0"));
+		observer.receive(notice("4.abcdef123456.2.p.exit.0"));
+		observer.receive(notice("1.123456abcdef.1.l.exit.0"));
+		let rows = journal.list();
+		assert_eq!(rows.len(), 2);
+		assert_eq!(rows[0].timeline.skipped, 2);
+		assert_eq!(rows[0].timeline.duration(), None);
+		assert_eq!(rows[1].summary.result, Outcome::Fault(Fault::Unknown));
+		assert_eq!(rows[1].timeline.points().last().unwrap().phase, Phase::Replaced);
+		observer.receive(notice("5.123456abcdef.1.l.running.0"));
+		observer.retire();
+		assert_eq!(journal.list()[0].timeline.points().last().unwrap().phase, Phase::Detached);
 	}
 
 	#[test]

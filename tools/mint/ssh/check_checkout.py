@@ -44,6 +44,24 @@ async def ubuntu(home, *args):
         stdin=pipe, stdout=pipe, stderr=pipe, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
+def directory_id(path):
+    """The same volume, file index and FILETIME used in native review."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    kernel.CreateFileW.restype = w.HANDLE
+    handle = kernel.CreateFileW(str(path), 0, 7, None, 3, 0x02200000, None)
+    assert handle not in (None, w.HANDLE(-1).value)
+    try:
+        fields = (w.DWORD * 13)()
+        if not kernel.GetFileInformationByHandle(w.HANDLE(handle), c.byref(fields)):
+            raise c.WinError(c.get_last_error())
+        return "".join(f"{fields[i]:08x}" for i in (7, 11, 12, 2, 1))
+    finally:
+        kernel.CloseHandle(w.HANDLE(handle))
+
+
 def publish(path, obj):
     tmp = path.with_suffix(".part")
     tmp.write_text(json.dumps(obj, indent=2), encoding="utf8")
@@ -66,6 +84,8 @@ class Service(asyncssh.SSHServer):
         self.connections = 0
         self.corrupt = False
         self.tamper = False
+        self.damage = None
+        self.conflict = None
 
     def begin_auth(self, username):
         self.connections += 1
@@ -140,11 +160,38 @@ class Service(asyncssh.SSHServer):
             finally:
                 child.stdin.close()
 
+        discard = False
         task = asyncio.create_task(upload())
         try:
-            while chunk := await child.stdout.read(65536):
+            while header := await child.stdout.read(1):
+                size = await child.stdout.readexactly(4)
+                chunk = await child.stdout.readexactly(int.from_bytes(size, "big"))
+                if self.conflict and header == b"R":
+                    self.conflict.mkdir()
+                    (self.conflict / "marker").write_bytes(b"occupied")
+                    self.conflict = None
+                if discard:
+                    continue
+                if self.damage == "pause" and header == b"A":
+                    discard = True
+                    self.damage = None
+                    await asyncio.sleep(1)
+                    continue
+                if self.damage and header == b"R" and self.damage not in ("bytes", "pause"):
+                    discard = True
+                    receipt = json.loads(chunk)
+                    if self.damage == "directory":
+                        receipt["directory"] = "/different/mint-build-" + run_id
+                    else:
+                        receipt[self.damage] = "0" * 64
+                    chunk = json.dumps(receipt).encode()
+                    size = len(chunk).to_bytes(4, "big")
+                    self.damage = None
+                if self.damage == "bytes" and header == b"A":
+                    chunk = bytes([chunk[0] ^ 1]) + chunk[1:]
+                    self.damage = None
                 with suppress(asyncssh.Error, BrokenPipeError):
-                    proc.stdout.write(chunk)
+                    proc.stdout.write(header + size + chunk)
             code = await child.wait()
             if err := await child.stderr.read():
                 print("Ubuntu error:", err[-512:], flush=True)
@@ -238,9 +285,9 @@ class Service(asyncssh.SSHServer):
 
 
 async def verify(service, binary):
-    async def launch(code=0, visible=(), attempts=(), steps=(), checked=True):
+    async def launch(code=0, visible=(), attempts=(), steps=(), checked=True, receive=()):
         await console(binary, service.catalog, attempts, code == 0, checked=checked,
-                      action=["build-checkout", service.plan, data.sha(service.plan.read_bytes())],
+                      action=["build-checkout", service.plan, data.sha(service.plan.read_bytes()), *receive],
                       visible=visible, timeout=45, steps=steps, expected_code=code)
         await asyncio.wait_for(service.idle.wait(), 20)
 
@@ -355,9 +402,65 @@ async def verify(service, binary):
     publish(service.manifest, service.package)
     print("PASS earlier bases, source labels, sub-repository mismatch and exact net inputs", flush=True)
 
+    folder = service.root / "产物 目录"
+    folder.mkdir()
+    receive = ["--receive", folder, directory_id(folder)]
+    cfg = service.new("more")
+    cfg["artifacts"] += ["build/固件/app.bin", "build/zero"]
+    publish(service.plan, cfg)
+    await launch(receive=receive, visible=("Artifacts verified and saved",))
+    record = service.runs[-1]
+    saved = folder / ("mint-build-" + cfg["run_id"])
+    receipt = json.loads((saved / "receipt.json").read_bytes())
+    assert receipt["run_id"] == cfg["run_id"] and receipt["directory"] == record["directory"]
+    assert receipt["artifacts"] == record["result"]["artifacts"]
+    assert receipt["plan_sha256"] == data.sha(service.plan.read_bytes())
+    assert receipt["manifest_sha256"] == cfg["manifest_sha256"]
+    assert (saved / "files/build/固件/app.bin").read_bytes() == bytes(range(256)) * 1024
+    assert (saved / "files/build/zero").read_bytes() == b""
+    for item in receipt["artifacts"]:
+        assert data.sha((saved / "files" / item["path"]).read_bytes()) == item["sha256"]
+    before = service.connections
+    await launch(1, receive=receive)
+    service.new()
+    await launch(1, receive=[*receive[:2], "0" * 40])
+    assert service.connections == before
+    switch = service.root / "switch"
+    switch.mkdir()
+    old = directory_id(switch)
+    switch.rename(service.root / "old")
+    switch.mkdir()
+    await launch(1, receive=["--receive", switch, old])
+    assert service.connections == before
+    # Occupy the destination after preflight, before publication.
+    cfg = service.new()
+    target = switch / ("mint-build-" + cfg["run_id"])
+    service.conflict = target
+    await launch(1, receive=["--receive", switch, directory_id(switch)], visible=("No artifacts published",))
+    assert service.conflict is None and service.runs[-1]["code"] == 0
+    assert list(target.iterdir()) == [target / "marker"] and (target / "marker").read_bytes() == b"occupied"
+    for key in ("bytes", "plan_sha256", "run_id", "directory", "input_sha256"):
+        service.new()
+        service.damage = key
+        await launch(1, receive=receive, visible=("Build return rejected",))
+        assert service.damage is None
+    service.new()
+    service.damage = "pause"
+    await launch(1, steps=[(b"Receiving verified artifacts", b"\x03")], receive=receive)
+    assert service.damage is None and service.runs[-1]["code"] == 0
+    print("PASS Ctrl+C during transfer does not publish or repeat a successful build", flush=True)
+    service.new("exit7")
+    await launch(7, receive=receive, visible=("No artifacts published",))
+    service.new("link")
+    await launch(125, receive=receive, visible=("Cannot verify artifact",))
+    service.new("large")
+    await launch(125, receive=receive, visible=("64 MiB combined return limit",))
+    assert list(folder.iterdir()) == [saved]
+    print("PASS verified return, Unicode folders, no overwrite, corrupt bytes and receipt, failed builds and limits", flush=True)
     service.new("slow")
     before = service.connections
-    await launch(1, steps=[(b"BUILD-STDERR", b"\x03")])
+    await launch(1, steps=[(b"BUILD-STDERR", b"\x03")], receive=receive)
+    assert list(folder.iterdir()) == [saved]
     assert service.connections == before + 1
     assert service.runs[-1]["artifact"] is None and service.runs[-1]["code"] != 0
     assert all(run["base_unchanged"] for run in service.runs)
@@ -381,9 +484,10 @@ async def main():
         initial = await service.admin("init")
         try:
             service.baseline = initial["baseline"]
-            async with await asyncssh.listen(
+            server = await asyncssh.listen(
                     "127.0.0.1", 0, server_factory=lambda: service, server_host_keys=[service.host],
-                    process_factory=service.process, encoding=None) as server:
+                    process_factory=service.process, encoding=None)
+            try:
                 info = await asyncio.to_thread(service.prepare, server.get_port(), initial["heads"])
                 if args.serve:
                     if args.ahead:
@@ -400,6 +504,11 @@ async def main():
                         await asyncio.sleep(1)
                 else:
                     await verify(service, args.executable.resolve(strict=True))
+            finally:
+                # A cancelled ConPTY can reset an active Proactor transport.
+                # Bound the listener drain so fixture cleanup always runs.
+                server.close()
+                await asyncio.wait_for(server.wait_closed(), 8)
         finally:
             await asyncio.wait_for(service.idle.wait(), 100)
             await service.admin("clean")

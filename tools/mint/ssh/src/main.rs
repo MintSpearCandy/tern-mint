@@ -412,7 +412,7 @@ const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quic
                      USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
                      (shell | files | probe | probe-route | run TASK | ls REMOTE | list-json \
                      REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN \
-                     [--apply SHA256] | build-checkout PLAN PLANHASH)]";
+                     [--apply SHA256] | build-checkout PLAN PLANHASH [--receive DIR DIRID])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -475,8 +475,12 @@ fn quick_host(args: &[String]) -> Result<Host> {
 }
 
 fn inventory_digest(bytes: &[u8]) -> String {
+	sha256_hex(Sha256::digest(bytes))
+}
+
+fn sha256_hex(bytes: sha2::digest::Output<Sha256>) -> String {
 	let mut actual = String::with_capacity(64);
-	for byte in Sha256::digest(bytes) {
+	for byte in bytes {
 		write!(actual, "{byte:02x}").expect("writing to a string");
 	}
 	actual
@@ -744,7 +748,10 @@ async fn dispatch(
 		[op, _, _] if op == "put" => Action::Transfer,
 		[op, ..] if op == "list-json" || op == "get" => Action::Browse(browse::parse(h, &args)?),
 		[op, plan, digest] if op == "build-checkout" => {
-			Action::Build(checkout::prepare(plan, digest)?)
+			Action::Build(checkout::prepare(plan, digest, None)?)
+		},
+		[op, plan, digest, flag, dir, id] if op == "build-checkout" && flag == "--receive" => {
+			Action::Build(checkout::prepare(plan, digest, Some((dir, id)))?)
 		},
 		[op, plan, rest @ ..] if op == "put-tree" => {
 			let Some(batch) = tree::prepare(h, plan, rest)? else {

@@ -276,6 +276,59 @@ impl Builder {
 		});
 	}
 
+	fn choose_folder(&self, doc: &mut Document, index: usize, review: Review) {
+		let h = self.ui.h;
+		self
+			.ui
+			.sync_page(doc, &tr!("mint_build.receive"), |doc, body| {
+				endpoint(doc, body, &review.target, false);
+				text(doc, body, "pj-note", &tr!("mint_build.delivery_note"));
+				let row = node(doc, body, Tag::Div, "pj-bar");
+				let initial = review.folder().and_then(|p| p.to_str()).unwrap_or("");
+				let field = field(doc, row, "pj-receive-folder", &tr!("mint_build.folder"), initial);
+				doc.set_attr(field, "placeholder", tr!("mint_build.folder").into_owned());
+				button(doc, row, "pj-receive-browse", &tr!("projects.browse"), move |doc| {
+					edit::browse(doc, h, field, None, None)
+				});
+				text(doc, body, "pj-label", &format!("mint-build-{} / files", review.run_id));
+				let list = node(doc, body, Tag::Div, "pj-list pj-scroll");
+				for artifact in &review.options.artifacts {
+					text(doc, list, "pj-path", artifact);
+				}
+				let bar = node(doc, body, Tag::Div, "pj-bar pj-commit");
+				let (back, previous) = (self.clone(), review.clone());
+				button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
+					back.confirm(doc, index, previous.clone(), Section::Command)
+				});
+				if review.folder().is_some() {
+					let (clear, item) = (self.clone(), review.clone());
+					button(doc, bar, "pj-receive-clear", &tr!("mint_build.keep_remote"), move |doc| {
+						if let Ok(plan) = item.clone().receive(None) {
+							clear.confirm(doc, index, plan, Section::Command)
+						}
+					});
+				}
+				let save = self.clone();
+				button(
+					doc,
+					bar,
+					"pj-receive-apply accent",
+					&tr!("mint_build.use_folder"),
+					move |doc| {
+						let path = PathBuf::from(doc.input_value(field).trim().trim_matches('"'));
+						let (owner, plan) = (save.clone(), review.clone());
+						job(
+							doc,
+							h,
+							move || plan.receive(Some(path)),
+							move |doc, plan| owner.confirm(doc, index, plan, Section::Command),
+						);
+					},
+				);
+				doc.focus(field);
+			});
+	}
+
 	fn confirm(&self, doc: &mut Document, index: usize, review: Review, section: Section) {
 		let ui = &self.ui;
 		let Some(flow) = &self.flow else {
@@ -366,12 +419,32 @@ impl Builder {
 			if !p.skipped.is_empty() {
 				text(doc, status, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
 			}
+			if let Some(dir) = review.folder() {
+				let path = dir.join(format!("mint-build-{}", review.run_id));
+				text(
+					doc,
+					body,
+					"pj-path pj-receive-path",
+					&tr!("mint_build.return_path", path = path.to_string_lossy().as_ref()),
+				);
+			}
 			text(doc, body, "pj-note", &tr!("mint_build.warning"));
 			let bar = node(doc, body, Tag::Div, "pj-bar pj-commit");
 			let (back, values) = (self.clone(), o.clone());
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
 				back.form(doc, Some(index), &values)
 			});
+			if !o.artifacts.is_empty() {
+				let (change, item) = (self.clone(), review.clone());
+				let label = if review.folder().is_some() {
+					tr!("mint_build.change_folder")
+				} else {
+					tr!("mint_build.receive")
+				};
+				button(doc, bar, "pj-receive", &label, move |doc| {
+					change.choose_folder(doc, index, item.clone())
+				});
+			}
 			let next = ui.clone();
 			button(doc, bar, "pj-run-build accent", &tr!("mint_build.run"), move |doc| {
 				next.run_build(doc, review.clone())

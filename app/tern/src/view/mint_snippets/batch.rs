@@ -434,9 +434,12 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
 	let journal = history::Journal::for_library(doc, &req.library);
-	let receipt = journal
+	let mut receipt = journal
 		.batch(&req.plan, req.targets.len())
 		.snippet(req.tag, req.proposal.as_ref().and_then(suggest::Context::parent));
+	receipt
+		.timeline
+		.mark(crate::mint_actions::timeline::Phase::Admitted);
 	let run_id = receipt.id();
 	let cancel = Arc::new(AtomicBool::new(false));
 	// At most 32 steps × 16 terminals × (check + receipt), then a final report.
@@ -557,7 +560,8 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 			}
 		};
 		let mut step = None;
-		let result = req.execute(&front, cancel.clone(), &report, &mut step);
+		let result = req.execute(&front, cancel.clone(), &report, &mut step, &mut receipt.timeline);
+		receipt.timeline.worker_returned();
 		let place = step.filter(|_| result.is_err()).map(Location::Step);
 		let outcome = if result.is_ok() {
 			history::Outcome::Dispatched
