@@ -8,7 +8,7 @@ use stencil_kit::{CheckAction, Checkbox, Segmented, SegmentedAction, focus};
 use tern_icons::Icon;
 
 use super::*;
-use crate::mint_store::snippets::quick::{Options, Settings, Tone};
+use crate::mint_store::snippets::quick::{Mode, Options, Settings, Tone};
 
 /// Identity entered in the form, in the same order as Fields::capture.
 #[derive(Debug, PartialEq, Eq)]
@@ -64,7 +64,7 @@ impl Editor {
 		Rc::new(Self {
 			settings,
 			options: Cell::new(options),
-			send_for: RefCell::new(options.send.then(|| Content::from(entry))),
+			send_for: RefCell::new((options.mode == Mode::Send).then(|| Content::from(entry))),
 		})
 	}
 
@@ -77,7 +77,7 @@ impl Editor {
 		let options = self.options.get();
 		// Also check programmatic input changes without a corresponding
 		// Input event. Never grant Send to text the user did not choose.
-		if options.send
+		if options.mode == Mode::Send
 			&& entry.is_some()
 			&& entry.as_ref().map(Content::from) != *self.send_for.borrow()
 		{
@@ -90,20 +90,25 @@ impl Editor {
 			.save(lib, index, entry, options)
 	}
 
-	fn mode(send: bool) -> Segmented {
+	fn mode(mode: Mode) -> Segmented {
 		Segmented::default()
 			.class("mode-seg ms-mode")
 			.option("fill", tr!("snips.fill"))
 			.option("send", tr!("snips.send"))
-			.value(if send { "send" } else { "fill" })
+			.option("copy", tr!("workbench.copy_text"))
+			.value(match mode {
+				Mode::Fill => "fill",
+				Mode::Send => "send",
+				Mode::Copy => "copy",
+			})
 	}
 
 	fn reset(&self, doc: &mut Document, mode: NodeId) {
 		let options = self.options.get();
-		if options.send {
-			self.options.set(Options { send: false, ..options });
+		if options.mode == Mode::Send {
+			self.options.set(Options { mode: Mode::Fill, ..options });
 			self.send_for.take();
-			doc.patch_component::<Segmented>(mode, Self::mode(false));
+			doc.patch_component::<Segmented>(mode, Self::mode(Mode::Fill));
 		}
 	}
 
@@ -115,15 +120,23 @@ impl Editor {
 		let options = self.options.get();
 		let controls = part(doc, parent, "ms-quick-options");
 		doc.set_attr(controls, "hidden", !options.visible);
-		let mode = doc.mount_component::<Segmented>(controls, Self::mode(options.send));
+		let mode = doc.mount_component::<Segmented>(controls, Self::mode(options.mode));
 		doc.set_attr(mode, "aria-label", tr!("quick_editor.action").into_owned());
 		let editor = self.clone();
 		doc.on_action::<SegmentedAction>(mode, move |doc, action| {
 			let SegmentedAction::Select(choice) = action;
 			let old = editor.options.get();
-			let send = old.visible && choice == "send";
-			editor.options.set(Options { send, ..old });
-			editor.send_for.replace(send.then(|| fields.capture(doc)));
+			let mode = if old.visible && choice == "send" {
+				Mode::Send
+			} else if choice == "copy" {
+				Mode::Copy
+			} else {
+				Mode::Fill
+			};
+			editor.options.set(Options { mode, ..old });
+			editor
+				.send_for
+				.replace((mode == Mode::Send).then(|| fields.capture(doc)));
 			true
 		});
 		self.palette(doc, controls);
@@ -230,12 +243,12 @@ mod tests {
 		.unwrap();
 		for input in [fields.payload, fields.group, fields.name] {
 			assert!(doc.click(send));
-			assert!(editor.options.get().send);
+			assert_eq!(editor.options.get().mode, Mode::Send);
 			assert_eq!(*editor.send_for.borrow(), Some(fields.capture(&doc)));
 			doc.focus(input);
 			doc.handle_input(InputEvent::Text("x".into()));
 			assert!(doc.input_value(input).contains('x'));
-			assert!(!editor.options.get().send);
+			assert_eq!(editor.options.get().mode, Mode::Fill);
 			assert!(!doc.has_class(send, "on"));
 		}
 		let green = find(&doc, body, &|n| {
@@ -247,20 +260,27 @@ mod tests {
 		assert_eq!(editor.options.get(), Options {
 			tone:    Tone::Green,
 			visible: true,
-			send:    true,
+			mode:    Mode::Send,
 		});
 		let toggle = find(&doc, body, &|n| doc.has_class(n, "ms-visible")).unwrap();
 		assert!(doc.click(toggle));
 		assert_eq!(editor.options.get(), Options {
 			tone:    Tone::Green,
 			visible: false,
-			send:    false,
+			mode:    Mode::Fill,
 		});
 		assert!(doc.click(toggle));
 		assert_eq!(editor.options.get(), Options {
 			tone:    Tone::Green,
 			visible: true,
-			send:    false,
+			mode:    Mode::Fill,
 		});
+		let copy = find(&doc, body, &|n| {
+			doc.attr(n, "data-m").and_then(|v| v.text()).as_deref() == Some("copy")
+		})
+		.unwrap();
+		assert!(doc.click(copy));
+		assert_eq!(editor.options.get().mode, Mode::Copy);
+		assert_eq!(*editor.send_for.borrow(), None);
 	}
 }

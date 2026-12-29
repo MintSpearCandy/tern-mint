@@ -95,23 +95,33 @@ pub(super) fn focus_term(app: &mut Tern) {
 	stage::focus_grid(app);
 }
 
-pub(super) fn copy_field(app: &mut Tern, field: NodeId) {
-	if !app.ui.contains(field)
-		|| !app.ui.window_focused()
-		|| app.session.is_locked(app.session.space)
-	{
-		return;
+pub(super) fn selected_value(doc: &Document, field: NodeId) -> Option<&str> {
+	if !doc.contains(field) {
+		return None;
 	}
-	let input = app.ui.node(field).input();
+	let input = doc.node(field).input();
+	if input.preedit().is_some() {
+		return None;
+	}
 	let (a, b) = (input.anchor(), input.caret());
-	let value = if a == b {
-		input.value()
+	let value = doc.input_value(field);
+	Some(if a == b {
+		value
 	} else {
-		&input.value()[a.min(b)..a.max(b)]
-	};
-	if !value.is_empty() {
+		&value[a.min(b)..a.max(b)]
+	})
+}
+
+pub(super) fn copy_field(app: &mut Tern, field: NodeId) {
+	if let Some(value) = selected_value(&app.ui, field).map(str::to_owned) {
+		copy_text(app, value);
+	}
+}
+
+pub(super) fn copy_text(app: &mut Tern, value: String) {
+	if !value.is_empty() && app.ui.window_focused() && !app.session.is_locked(app.session.space) {
 		app.system.set_clipboard(stencil_window::ClipboardData {
-			text: Some(value.to_owned()),
+			text: Some(value),
 			..stencil_window::ClipboardData::default()
 		});
 		stencil_kit::toast(&mut app.ui, &tr!("workbench.copied"), "");

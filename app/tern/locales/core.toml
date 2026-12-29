@@ -49467,6 +49467,21 @@ en = "Terminal"
 zh-Hans = "终端"
 zh-Hant = "終端"
 
+[workbench.make_button]
+en = "Create shortcut from draft"
+zh-Hans = "将草稿存为快捷按钮"
+zh-Hant = "將草稿存為快速按鈕"
+
+[workbench.pick_command]
+en = "Select a single command up to 4096 bytes to create a shortcut."
+zh-Hans = "请选择单行命令作为快捷按钮，最多 4096 字节。"
+zh-Hant = "請選取單行命令作為快速按鈕，最多 4096 位元組。"
+
+[workbench.copy_text]
+en = "Copy as written"
+zh-Hans = "复制原文"
+zh-Hant = "複製原文"
+
 [workbench.copy]
 en = "Copy selection or all"
 zh-Hans = "复制选中内容或全文"

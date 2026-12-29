@@ -1000,18 +1000,20 @@ pub(super) fn edit_quick(
 	library: Library,
 	at: Option<usize>,
 	group: &str,
+	initial: &str,
 	saved_scene: SavedScene,
 ) -> Option<DialogHandle> {
 	saved_scene.set(None);
-	if let Some(i) = at
-		&& library
-			.rows
-			.get(i)
-			.is_none_or(|e| e.reference || e.name.is_empty())
-	{
-		return None;
+	if let Some(i) = at {
+		let entry = library.rows.get(i)?;
+		if entry.reference {
+			return open_panel(app, library, at, true, None);
+		}
+		if entry.name.is_empty() {
+			return None;
+		}
 	}
-	open_panel(app, library, at, true, Some((group, saved_scene)))
+	open_panel(app, library, at, true, Some((group, initial, saved_scene)))
 }
 
 fn open_panel(
@@ -1019,7 +1021,7 @@ fn open_panel(
 	library: Library,
 	selected: Option<usize>,
 	edit: bool,
-	quick: Option<(&str, SavedScene)>,
+	quick: Option<(&str, &str, SavedScene)>,
 ) -> Option<DialogHandle> {
 	if !super::mint::enabled() || selected.is_some_and(|i| i >= library.rows.len()) {
 		return None;
@@ -1064,7 +1066,11 @@ fn open_panel(
 	let entry = selected
 		.map(|i| library.rows[i].clone())
 		.unwrap_or_else(|| Entry {
-			group: quick.as_ref().map_or("", |(group, _)| *group).to_owned(),
+			group: quick.as_ref().map_or("", |(group, ..)| *group).to_owned(),
+			text: quick
+				.as_ref()
+				.map_or("", |(_, initial, _)| *initial)
+				.to_owned(),
 			..Entry::default()
 		});
 	let mut state = Panel {
@@ -1076,7 +1082,7 @@ fn open_panel(
 		entry,
 		query: String::new(),
 		editor: None,
-		quick_scene: quick.map(|(_, saved)| saved),
+		quick_scene: quick.map(|(_, _, saved)| saved),
 	};
 	if edit {
 		state.edit(doc);

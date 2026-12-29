@@ -68,12 +68,16 @@ pub(super) fn scopes(app: &mut Tern, anchor: NodeId) {
 }
 
 pub(super) fn edit(app: &mut Tern, at: Option<usize>) {
+	edit_with_text(app, at, "");
+}
+
+fn edit_with_text(app: &mut Tern, at: Option<usize>, initial: &str) {
 	let w = &app.workbench;
 	let Some(c) = &w.catalog else { return };
 	let group = w.group.clone();
 	let library = c.library.clone();
 	let saved = w.saved_scene.clone();
-	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group, saved);
+	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group, initial, saved);
 }
 pub(super) fn manager(app: &mut Tern) {
 	let Some(c) = &app.workbench.catalog else {
@@ -177,9 +181,11 @@ pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32,
 	let opts = c.settings.options(e);
 	let mut items = vec![
 		menu(tr!("workbench.edit"), Icon::Pen, anchor, move |app| edit(app, Some(i))),
-		menu(tr!("workbench.to_draft"), Icon::Clipboard, anchor, move |app| insert(app, i)),
+		menu(tr!("workbench.copy_text"), Icon::Copy, anchor, move |app| copy_entry(app, i)),
 	];
 	if !e.reference {
+		items
+			.push(menu(tr!("workbench.to_draft"), Icon::Clipboard, anchor, move |app| insert(app, i)));
 		items.push(menu(tr!("workbench.fill"), Icon::CornerDownRight, anchor, move |app| {
 			run(app, Some(i), false)
 		}));
@@ -214,6 +220,20 @@ pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32,
 	} else {
 		menus::toggle_below(app, anchor, items);
 	}
+}
+
+pub(super) fn copy_entry(app: &mut Tern, i: usize) {
+	let Some(c) = app.workbench.catalog.as_ref() else {
+		return;
+	};
+	let Some(entry) = c.library.rows.get(i) else {
+		return;
+	};
+	if c.library.current().is_err() || c.settings.current().is_err() {
+		return error(app, &tr!("snips.changed"));
+	}
+	let value = entry.text.clone();
+	copy_text(app, value);
 }
 
 pub(super) fn insert(app: &mut Tern, i: usize) {
@@ -251,18 +271,10 @@ pub(super) fn run(app: &mut Tern, index: Option<usize>, send: bool) {
 		let Some(node) = w.draft.filter(|&n| app.ui.contains(n)) else {
 			return;
 		};
-		let field = app.ui.node(node).input();
-		if field.preedit().is_some() {
+		let Some(value) = selected_value(&app.ui, node) else {
 			return;
-		}
-		let (a, b) = (field.anchor(), field.caret());
-		let content = field.value();
-		draft = if a == b {
-			content
-		} else {
-			&content[a.min(b)..a.max(b)]
-		}
-		.to_owned();
+		};
+		draft = value.to_owned();
 	}
 	let saved = index.map(|i| (c.settings.clone(), i));
 	let library = c.library.clone();
@@ -296,6 +308,20 @@ pub(super) fn draft_menu(app: &mut Tern, anchor: NodeId) {
 				app.ui.select_input(draft);
 				app.ui.insert_input_text(draft, "");
 			}));
+			items.insert(
+				1,
+				menu(tr!("workbench.make_button"), Icon::Plus, anchor, move |app| {
+					let Some(value) = selected_value(&app.ui, draft) else {
+						return;
+					};
+					let value = value.trim_end_matches(['\r', '\n']);
+					if !crate::daemon::wire::valid_input_line(value) {
+						return error(app, &tr!("workbench.pick_command"));
+					}
+					let initial = value.to_owned();
+					edit_with_text(app, None, &initial);
+				}),
+			);
 		}
 	}
 	menus::toggle_below(app, anchor, items);

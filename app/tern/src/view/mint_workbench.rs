@@ -20,7 +20,7 @@ use tern_icons::Icon;
 use super::{Tern, defer, menus, mint_blocks, mint_channels, mint_snippets, stage};
 use crate::mint_store::snippets::{
 	self, Library,
-	quick::{Layout, Settings, Tone},
+	quick::{Layout, Mode, Settings, Tone},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
