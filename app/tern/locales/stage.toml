@@ -55614,6 +55614,21 @@ en = "The page stopped. The last action may have completed. Review the page in t
 zh-Hans = "网页已停止，上一次操作的结果未知。请先在应用中检查。"
 zh-Hant = "網頁已停止，上一次操作的結果未知。請先在應用程式中確認。"
 
+[stage.mint_web.copy_failure]
+en = "Copy this window’s last web failure"
+zh-Hans = "复制本窗口最近一次网页异常摘要"
+zh-Hant = "複製本視窗最近一次網頁異常摘要"
+
+[stage.mint_web.failure_scope]
+en = "Runtime, controller timing and failure codes only"
+zh-Hans = "仅含运行时版本、控制器时序和故障码"
+zh-Hant = "僅含執行階段版本、控制器時序和故障碼"
+
+[stage.mint_web.failure_copied]
+en = "Web failure summary copied"
+zh-Hans = "已复制网页异常摘要"
+zh-Hant = "已複製網頁異常摘要"
+
 [stage.mint_web.inspect]
 en = "Open page DevTools"
 zh-Hans = "打开网页开发者工具"
