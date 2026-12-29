@@ -48019,8 +48019,8 @@ zh-Hant = "每項限一行。等待文字最多 256 位元組，傳送內容必�
 
 [mint_settings.session_sftp]
 en = "In the connected terminal, click SFTP or press Ctrl+] to browse files."
-zh-Hans = "连接后，点击终端的 SFTP 或按 Ctrl+] 打开文件管理。"
-zh-Hant = "連線後，點選終端機的 SFTP 或按 Ctrl+] 開啟檔案管理。"
+zh-Hans = "点击终端右上角的 SFTP 管理远程文件，也可按 Ctrl+]。"
+zh-Hant = "點選終端機右上角的 SFTP 管理遠端檔案，也可按 Ctrl+]。"
 
 [mint_ssh.ports]
 en = "Ports"

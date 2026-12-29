@@ -1670,6 +1670,12 @@ impl Form<'_> {
 				doc.set_attr(input, "placeholder", "https://example.org");
 				None
 			},
+			"tn-mint-fingerprint" => {
+				let hint = tr!("mint_settings.verify");
+				doc.set_attr(input, "placeholder", hint.to_string());
+				doc.set_attr(input, "aria-description", hint.into_owned());
+				None
+			},
 			"tn-mint-baud" => Some(Suggestions::Baud),
 			"tn-mint-frame" => {
 				doc.set_attr(input, "placeholder", "8N1");
@@ -2381,12 +2387,9 @@ impl Form<'_> {
 		if self.target.value.can_remember() {
 			password::row(self.doc, self.prefs, self.sec, self.target.value.password);
 		}
-		self.field(
-			"tn-mint-fingerprint",
-			&tr!("mint_settings.fingerprint"),
-			&tr!("mint_settings.verify"),
-			|d| &mut d.value.fingerprint,
-		);
+		self.field("tn-mint-fingerprint", &tr!("mint_settings.fingerprint"), "", |d| {
+			&mut d.value.fingerprint
+		});
 	}
 
 	fn advanced(&mut self) {

@@ -70,7 +70,7 @@
 	}
 	.tn-mint-parameters {
 		flex: 1 1 0;
-		padding: 16px 12px 16px 2px;
+		padding: 12px 12px 12px 2px;
 		gap: 12px;
 	}
 	.tn-mint-form .tn-mint-protocol-select {
@@ -135,8 +135,7 @@
 			padding: 14px 16px 0;
 		}
 		.tn-mint-parameters {
-			padding: 14px 0 18px;
-			gap: 14px;
+			padding: 12px 0 16px;
 		}
 	}
 	.tn-mint-pair, .tn-mint-toggle,
@@ -255,7 +254,7 @@
 		gap: 4px;
 		background: var(--fill-1);
 	}
-	@container mint-editor (max-width: 700px) {
+	@container mint-editor (max-width: 440px) {
 		.tn-mint-form .tn-mint-auth > .btn {
 			flex: 1 1 100%;
 			flex-direction: row;
