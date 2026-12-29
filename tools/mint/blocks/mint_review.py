@@ -267,7 +267,9 @@ class ReviewedPanel(Panel):
             self.frame = self.process = None
             if frame.stopped:
                 self.status = tr(frame.stopped)
-                self._report("timeout" if frame.stopped == "Timed out" else "cancel")
+                # A broken RPC stream is neither a user stop nor a clean exit.
+                # Do not include the exception or any protocol content.
+                self._report({"Timed out": "timeout", "Cancelled": "cancel"}.get(frame.stopped, "protocol"))
             else:
                 self.status = tr("Completed") if frame.code == 0 else tr("Exited with code {code}", code=frame.code)
                 self.output = frame.result if frame.code == 0 else ""

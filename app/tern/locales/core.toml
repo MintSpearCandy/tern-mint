@@ -50667,6 +50667,101 @@ en = "Final report received"
 zh-Hans = "已收到最终回执"
 zh-Hant = "已收到最終回報"
 
+[run_inspect.protocol]
+en = "Tool protocol error"
+zh-Hans = "工具协议错误"
+zh-Hant = "工具通訊協定錯誤"
+
+[run_health.stopping]
+en = "Stop requested. Waiting for the worker. Submitted input cannot be recalled."
+zh-Hans = "已请求停止，等待工作线程返回。已提交的输入无法撤回。"
+zh-Hant = "已請求停止，等待工作執行緒回傳。已提交的輸入無法撤回。"
+
+[run_health.frames]
+en = "UI frames reporting running"
+zh-Hans = "观察到的运行中界面帧"
+zh-Hant = "觀察到的執行中介面影格"
+
+[run_health.last]
+en = "Last such frame to observation end"
+zh-Hans = "末次运行帧至观察结束"
+zh-Hant = "末次執行影格至觀察結束"
+
+[run_health.missing]
+en = "Missing final tool report. Check the process before trying again."
+zh-Hans = "缺少工具终态报告，重试前请先核对进程。"
+zh-Hant = "缺少工具最終狀態回報，重試前請先核對程序。"
+
+[run_health.invalid]
+en = "The host rejected the exchange. No valid completion was reported."
+zh-Hans = "宿主未收到有效的完成结果。请检查工具通信。"
+zh-Hant = "宿主未收到有效的完成結果。請檢查工具通訊。"
+
+[run_health.manual]
+en = "Stop click to worker return"
+zh-Hans = "点击停止至线程返回"
+zh-Hant = "點擊停止至執行緒回傳"
+
+[run_health.context]
+en = "Context change to worker return"
+zh-Hans = "上下文变化至线程返回"
+zh-Hant = "環境變更至執行緒回傳"
+
+[run_health.closed]
+en = "View closed to worker return"
+zh-Hans = "视图关闭至线程返回"
+zh-Hant = "檢視關閉至執行緒回傳"
+
+[run_health.held]
+en = "Input grant to local handle release"
+zh-Hans = "取得输入权至本地句柄释放"
+zh-Hant = "取得輸入權至本機控制代碼釋放"
+
+[run_health.worker]
+en = "Confirmation to worker start"
+zh-Hans = "确认至线程开始"
+zh-Hant = "確認至執行緒開始"
+
+[run_health.final]
+en = "Final report to UI handler"
+zh-Hans = "终态回执至界面接收"
+zh-Hant = "最終回報至介面接收"
+
+[run_health.dropped]
+en = "The UI dropped the final notification. The recorded outcome is unchanged."
+zh-Hans = "界面未处理终态通知，原回执结果仍保留。"
+zh-Hant = "介面未處理最終通知，原回報結果仍保留。"
+
+[run_health.queue]
+en = "UI queue"
+zh-Hans = "界面排队"
+zh-Hant = "介面排隊"
+
+[run_health.check]
+en = "Foreground check"
+zh-Hans = "前台核对"
+zh-Hant = "前景核對"
+
+[run_health.reply]
+en = "Check reply to worker"
+zh-Hans = "核对回传"
+zh-Hant = "核對回傳"
+
+[run_health.unanswered]
+en = "Wait without a usable reply"
+zh-Hans = "未获有效答复的等待"
+zh-Hant = "未獲有效回覆的等待"
+
+[run_health.write]
+en = "Input call"
+zh-Hans = "输入调用"
+zh-Hant = "輸入呼叫"
+
+[run_health.peak]
+en = "Peak"
+zh-Hans = "最长"
+zh-Hant = "最長"
+
 [run_inspect.find]
 en = "#ID for one run, ID for related runs"
 zh-Hans = "#编号查单次运行，编号查关联运行"
