@@ -50997,6 +50997,46 @@ en = "Upload and build"
 zh-Hans = "上传并编译"
 zh-Hant = "上傳並編譯"
 
+[mint_build.receive]
+en = "Receive artifacts…"
+zh-Hans = "接收产物…"
+zh-Hant = "接收產物…"
+
+[mint_build.folder]
+en = "Existing local destination folder"
+zh-Hans = "已存在的本机目标文件夹"
+zh-Hant = "現有的本機目標資料夾"
+
+[mint_build.use_folder]
+en = "Use for this build"
+zh-Hans = "本次接收"
+zh-Hant = "本次接收"
+
+[mint_build.keep_remote]
+en = "Keep remote only"
+zh-Hans = "仅保留远端"
+zh-Hant = "僅保留遠端"
+
+[mint_build.change_folder]
+en = "Change destination…"
+zh-Hans = "更改接收目录…"
+zh-Hant = "變更接收目錄…"
+
+[mint_build.delivery_note]
+en = "After a successful build, receive all listed files in a new folder. Up to 64 MiB total. Mint verifies SHA-256 and never overwrites or opens the files. The folder choice applies only to this run."
+zh-Hans = "编译成功后接收下列全部文件，新建目录并核对 SHA-256。合计最多 64 MiB，不覆盖、不自动打开。接收目录仅对本次生效。"
+zh-Hant = "建置成功後接收下列全部檔案，建立新目錄並核對 SHA-256。合計最多 64 MiB，不覆寫、不自動開啟。接收目錄僅對本次生效。"
+
+[mint_build.bad_destination]
+en = "Choose an existing local folder outside the checkout and profile, without links or conflicting output. If it changed, select it again."
+zh-Hans = "请选择项目副本和配置目录以外的现有本机文件夹，不允许链接或同名产物目录。如果目录有变化，请重新选择。"
+zh-Hant = "請選擇專案副本和設定目錄以外的現有本機資料夾，不允許連結或同名產物目錄。如果目錄有變更，請重新選擇。"
+
+[mint_build.return_path]
+en = "Receive up to 64 MiB · {path}"
+zh-Hans = "接收不超过 64 MiB · {path}"
+zh-Hant = "接收不超過 64 MiB · {path}"
+
 [mint_build.warning]
 en = "Upload only the selection. Start from committed files in a new directory. Remote edits are excluded. The command has your SSH account permissions. Local files and the remote directory can remain after disconnect."
 zh-Hans = "只上传所选变更，基于已提交代码创建新目录。远端未提交的修改不参与编译。命令拥有该 SSH 账户的权限。断线后本地变更包和远端目录可能保留。"

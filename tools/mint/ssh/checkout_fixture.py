@@ -30,7 +30,14 @@ if "slow" in sys.argv:
 if "exit7" in sys.argv:
     sys.exit(7)
 os.mkdir("build")
-if "link" in sys.argv:
+if "more" in sys.argv:
+    Path("build/固件").mkdir()
+    Path("build/固件/app.bin").write_bytes(bytes(range(256)) * 1024)
+    Path("build/zero").touch()
+if "large" in sys.argv:
+    with open("build/app.pyc", "wb") as f:
+        f.truncate(64 * 1024 * 1024 + 1)
+elif "link" in sys.argv:
     os.symlink("../keep.txt", "build/app.pyc")
 else:
     py_compile.compile("Components/core/value.py", cfile="build/app.pyc", doraise=True)

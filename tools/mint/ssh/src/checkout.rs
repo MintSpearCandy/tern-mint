@@ -1,6 +1,7 @@
 //! One non-PTY SSH exec. Only the length of the embedded, reviewed source
 //! enters the fixed command. Plans, paths and file bytes are stdin data.
 mod plan;
+mod receive;
 
 use std::time::Duration;
 
@@ -21,10 +22,11 @@ pub(super) struct Batch {
 	metadata: Vec<u8>,
 	files:    Vec<Vec<u8>>,
 	run_id:   String,
+	receive:  Option<receive::Download>,
 }
 
-pub(super) fn prepare(path: &str, hash: &str) -> Result<Batch> {
-	plan::load(path, hash)
+pub(super) fn prepare(path: &str, hash: &str, destination: Option<(&str, &str)>) -> Result<Batch> {
+	plan::load(path, hash, destination)
 }
 
 async fn cancel() {
@@ -92,6 +94,14 @@ impl Batch {
 		let _console = Console;
 		display(b'M', format!("Build {} · Ctrl+C cancel · no retries", self.run_id).as_bytes())
 			.await?;
+		let output = self.receive.as_ref().map(|r| r.destination());
+		if let Some(path) = &output {
+			display(
+				b'M',
+				format!("Receive ≤64 MiB after exit 0 · {} · no overwrite", path.display()).as_bytes(),
+			)
+			.await?;
+		}
 		let result = tokio::select! {
 			biased;
 			_ = cancel()=>Err(Error::Message(INTERRUPTED)),
@@ -103,10 +113,22 @@ impl Batch {
 			let _ = timeout(Duration::from_secs(1), channel.eof()).await;
 		}
 		let _ = timeout(Duration::from_secs(1), channel.close()).await;
+		if let Some(path) = output {
+			let msg = if matches!(result, Ok(0)) {
+				format!("Artifacts verified and saved · {} · receipt.json", path.display())
+			} else {
+				format!(
+					"No artifacts published. Check remote build status and result.json before \
+					 retrying. Any .{}.partial folder is incomplete.",
+					path.file_name().unwrap().to_string_lossy()
+				)
+			};
+			let _ = display(b'M', msg.as_bytes()).await;
+		}
 		result
 	}
 
-	async fn execute(self, ch: &mut Channel<client::Msg>) -> Result<u8> {
+	async fn execute(mut self, ch: &mut Channel<client::Msg>) -> Result<u8> {
 		let source = SOURCE.replace("\r\n", "\n");
 		let command = format!(
 			"python3 -I -S -u -c 'import sys; n={}; s=sys.stdin.buffer.read(n); len(s)==n or \
@@ -132,13 +154,14 @@ impl Batch {
 		let mut done = None;
 		let mut status = None;
 		loop {
-			let message = if started && done.is_none() {
-				ch.wait().await
-			} else {
-				timeout(Duration::from_secs(if done.is_some() { 30 } else { 900 }), ch.wait())
-					.await
-					.map_err(|_| Error::Message(INTERRUPTED))?
-			};
+			let message =
+				if started && done.is_none() && !self.receive.as_ref().is_some_and(|r| r.started()) {
+					ch.wait().await
+				} else {
+					timeout(Duration::from_secs(if done.is_some() { 30 } else { 900 }), ch.wait())
+						.await
+						.map_err(|_| Error::Message(INTERRUPTED))?
+				};
 			match message {
 				Some(ChannelMsg::Data { data }) => {
 					frames.extend_from_slice(&data);
@@ -182,7 +205,29 @@ impl Batch {
 							},
 							b'G' if len == 0 && sent && !started && !failed => {
 								started = true;
-								ch.data(&b"RUN\n"[..]).await?;
+								let decision = if self.receive.is_some() {
+									b"GET\n"
+								} else {
+									b"RUN\n"
+								};
+								ch.data(&decision[..]).await?;
+							},
+							b'H' if started && !failed => {
+								self
+									.receive
+									.as_mut()
+									.ok_or(Error::Message(BAD))?
+									.bind(payload)?;
+							},
+							b'R' | b'A' if started && !failed => {
+								let dst = self.receive.as_mut().ok_or(Error::Message(BAD))?;
+								if kind == b'R' {
+									dst.header(payload)?;
+									display(b'M', b"Build succeeded. Receiving verified artifacts ...")
+										.await?;
+								} else {
+									dst.push(payload)?;
+								}
 							},
 							b'D' if len == 1 && (started || failed) && (!failed || payload[0] != 0) => {
 								for (descriptor, pending) in [b'O', b'E'].into_iter().zip(&streams) {
@@ -213,7 +258,13 @@ impl Batch {
 			}
 		}
 		require(frames.is_empty() && done.is_some() && done == status, INTERRUPTED)?;
-		Ok(done.unwrap())
+		let code = done.unwrap();
+		if let Some(dst) = self.receive
+			&& code == 0
+		{
+			dst.publish().await?;
+		}
+		Ok(code)
 	}
 }
 
