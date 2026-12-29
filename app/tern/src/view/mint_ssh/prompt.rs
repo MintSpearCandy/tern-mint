@@ -57,29 +57,29 @@ fn patch(
 		login.endpoint.as_str()
 	};
 	ui!(patch doc,host=>
-		<div class="tn-card-host" class:ms-open={question.is_some() || failed}>
+		<div class="tn-card-host" class:tn-conn-open={question.is_some() || failed}>
 			for p in question.into_iter(), key=(p.id, c.id.clone(), stencil_i18n::revision()){
-				<div class="ms-sheet" role="dialog" aria-label={label(p).as_ref()} ref={&mut card}>
-					<div class="ms-heading"><span class="ms-icon"><i:key-round/></span><div class="ms-who">
-						<span class="ms-caption">{label(p)}</span>
-						<span class="ms-detail" title={p.endpoint.as_str()}>{p.endpoint.as_str()}</span>
+				<div class="tn-conn-sheet" role="dialog" aria-label={label(p).as_ref()} ref={&mut card}>
+					<div class="tn-conn-heading"><span class="tn-conn-icon"><i:key-round/></span><div class="tn-conn-who">
+						<span class="tn-conn-caption">{label(p)}</span>
+						<span class="tn-conn-detail" title={p.endpoint.as_str()}>{p.endpoint.as_str()}</span>
 					</div></div>
 					if !p.label.is_empty() {
-						<span class="ms-question">{p.label.as_str()}</span>
+						<span class="tn-conn-question">{p.label.as_str()}</span>
 					}
 					if p.attempt>1 && !matches!(p.kind,Kind::Interactive) {
-						<span class="ms-rejected">{tr!("mint_ssh.again")}</span>
+						<span class="tn-conn-rejected">{tr!("mint_ssh.again")}</span>
 					}
-					<input class="ms-password" ref={&mut input} type="password" data-role="mint-ssh-password"
+					<input class="tn-conn-password" ref={&mut input} type="password" data-role="mint-ssh-password"
 						placeholder={tr!("mint_ssh.placeholder")} aria-label={label(p).as_ref()} autocomplete="off" spellcheck="false"/>
-					<span class="ms-hint" ref={&mut hint} role="alert"/>
+					<span class="tn-conn-hint" ref={&mut hint} role="alert"/>
 					if p.remember {
-						<div class="ms-remember">
+						<div class="tn-conn-remember">
 							<span>{tr!("mint_ssh.remember")}</span>
 							<span ref={&mut remember}/>
 						</div>
 					}
-					<div class="ms-buttons">
+					<div class="tn-conn-buttons">
 						<button class="btn sm ghost" ref={&mut cancel} data-role="mint-ssh-cancel">
 							{if p.kind==Kind::Dynamic {tr!("mint_ssh.skip")}else{tr!("stage.ask.cancel")}}
 						</button>
@@ -90,10 +90,10 @@ fn patch(
 				</div>
 			}
 			if failed {
-				<div class="ms-sheet ms-result" role="status" ref={&mut card}>
-					<div class="ms-heading"><span class="ms-icon"><i:lock/></span><div class="ms-who">
-						<span class="ms-caption">{caption.as_ref()}</span>
-						<span class="ms-detail" title={endpoint}>{endpoint}</span>
+				<div class="tn-conn-sheet tn-conn-result" role="status" ref={&mut card}>
+					<div class="tn-conn-heading"><span class="tn-conn-icon"><i:lock/></span><div class="tn-conn-who">
+						<span class="tn-conn-caption">{caption.as_ref()}</span>
+						<span class="tn-conn-detail" title={endpoint}>{endpoint}</span>
 					</div></div>
 					if retry {
 						<button class="btn sm accent" data-role="mint-ssh-retry"
@@ -163,7 +163,7 @@ fn label(prompt: &Prompt) -> std::borrow::Cow<'static, str> {
 }
 
 fn field(doc: &Document, root: NodeId) -> Option<NodeId> {
-	doc.query_all_in(root, ".ms-password")
+	doc.query_all_in(root, ".tn-conn-password")
 		.ok()?
 		.first()
 		.copied()

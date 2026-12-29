@@ -65,20 +65,20 @@ pub(in crate::view) fn render(
 		actions.push((Action::Save, "mint-save-quick", Icon::Save, tr!("mint_quick.save")));
 	}
 	ui!(patch doc,bar=>
-		 <span class="ms-toolbar">
-			  <span class="ms-status" data-role="mint-ssh-status" class:online={tone=="online"} class:failed={tone=="failed"}
+		 <span class="tn-conn-toolbar">
+			  <span class="tn-conn-status" data-role="mint-ssh-status" class:online={tone=="online"} class:failed={tone=="failed"}
 					class:pending={tone=="pending"} title={caption.as_ref()} aria-label={caption.as_ref()} role="status">
-					<span class="ms-dot"/>
+					<span class="tn-conn-dot"/>
 			  </span>
-			  <span class="ms-endpoint" title={endpoint}>{endpoint}</span>
+			  <span class="tn-conn-endpoint" title={endpoint}>{endpoint}</span>
 			  for (action,role,icon,hint,owner) in actions.into_iter().map(|(a,r,i,h)|(a,r,i,h,owner.clone())), key=role {
-					<button class="icon-btn ms-action" data-role={role} title={hint.as_ref()} aria-label={hint.as_ref()}
+					<button class="icon-btn tn-conn-action" data-role={role} title={hint.as_ref()} aria-label={hint.as_ref()}
 						 on:pointerdown={|_,ev|ev.stop()} on:dblclick={|_,ev|ev.stop()}
 						 on:click={move |doc,_|invoke(doc,owner.clone(),action)}>
 						 <i:{icon}/>
-						 if matches!(action,Action::Files){ <span class="ms-action-label">"SFTP"</span> }
-						 if matches!(action,Action::Forward){ <span class="ms-action-wide">{tr!("mint_ssh.ports")}</span> }
-						 if matches!(action,Action::Retry){ <span class="ms-action-wide">{tr!("mint_ssh.short_retry")}</span> }
+						 if matches!(action,Action::Files){ <span class="tn-conn-action-label">"SFTP"</span> }
+						 if matches!(action,Action::Forward){ <span class="tn-conn-action-wide">{tr!("mint_ssh.ports")}</span> }
+						 if matches!(action,Action::Retry){ <span class="tn-conn-action-wide">{tr!("mint_ssh.short_retry")}</span> }
 					</button>
 			  }
 		 </span>

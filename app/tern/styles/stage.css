@@ -20,6 +20,14 @@
    (--tn-home-clear, layouts.css) */
 @layer defaults;
 
+/* Keep the existing whole-window drag feedback with the pane styles. */
+@scope (html) {
+	.tn-pane.lifted .tn-body {
+		opacity: 0.5;
+		transition: opacity 0.2s var(--ease);
+	}
+}
+
 @scope (.tn-stage, .pe-frame) {
 	.tn-stage {
 		container-type: inline-size;
@@ -1385,52 +1393,52 @@
 		.tn-st, .tn-glyph, .tn-title, .tn-cwd, .tn-git, .tn-sp,
 		.tn-size, .tn-split, .tn-pipb { display: none; }
 	}
-	.ms-toolbar, .ms-status, .ms-action {
+	.tn-conn-toolbar, .tn-conn-status, .tn-conn-action {
 		display: flex;
 		align-items: center;
 		white-space: nowrap;
 	}
-	.ms-toolbar {
+	.tn-conn-toolbar {
 		flex: 1;
 		min-width: 0;
 		gap: 4px;
 		font: 12px/16px var(--sans);
 		color: var(--t2);
 	}
-	.ms-status {
+	.tn-conn-status {
 		flex: none;
 		gap: 6px;
 		color: var(--t2);
 	}
-	.ms-endpoint, .ms-detail {
+	.tn-conn-endpoint, .tn-conn-detail {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		min-width: 0;
 	}
-	.ms-endpoint {
+	.tn-conn-endpoint {
 		flex: 1;
 		margin-right: 8px;
 		font-weight: 600;
 		color: var(--t1);
 		font-variant-numeric: tabular-nums;
 	}
-	.ms-status {
+	.tn-conn-status {
 		width: 14px;
 		height: 24px;
 		justify-content: center;
 	}
-	.ms-dot {
+	.tn-conn-dot {
 		width: 7px;
 		height: 7px;
 		flex: none;
 		border-radius: 50%;
 		background: var(--t3);
-		.ms-status.online & { background: var(--ok); }
-		.ms-status.pending & { background: var(--warn); }
-		.ms-status.failed & { background: var(--bad); }
+		.tn-conn-status.online & { background: var(--ok); }
+		.tn-conn-status.pending & { background: var(--warn); }
+		.tn-conn-status.failed & { background: var(--bad); }
 	}
-	.ms-toolbar .ms-action {
+	.tn-conn-toolbar .tn-conn-action {
 		flex: none;
 		gap: 5px;
 		width: auto;
@@ -1443,13 +1451,13 @@
 		&:hover, &:focus-visible { color: var(--t1); background: var(--fill-2); }
 		&:active { color: var(--accent-ink); background: var(--accent-tint); }
 	}
-	.tn-card-host.ms-open {
+	.tn-card-host.tn-conn-open {
 		display: flex;
 		padding: 12px;
 		overflow: auto;
 		pointer-events: auto;
 	}
-	.ms-sheet {
+	.tn-conn-sheet {
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
@@ -1467,25 +1475,25 @@
 		color: var(--t1);
 		font: 13px/18px var(--sans);
 		> * { flex: none; }
-		&.ms-result { width: 320px; }
+		&.tn-conn-result { width: 320px; }
 		.btn { align-self: flex-end; }
 	}
-	.ms-heading, .ms-remember, .ms-buttons {
+	.tn-conn-heading, .tn-conn-remember, .tn-conn-buttons {
 		display: flex;
 		align-items: center;
 		gap: 10px;
 		min-width: 0;
 	}
-	.ms-who {
+	.tn-conn-who {
 		display: flex;
 		flex: 1;
 		min-width: 0;
 		flex-direction: column;
 		gap: 2px;
 	}
-	.ms-caption { font-size: 14px; line-height: 20px; font-weight: 600; }
-	.ms-detail { color: var(--t2); font: 12px/18px var(--mono); }
-	.ms-icon {
+	.tn-conn-caption { font-size: 14px; line-height: 20px; font-weight: 600; }
+	.tn-conn-detail { color: var(--t2); font: 12px/18px var(--mono); }
+	.tn-conn-icon {
 		display: grid;
 		place-items: center;
 		width: 32px;
@@ -1496,14 +1504,14 @@
 		background: var(--accent-tint);
 		.ico { width: 18px; height: 18px; }
 	}
-	.ms-question, .ms-hint, .ms-rejected {
+	.tn-conn-question, .tn-conn-hint, .tn-conn-rejected {
 		overflow-wrap: anywhere;
 		color: var(--t2);
 	}
-	.ms-hint, .ms-rejected { color: var(--bad-ink); }
-	.ms-hint { display: none; }
-	.ms-hint.show { display: flex; }
-	.ms-password {
+	.tn-conn-hint, .tn-conn-rejected { color: var(--bad-ink); }
+	.tn-conn-hint { display: none; }
+	.tn-conn-hint.show { display: flex; }
+	.tn-conn-password {
 		display: block;
 		width: 100%;
 		min-width: 0;
@@ -1519,19 +1527,19 @@
 			box-shadow: 0 0 0 2px var(--accent-tint);
 		}
 	}
-	.ms-buttons { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-	.ms-remember { justify-content: space-between; color: var(--t2); }
+	.tn-conn-buttons { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+	.tn-conn-remember { justify-content: space-between; color: var(--t2); }
 	@container pane (width < 560px) {
-		.ms-toolbar .ms-action-wide { display: none; }
+		.tn-conn-toolbar .tn-conn-action-wide { display: none; }
 	}
 	@container pane (width < 430px) {
-		.ms-toolbar .ms-action-label, .tn-head.connection .tn-zoomb { display: none; }
+		.tn-conn-toolbar .tn-conn-action-label, .tn-head.connection .tn-zoomb { display: none; }
 	}
 	@container pane (width < 320px) {
-		.ms-sheet .ms-icon { display: none; }
-		.ms-sheet { padding: 12px; gap: 10px; }
-		.ms-toolbar { gap: 2px; }
-		.ms-status { width: 10px; }
+		.tn-conn-sheet .tn-conn-icon { display: none; }
+		.tn-conn-sheet { padding: 12px; gap: 10px; }
+		.tn-conn-toolbar { gap: 2px; }
+		.tn-conn-status { width: 10px; }
 	}
 
 	/* ---------- exit / error card */

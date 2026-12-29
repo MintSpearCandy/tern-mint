@@ -4466,7 +4466,7 @@ fn sync_head(
 				.children(bar)
 				.iter()
 				.copied()
-				.find(|&n| ui.has_class(n, "ms-toolbar"))
+				.find(|&n| ui.has_class(n, "tn-conn-toolbar"))
 		{
 			super::mint_ssh::header(
 				ui,
@@ -4573,7 +4573,7 @@ fn patch_header(ui: &mut Document, bar: NodeId, id: u64, head: &Head<'_>) -> Nod
 			<span ref={&mut git} class="tn-git" class:sep={!said}/>
 			<span class="tn-sp"/>
 			<span class="tn-size">{size}</span>
-			if head.connection { <span class="ms-toolbar"/> }
+			if head.connection { <span class="tn-conn-toolbar"/> }
 			if head.tool.is_some() {
 				<span ref={&mut toolbar} class="mt-toolbar"/>
 			}
