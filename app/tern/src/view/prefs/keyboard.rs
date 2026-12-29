@@ -693,6 +693,7 @@ fn rows(settings: &Settings, plugins: &PluginCommands, plugin_keys: &PluginKeys)
 			Action::Run(Command::NewWorkplane) => !workplane(),
 			Action::Run(
 				Command::NewMintSshBlock
+				| Command::MintReconnect
 				| Command::NewMintSftpBlock
 				| Command::NewMintSerialBlock
 				| Command::NewMintTcpBlock
@@ -1302,6 +1303,7 @@ const fn topic(command: Command) -> usize {
 		| Command::SetUpCloudEnvironment => 0,
 		Command::NewShellBlock
 		| Command::NewMintSshBlock
+		| Command::MintReconnect
 		| Command::NewMintSftpBlock
 		| Command::NewMintSerialBlock
 		| Command::NewMintTcpBlock

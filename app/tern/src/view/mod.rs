@@ -147,6 +147,8 @@ mod mint_keep;
 #[cfg(windows)]
 pub(crate) mod mint_projects;
 #[cfg(windows)]
+mod mint_rejoin;
+#[cfg(windows)]
 pub(crate) mod mint_services;
 #[cfg(windows)]
 pub(crate) mod mint_snippets;

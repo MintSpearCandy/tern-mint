@@ -1,0 +1,110 @@
+//! Volatile proof of the exact saved SSH launch in this window. Rebuild
+//! from the profile each time, never run anything from a terminated PTY.
+use super::*;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Ticket {
+	/// The user's original display label, never a terminal-reported title.
+	pub(crate) label: String,
+	id:               String,
+	revision:         String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Review {
+	pub(crate) entry: Connection,
+	pub(crate) jump:  Option<Connection>,
+	ticket:           Ticket,
+}
+
+fn public_key(entry: &Connection) -> Result<Option<String>, String> {
+	if entry.password {
+		return Ok(None);
+	}
+	let bytes = read(Path::new(&entry.identity), 65536)?.ok_or(KEY)?;
+	let pem = std::str::from_utf8(&bytes).map_err(|_| KEY)?;
+	Ok(Some(PublicKey::from_private(pem).map_err(|_| KEY)?.fingerprint()))
+}
+
+impl Ticket {
+	fn capture(store: &Store, entry: &Connection) -> Result<(Review, serde_json::Value), String> {
+		require(
+			entry.kind == Kind::Ssh && !entry.id.is_empty() && valid_pin(&entry.fingerprint),
+			STALE,
+		)?;
+		store.ensure_current(entry)?;
+		let host = store.launch_host(entry, false)?;
+		let jump = if entry.route == "jump" {
+			Some(
+				store
+					.rows
+					.iter()
+					.find(|j| j.id == entry.jump)
+					.ok_or(STALE)?
+					.clone(),
+			)
+		} else {
+			None
+		};
+		// The wire catalog includes auth, route and optional automation. An
+		// identity file can be replaced without changing its path, so bind
+		// the public half of both keys as well.
+		let revision = digest(
+			&serde_json::to_vec(&(
+				&host,
+				public_key(entry)?,
+				jump.as_ref().map(public_key).transpose()?,
+			))
+			.map_err(|_| IO)?,
+		);
+		let mut chars = entry.name.chars().filter(|&c| !matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
+		let mut label: String = chars.by_ref().take(40).collect();
+		if chars.next().is_some() {
+			label.push('…');
+		}
+		let ticket = Self { id: entry.id.clone(), revision, label };
+		Ok((Review { entry: entry.clone(), jump, ticket }, host))
+	}
+
+	pub(crate) fn start(entry: &Connection) -> Result<(Vec<String>, Self), String> {
+		let store = Store::open(profile()?)?;
+		let (review, host) = Self::capture(&store, entry)?;
+		let args =
+			store.catalog(entry, client(&env::current_exe().map_err(|_| IO)?)?, host, "shell")?;
+		Ok((args, review.ticket))
+	}
+
+	fn resolve(&self, store: &Store) -> Result<(Review, serde_json::Value), String> {
+		let e = store.rows.iter().find(|e| e.id == self.id).ok_or(STALE)?;
+		let (review, host) = Self::capture(store, e)?;
+		require(review.ticket == *self, STALE)?;
+		Ok((review, host))
+	}
+
+	pub(crate) fn review(&self) -> Result<Review, String> {
+		self
+			.resolve(&Store::open(profile()?)?)
+			.map(|(review, _)| review)
+	}
+}
+
+impl Review {
+	pub(crate) fn prepare(&self, login: bool) -> Result<Vec<String>, String> {
+		let store = Store::open(profile()?)?;
+		let (review, host) = self.ticket.resolve(&store)?;
+		require(review == *self && (!login || !self.entry.login.is_empty()), STALE)?;
+		let mut args = store.catalog(
+			&self.entry,
+			client(&env::current_exe().map_err(|_| IO)?)?,
+			host,
+			"shell",
+		)?;
+		// Only valid with a freshly attached GUI channel. Old helpers reject
+		// the flag before authentication rather than running login by default.
+		args.insert(1, if login { "--run-login" } else { "--skip-login" }.into());
+		Ok(args)
+	}
+}

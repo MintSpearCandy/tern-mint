@@ -113,6 +113,9 @@ impl Broadcast {
 /// grant id.
 pub(crate) const INPUT_CONFLICT: &str = "Terminal input is reserved. Lease #";
 
+/// A local viewer lost focus before its input could be delivered.
+pub(crate) const FOCUS_CHANGED: &str = "Terminal input dropped after a window focus change.";
+
 /// Only printable snippet lines. Submission is a separate explicit flag.
 pub(crate) fn valid_input_line(s: &str) -> bool {
 	s.len()<=4096 && !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || matches!(c, '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
@@ -121,6 +124,8 @@ pub(crate) fn valid_input_line(s: &str) -> bool {
 /// Coordination on an authenticated local daemon connection.
 #[derive(Clone, PartialEq, Eq)]
 pub enum InputAction {
+	/// Desktop focus changed. Separate from the size and layout owner.
+	ViewerFocus(bool),
 	/// Atomically reserve (pane id, child PID) pairs.
 	Claim(Vec<(u64, u32)>),
 	/// Submit one line to a reserved PTY.
@@ -157,6 +162,7 @@ impl std::fmt::Debug for InputAction {
 			Self::Release(_) => "Release",
 			Self::Inspect(_) => "Inspect",
 			Self::Takeover { .. } => "Takeover",
+			Self::ViewerFocus(_) => "ViewerFocus",
 		})
 	}
 }

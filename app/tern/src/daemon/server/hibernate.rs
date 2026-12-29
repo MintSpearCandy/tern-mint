@@ -484,6 +484,8 @@ pub(super) struct HibernatedPane {
 /// One queued input request, tagged with whether its sender was a CLI script
 /// at admission time so disconnected scripts are still retired on wake error.
 struct QueuedInput {
+	/// Recheck the desktop writer even after switching away and back.
+	epoch:   u64,
 	from:    u64,
 	is_cli:  bool,
 	request: Request,
@@ -1797,6 +1799,9 @@ impl Daemon {
 			}
 		} else {
 			for entry in pending.requests {
+				if self.refuse_stale_view(entry.from, &entry.request, Some(entry.epoch)) {
+					continue;
+				}
 				self.deliver_input(entry.from, entry.request);
 			}
 		}
@@ -1997,6 +2002,13 @@ impl Daemon {
 				return;
 			},
 		};
+		// The hot path above never hashes a window key a second time.
+		let Some(epoch) = self.input_epoch(
+			from,
+			matches!(&request, Request::Input { bytes, .. } if bytes.as_ref() == b"\x1b[O"),
+		) else {
+			return;
+		};
 		if let Err(error) = self.wake(pane) {
 			self.send(from, &Reply::SleepAnswer { id: 0, pane, error: Some(error), input: true });
 			return;
@@ -2010,7 +2022,7 @@ impl Daemon {
 		target
 			.pending
 			.requests
-			.push(QueuedInput { from, is_cli, request });
+			.push(QueuedInput { epoch, from, is_cli, request });
 	}
 
 	/// Wakes a pane, or schedules the wake immediately after shutdown.

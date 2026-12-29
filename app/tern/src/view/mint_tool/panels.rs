@@ -105,9 +105,7 @@ impl Placement {
 				.origin
 				.as_ref()
 				.is_some_and(|o| ToolOrigin::capture(&app.session).as_ref() != Some(o))
-			|| !app
-				.session
-				.open_mint_program(argv, landing, title, None, Some(observer))
+			|| !app.session.open_mint_tool(argv, landing, title, observer)
 		{
 			return unavailable(app);
 		}
