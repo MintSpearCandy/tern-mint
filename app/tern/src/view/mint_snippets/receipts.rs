@@ -1,6 +1,6 @@
 //! One stable row per selected terminal. Only counts and step outcomes are
 //! retained. A failed transport is never evidence that a write did not arrive.
-use super::{Document, EventKind, NodeId, Tag, Target, part, text, tr};
+use super::{DialogHandle, Document, EventKind, NodeId, Tag, Target, handoff, part, text, tr};
 pub(super) use crate::mint_actions::Fault;
 
 #[derive(Default)]
@@ -45,6 +45,7 @@ pub(super) struct Row {
 	label:    NodeId,
 	count:    NodeId,
 	detail:   NodeId,
+	details:  NodeId,
 	total:    usize,
 	progress: Progress,
 	history:  String,
@@ -83,6 +84,7 @@ impl Row {
 				!= Some("true");
 			doc.set_attr(button, "aria-expanded", expand.to_string());
 			doc.toggle_class(details, "ms-collapsed", !expand);
+			handoff::toggle(doc, details, expand);
 		});
 		Self {
 			pane: target.pane,
@@ -90,6 +92,7 @@ impl Row {
 			label,
 			count,
 			detail,
+			details,
 			total,
 			progress,
 			history: String::new(),
@@ -122,6 +125,17 @@ impl Row {
 			.history
 			.push_str(&format!("{} · #{} · {detail}", step + 1, self.pane));
 		doc.set_text(self.detail, &self.history);
+	}
+
+	pub fn offer(&self, doc: &mut Document, dialog: DialogHandle, owner: NodeId, index: usize) {
+		if self.progress.accepted == 1 {
+			let expanded = doc
+				.attr(self.button, "aria-expanded")
+				.and_then(|a| a.text())
+				.as_deref()
+				== Some("true");
+			handoff::offer(doc, self.details, expanded, dialog, owner, index);
+		}
 	}
 
 	pub fn finish(&self, doc: &mut Document) -> bool {
