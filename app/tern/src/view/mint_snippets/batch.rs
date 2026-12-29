@@ -454,6 +454,7 @@ pub(super) fn revoke(doc: &mut Document, owner: NodeId) {
 		stop.0.request(Cause::Context);
 		doc.set_text(stop.1, &tr!("run_health.stopping"));
 		doc.set_attr(doc.children(owner)[0], "disabled", true);
+		handoff::finish(doc, owner);
 	} else {
 		doc.remove(owner);
 	}
@@ -462,6 +463,32 @@ impl Drop for Stop {
 	fn drop(&mut self) {
 		self.0.request(Cause::Closed);
 	}
+}
+
+pub(super) fn can_stop(doc: &Document, owner: NodeId) -> bool {
+	doc.contains(owner)
+		&& doc
+			.state::<VisibleApproval>(doc.root())
+			.is_some_and(|v| v.owner == owner)
+		&& doc
+			.state::<Stop>(owner)
+			.is_some_and(|s| s.0.requested().is_none())
+}
+
+pub(super) fn stop(doc: &mut Document, owner: NodeId) -> bool {
+	if !can_stop(doc, owner) {
+		return false;
+	}
+	let Some(Stop(cancel, current)) = doc.state::<Stop>(owner) else {
+		return false;
+	};
+	if !cancel.request(Cause::User) {
+		return false;
+	}
+	doc.set_text(*current, &tr!("run_health.stopping"));
+	doc.set_attr(doc.children(owner)[0], "disabled", true);
+	handoff::finish(doc, owner);
+	true
 }
 
 fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
@@ -540,11 +567,8 @@ fn run(
 		let row = part(doc, body, "ms-row");
 		let status = part(doc, body, "ms-title");
 		let current = doc.append_text(status, &tr!("snips.progress"));
-		let stop = cancel.clone();
 		button(doc, row, body, "ms-stop", &tr!("snips.stop"), move |doc, _| {
-			stop.request(Cause::User);
-			doc.set_text(current, &tr!("run_health.stopping"));
-			doc.set_attr(doc.children(row)[0], "disabled", true);
+			stop(doc, row);
 			Ok(())
 		});
 		text(doc, row, "ms-meta", &run_id.to_string());
@@ -598,10 +622,22 @@ fn run(
 					waiting = true;
 					doc.set_text(timer, &format!("{} · {} · {ms} ms", i + 1, tr!("snips.wait")));
 				},
-				Event::Done(i, n, captured) => rows[n].record(doc, i, Ok(captured)),
+				Event::Done(i, n, captured) => {
+					rows[n].record(doc, i, Ok(captured));
+					if captured.is_none()
+						&& live
+							.proposal
+							.as_ref()
+							.is_some_and(suggest::Context::from_agent)
+					{
+						rows[n].offer(doc, dialog, row, n);
+					}
+				},
 				Event::Failed(i, n, fault) => rows[n].record(doc, i, Err(fault)),
 				Event::Final(result, ticket) => {
 					ticket.arrived();
+					handoff::finish(doc, row);
+					let handoff = doc.take_state::<handoff::Choice>(row);
 					doc.remove(row);
 					doc.remove(wait);
 					let can_restart =
@@ -621,6 +657,9 @@ fn run(
 						Ok(())
 					});
 					history::button_in(doc, row, body);
+					if let Some(choice) = handoff {
+						choice.action(doc, dialog, row, &live);
+					}
 					if offer {
 						let mut next = live.as_ref().clone();
 						let (targets, expected): (Vec<_>, Vec<_>) = live
@@ -684,4 +723,62 @@ fn run(
 		report(Event::Final(result, ticket));
 	})
 	.map_err(|_| stopped())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn run_controls(doc: &mut Document, dialog: DialogHandle) -> (NodeId, Arc<Cancellation>) {
+		let owner = part(doc, dialog.body, "ms-row");
+		let stop = doc.create(Tag::Button);
+		doc.append(owner, stop);
+		let current = doc.append_text(dialog.body, "");
+		let cancel = Arc::new(Cancellation::new());
+		doc.set_state(owner, Stop(cancel.clone(), current));
+		doc.set_state(doc.root(), VisibleApproval { owner, dialog });
+		(owner, cancel)
+	}
+
+	#[test]
+	fn stale_receipts_cannot_stop_a_later_batch_or_relabel_a_lost_window() {
+		let mut doc = Document::new();
+		let root = doc.body();
+		let dialog = Dialog::new("Test").open(&mut doc, root);
+		let (old, first) = run_controls(&mut doc, dialog);
+		revoke(&mut doc, old);
+		assert!(!stop(&mut doc, old));
+		assert_eq!(first.requested().unwrap().0, Cause::Context);
+		doc.remove(old);
+		let (now, second) = run_controls(&mut doc, dialog);
+		assert!(!stop(&mut doc, old));
+		assert!(second.requested().is_none());
+		assert!(stop(&mut doc, now));
+		assert!(!stop(&mut doc, now));
+		assert_eq!(second.requested().unwrap().0, Cause::User);
+	}
+
+	#[test]
+	fn receipt_actions_exist_only_while_an_acknowledged_row_is_open_and_running() {
+		let mut doc = Document::new();
+		let root = doc.body();
+		let dialog = Dialog::new("Test").open(&mut doc, root);
+		let (owner, _) = run_controls(&mut doc, dialog);
+		let details = part(&mut doc, dialog.body, "ms-r-detail");
+		handoff::toggle(&mut doc, details, true);
+		assert!(doc.children(details).is_empty());
+		handoff::offer(&mut doc, details, true, dialog, owner, 1);
+		assert_eq!(doc.children(details).len(), 1);
+		handoff::toggle(&mut doc, details, false);
+		assert!(doc.children(details).is_empty());
+		handoff::toggle(&mut doc, details, true);
+		assert_eq!(doc.children(details).len(), 1);
+		let other = part(&mut doc, dialog.body, "ms-r-detail");
+		handoff::offer(&mut doc, other, true, dialog, owner, 0);
+		assert_eq!(doc.children(other).len(), 1);
+		assert!(stop(&mut doc, owner));
+		assert!(doc.children(other).is_empty());
+		handoff::toggle(&mut doc, details, true);
+		assert!(doc.children(details).is_empty());
+	}
 }

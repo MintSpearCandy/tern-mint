@@ -26,9 +26,12 @@ impl Cancellation {
 		Self { first: OnceLock::new(), notify, wake }
 	}
 
-	pub fn request(&self, cause: Cause) {
+	pub fn request(&self, cause: Cause) -> bool {
 		if self.first.set((cause, Instant::now())).is_ok() {
 			let _ = self.notify.try_send(());
+			true
+		} else {
+			false
 		}
 	}
 
@@ -75,9 +78,9 @@ mod tests {
 		let (reply, rx) = flume::bounded(1);
 		reply.try_send(true).unwrap();
 		let cancel = Cancellation::new();
-		cancel.request(Cause::User);
+		assert!(cancel.request(Cause::User));
 		let first = cancel.requested();
-		cancel.request(Cause::Closed);
+		assert!(!cancel.request(Cause::Closed));
 		assert_eq!(cancel.requested(), first);
 		assert_eq!(cancel.wait(&rx, Duration::from_secs(5)), Err(Interrupted::Cancelled));
 		assert_eq!(rx.try_recv(), Ok(true));
