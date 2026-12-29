@@ -1,6 +1,7 @@
 //! Review a single Linux build against saved SSH endpoints. Only the
 //! terminal helper connects. No executable command is stored in a session.
 use super::*;
+use crate::mint_store::Jumps;
 
 pub(crate) mod environments;
 
@@ -8,31 +9,28 @@ pub(crate) mod environments;
 pub(crate) struct Target {
 	pub(crate) endpoint: Connection,
 	pub(crate) jump:     Option<Connection>,
+	pub(crate) outer:    Option<Connection>,
 }
 
 impl Target {
-	fn capture(rows: &[Connection], endpoint: &Connection) -> Option<Self> {
+	fn capture(index: &Jumps<'_>, endpoint: &Connection) -> Option<Self> {
 		if endpoint.kind != Kind::Ssh || endpoint.fingerprint.is_empty() {
 			return None;
 		}
-		let jump = if endpoint.route == "jump" {
-			Some(
-				rows
-					.iter()
-					.find(|j| j.id == endpoint.jump && j.can_be_jump())?
-					.clone(),
-			)
-		} else {
-			None
-		};
-		Some(Self { endpoint: endpoint.clone(), jump })
+		let hops = index.route(endpoint).ok()?;
+		Some(Self {
+			endpoint: endpoint.clone(),
+			jump:     hops.first().copied().cloned(),
+			outer:    hops.get(1).copied().cloned(),
+		})
 	}
 
 	pub(crate) fn available() -> Result<Vec<Self>, String> {
 		let rows = crate::mint_store::load()?;
+		let index = Jumps::new(&rows);
 		let mut hosts = rows
 			.iter()
-			.filter_map(|e| Self::capture(&rows, e))
+			.filter_map(|e| Self::capture(&index, e))
 			.collect::<Vec<_>>();
 		hosts
 			.sort_by_cached_key(|e| (e.endpoint.group.to_lowercase(), e.endpoint.name.to_lowercase()));
@@ -42,7 +40,7 @@ impl Target {
 	fn resolve(&self, store: &Store) -> Result<serde_json::Value, String> {
 		let e = &self.endpoint;
 		store.ensure_current(e)?;
-		require(Self::capture(&store.rows, e).as_ref() == Some(self), &stale())?;
+		require(Self::capture(&Jumps::new(&store.rows), e).as_ref() == Some(self), &stale())?;
 		// Use the same saved transport as SFTP, without shell actions.
 		store.launch_host(e, true)
 	}
@@ -228,13 +226,13 @@ mod tests {
 	#[test]
 	fn remote_build_excludes_non_ssh_and_missing_pins() {
 		let mut e = Connection { kind: Kind::Ssh, ..Connection::default() };
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 		e.fingerprint = "present".into();
-		assert!(Target::capture(&[], &e).is_some());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_some());
 		e.route = "jump".into();
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 		e.route.clear();
 		e.kind = Kind::Sftp;
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 	}
 }

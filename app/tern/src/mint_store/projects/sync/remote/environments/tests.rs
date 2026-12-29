@@ -15,6 +15,7 @@ fn target() -> Target {
 			..Connection::default()
 		},
 		jump:     None,
+		outer:    None,
 	}
 }
 
@@ -115,6 +116,10 @@ fn only_the_same_pinned_transport_resolves() {
 	via.jump = Some(target().endpoint);
 	let before = Binding::capture(&via);
 	via.jump.as_mut().unwrap().port = 2200;
+	assert_ne!(Binding::capture(&via), before);
+	via.outer = Some(target().endpoint);
+	let before = Binding::capture(&via);
+	via.outer.as_mut().unwrap().user = "other".into();
 	assert_ne!(Binding::capture(&via), before);
 }
 

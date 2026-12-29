@@ -25,12 +25,13 @@ fn endpoint(doc: &mut Document, body: NodeId, target: &Target, full: bool) {
 	if full {
 		text(doc, body, "pj-path", &e.fingerprint);
 	}
-	if let Some(j) = &target.jump {
+	for j in target.outer.iter().chain(&target.jump) {
 		text(doc, body, "pj-note", &tr!("mint_build.via", route = j.summary()));
 		if full {
 			text(doc, body, "pj-path", &j.fingerprint);
 		}
-	} else if !e.route.is_empty() {
+	}
+	if target.jump.is_none() && !e.route.is_empty() {
 		text(
 			doc,
 			body,
