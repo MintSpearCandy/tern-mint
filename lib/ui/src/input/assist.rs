@@ -120,7 +120,7 @@ pub fn perform(doc: &mut Document, request: &ActionRequest) -> bool {
 }
 
 /// Whether `node` is disabled: a `disabled` control or `aria-disabled`.
-fn disabled(doc: &Document, node: NodeId) -> bool {
+pub(super) fn disabled(doc: &Document, node: NodeId) -> bool {
 	let control = matches!(doc.node(node).tag(), Some(Tag::Button | Tag::Input | Tag::Textarea));
 	(control && doc.attr(node, "disabled").is_some())
 		|| doc
