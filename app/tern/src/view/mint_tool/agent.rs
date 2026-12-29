@@ -129,8 +129,8 @@ impl Approval {
 		let placement = panels::Placement::new(app, menu.context.target);
 		h.set_body(&mut app.ui, |doc, body| {
 			let origin = format!(
-				"Agent #{}  ·  {}  ·  A1/{}",
-				self.source.pane,
+				"{}  ·  {}  ·  A1/{}",
+				self.source.label(),
 				menu.scope(&entry),
 				&info.stamp[..8]
 			);
@@ -191,7 +191,7 @@ pub(super) fn choose(app: &mut Tern, menu: Rc<Menu>) {
 		for source in sources {
 			let approval = Approval { source, origin: origin.clone(), h, epoch };
 			let menu = menu.clone();
-			button(doc, body, "mt-agent-source", &format!("Agent #{}", source.pane), move |doc| {
+			button(doc, body, "mt-agent-source", &source.label(), move |doc| {
 				let (approval, menu) = (approval.clone(), menu.clone());
 				defer(doc, move |app| approval.resolve(app, menu, anchor));
 			});

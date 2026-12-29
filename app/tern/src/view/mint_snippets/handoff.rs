@@ -116,7 +116,8 @@ impl Choice {
 		let (pane, key) = (target.pane, target.key());
 		let library = req.library.root.clone();
 		let origin = req.origin.clone();
-		let label = format!("{} #{pane}", tr!("snip_handoff.back"));
+		let position = target.position;
+		let label = format!("{} {}", tr!("snip_handoff.back"), position.short());
 		let back = button(doc, footer, dialog.body, "ms-return-terminal", &label, move |doc, p| {
 			if p.dialog != dialog
 				|| p.library.root != library
@@ -138,7 +139,8 @@ impl Choice {
 					|| focus_epoch(&app.ui) != self.epoch
 					|| !origin.current(app)
 					|| !reply.current(app)
-					|| !Target::at(app, pane).is_some_and(|now| now.key() == key)
+					|| !Target::at(app, pane)
+						.is_some_and(|now| now.key() == key && now.position == position)
 				{
 					dialog.set_error(&mut app.ui, Some(&tr!("snip_handoff.changed")));
 					return;
@@ -148,6 +150,7 @@ impl Choice {
 			});
 			Ok(())
 		});
+		position.mark(doc, back);
 		doc.set_state(doc.root(), ReturnButton(back));
 	}
 }

@@ -15,13 +15,25 @@ use super::*;
 /// handle. Composer changes outside the transcript don't change the answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::view) struct Agent {
-	pub pane:   u64,
+	pub(in crate::view::mint_snippets) revision: Revision,
+	position: Position,
+}
+
+// Remember replies by revision across layout changes. An individual
+// approval must also match the position shown when it was presented.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::view::mint_snippets) struct Revision {
+	pane:       u64,
 	instance:   u64,
 	surface:    SurfaceId,
 	transcript: EpochId,
 }
 
 impl Agent {
+	pub(in crate::view) fn label(self) -> String {
+		format!("Agent {}", self.position.short())
+	}
+
 	pub(in crate::view) fn available(app: &Tern) -> Vec<Self> {
 		app.session
 			.panes
@@ -41,7 +53,6 @@ impl Agent {
 			|| s.broadcasting()
 			|| s.focus_id() == Some(id)
 			|| s.pane_space(id) != Some(s.space)
-			|| s.tab_of(id).is_none()
 			|| p.plugin.is_some()
 			|| p.mint_tool.is_some()
 			|| p.mint_reports.is_some()
@@ -62,16 +73,19 @@ impl Agent {
 			return None;
 		}
 		let agent = Self {
-			pane:       id,
-			instance:   p.snippet_instance()?,
-			surface:    surface.key(),
-			transcript: doc.subtree_epoch(doc.get("main")?),
+			position: Position::at(s, id)?,
+			revision: Revision {
+				pane:       id,
+				instance:   p.snippet_instance()?,
+				surface:    surface.key(),
+				transcript: doc.subtree_epoch(doc.get("main")?),
+			},
 		};
 		Some((agent, doc))
 	}
 
 	fn current_doc(self, app: &Tern) -> Option<&Transcript> {
-		let (now, doc) = Self::read(app, self.pane)?;
+		let (now, doc) = Self::read(app, self.revision.pane)?;
 		(now == self).then_some(doc)
 	}
 
@@ -169,8 +183,8 @@ pub(super) fn choices(doc: &mut Document, p: &Panel, anchor: NodeId) {
 		let list = part(doc, body, "ms-results");
 		for agent in agents {
 			let origin = origin.clone();
-			let label = format!("Agent #{}", agent.pane);
-			button(doc, list, body, "ms-agent", &label, move |doc, _| {
+			let label = agent.label();
+			let id = button(doc, list, body, "ms-agent", &label, move |doc, _| {
 				let origin = origin.clone();
 				defer(doc, move |app| {
 					if !app.ui.contains(anchor) || !dialog.is_open(&app.ui) {
@@ -193,6 +207,8 @@ pub(super) fn choices(doc: &mut Document, p: &Panel, anchor: NodeId) {
 				});
 				Ok(())
 			});
+			agent.position.mark(doc, id);
+			doc.set_attr(id, "title", agent.position.label());
 		}
 	});
 }
