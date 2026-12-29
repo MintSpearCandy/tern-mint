@@ -67,6 +67,38 @@ try {
         Remove-Item -LiteralPath (Join-Path $folder $name)
         $kit.files.Remove($name)
     }
+    # A portable kit uses one build flavor for every executable, including
+    # the terminal console launcher and all three transport/script helpers.
+    $kit.profile = 'release'
+    $kit.version = '0.2.0-rc.1'
+    $kit.surface = @{conptyVersion = '1.24.260710001'; nugetSha256 = 'a' * 64}
+    Test-RejectedKit 'Mixed development*'
+    foreach ($name in 'target/debug/tern.exe','target/debug/tern.com','tools/mint/PILOT.md') {
+        Remove-Item -LiteralPath (Join-Path $folder $name)
+        $kit.files.Remove($name)
+    }
+    foreach ($name in 'target/release/tern.exe','target/release/tern.com','TernMint.exe',
+            'target/release/OpenConsole.exe','target/release/conpty.dll','tools/mint/PORTABLE.md',
+            'tools/mint/ssh/target/release/mint-ssh.exe','tools/mint/luau/target/release/mint-luau.exe',
+            'tools/mint/device/target/release/mint-device.exe','tools/mint/blocks/mint_block.py',
+            'tools/build/conpty/LICENSE','tools/build/conpty/NOTICE.md','tools/build/conpty/terminal-NOTICE.md',
+            'sdk/python/src/tern_sdk/__init__.py') {
+        Add-FixtureFile $name
+    }
+    Test-RejectedKit 'Missing manifest entry for THIRD-PARTY-MINT.txt*'
+    Add-FixtureFile 'THIRD-PARTY-MINT.txt'
+    $kit | ConvertTo-Json | Set-Content -LiteralPath $manifest -Encoding UTF8
+    if ((& $check -Directory $folder).Tree -ne $kit.tree) { throw 'Portable fixture rejected.' }
+    $kit.version = '0.2.0-rc.1/..'
+    Test-RejectedKit 'Invalid portable version*'
+    $kit.version = '0.2.0-RC.1'
+    Test-RejectedKit 'Invalid portable version*'
+    $kit.version = '0.2.0'
+    $kit.surface.conptyVersion = 'unknown'
+    Test-RejectedKit 'Invalid portable version*'
+    $kit.surface.conptyVersion = '1.24.260710001'
+    $kit.files.Remove('tools/mint/device/target/release/mint-device.exe')
+    Test-RejectedKit 'Missing manifest entry for tools/mint/device/*'
     if ((Get-FileHash -LiteralPath (Join-Path $folder $private)).Hash -ne $digest) {
         throw 'Package verification modified a private catalog.'
     }

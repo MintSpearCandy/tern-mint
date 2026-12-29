@@ -69,7 +69,8 @@ use webview2_com::{
 		COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PROCESS_FAILED_KIND,
 		COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
 		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, COREWEBVIEW2_WEB_ERROR_STATUS,
+		COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+		COREWEBVIEW2_PROCESS_FAILED_REASON, COREWEBVIEW2_WEB_ERROR_STATUS,
 		COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED,
 		COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN,
 		COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
@@ -123,6 +124,9 @@ use crate::{
 #[cfg(feature = "webview-drive")]
 use crate::{WebAnswer, WebCall};
 
+mod lifecycle;
+use lifecycle::Life;
+pub use lifecycle::WebFailure;
 pub(super) mod profile;
 
 /// The container windows' class.
@@ -146,6 +150,7 @@ enum Env {
 
 /// One web view: what the app asked for, and its controller once created.
 struct Entry {
+	life:       Rc<Life>,
 	profile:    profile::Profile,
 	failed:     Option<String>,
 	/// The id the app knows it by.
@@ -191,6 +196,7 @@ struct Entry {
 
 /// A removed web view waiting to be closed ([`WebViews::reap`]).
 struct Retired {
+	life:       Rc<Life>,
 	/// Its controller, if it had one.
 	controller: Option<ICoreWebView2Controller>,
 	/// Its container window, if it still exists.
@@ -199,20 +205,22 @@ struct Retired {
 
 /// A window's web views.
 pub struct WebViews {
+	pub(super) fault: RefCell<Option<WebFailure>>,
 	/// The environment their controllers come from.
-	env:     RefCell<Env>,
+	env:              RefCell<Env>,
 	/// Every web view, created or still waiting for its controller.
-	views:   RefCell<Vec<Entry>>,
+	views:            RefCell<Vec<Entry>>,
 	/// Removed web views, hidden and not yet closed.
-	retired: RefCell<Vec<Retired>>,
+	retired:          RefCell<Vec<Retired>>,
 	/// Stills decoded off the window's thread.
-	stills:  Stills,
+	stills:           Stills,
 }
 
 impl WebViews {
 	/// None yet.
 	pub fn new() -> Self {
 		Self {
+			fault:   RefCell::default(),
 			env:     RefCell::new(Env::Idle),
 			views:   RefCell::new(Vec::new()),
 			retired: RefCell::new(Vec::new()),
@@ -236,7 +244,9 @@ impl WebViews {
 		proxy: bool,
 	) {
 		let frame = frame_window(shared.hwnd());
+		let life = Rc::new(Life::new());
 		self.views.borrow_mut().push(Entry {
+			life: life.clone(),
 			profile: profile::Profile::for_store(store, proxy),
 			failed: None,
 			id,
@@ -256,7 +266,13 @@ impl WebViews {
 			#[cfg(feature = "webview-drive")]
 			driver: None,
 		});
-		tracing::debug!(id = id.0, count = self.views.borrow().len(), "web view created");
+		tracing::debug!(
+			id = id.0,
+			count = self.views.borrow().len(),
+			generation = life.generation,
+			at_ms = life.created,
+			"web view created"
+		);
 		let env = std::mem::replace(&mut *self.env.borrow_mut(), Env::Creating);
 		match env {
 			Env::Idle => start_environment(shared),
@@ -645,7 +661,8 @@ impl WebViews {
 			};
 			views.swap_remove(at)
 		};
-		tracing::debug!(id = id.0, "web view destroyed");
+		entry.life.retire("view");
+		tracing::debug!(id = id.0, generation = entry.life.generation, "web view destroyed");
 		if holds_focus(entry.frame) {
 			shared.take_focus_back();
 		}
@@ -659,7 +676,11 @@ impl WebViews {
 			ShowWindow(entry.frame, SW_HIDE);
 			let _ = controller.SetIsVisible(false);
 		}
-		self.retire(shared, Retired { controller: Some(controller), frame: Some(entry.frame) });
+		self.retire(shared, Retired {
+			life:       entry.life,
+			controller: Some(controller),
+			frame:      Some(entry.frame),
+		});
 	}
 
 	/// Queues `retired` to be closed from the window's message loop.
@@ -675,7 +696,7 @@ impl WebViews {
 		let retired = std::mem::take(&mut *self.retired.borrow_mut());
 		let _span = tracing::debug_span!("webview_reap", count = retired.len()).entered();
 		for retired in &retired {
-			close(retired.controller.as_ref(), retired.frame);
+			close(&retired.life, retired.controller.as_ref(), retired.frame);
 		}
 	}
 
@@ -684,7 +705,8 @@ impl WebViews {
 		let views = std::mem::take(&mut *self.views.borrow_mut());
 		let _span = tracing::debug_span!("webview_close_all", count = views.len()).entered();
 		for entry in &views {
-			close(entry.controller.as_ref(), Some(entry.frame));
+			entry.life.retire("window");
+			close(&entry.life, entry.controller.as_ref(), Some(entry.frame));
 		}
 		self.reap();
 	}
@@ -709,14 +731,15 @@ fn load(web: &ICoreWebView2, id: WebViewId, file: &RefCell<Option<Scope>>, url: 
 /// Closes a web view's `controller`, if it has one, and destroys its
 /// container `frame`, if it still exists.
 fn close(
+	life: &Life,
 	controller: Option<&ICoreWebView2Controller>,
 	frame: Option<windows_sys::Win32::Foundation::HWND>,
 ) {
 	if let Some(controller) = controller {
+		life.closing();
 		// SAFETY: a live controller on its own thread; closing ends it.
-		if let Err(e) = unsafe { controller.Close() } {
-			tracing::debug!(error = %e, "cannot close the web view controller");
-		}
+		let result = unsafe { controller.Close() };
+		life.closed(result.err().map_or(0, |e| e.code().0));
 	}
 	if let Some(frame) = frame {
 		// SAFETY: this thread's own child window, destroyed once.
@@ -1037,7 +1060,10 @@ pub fn installed() -> bool {
 		let version = take_pwstr(version);
 		match asked {
 			Ok(()) if !version.is_empty() => {
-				tracing::debug!(version = %version, "WebView2 is installed");
+				tracing::debug!(
+					version = %lifecycle::version_label(lifecycle::numeric_version(&version)),
+					"WebView2 is installed"
+				);
 				true
 			},
 			Ok(()) => {
@@ -1159,13 +1185,24 @@ fn controller_failed(weak: &Weak<Shared>, id: WebViewId, error: &windows::core::
 /// Asks `env` for web view `id`'s controller, attached once it arrives.
 fn create_controller(shared: &Rc<Shared>, env: &ICoreWebView2Environment, id: WebViewId) {
 	let weak = Rc::downgrade(shared);
+	let Some((parent, profile, life)) = shared
+		.webviews
+		.views
+		.borrow()
+		.iter()
+		.find(|e| e.id == id)
+		.map(|e| (e.frame, e.profile.clone(), e.life.clone()))
+	else {
+		return;
+	};
+	life.runtime(env);
 	let later = weak.clone();
 	let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
 		move |result, controller: Option<ICoreWebView2Controller>| {
 			let weak = &later;
 			let controller = result.and_then(|()| controller.ok_or_else(windows::core::Error::empty));
 			match controller {
-				Ok(controller) => attach(weak, id, controller),
+				Ok(controller) => attach(weak, id, controller, &life),
 				Err(error) => {
 					tracing::error!(
 						id = id.0,
@@ -1179,16 +1216,6 @@ fn create_controller(shared: &Rc<Shared>, env: &ICoreWebView2Environment, id: We
 			Ok(())
 		},
 	));
-	let Some((parent, profile)) = shared
-		.webviews
-		.views
-		.borrow()
-		.iter()
-		.find(|e| e.id == id)
-		.map(|e| (e.frame, e.profile.clone()))
-	else {
-		return;
-	};
 	let started = profile.start(env, HWND(parent), &handler);
 	if let Err(error) = started {
 		tracing::error!(
@@ -1204,18 +1231,26 @@ fn create_controller(shared: &Rc<Shared>, env: &ICoreWebView2Environment, id: We
 /// Web view `id`'s controller arrived: subscribes to what it reports, then
 /// applies what the app asked for meanwhile. A web view destroyed meanwhile
 /// has its controller closed once this callback has returned.
-fn attach(weak: &Weak<Shared>, id: WebViewId, controller: ICoreWebView2Controller) {
+fn attach(
+	weak: &Weak<Shared>,
+	id: WebViewId,
+	controller: ICoreWebView2Controller,
+	life: &Rc<Life>,
+) {
 	let Some(shared) = weak.upgrade() else {
 		// The window is gone: its message loop has ended, so this is the
 		// last chance to close it.
-		// SAFETY: a live controller on its own thread.
-		let _ = unsafe { controller.Close() };
+		life.retire("window");
+		close(life, Some(&controller), None);
 		return;
 	};
 	let orphan = |controller: ICoreWebView2Controller| {
-		shared
-			.webviews
-			.retire(&shared, Retired { controller: Some(controller), frame: None });
+		life.retire("orphan");
+		shared.webviews.retire(&shared, Retired {
+			life:       life.clone(),
+			controller: Some(controller),
+			frame:      None,
+		});
 	};
 	// SAFETY: a live controller on its own thread.
 	let web = match unsafe { controller.CoreWebView2() } {
@@ -1252,7 +1287,7 @@ fn attach(weak: &Weak<Shared>, id: WebViewId, controller: ICoreWebView2Controlle
 		return;
 	}
 
-	let subscribed = subscribe(weak, id, &controller, &web, file, keys);
+	let subscribed = subscribe(weak, id, &controller, &web, file, keys, life.clone());
 	if let Err(e) = &subscribed {
 		tracing::warn!(id = id.0, code = e.code().0, error = %e, "WebView2 refused its handlers");
 		report(
@@ -1271,7 +1306,14 @@ fn attach(weak: &Weak<Shared>, id: WebViewId, controller: ICoreWebView2Controlle
 			orphan(controller);
 			return;
 		};
-		tracing::debug!(id = id.0, "web view controller attached");
+		let attached = life.attach();
+		tracing::debug!(
+			id = id.0,
+			generation = life.generation,
+			at_ms = attached,
+			runtime = %life.version(),
+			"web view controller attached"
+		);
 		entry.controller = Some(controller);
 		entry.web = Some(web.clone());
 		// Without its handlers no registration completes: nothing to wait for.
@@ -1335,6 +1377,7 @@ fn subscribe(
 	web: &ICoreWebView2,
 	file: Rc<RefCell<Option<Scope>>>,
 	keys: PageKeys,
+	life: Rc<Life>,
 ) -> windows::core::Result<()> {
 	let mut token = 0_i64;
 	let w = weak.clone();
@@ -1418,16 +1461,28 @@ fn subscribe(
 	let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
 		if let Some(args) = args {
 			let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-			let mut exit_code = 0_i32;
+			let mut code = None;
+			let mut reason = None;
 			// SAFETY: plain reads of the event's arguments; the exit code is
 			// on a second interface, which older runtimes lack.
 			unsafe {
 				args.ProcessFailedKind(&mut kind)?;
 				if let Ok(args) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
-					let _ = args.ExitCode(&mut exit_code);
+					let mut value = 0_i32;
+					code = args.ExitCode(&mut value).ok().map(|()| value);
+					let mut why = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
+					reason = args.Reason(&mut why).ok().map(|()| why.0);
 				}
 			}
-			tracing::warn!(id = id.0, kind = kind.0, exit_code, "web view process failed");
+			let fault =
+				WebFailure { life: life.clone(), at: lifecycle::now(), kind: kind.0, reason, code };
+			tracing::warn!(
+				id = id.0,
+				kind = kind.0,
+				exit_code = code,
+				details = %fault,
+				"web view process failed"
+			);
 			// A browser exit closes all its controllers. Reload only works
 			// for a surviving controller. Let the document's retry policy
 			// decide when to request a new one, outside this COM callback.
@@ -1444,6 +1499,9 @@ fn subscribe(
 				// WebView2 can restart the GPU and utility processes itself.
 				_ => return Ok(()),
 			};
+			if let Some(shared) = w.upgrade() {
+				*shared.webviews.fault.borrow_mut() = Some(fault);
+			}
 			report(&w, id, event);
 		}
 		Ok(())

@@ -1,6 +1,7 @@
 //! Windows Mint text snippets. Nothing stored here is evaluated on load.
 //! Each confirmation is bound to one foreground local PTY and its prompt.
 mod batch;
+mod binding;
 mod dispatch;
 mod history;
 pub(super) use history::tool_history;
@@ -26,6 +27,7 @@ struct Target {
 	session:    String,
 	pane:       u64,
 	pid:        u32,
+	instance:   u64,
 	generation: u64,
 	title:      String,
 	cwd:        String,
@@ -62,6 +64,7 @@ impl Target {
 
 	fn at(app: &Tern, id: u64) -> Option<Self> {
 		if app.session.pane_space(id) != Some(app.session.space)
+			|| app.session.tab_of(id).is_none()
 			|| holding(&app.session.current_space().name)
 			|| crate::session::hosts::host_of(id) != crate::session::hosts::LOCAL
 		{
@@ -71,6 +74,8 @@ impl Target {
 		let t = p.term.as_ref()?;
 		let screen = t.screen();
 		if !app.session.window_focused
+			|| p.mint_tool.is_some()
+			|| p.mint_reports.is_some()
 			|| app.session.broadcasting()
 			|| p.shows_chat()
 			|| p.waking
@@ -98,6 +103,7 @@ impl Target {
 			session: app.session.current_space().name.clone(),
 			pane: p.id,
 			pid: app.session.local_child_pid(p)?,
+			instance: p.snippet_instance()?,
 			generation: p.commands.generation,
 			title: p
 				.title()
@@ -144,6 +150,7 @@ struct VisibleApproval {
 // becomes active again before any new frame is presented.
 pub(super) fn window_blurred(app: &mut Tern) {
 	let doc = &mut app.ui;
+	binding::invalidate(doc);
 	if let Some(VisibleApproval { owner, dialog }) = doc.take_state::<VisibleApproval>(doc.root())
 		&& doc.contains(owner)
 		&& dialog.is_open(doc)
@@ -178,7 +185,7 @@ struct Panel {
 	dialog:    DialogHandle,
 	library:   Library,
 	directory: String,
-	pane:      Option<u64>,
+	binding:   binding::Binding,
 	selected:  Option<usize>,
 	entry:     Entry,
 	query:     String,
@@ -290,6 +297,7 @@ impl Panel {
 	}
 
 	fn list(&mut self, doc: &mut Document) {
+		self.binding.switch(&self.library.root);
 		self.dialog.set_body(doc, |doc, body| {
 			let row = part(doc, body, "ms-row");
 			let global = button(doc, row, body, "ms-global", &tr!("snips.global"), |doc, p| {
@@ -316,6 +324,8 @@ impl Panel {
 				Ok(())
 			});
 			history::button_in(doc, row, body);
+			let targets = part(doc, body, "ms-row");
+			binding::control(doc, targets, self);
 			if !self.library.root.is_empty() {
 				text(doc, body, "ms-meta", &self.scope());
 			}
@@ -569,6 +579,7 @@ impl Panel {
 		self.dialog.set_body(doc, |doc, body| {
 			let row = part(doc, body, "ms-row");
 			self.back(doc, row);
+			binding::control(doc, row, self);
 			if let Some(i) = self.selected {
 				button(doc, row, body, "ms-delete", &tr!("snips.delete"), move |doc, p| {
 					p.dialog.set_body(doc, |doc, body| {
@@ -714,14 +725,17 @@ impl Panel {
 		let dialog = self.dialog;
 		let entry = self.entry.clone();
 		let anchor = doc.children(dialog.body)[0];
+		let binding = self.binding.clone();
+		let epoch = binding::epoch(doc);
 		defer(doc, move |app| {
 			if !app.ui.contains(anchor) || !dialog.is_open(&app.ui) {
 				return;
 			}
 			app.stage.reclaim_terms(&mut app.session);
-			let current = Target::capture(app);
+			let current = (epoch == binding::epoch(&app.ui))
+				.then(|| binding.targets(app))
+				.flatten();
 			app.ui.with_node_state::<Panel, _>(dialog.body, |doc, p| {
-				let target = current.filter(|t| Some(t.pane) == p.pane);
 				dialog.set_body(doc, |doc, body| {
 					let row = part(doc, body, "ms-row");
 					button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
@@ -736,10 +750,20 @@ impl Panel {
 						text(doc, body, "ms-meta", &format!("{name} = {value}"));
 					}
 					text(doc, body, "ms-code", &output);
-					let Some(target) = target else {
-						text(doc, body, "ms-meta", &tr!("snips.blocked"));
+					let Some(targets) = current else {
+						text(doc, body, "ms-meta", &tr!("snip_target.again"));
 						return;
 					};
+					if !binding.direct() {
+						text(doc, body, "ms-title", &binding.label());
+						for target in &targets {
+							text(doc, body, "ms-meta", &target.summary());
+						}
+						text(doc, body, "ms-meta", &tr!("snip_target.review"));
+						batch::intent(doc, body, args, true);
+						return;
+					}
+					let target = targets[0].clone();
 					text(doc, body, "ms-title", &target.label());
 					text(doc, body, "ms-meta", &tr!("snips.check"));
 					let bar = part(doc, body, "ms-row");
@@ -747,6 +771,7 @@ impl Panel {
 					reactive::install::<Approval>(doc, bar, (dialog, target.pane));
 					batch::many(doc, bar, body, args.clone());
 					for send in [false, true] {
+						let binding = binding.clone();
 						let target = target.clone();
 						let entry = entry.clone();
 						let output = output.clone();
@@ -763,6 +788,7 @@ impl Panel {
 								return Err(tr!("snips.changed").into_owned());
 							}
 							let target = target.clone();
+							let binding = binding.clone();
 							let mut bytes = output.clone().into_bytes();
 							if send {
 								bytes.push(b'\r');
@@ -772,7 +798,9 @@ impl Panel {
 									return;
 								}
 								app.stage.reclaim_terms(&mut app.session);
-								if Target::capture(app).as_ref() != Some(&target) {
+								if !binding.origin.as_ref().is_some_and(|o| o.current(app))
+									|| Target::capture(app).as_ref() != Some(&target)
+								{
 									journal.single(send, false);
 									app.ui.with_node_state::<Panel, _>(body, |doc, p| {
 										p.edit(doc);
@@ -835,7 +863,7 @@ pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<us
 		return;
 	}
 	app.stage.reclaim_terms(&mut app.session);
-	let pane = app.session.focus_id();
+	let binding = binding::Binding::open(app, &library.root);
 	let directory = if library.root.is_empty() {
 		app.session
 			.focused()
@@ -845,9 +873,7 @@ pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<us
 	} else {
 		library.root.clone()
 	};
-	let subtitle = Target::capture(app)
-		.map(|t| t.summary())
-		.unwrap_or_else(|| tr!("snips.offline").into_owned());
+	let subtitle = binding.subtitle(app);
 	let dialog = Dialog::new(tr!("snips.title"))
 		.subtitle(subtitle)
 		.no_cancel()
@@ -860,13 +886,14 @@ pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<us
 		.map(|i| library.rows[i].clone())
 		.unwrap_or_default();
 	let mut state =
-		Panel { dialog, library, directory, pane, selected, entry, query: String::new() };
+		Panel { dialog, library, directory, binding, selected, entry, query: String::new() };
 	if edit {
 		state.edit(doc);
 	} else {
 		state.list(doc);
 	}
 	doc.set_state(dialog.body, state);
+	binding::watch(doc, dialog);
 }
 
 #[cfg(test)]

@@ -502,7 +502,7 @@ pub use webview::{
 pub use win::{Host, Proxy, Window};
 #[cfg(all(windows, feature = "webview"))]
 pub use win::{
-	set_webview_directory,
+	WebFailure, set_webview_directory,
 	trace::{WebMetric, WebSample, WebTrace},
 };
 

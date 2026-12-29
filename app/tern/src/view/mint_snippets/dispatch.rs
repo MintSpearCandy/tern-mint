@@ -70,7 +70,7 @@ pub(super) struct Request {
 	pub window:  String,
 	pub space:   u64,
 	pub name:    String,
-	pub focus:   u64,
+	pub origin:  super::binding::Origin,
 	pub targets: Vec<Target>,
 	pub library: Library,
 	pub plan:    Plan,
@@ -111,6 +111,11 @@ impl Request {
 		if self.plan.expand(&self.args)? != self.steps
 			|| self.targets.is_empty()
 			|| self.targets.len() > 16
+			|| self.targets.iter().enumerate().any(|(i, t)| {
+				self.targets[..i]
+					.iter()
+					.any(|other| other.pid == t.pid || other.pane == t.pane)
+			})
 			|| super::holding(&self.name)
 			|| self
 				.targets
