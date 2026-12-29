@@ -200,9 +200,14 @@ impl Browser {
 		matches!(self.job, Some(Job::Copy(_)))
 	}
 
-	fn active(&self, app: &Tern) -> bool {
+	fn window_ready(app: &Tern) -> bool {
 		app.session.window_focused
 			&& app.ui.window_focused()
+			&& !app.session.is_locked(app.session.space)
+	}
+
+	fn active(&self, app: &Tern) -> bool {
+		Self::window_ready(app)
 			&& app.session.focus_id() == Some(self.block.unwrap_or(self.terminal))
 			&& app.session.pane(self.terminal).is_some_and(|pane| {
 				pane.error.is_none()
@@ -215,7 +220,6 @@ impl Browser {
 			&& self.view.as_ref().is_some_and(|v| {
 				app.ui.contains(v.root) && app.ui.visible(v.root) && app.ui.layer_allows(v.root)
 			})
-			&& !app.session.is_locked(app.session.space)
 	}
 
 	fn record(&mut self, outcome: Outcome) {
@@ -391,7 +395,8 @@ impl Browser {
 			if std::mem::take(&mut self.auto) {
 				// Finish login in place. Do not interrupt a different session
 				// or open a hidden folder because focus changed while waiting.
-				if mint_channels::focused(app, "files").as_ref() != Some(&self.key)
+				if !Self::window_ready(app)
+					|| mint_channels::focused(app, "files").as_ref() != Some(&self.key)
 					|| app.session.focus_id() != Some(self.terminal)
 					|| app
 						.ui
@@ -565,6 +570,9 @@ impl Browser {
 	}
 
 	fn choose(&self, app: &mut Tern) {
+		if !self.active(app) {
+			return;
+		}
 		let dialog = OpenDialog {
 			title: Some(tr!("mint_files.choose").into_owned()),
 			directory: self.local.clone(),
@@ -572,7 +580,8 @@ impl Browser {
 			..OpenDialog::default()
 		};
 		let key = self.key.clone();
-		let version = self.local_seq;
+		let version = (self.ticket, self.local_seq, self.serial);
+		let root = self.view.as_ref().map(|v| v.root);
 		app.system
 			.open_dialog_then(dialog, move |app: &mut Tern, result| {
 				if let DialogResult::Open { files, .. } = result
@@ -580,7 +589,14 @@ impl Browser {
 				{
 					let path = file.clone();
 					update(app, &key, move |app, b| {
-						if b.visible() && b.local_seq == version && b.job.is_none() && !b.loading {
+						if b.active(app)
+							&& b.view.as_ref().map(|v| v.root) == root
+							&& (b.ticket, b.local_seq, b.serial) == version
+							&& b.job.is_none()
+							&& !b.loading
+							&& b.preview.is_none()
+							&& b.detail.is_none()
+						{
 							b.scan(app, Some(path), 0);
 						}
 					});
@@ -868,6 +884,9 @@ pub(super) fn reuse(app: &mut Tern, id: &str) {
 }
 
 fn present(app: &mut Tern, placement: Option<Where>) {
+	if !Browser::window_ready(app) {
+		return;
+	}
 	let Some(key) = mint_channels::focused(app, "files") else {
 		return;
 	};
