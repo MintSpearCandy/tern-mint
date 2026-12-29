@@ -51346,3 +51346,83 @@ zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
 en = "Preview unavailable · F to open the separate window"
 zh-Hans = "预览不可用　按 F 打开独立窗口"
 zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"
+
+[action_ref.invalid]
+en = "Use a saved text snippet with matching, nonempty arguments. Files and scripts are excluded."
+zh-Hans = "请使用已保存的纯文本片段，逐项填写参数。暂不支持文件和脚本。"
+zh-Hant = "請使用已儲存的純文字片段，逐項填寫參數。暫不支援檔案和指令稿。"
+
+[action_ref.save]
+en = "Save your changes before copying the reference."
+zh-Hans = "请先保存修改，再复制引用。"
+zh-Hant = "請先儲存修改，再複製參照。"
+
+[action_ref.label]
+en = "Snippet"
+zh-Hans = "片段"
+zh-Hant = "片段"
+
+[action_ref.stale]
+en = "No exact match in this library. Check the project and copy a new reference."
+zh-Hans = "当前库没有匹配的片段版本。请核对项目并重新复制引用。"
+zh-Hant = "目前的程式庫沒有相符的片段版本。請核對專案並重新複製參照。"
+
+[action_ref.tool]
+en = "Tool run"
+zh-Hans = "工具运行"
+zh-Hant = "工具執行"
+
+[action_ref.pasted]
+en = "Pasted suggestion"
+zh-Hans = "手动粘贴的建议"
+zh-Hant = "手動貼上的建議"
+
+[action_ref.copy]
+en = "Copy reference"
+zh-Hans = "复制引用"
+zh-Hant = "複製參照"
+
+[action_ref.copied]
+en = "Reference copied without values"
+zh-Hans = "已复制引用，不含参数值"
+zh-Hant = "已複製參照，不含參數值"
+
+[action_ref.check]
+en = "Arguments can contain shell commands. Check every character before choosing terminals."
+zh-Hans = "参数可能包含可执行命令。请核对展开后的完整内容，再选择终端。"
+zh-Hant = "參數可能包含可執行命令。請核對展開後的完整內容，再選擇終端。"
+
+[action_ref.hint]
+en = "Paste a suggestion for a saved snippet in this library. You choose where it goes and whether to press Enter."
+zh-Hans = "粘贴此库中已保存片段的操作建议。目标终端和是否回车由你选择。"
+zh-Hant = "貼上此程式庫已儲存片段的操作建議。目標終端和是否按下 Enter 由你選擇。"
+
+[action_ref.input]
+en = "Paste suggestion"
+zh-Hans = "粘贴建议"
+zh-Hant = "貼上建議"
+
+[action_ref.review]
+en = "Review"
+zh-Hans = "核对内容"
+zh-Hant = "核對內容"
+
+[action_ref.pull]
+en = "Review tool suggestion"
+zh-Hans = "核对工具建议"
+zh-Hant = "核對工具建議"
+
+[action_ref.request]
+en = "Paste suggestion"
+zh-Hans = "粘贴建议"
+zh-Hant = "貼上建議"
+
+[action_ref.missing]
+en = "No suggestion from this tool. Finish a supported tool run first."
+zh-Hans = "此工具还没有建议。请先完成一次支持片段建议的工具运行。"
+zh-Hant = "此工具尚無建議。請先完成一次支援片段建議的工具執行。"
+
+[action_ref.expired]
+en = "The tool result changed. Review the latest suggestion."
+zh-Hans = "工具结果已变化，请重新核对建议。"
+zh-Hant = "工具結果已變更，請重新核對建議。"
