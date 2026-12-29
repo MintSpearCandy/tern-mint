@@ -6,6 +6,7 @@ mod dispatch;
 mod history;
 pub(super) use history::tool_history;
 mod receipts;
+mod suggest;
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 
@@ -326,6 +327,7 @@ impl Panel {
 			history::button_in(doc, row, body);
 			let targets = part(doc, body, "ms-row");
 			binding::control(doc, targets, self);
+			suggest::control(doc, targets, self);
 			if !self.library.root.is_empty() {
 				text(doc, body, "ms-meta", &self.scope());
 			}
@@ -632,6 +634,15 @@ impl Panel {
 				p.list(doc);
 				Ok(())
 			});
+			if self.library.action_tag(&self.entry).is_some() {
+				let status = part(doc, body, "ms-meta");
+				doc.add_class(status, "ms-copy-status");
+				doc.set_attr(status, "hidden", true);
+				button(doc, row, body, "ms-copy-ref", &tr!("action_ref.copy"), move |doc, p| {
+					read(doc, p);
+					suggest::copy(doc, p, status)
+				});
+			}
 			button(doc, row, body, "ms-draft", &tr!("snips.save_draft"), move |doc, p| {
 				read(doc, p);
 				p.save_draft(doc)
@@ -789,6 +800,7 @@ impl Panel {
 							}
 							let target = target.clone();
 							let binding = binding.clone();
+							let tag = p.library.action_tag(&entry);
 							let mut bytes = output.clone().into_bytes();
 							if send {
 								bytes.push(b'\r');
@@ -801,7 +813,7 @@ impl Panel {
 								if !binding.origin.as_ref().is_some_and(|o| o.current(app))
 									|| Target::capture(app).as_ref() != Some(&target)
 								{
-									journal.single(send, false);
+									journal.single(send, false, tag);
 									app.ui.with_node_state::<Panel, _>(body, |doc, p| {
 										p.edit(doc);
 										dialog.set_error(doc, Some(&tr!("snips.blocked")));
@@ -816,10 +828,10 @@ impl Panel {
 									.and_then(|p| p.term.as_mut())
 								{
 									term.write(&bytes);
-									journal.single(send, true);
+									journal.single(send, true, tag);
 									dialog.close(&mut app.ui);
 								} else {
-									journal.single(send, false);
+									journal.single(send, false, tag);
 									dialog.set_error(&mut app.ui, Some(&tr!("snips.blocked")));
 								}
 							});

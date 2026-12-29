@@ -9,7 +9,7 @@
 //! hides while one of Tern's overlays covers the stage (a web view draws
 //! above everything Tern draws; tab thumbnails freeze a block's view and
 //! draw a still of its page, `peek`); the focused block's page has keyboard
-//! focus unless its address field holds it; clicking the page focuses the
+//! focus unless its toolbar holds it. Clicking the page focuses the
 //! block; ⌘L focuses the address field; ⌘[ ⌘] (PCs Alt+← Alt+→) move the
 //! page back and forward and ⌘R (PCs Ctrl+R, F5) reloads it ([`run`]); a
 //! page asking for a new window gets
@@ -554,20 +554,32 @@ pub(in crate::view) static FACTORY: super::block::Factory = super::block::Factor
 /// out of sight too: a page pointed elsewhere in a tab not shown, or a PiP
 /// not placed, still loads.
 fn sync_page(app: &mut Tern, id: u64) {
-	let Tern { ui, stage, session, .. } = app;
 	let (Some(&web), Some(tabs)) =
-		(stage.registered::<Browser>(id), session.pane(id).and_then(Pane::tabs))
+		(app.stage.registered::<Browser>(id), app.session.pane(id).and_then(Pane::tabs))
 	else {
 		return;
 	};
 	// Its store's name follows switches and session renames.
-	let store = super::webdata::chip_label(session, id);
+	let store = super::webdata::chip_label(&app.session, id);
 	// Its pages load from its host, named in its toolbar.
-	let route = route(session, id);
+	let route = route(&app.session, id);
 	// Its host's files and `localhost` load from there.
 	#[cfg(native)]
-	let served = super::file::served::addresses(session, id);
-	web.with(ui, |ui, view| {
+	let served = super::file::served::addresses(&app.session, id);
+	// Release only the selected inner tab on its first presentation. Keep
+	// its sent counter and identity intact. Hiding it again changes nothing.
+	let tabs = if tabs.shown().deferred && !tabs.shown().paused && super::stage::presents(app, id) {
+		let Some(tabs) = app.session.pane_mut(id).and_then(Pane::tabs_mut) else {
+			return;
+		};
+		let page = tabs.shown_mut();
+		page.deferred = false;
+		page.loading = (!page.url.is_empty()).then_some(0.0);
+		&*tabs
+	} else {
+		tabs
+	};
+	web.with(&mut app.ui, |ui, view| {
 		view.show(ui, tabs);
 		// The phone's address capsule names the shown page's site.
 		if let Some(fld) = ui.parent(view.field()) {
@@ -597,6 +609,16 @@ fn mount(ui: &mut Document, body: NodeId, id: u64, tabs: &Tabs) -> Browser {
 	#[cfg(target_os = "macos")]
 	super::webext::dress(ui, view);
 	receive(ui, view, id);
+	// A click inside the native page can bypass the document's pointer
+	// dispatch. Give up the toolbar button (and any pending Space release).
+	ui.on_capture_event(view.area(), EventKind::Native, move |doc, ev| {
+		if matches!(WebEvent::of(ev), Some(WebEvent::Focus(true)))
+			&& view.page(doc) == Some(ev.target)
+			&& toolbar_has_keys(doc, view)
+		{
+			doc.blur();
+		}
+	});
 	ui.on_action::<CapsuleAction>(view.root(), move |doc, action| {
 		let action = *action;
 		super::defer(doc, move |app| match action {
@@ -1206,7 +1228,7 @@ const fn sheet_covers(_: &Tern) -> bool {
 /// pages scripts drive, which stay live out of sight
 /// ([`super::automation::keep_live`]); whatever paints over a page covers it
 /// by itself (the window's driver blurs its still in). Keyboard focus goes
-/// to the focused browser block's page unless its address field, the find
+/// to the focused browser block's page unless its toolbar, the find
 /// bar, an overlay or a key sequence under way holds it, else back to the
 /// document. Browser pages zoom by the
 /// font size's `--tn-zoom` times the block's own page zoom.
@@ -1241,7 +1263,11 @@ pub fn sync(app: &mut Tern) {
 			.is_some()
 	});
 	for (id, &web) in stage.registered_entries::<Browser>() {
-		let want = !overlay && !away && focus == Some(id) && ui.focused() != Some(web.field());
+		let want = !overlay
+			&& !away
+			&& focus == Some(id)
+			&& ui.focused() != Some(web.field())
+			&& !toolbar_has_keys(ui, web);
 		let tabs = session.pane(id).and_then(Pane::tabs);
 		web.with(ui, |ui, view| {
 			view.allow_transfers(peers && !automation.drives(id));
@@ -1272,6 +1298,26 @@ pub fn sync(app: &mut Tern) {
 		}
 	}
 	super::automation::keep_live(app);
+}
+
+/// Tab onto a toolbar button keeps the keyboard in the document. A mouse
+/// press on a navigation button still leaves the keys with the page.
+fn toolbar_has_keys(ui: &Document, web: Browser) -> bool {
+	ui.focused().is_some_and(|node| {
+		ui.ancestors(node).any(|a| a == web.toolbar()) && ui.matches(node, "button:focus-visible")
+	})
+}
+
+/// Escape from a toolbar button returns to the page on the next focus sync.
+pub(super) fn escape_toolbar(app: &mut Tern) -> bool {
+	let Some(view) = app.session.focus_id().and_then(|id| web(app, id)) else {
+		return false;
+	};
+	if !toolbar_has_keys(&app.ui, view) {
+		return false;
+	}
+	app.ui.blur();
+	true
 }
 
 /// A `browser` world command.
@@ -1330,6 +1376,83 @@ mod tests {
 	use crate::{session::Session, settings::Settings};
 
 	#[test]
+	fn deferred_restore_loads_once_per_visible_tab_and_never_resumes_a_crash() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		let shell = session.focus_id().expect("initial tab");
+		let id = session.new_browser("http://127.0.0.1/one", Where::Tab);
+		assert!(session.open_web_tab(id, "http://127.0.0.1/two", 0));
+		let tabs = session.pane_mut(id).and_then(Pane::tabs_mut).expect("tabs");
+		let second = tabs.shown_key();
+		for page in tabs.pages_mut() {
+			page.deferred = true;
+			page.loading = None;
+		}
+		session.focus(shell);
+		let mut app = Tern::new(session);
+		app.render();
+		let browser = web(&app, id).expect("mounted off stage");
+		let two = browser.page(&app.ui).expect("second");
+		assert!(app.ui.web_slot(two).expect("slot").suspended);
+		assert!(!app.ui.take_web_requests(two).load);
+		app.session.focus(id);
+		app.render();
+		assert!(app.ui.take_web_requests(two).load);
+		assert_eq!(app.ui.web_slot(two).expect("slot").url, "http://127.0.0.1/two");
+		let hidden = browser
+			.view(&app.ui)
+			.expect("block")
+			.pages()
+			.find(|(key, _)| *key == 0)
+			.expect("first")
+			.1;
+		assert!(app.ui.web_slot(hidden).expect("hidden").suspended);
+		assert!(!app.ui.take_web_requests(hidden).load);
+		assert!(app.session.edit_tabs(id, TabEdit::Select(0)));
+		app.render();
+		let one = browser.page(&app.ui).expect("first");
+		assert_ne!(one, two);
+		assert!(app.ui.take_web_requests(one).load);
+		assert!(!app.ui.web_slot(two).expect("slot").suspended);
+		assert!(app.session.edit_tabs(id, TabEdit::Select(second)));
+		app.render();
+		assert!(!app.ui.take_web_requests(two).load);
+		app.session
+			.pane_mut(id)
+			.and_then(Pane::page_mut)
+			.expect("page")
+			.pause();
+		app.session.focus(shell);
+		app.render();
+		app.session.focus(id);
+		app.render();
+		assert!(app.ui.web_slot(two).expect("slot").suspended);
+		assert!(!app.ui.take_web_requests(two).load);
+	}
+
+	#[test]
+	fn deferred_restore_transferring_an_unseen_tab_loads_the_destination() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut session = Session::new(settings, std::env::temp_dir(), true);
+		let from = session.new_browser("http://127.0.0.1/first", Where::Tab);
+		let page = session
+			.pane_mut(from)
+			.and_then(Pane::page_mut)
+			.expect("page");
+		page.deferred = true;
+		page.loading = None;
+		assert!(session.open_web_tab(from, "about:blank", 0));
+		let to = session.new_browser("about:blank", Where::Beside);
+		let mut app = Tern::new(session);
+		app.render();
+		let target = web(&app, to).expect("destination");
+		transfer(&mut app, from, 0, target.root(), 0);
+		let el = target.page(&app.ui).expect("selected tab");
+		assert_eq!(app.ui.web_slot(el).expect("loaded").url, "http://127.0.0.1/first");
+		assert!(app.ui.take_web_requests(el).load);
+	}
+
+	#[test]
 	fn page_recovery_discards_queued_load_and_ignores_late_progress() {
 		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
 		let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
@@ -1347,6 +1470,32 @@ mod tests {
 		let pending = ui.take_web_requests(page);
 		assert!(pending.navs.is_empty() && !pending.load);
 		assert!(ui.input_value(web.field()).is_empty());
+	}
+
+	#[test]
+	fn toolbar_keyboard_focus_yields_to_the_native_page() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
+		let id = app.session.new_browser("about:blank", Where::Tab);
+		app.render();
+		let browser = web(&app, id).expect("browser");
+		let page = browser.page(&app.ui).expect("page");
+		let chip = app
+			.ui
+			.query_all_in(browser.toolbar(), ".kit-web-chip")
+			.expect("selector")[0];
+		app.ui.focus(chip);
+		sync(&mut app);
+		assert!(!app.ui.web_slot(page).expect("slot").focused);
+		assert!(escape_toolbar(&mut app));
+		sync(&mut app);
+		assert!(app.ui.web_slot(page).expect("slot").focused);
+		app.ui.focus(chip);
+		sync(&mut app);
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		sync(&mut app);
+		assert_ne!(app.ui.focused(), Some(chip));
+		assert!(app.ui.web_slot(page).expect("slot").focused);
 	}
 
 	#[test]

@@ -1,6 +1,7 @@
 //! Review a single Linux build against saved SSH endpoints. Only the
 //! terminal helper connects. No executable command is stored in a session.
 use super::*;
+use crate::mint_store::Jumps;
 
 pub(crate) mod environments;
 
@@ -8,31 +9,28 @@ pub(crate) mod environments;
 pub(crate) struct Target {
 	pub(crate) endpoint: Connection,
 	pub(crate) jump:     Option<Connection>,
+	pub(crate) outer:    Option<Connection>,
 }
 
 impl Target {
-	fn capture(rows: &[Connection], endpoint: &Connection) -> Option<Self> {
+	fn capture(index: &Jumps<'_>, endpoint: &Connection) -> Option<Self> {
 		if endpoint.kind != Kind::Ssh || endpoint.fingerprint.is_empty() {
 			return None;
 		}
-		let jump = if endpoint.route == "jump" {
-			Some(
-				rows
-					.iter()
-					.find(|j| j.id == endpoint.jump && j.can_be_jump())?
-					.clone(),
-			)
-		} else {
-			None
-		};
-		Some(Self { endpoint: endpoint.clone(), jump })
+		let hops = index.route(endpoint).ok()?;
+		Some(Self {
+			endpoint: endpoint.clone(),
+			jump:     hops.first().copied().cloned(),
+			outer:    hops.get(1).copied().cloned(),
+		})
 	}
 
 	pub(crate) fn available() -> Result<Vec<Self>, String> {
 		let rows = crate::mint_store::load()?;
+		let index = Jumps::new(&rows);
 		let mut hosts = rows
 			.iter()
-			.filter_map(|e| Self::capture(&rows, e))
+			.filter_map(|e| Self::capture(&index, e))
 			.collect::<Vec<_>>();
 		hosts
 			.sort_by_cached_key(|e| (e.endpoint.group.to_lowercase(), e.endpoint.name.to_lowercase()));
@@ -42,7 +40,7 @@ impl Target {
 	fn resolve(&self, store: &Store) -> Result<serde_json::Value, String> {
 		let e = &self.endpoint;
 		store.ensure_current(e)?;
-		require(Self::capture(&store.rows, e).as_ref() == Some(self), &stale())?;
+		require(Self::capture(&Jumps::new(&store.rows), e).as_ref() == Some(self), &stale())?;
 		// Use the same saved transport as SFTP, without shell actions.
 		store.launch_host(e, true)
 	}
@@ -114,6 +112,7 @@ pub(crate) struct Review {
 	pub(crate) run_id:      String,
 	pub(crate) manifest:    String,
 	pub(crate) environment: Option<environments::Snapshot>,
+	receive:                Option<(PathBuf, Directory)>,
 	plan:                   Vec<u8>,
 	package:                Package,
 }
@@ -142,9 +141,52 @@ impl Review {
 			run_id,
 			manifest,
 			environment: None,
+			receive: None,
 			plan,
 			package: package.clone(),
 		})
+	}
+
+	// The chosen directory is local-only: it is never part of Options, the
+	// remote plan or a reusable environment.
+	pub(crate) fn folder(&self) -> Option<&Path> {
+		self.receive.as_ref().map(|(path, _)| path.as_path())
+	}
+
+	pub(crate) fn receive(mut self, root: Option<PathBuf>) -> Result<Self, String> {
+		self.receive = if let Some(root) = root {
+			require(!self.options.artifacts.is_empty(), &tr!("mint_build.bad_files"))?;
+			Some(self.destination(&root)?)
+		} else {
+			None
+		};
+		Ok(self)
+	}
+
+	fn destination(&self, root: &Path) -> Result<(PathBuf, Directory), String> {
+		let bad = tr!("mint_build.bad_destination");
+		let root = PathBuf::from(root.to_str().ok_or(LOCAL)?.replace('/', "\\"));
+		let identity = Directory::capture(&root).map_err(|_| bad.to_string())?;
+		let actual = root.canonicalize().map_err(|_| bad.to_string())?;
+		let path = dunce::simplified(&actual);
+		let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+		let current = lower(path);
+		require(
+			current == lower(&root)
+				&& path.to_str().is_some_and(visible)
+				&& !current.starts_with(lower(&self.package.preview.project.root))
+				&& !current.starts_with(lower(profile()?.parent().ok_or(LOCAL)?))
+				&& !current
+					.iter()
+					.any(|s| matches!(s.to_str(), Some(".git" | ".ssh" | ".gnupg"))),
+			&bad,
+		)?;
+		for name in
+			[format!("mint-build-{}", self.run_id), format!(".mint-build-{}.partial", self.run_id)]
+		{
+			require(!exists(&path.join(name))?, &bad)?;
+		}
+		Ok((path.to_owned(), identity))
 	}
 
 	/// Blocking worker. Check the endpoint both sides of a potentially long
@@ -153,6 +195,9 @@ impl Review {
 	pub(crate) fn prepare(self, book: &Book, session: &Identity) -> Result<Vec<String>, String> {
 		if let Some(snapshot) = &self.environment {
 			snapshot.verify(book, session)?;
+		}
+		if let Some((dir, expected)) = &self.receive {
+			require(self.destination(dir)?.1 == *expected, &tr!("mint_build.bad_destination"))?;
 		}
 		let exe = client(&env::current_exe().map_err(|_| io())?)?;
 		let host = self.target.resolve(&Store::open(profile()?)?)?;
@@ -181,6 +226,9 @@ impl Review {
 				.to_owned(),
 		);
 		args.push(digest(&self.plan));
+		if let Some((dir, id)) = &self.receive {
+			args.extend(["--receive".into(), dir.to_str().ok_or(LOCAL)?.to_owned(), id.build_stamp()]);
+		}
 		Launch::prepare(&p.project.root, &Task { name: "build".into(), program, args })?.encode()
 	}
 }
@@ -228,13 +276,13 @@ mod tests {
 	#[test]
 	fn remote_build_excludes_non_ssh_and_missing_pins() {
 		let mut e = Connection { kind: Kind::Ssh, ..Connection::default() };
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 		e.fingerprint = "present".into();
-		assert!(Target::capture(&[], &e).is_some());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_some());
 		e.route = "jump".into();
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 		e.route.clear();
 		e.kind = Kind::Sftp;
-		assert!(Target::capture(&[], &e).is_none());
+		assert!(Target::capture(&Jumps::new(&[]), &e).is_none());
 	}
 }

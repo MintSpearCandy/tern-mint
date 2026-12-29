@@ -55744,6 +55744,11 @@ en = "Reload or close stopped tabs before switching profiles."
 zh-Hans = "请先重新加载或关闭已停止的网页，再切换登录环境。"
 zh-Hant = "請先重新載入或關閉已停止的網頁，再切換登入環境。"
 
+[stage.mint_web.deferred]
+en = "This restored page has not loaded yet. Show it in the app or use goto with an explicit address."
+zh-Hans = "恢复的网页尚未加载。请在应用中显示该页，或使用 goto 指定地址。"
+zh-Hant = "復原的網頁尚未載入。請在應用程式中顯示該頁，或使用 goto 指定網址。"
+
 [stage.mint_web.paused]
 en = "The page stopped. The last action may have completed. Review the page in the app before continuing."
 zh-Hans = "网页已停止，上一次操作的结果未知。请先在应用中检查。"

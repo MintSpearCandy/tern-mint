@@ -202,7 +202,11 @@ impl Editor {
 					.original()
 					.and_then(Path::parent)
 					.map(Path::to_owned);
-				let ext = if script.is_some() { "py" } else { "json" };
+				let ext = match script {
+					Some(i) if e.data.borrow().def.actions[i].luau.is_some() => "luau",
+					Some(_) => "py",
+					None => "json",
+				};
 				let filters = vec![FileFilter {
 					name:       ext.to_ascii_uppercase(),
 					extensions: vec![ext.into()],
@@ -228,7 +232,14 @@ impl Editor {
 							return;
 						};
 						let value = p.to_string_lossy().into_owned();
-						e.change(doc, |d| d.def.actions[i].python = Some(value.clone()));
+						e.change(doc, |d| {
+							let a = &mut d.def.actions[i];
+							if ext == "luau" {
+								a.luau = Some(value.clone())
+							} else {
+								a.python = Some(value.clone())
+							}
+						});
 						value
 					} else {
 						let value = file.to_string_lossy().into_owned();
@@ -333,29 +344,56 @@ impl Editor {
 			if focus == Some((i, 0)) {
 				*next = Some(id)
 			}
-			let py = a.python.is_some();
+			let luau = a.luau.is_some();
+			let mode_name = if luau {
+				"luau"
+			} else if a.python.is_some() {
+				"python"
+			} else {
+				"path"
+			};
 			let r = row(doc, body, &tr!("mint_builder.command"));
 			let e = self.clone();
 			let mode = Segmented::<()>::default()
 				.class("mode-seg mb-mode")
 				.option("path", "PATH")
 				.option("python", "Python")
-				.value(if py { "python" } else { "path" });
+				.option("luau", "Luau")
+				.value(mode_name);
 			let root = doc.mount_component::<Segmented<()>>(r, mode);
 			doc.set_attr(root, "aria-label", tr!("mint_builder.command").into_owned());
 			doc.on_action::<SegmentedAction>(root, move |doc, action| {
 				let SegmentedAction::Select(value) = action;
-				if (value == "python") != py {
+				if value != mode_name {
 					e.change(doc, |d| {
 						let a = &mut d.def.actions[i];
-						std::mem::swap(&mut a.command, &mut a.python);
+						if luau || value == "luau" {
+							// Never reinterpret a script path as an executable.
+							a.luau = (value == "luau").then(String::new);
+							a.python = (value == "python").then(String::new);
+							a.command = (value == "path").then(String::new);
+						} else {
+							std::mem::swap(&mut a.command, &mut a.python);
+						}
 					});
 					e.draw(doc, "actions", None);
 				}
 				true
 			});
-			let r = row(doc, body, if py { "Python" } else { "PATH" });
-			let hint = if py {
+			let r = row(
+				doc,
+				body,
+				if luau {
+					"Luau"
+				} else if a.python.is_some() {
+					"Python"
+				} else {
+					"PATH"
+				},
+			);
+			let hint = if luau {
+				tr!("mint_builder.luau")
+			} else if a.python.is_some() {
 				tr!("mint_builder.script")
 			} else {
 				tr!("mint_builder.program")
@@ -368,17 +406,20 @@ impl Editor {
 				a.command
 					.as_deref()
 					.or(a.python.as_deref())
+					.or(a.luau.as_deref())
 					.unwrap_or_default(),
 				move |d, v| {
 					let a = &mut d.def.actions[i];
-					if py {
+					if luau {
+						a.luau = Some(v)
+					} else if mode_name == "python" {
 						a.python = Some(v)
 					} else {
 						a.command = Some(v)
 					}
 				},
 			);
-			if py {
+			if mode_name != "path" {
 				self.browse(doc, r, id, Some(i));
 			}
 			self.values(doc, body, (i, &a.args), false, focus, next);

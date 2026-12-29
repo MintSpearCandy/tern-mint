@@ -219,6 +219,35 @@ fn page_recovery_round_trips_without_duplicating_the_url_or_switching_profiles()
 }
 
 #[test]
+fn deferred_restore_is_window_local_and_keeps_interruptions() {
+	let mut interrupted = Page::new("http://127.0.0.1/result".into());
+	interrupted.pause();
+	let mut tabs = Tabs::from_list(
+		vec![
+			(0, Page::new("http://127.0.0.1/pending".into())),
+			(1, interrupted),
+			(2, Page::default()),
+		],
+		0,
+	)
+	.expect("saved tabs");
+	let mut other = tabs.clone();
+	defer_pages(&mut tabs);
+	assert_eq!(SavedWebTabs::of(&tabs), SavedWebTabs::of(&other));
+	assert!(tabs.shown().deferred && tabs.shown().loading.is_none());
+	assert!(tabs.get(1).is_some_and(|p| p.paused && !p.deferred));
+	assert!(!tabs.get(2).expect("blank").deferred);
+	other.shown_mut().url = "http://127.0.0.1/redirect".into();
+	follow_tabs(&mut tabs, &other);
+	assert!(tabs.shown().deferred);
+	assert_eq!(tabs.shown().url, "http://127.0.0.1/pending");
+	other.shown_mut().pause();
+	follow_tabs(&mut tabs, &other);
+	assert!(tabs.shown().paused && !tabs.shown().deferred);
+	assert_eq!(tabs.shown().url, "http://127.0.0.1/pending");
+}
+
+#[test]
 fn browser_tabs_round_trip_and_older_versions_read_the_shown_one() {
 	use stencil_kit::browser::TabEdit;
 	let mut s = Session::new(crate::settings::Settings::default(), PathBuf::from("/tmp"), true);

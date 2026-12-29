@@ -46,10 +46,105 @@ if ([Microsoft.Win32.Registry]::GetValue("HKEY_CLASSES_ROOT\$key", '', $null) -n
 Add-Type -AssemblyName System.Windows.Forms
 if (!('Mint.RdpHost' -as [type])) {
     Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
 namespace Mint {
     public sealed class RdpHost : System.Windows.Forms.AxHost {
         public RdpHost(string clsid) : base(clsid) {}
         public object Client { get { return GetOcx(); } }
+    }
+    // A local, read-only preview is opt-in for one authenticated session.
+    // No window messages, input forwarding, screenshots or credentials.
+    public sealed class Preview : IDisposable {
+        const string Name = "Tern.Mint.Rdp.Viewer.1";
+        static readonly Guid Events = new Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6");
+        [DllImport("user32", CharSet=CharSet.Unicode)]
+        static extern bool SetProp(IntPtr hwnd,string key,IntPtr value);
+        [DllImport("user32", CharSet=CharSet.Unicode)]
+        static extern IntPtr RemoveProp(IntPtr hwnd,string key);
+        readonly Dictionary<int,Delegate> listeners = new Dictionary<int,Delegate>();
+        readonly object client;
+        readonly Form window;
+        readonly RdpHost viewer;
+        readonly ToolStripButton button;
+        bool loggedIn;
+        IntPtr published;
+        public bool Published { get { return published != IntPtr.Zero; } }
+
+        public Preview(Form form,RdpHost host,ToolStripButton item) {
+            client = host.Client;
+            window = form;
+            viewer = host;
+            button = item;
+            button.Enabled = false;
+            try {
+                // IMsTscAxEvents. Connected alone does not imply login.
+                Listen(1,new Action(Reset));  // Connecting
+                Listen(2,new Action(Reset));  // Connected
+                Listen(3,new Action(Login));
+                Listen(4,new Action<int>(End)); // Disconnected
+                Listen(5,new Action(Reset));  // Full screen
+                Listen(10,new Action<int>(End)); // Fatal error
+                Listen(18,new Action(Reset)); // Authentication warning
+                Listen(22,new Action<int>(End)); // Logon error
+                window.FormClosing += Closing;
+                window.VisibleChanged += Check;
+                window.Resize += Check;
+                viewer.VisibleChanged += Check;
+                viewer.HandleDestroyed += Revoke;
+                window.HandleDestroyed += Revoke;
+                button.Click += Toggle;
+            } catch { Dispose(); throw; }
+        }
+        void Listen(int id,Delegate handler) {
+            ComEventsHelper.Combine(client, Events, id, handler);
+            listeners.Add(id, handler);
+        }
+        void Login() { Reset(); loggedIn = true; }
+        void End(int code) { Reset(); }
+        void Closing(object sender,FormClosingEventArgs e) { Reset(); }
+        void Revoke(object sender,EventArgs e) { Reset(); }
+        bool Available {
+            get { return loggedIn && window.Visible && window.IsHandleCreated &&
+                window.WindowState != FormWindowState.Minimized && viewer.Visible &&
+                viewer.IsHandleCreated; }
+        }
+        void Check(object sender,EventArgs e) {
+            if (!Available) Hide();
+        }
+        void Toggle(object sender,EventArgs e) {
+            if (Published) { Hide(); return; }
+            if (!Available || !button.Enabled || !window.ContainsFocus) return;
+            if (SetProp(window.Handle, Name, viewer.Handle)) {
+                published = window.Handle;
+                button.Checked = true;
+            }
+        }
+        void Hide() {
+            if (Published) RemoveProp(published, Name);
+            published = IntPtr.Zero;
+            button.Checked = false;
+        }
+        public void Reset() {
+            loggedIn = false;
+            button.Enabled = false;
+            Hide();
+        }
+        public void Refresh(int state) {
+            if (state != 1) Reset();
+            else button.Enabled = Available;
+        }
+        public void Dispose() {
+            Reset();
+            foreach(var pair in listeners) {
+                try { ComEventsHelper.Remove(client, Events, pair.Key, pair.Value); }
+                catch (COMException) {}
+                catch (InvalidComObjectException) {}
+            }
+            listeners.Clear();
+        }
     }
 }
 '@
@@ -74,9 +169,11 @@ $labels = switch ($Locale) {
 $form = [Windows.Forms.Form]::new()
 $timer = [Windows.Forms.Timer]::new()
 $viewer = $null
+$preview = $null
 $client = $null
 try {
     $form.Text = "Mint Remote Desktop - $Server - port $Port"
+    if ($Panel) { $form.Text += " (#$PID)" }
     $form.StartPosition = 'CenterScreen'
     $form.MinimumSize = [Drawing.Size]::new(640, 480)
     $form.ClientSize = [Drawing.Size]::new(1280, 800)
@@ -132,7 +229,29 @@ try {
     if ($loaded.Count -ne 1 -or $loaded[0].FileName -ne $dll) {
         throw 'The expected Windows Remote Desktop module is not loaded.'
     }
+    if ($Panel -or $Probe) {
+        $caption, $warning, $off = switch ($Locale) {
+            'zh-Hans' { '块内只读预览', '预览会显示远程桌面内容。请先隐藏敏感信息。', '已停止预览' }
+            'zh-Hant' { '區塊唯讀預覽', '預覽會顯示遠端桌面內容。請先隱藏敏感資訊。', '已停止預覽' }
+            default { 'Read-only block preview', 'Hide sensitive content before previewing your remote desktop.', 'Preview off' }
+        }
+        $item = [Windows.Forms.ToolStripButton]::new($caption)
+        $item.AutoToolTip = $false
+        try {
+            $preview = [Mint.Preview]::new($form, $viewer, $item)
+            $null = $bar.Items.Add($item)
+        } catch {
+            if ($Probe) { throw }
+            if ($preview) { $preview.Dispose(); $preview = $null }
+            $item.Dispose()
+        }
+        $bar.Tag = $false
+    }
     if ($Probe) {
+        # A Connected state by itself must not unlock preview. This hidden
+        # control never authenticates and has no Connect handler.
+        $preview.Refresh(1)
+        $item.PerformClick()
         $width = $viewer.Width
         $form.ClientSize = [Drawing.Size]::new(960, 640)
         $report = [pscustomobject]@{
@@ -148,6 +267,7 @@ try {
             Redirecting = $advanced.RedirectClipboard -or $advanced.RedirectDrives -or
                 $advanced.RedirectPorts -or $advanced.RedirectPrinters -or $advanced.RedirectSmartCards -or
                 $advanced.RedirectDevices -or $advanced.RedirectPOSDevices -or $advanced.AudioCaptureRedirectionMode
+            PreviewLocked = !$item.Enabled -and !$preview.Published
             Disposed = $false
         }
     } else {
@@ -158,12 +278,13 @@ try {
             [Console]::WriteLine("RDP  $($Server):$Port")
             [Console]::WriteLine("$($labels[5])  ·  $($labels[2])")
             [Console]::WriteLine($labels[9])
+            if ($preview) { [Console]::WriteLine($warning) }
             [Console]::WriteLine("$($labels[6])    $($labels[8])")
             do {
                 $key = [Console]::ReadKey($true)
                 if ($key.Key -eq 'Q') { return }
             } until ($key.Key -eq 'F')
-            $bar.Tag = $status.Text
+            $status.Tag = $status.Text
             $form.Add_Shown({
                 [Console]::WriteLine("$($labels[7])    $($labels[8])")
             })
@@ -171,12 +292,14 @@ try {
         # Register the only network action exclusively on the interactive path.
         $connect.Add_Click({
             if (!$form.Visible -or $client.Connected -ne 0) { return }
+            if ($preview) { $preview.Reset() }
             $connect.Enabled = $false
             $status.Text = $labels[4]
             try { $client.Connect() }
             catch { $status.Text = $labels[12] }
         })
         $disconnect.Add_Click({
+            if ($preview) { $preview.Reset() }
             if ($client.Connected -eq 0) { return }
             try { $client.Disconnect() }
             catch { $status.Text = $labels[13] }
@@ -191,8 +314,16 @@ try {
             elseif ($status.Text -in $labels[3], $labels[4]) { $status.Text = $labels[2] }
             if ($Panel) {
                 try {
-                    if ($bar.Tag -ne $status.Text) {
-                        $bar.Tag = $status.Text
+                    if ($preview) {
+                        $preview.Refresh([int]$state)
+                        if ($bar.Tag -ne $preview.Published) {
+                            $bar.Tag = $preview.Published
+                            if ($bar.Tag) { [Console]::WriteLine($caption) }
+                            else { [Console]::WriteLine($off) }
+                        }
+                    }
+                    if ($status.Tag -ne $status.Text) {
+                        $status.Tag = $status.Text
                         [Console]::WriteLine($status.Text)
                     }
                     # Bound work on the STA even if a large paste reaches the pane.
@@ -219,6 +350,7 @@ try {
         $null = $form.ShowDialog()
     }
 } finally {
+    if ($preview) { $preview.Dispose() }
     $timer.Dispose()
     $form.Dispose()
     if ($Panel) { [Console]::WriteLine($labels[10]) }

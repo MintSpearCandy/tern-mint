@@ -3060,6 +3060,16 @@ vi = "Nơi các trang mà agent mở (công cụ trình duyệt của omp, tern 
 zh-Hans = "智能体打开的页面（omp 的浏览器工具、tern browser）会把 Cookie、网站存储和缓存保存在这里，除非智能体指定了配置。“智能体专用”即块配置标签中的“智能体”，你可以在其中为智能体登录。"
 zh-Hant = "代理開啟的頁面（omp 的瀏覽器工具、tern browser）用來存放 Cookie、網站儲存和快取的位置，除非代理指定了設定檔。「代理專用」即區塊設定檔標籤中的「代理」，你可以在其中替代理登入。"
 
+[prefs.pages.defer_web_restore]
+en = "Wait to load restored background pages"
+zh-Hans = "延后加载恢复的后台网页"
+zh-Hant = "延後載入復原的背景網頁"
+
+[prefs.pages.defer_web_restore_hint]
+en = "On the next restore, load each page when it first appears. Pages already open stay active."
+zh-Hans = "下次恢复时，网页首次显示才加载。已打开的网页保持运行。"
+zh-Hant = "下次復原時，網頁首次顯示才載入。已開啟的網頁會繼續執行。"
+
 [prefs.pages.close_after_opening_in_default_browser]
 en = "Close after opening in default browser"
 ar = "الإغلاق بعد الفتح في المتصفح الافتراضي"

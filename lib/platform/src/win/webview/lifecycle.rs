@@ -1,7 +1,7 @@
 //! Controller lifecycle metadata only. Never retain a COM object, a page,
 //! user-provided text or an OS identifier in a failure summary.
 use std::{
-	cell::Cell,
+	cell::{Cell, RefCell},
 	fmt,
 	rc::Rc,
 	sync::{
@@ -38,6 +38,7 @@ fn show(n: Option<impl fmt::Display>) -> String {
 
 /// Kept with the controller even if Close pumps a late failure callback.
 pub(super) struct Life {
+	activity:       Cell<Activity>,
 	pub generation: u64,
 	pub created:    u64,
 	version:        Cell<Option<[u32; 4]>>,
@@ -51,6 +52,7 @@ impl Life {
 	pub fn new() -> Self {
 		static NEXT: AtomicU64 = AtomicU64::new(1);
 		Self {
+			activity:   Cell::default(),
 			generation: NEXT.fetch_add(1, Ordering::Relaxed),
 			created:    now(),
 			version:    Cell::default(),
@@ -81,6 +83,53 @@ impl Life {
 		t
 	}
 
+	pub fn retired(&self) -> bool {
+		self.retired.get().is_some()
+	}
+
+	/// Record the host's requested state, not the browser's visibility API.
+	pub fn visibility(&self, visible: bool) {
+		let mut state = self.activity.get();
+		if state.visibility.is_none_or(|(_, value)| value != visible) {
+			state.visibility = Some((now(), visible));
+			self.activity.set(state);
+		}
+	}
+
+	pub fn capture(&self) -> u64 {
+		let mut state = self.activity.get();
+		let serial = state.capture.map_or(1, |c| c.serial.wrapping_add(1));
+		state.capture = Some(Capture { serial, requested: now(), completed: None });
+		self.activity.set(state);
+		serial
+	}
+
+	pub fn captured(&self, serial: u64, result: i32) {
+		let mut state = self.activity.get();
+		if let Some(capture) = &mut state.capture
+			&& capture.serial == serial
+		{
+			capture.completed = Some((now(), result));
+			self.activity.set(state);
+		}
+	}
+
+	pub fn failure(
+		self: &Rc<Self>,
+		kind: i32,
+		reason: Option<i32>,
+		code: Option<i32>,
+	) -> WebFailure {
+		WebFailure {
+			life: self.clone(),
+			activity: self.activity.get(),
+			at: now(),
+			kind,
+			reason,
+			code,
+		}
+	}
+
 	pub fn retire(&self, source: &'static str) {
 		if self.retired.get().is_none() {
 			let t = now();
@@ -107,15 +156,43 @@ impl Life {
 	}
 }
 
+/// Freeze activity at the callback. Later UI updates or completion of a
+/// previous capture must not change the evidence for that interruption.
+#[derive(Clone, Copy, Default)]
+struct Activity {
+	visibility: Option<(u64, bool)>,
+	capture:    Option<Capture>,
+}
+
+#[derive(Clone, Copy)]
+struct Capture {
+	serial:    u64,
+	requested: u64,
+	completed: Option<(u64, i32)>,
+}
+
 /// The last interrupting WebView2 failure in one window. Clones share
 /// only the affected controller's anonymous lifecycle timestamps.
 #[derive(Clone)]
 pub struct WebFailure {
+	activity:          Activity,
 	pub(super) life:   Rc<Life>,
 	pub(super) at:     u64,
 	pub(super) kind:   i32,
 	pub(super) reason: Option<i32>,
 	pub(super) code:   Option<i32>,
+}
+
+impl WebFailure {
+	/// Close can pump a delayed ProcessFailed callback. Trace it, but
+	/// never replace a live page's interruption with a retired one's.
+	pub(super) fn publish(self, latest: &RefCell<Option<Self>>) -> bool {
+		if self.life.retired() {
+			return false;
+		}
+		latest.replace(Some(self));
+		true
+	}
 }
 
 impl fmt::Display for WebFailure {
@@ -156,6 +233,15 @@ impl fmt::Display for WebFailure {
 			self.kind,
 			show(self.reason)
 		)?;
+		if let Some((at, visible)) = self.activity.visibility {
+			write!(f, " host_visible={visible} visibility_ms={at}")?;
+		}
+		if let Some(capture) = self.activity.capture {
+			write!(f, " capture_ms={}", capture.requested)?;
+			if let Some((at, code)) = capture.completed {
+				write!(f, " captured_ms={at} capture_hr=0x{code:08x}")?;
+			}
+		}
 		if let Some((at, source)) = life.retired.get() {
 			write!(f, " retired_ms={at} source={source}")?;
 		}
@@ -173,6 +259,39 @@ impl fmt::Display for WebFailure {
 mod tests {
 	use super::*;
 	#[test]
+	fn last_capture_and_visibility_are_frozen_when_the_event_arrives() {
+		let life = Rc::new(Life::new());
+		assert!(
+			!life
+				.failure(0, None, None)
+				.to_string()
+				.contains("host_visible")
+		);
+		life.visibility(true);
+		let a = life.capture();
+		let b = life.capture();
+		life.captured(a, 0);
+		let pending = life.failure(0, None, None);
+		life.visibility(false);
+		life.captured(b, -1);
+		let summary = pending.to_string();
+		assert!(summary.contains("host_visible=true") && summary.contains("capture_ms="));
+		assert!(!summary.contains("captured_ms="));
+		let next = life.failure(0, None, None).to_string();
+		assert!(next.contains("host_visible=false") && next.contains("capture_hr=0xffffffff"));
+	}
+	#[test]
+	fn delayed_failure_during_close_cannot_replace_another_controllers_report() {
+		let latest = RefCell::default();
+		let old = Rc::new(Life::new());
+		let live = Rc::new(Life::new());
+		old.retire("view");
+		assert!(live.failure(0, Some(3), Some(-1073741819)).publish(&latest));
+		old.closing();
+		assert!(!old.failure(0, None, None).publish(&latest));
+		assert_eq!(latest.borrow().as_ref().unwrap().life.generation, live.generation);
+	}
+	#[test]
 	fn only_numeric_runtime_metadata_survives() {
 		assert_eq!(numeric_version("156.0.1.23 beta"), Some([156, 0, 1, 23]));
 		for input in ["", "1.2.3", "1.2.3.4.5", "1.2.3.4/path", "file:///tmp"] {
@@ -182,13 +301,7 @@ mod tests {
 	#[test]
 	fn failure_follows_only_its_controller_through_close() {
 		let life = Rc::new(Life::new());
-		let f = WebFailure {
-			life:   life.clone(),
-			at:     now(),
-			kind:   0,
-			reason: Some(3),
-			code:   Some(-1073741819),
-		};
+		let f = life.failure(0, Some(3), Some(-1073741819));
 		let next = Life::new();
 		assert_ne!(life.generation, next.generation);
 		next.retire("window");

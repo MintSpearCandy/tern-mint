@@ -1642,6 +1642,35 @@ fn a_lowered_undo_limit_drops_the_oldest_steps() {
 }
 
 #[test]
+fn delayed_paste_ends_on_escape_replacement_or_loss_of_focus() {
+	let (mut app, first) = field_app();
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.focus(first);
+	send(&mut app, InputEvent::WindowFocus(true), None);
+	assert!(asked.is_current(&app.ui), "same target and repeated focus report");
+	send(&mut app, key(Key::Escape, false), None);
+	assert!(!asked.is_current(&app.ui));
+	let asked = PasteFocus::capture(&app.ui);
+	send(&mut app, InputEvent::WindowFocus(false), None);
+	assert!(!asked.is_current(&app.ui));
+	let background = PasteFocus::capture(&app.ui);
+	send(&mut app, InputEvent::WindowFocus(true), None);
+	assert!(!asked.is_current(&app.ui) && !background.is_current(&app.ui));
+	let body = app.ui.body();
+	let second = el(&mut app, body, Tag::Input);
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.focus(second);
+	app.ui.focus(first);
+	assert!(!asked.is_current(&app.ui), "returning cannot revive an earlier paste");
+	let asked = PasteFocus::capture(&app.ui);
+	app.ui.remove(first);
+	let replacement = el(&mut app, body, Tag::Input);
+	app.ui.focus(replacement);
+	assert!(!asked.is_current(&app.ui));
+	assert!(PasteFocus::capture(&app.ui).is_current(&app.ui));
+}
+
+#[test]
 fn field_select_all_copy_cut_and_paste() {
 	let (mut app, input) = field_app();
 	send(&mut app, InputEvent::Text("abc".into()), None);
@@ -1968,6 +1997,90 @@ fn keys_go_on_to_a_focused_page_unless_prevented() {
 	app.ui.native_slot_mut(second).expect("the slot").keyboard = false;
 	assert!(send(&mut app, cmd('c'), None), "a page without keys: ⌘C is the document's");
 	assert_eq!(app.ui.input.copied.as_deref(), Some("first"));
+}
+
+#[test]
+fn space_release_stays_with_the_original_button() {
+	let mut app = app();
+	let body = app.ui.body();
+	let a = el(&mut app, body, Tag::Button);
+	let b = el(&mut app, body, Tag::Button);
+	log(&mut app, a, EventKind::Click, "a");
+	log(&mut app, b, EventKind::Click, "b");
+	let release = || InputEvent::KeyUp {
+		key:      Key::Space,
+		mods:     Modifiers::default(),
+		physical: Default::default(),
+	};
+	let repeat = || InputEvent::KeyDown {
+		key:      Key::Space,
+		mods:     Modifiers::default(),
+		physical: Default::default(),
+		repeat:   true,
+	};
+	app.ui.focus(a);
+	send(&mut app, key(Key::Space, false), None);
+	send(&mut app, key(Key::Tab, false), None);
+	assert_eq!(app.ui.focused(), Some(b));
+	send(&mut app, repeat(), None);
+	send(&mut app, release(), None);
+	send(&mut app, key(Key::Space, false), None);
+	app.ui.focus(a);
+	app.ui.focus(b);
+	send(&mut app, release(), None);
+	send(&mut app, key(Key::Space, false), None);
+	send(&mut app, InputEvent::WindowFocus(false), None);
+	send(&mut app, InputEvent::WindowFocus(true), None);
+	send(&mut app, repeat(), None);
+	send(&mut app, release(), None);
+	assert!(app.log.is_empty());
+
+	send(&mut app, key(Key::Space, false), None);
+	app.ui.focus(b);
+	send(&mut app, repeat(), None);
+	assert!(app.log.is_empty());
+	send(&mut app, release(), None);
+	send(&mut app, release(), None);
+	assert_eq!(app.log, ["b"]);
+	send(&mut app, key(Key::Enter, false), None);
+	assert_eq!(app.log, ["b", "b"]);
+}
+
+#[test]
+fn space_release_respects_shortcuts_prevention_and_disabled_buttons() {
+	let mut app = app();
+	let body = app.ui.body();
+	let button = el(&mut app, body, Tag::Button);
+	log(&mut app, button, EventKind::Click, "click");
+	app.ui.focus(button);
+	let release = || InputEvent::KeyUp {
+		key:      Key::Space,
+		mods:     Modifiers::default(),
+		physical: Default::default(),
+	};
+	send(
+		&mut app,
+		InputEvent::KeyDown {
+			key:      Key::Space,
+			mods:     Modifiers { primary: true, ..Default::default() },
+			repeat:   false,
+			physical: Default::default(),
+		},
+		None,
+	);
+	send(&mut app, release(), None);
+	app.ui
+		.on(button, EventKind::KeyDown, |_: &mut Document, ev: &mut Event| {
+			if ev.mods.shift {
+				ev.prevent();
+			}
+		});
+	send(&mut app, key(Key::Space, true), None);
+	send(&mut app, release(), None);
+	send(&mut app, key(Key::Space, false), None);
+	app.ui.set_attr(button, "disabled", true);
+	send(&mut app, release(), None);
+	assert!(app.log.is_empty());
 }
 
 #[test]

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "title": "Reading range",
+  "fields": [
+    {"id": "values", "label": "Samples", "choices": ["2,5,8", "12,15,30"]}
+  ],
+  "actions": [
+    {"label": "Analyze", "luau": "sandbox.luau", "args": ["$form.values"]}
+  ]
+}

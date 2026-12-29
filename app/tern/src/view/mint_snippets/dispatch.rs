@@ -18,6 +18,7 @@ use windows_sys::Win32::{
 use super::{Result, Target, receipts::Fault, tr};
 use crate::{
 	daemon::script::Script,
+	mint_actions::timeline::{Phase, Timeline},
 	mint_store::snippets::{
 		Library,
 		plan::{Action, Plan},
@@ -67,15 +68,17 @@ pub(super) struct Front {
 
 #[derive(Clone)]
 pub(super) struct Request {
-	pub window:  String,
-	pub space:   u64,
-	pub name:    String,
-	pub origin:  super::binding::Origin,
-	pub targets: Vec<Target>,
-	pub library: Library,
-	pub plan:    Plan,
-	pub args:    Vec<(String, String)>,
-	pub steps:   Vec<Action>,
+	pub tag:      Option<u32>,
+	pub proposal: Option<super::suggest::Context>,
+	pub window:   String,
+	pub space:    u64,
+	pub name:     String,
+	pub origin:   super::binding::Origin,
+	pub targets:  Vec<Target>,
+	pub library:  Library,
+	pub plan:     Plan,
+	pub args:     Vec<(String, String)>,
+	pub steps:    Vec<Action>,
 }
 
 pub(super) enum Gate {
@@ -92,7 +95,7 @@ pub(super) enum Event {
 	Final(Result),
 }
 
-fn wait_for(ms: u32, check: impl Fn() -> Result) -> Result {
+fn wait_for(ms: u32, mut check: impl FnMut() -> Result) -> Result {
 	let deadline = Instant::now() + Duration::from_millis(u64::from(ms));
 	loop {
 		check()?;
@@ -182,8 +185,10 @@ impl Request {
 		cancel: Arc<AtomicBool>,
 		report: impl Fn(Event),
 		step_number: &mut Option<usize>,
+		trace: &mut Timeline,
 	) -> Result {
 		let start = Instant::now();
+		trace.mark(Phase::Worker);
 		let (mut client, socket) = self.connect()?;
 		let lease = self
 			.steps
@@ -191,22 +196,25 @@ impl Request {
 			.any(|op| matches!(op, Action::Input(..)))
 			.then(|| Lease::acquire(&socket))
 			.transpose()?;
-		let check = || {
-			if cancel.load(Ordering::Acquire)
-				|| start.elapsed() >= Duration::from_secs(120)
-				|| lease.as_ref().is_some_and(Lease::revoked)
-			{
-				Err(stopped())
+		let check = |trace: &mut Timeline| {
+			let reason = if cancel.load(Ordering::Acquire) {
+				Phase::Cancel
+			} else if start.elapsed() >= Duration::from_secs(120) {
+				Phase::Deadline
+			} else if lease.as_ref().is_some_and(Lease::revoked) {
+				Phase::Revoked
 			} else {
-				Ok(())
-			}
+				return Ok(());
+			};
+			trace.mark(reason);
+			Err(stopped())
 		};
 		// Reject a changed later target before sending to the first one.
 		if approved.len() != self.targets.len() {
 			return Err(stopped());
 		}
 		for (n, target) in self.targets.iter().enumerate() {
-			check()?;
+			check(trace)?;
 			if self.inspect(&client, target).as_ref().ok() != Some(&approved[n]) {
 				report(Event::Failed(0, n, Fault::Blocked));
 				return Err(stopped());
@@ -215,7 +223,7 @@ impl Request {
 		// Keep the named event for older Python writers. Only the daemon can
 		// order manual, remote and script input against the same PTYs.
 		let mut reserved = if lease.is_some() {
-			check()?;
+			check(trace)?;
 			let targets = self
 				.targets
 				.iter()
@@ -231,11 +239,15 @@ impl Request {
 		} else {
 			None
 		};
+		if reserved.is_some() {
+			trace.mark(Phase::Lease);
+		}
 		for (i, step) in self.steps.iter().enumerate() {
 			*step_number = Some(i + 1);
 			for (n, target) in self.targets.iter().enumerate() {
-				check()?;
+				check(trace)?;
 				if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
+					trace.at(Phase::Revoked, i + 1, 0);
 					return Err(tr!("snips.interrupted").into_owned());
 				}
 				let blocked = || {
@@ -249,28 +261,40 @@ impl Request {
 				}
 				self.current()?;
 				let (tx, rx) = flume::bounded(1);
+				trace.at(Phase::Check, i + 1, n + 1);
 				report(Event::Check(i, n, tx));
 				match rx.recv_timeout(Duration::from_secs(5)) {
-					Ok(Gate::Allow) => {},
+					Ok(Gate::Allow) => trace.at(Phase::Allowed, i + 1, n + 1),
 					Ok(Gate::TargetChanged(index)) => {
-						check()?;
+						trace.at(Phase::GateClosed, i + 1, index + 1);
+						check(trace)?;
 						report(Event::Failed(i, index, Fault::Blocked));
 						return Err(stopped());
 					},
-					Ok(Gate::WindowChanged) | Err(_) => return Err(stopped()),
+					Ok(Gate::WindowChanged) | Err(flume::RecvTimeoutError::Disconnected) => {
+						trace.at(Phase::GateClosed, i + 1, n + 1);
+						return Err(stopped());
+					},
+					Err(flume::RecvTimeoutError::Timeout) => {
+						trace.at(Phase::GateTimeout, i + 1, n + 1);
+						return Err(stopped());
+					},
 				}
-				check()?;
+				check(trace)?;
 				let pane = target.pane;
 				let captured = match step {
 					Action::Input(text, enter) => {
 						let input = reserved.as_mut().ok_or_else(stopped)?;
+						trace.at(Phase::Send, i + 1, n + 1);
 						input.send(pane, text, *enter).map_err(|e| {
 							use std::io::ErrorKind;
 							let reason = if matches!(e.kind(), ErrorKind::Other | ErrorKind::InvalidInput)
 							{
+								trace.at(Phase::Refused, i + 1, n + 1);
 								report(Event::Failed(i, n, Fault::Rejected));
 								tr!("snips.rejected")
 							} else {
+								trace.at(Phase::Unconfirmed, i + 1, n + 1);
 								report(Event::Failed(i, n, Fault::Unknown));
 								tr!("snips.uncertain")
 							};
@@ -290,18 +314,30 @@ impl Request {
 						Some(output.chars().take(8192).count())
 					},
 				};
+				trace.at(
+					if captured.is_some() {
+						Phase::Captured
+					} else {
+						Phase::Accepted
+					},
+					i + 1,
+					n + 1,
+				);
 				report(Event::Done(i, n, captured));
 			}
 			// A wait is one barrier for the whole selection. No PTY is written.
 			if let Action::Wait(ms) = step {
+				trace.at(Phase::Wait, i + 1, 0);
 				report(Event::Waiting(i, *ms));
 				wait_for(*ms, || {
-					check()?;
+					check(trace)?;
 					if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
+						trace.at(Phase::Revoked, i + 1, 0);
 						return Err(tr!("snips.interrupted").into_owned());
 					}
 					Ok(())
 				})?;
+				trace.at(Phase::WaitDone, i + 1, 0);
 			}
 		}
 		Ok(())

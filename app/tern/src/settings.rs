@@ -574,6 +574,9 @@ pub struct Settings {
 	/// Whether a browser block's Open in default browser also closes it
 	/// (its shown tab, when it has more), Settings › General › Browser.
 	pub browser_close_on_open:   bool,
+	/// Windows Mint waits for a restored browser tab to be shown before loading it.
+	#[cfg(windows)]
+	pub browser_defer_restore:   bool = true,
 	/// Which machine browser blocks and inline pages of a remote host's
 	/// panes reach at `localhost` (Settings › Hosts › Browser blocks).
 	pub remote_localhost:        RemoteLocalhost,

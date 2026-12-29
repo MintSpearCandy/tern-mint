@@ -16,7 +16,8 @@ powershell.exe -NoProfile -NonInteractive -STA -File ./tools/mint/Start-MintRdp.
 ~~~
 
 The probe creates a hidden parent and control, verifies the loaded system
-module and connection settings, resizes the parent and releases both handles.
+module and settings, checks that preview stays locked without a login,
+resizes the parent and releases both handles.
 It never registers the Connect action. The test repeats the lifecycle four
 times in the same process. A passing test confirms offline behavior only.
 
@@ -41,6 +42,28 @@ start network access. The block shows connection state changes and never
 forwards typed text to the desktop. Press **Q** in the block to close
 the window and end the host. Closing the block also ends its host process.
 Switching tabs leaves the separate window open. Windows handles sign-in.
+
+## Preview a signed-in desktop in its block
+
+Hide sensitive content on the remote desktop first. In the separate
+window, after Windows reports a completed login, select **Read-only block
+preview** and switch back to the original Mint window and block. Leave the
+RDP window open and restored behind Mint. The preview uses Windows Desktop
+Window Manager (DWM) to fit the control's image into the block. Mint
+doesn't record frames. Anything visible inside the remote desktop,
+including a remote application's sign-in prompts, can appear in the image.
+
+Use **F** to interact with the desktop in its separate window. The block
+doesn't forward keyboard or mouse input. Choose **Read-only block preview**
+again to stop showing the image. Minimizing the remote window or
+disconnecting clears the selection. Each new login requires a new choice.
+Leaving this block, covering the image with a Mint menu, or switching away
+from Mint pauses the preview. It can resume when you return.
+
+Preview applies to a block launched from this window. It needs a local
+host at the same Windows integrity level, the control's login events and
+DWM support. If the image is unavailable, use the separate window. Opening
+the script outside Mint only provides the separate window.
 
 ## Open a separate window
 

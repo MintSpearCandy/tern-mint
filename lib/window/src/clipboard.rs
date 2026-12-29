@@ -91,6 +91,7 @@ pub(crate) fn paste_text(ui: &mut Document, clipboard: &dyn Clipboard) -> bool {
 	}) else {
 		return false;
 	};
+	let focus = stencil_ui::input::PasteFocus::capture(ui);
 	read_clipboard(
 		ui,
 		field,
@@ -100,7 +101,7 @@ pub(crate) fn paste_text(ui: &mut Document, clipboard: &dyn Clipboard) -> bool {
 			let Some(text) = text else {
 				return;
 			};
-			if doc.focused() == Some(field) {
+			if focus.is_current(doc) {
 				doc.handle_input(InputEvent::Paste(text));
 			} else {
 				tracing::debug!("focus left the field before the clipboard was read: paste dropped");

@@ -13,6 +13,7 @@ from pathlib import Path
 _reader = _writer = None
 _serial = 0
 run_id = None
+_display_version = None
 
 
 def _call(method, **params):
@@ -45,13 +46,69 @@ def ask(question: str) -> bool:
     return _call("run.ask", question=question)
 
 
+def _display(**data):
+    if _display_version != 1:
+        raise RuntimeError("This Mint host does not support tool displays.")
+    _call("run.display", **data)
+
+
+def table(columns: list[str], rows: list[list[str]]) -> None:
+    """Replace the read-only table (1–4 columns, 1–10 rows)."""
+    _display(columns=columns, rows=rows)
+
+
+def trend(label: str, points: list[float]) -> None:
+    """Replace one trend with 2–64 equally spaced numeric samples."""
+    _display(label=label, points=points)
+
+
+def log(line: str) -> None:
+    """Append one printable line. The host keeps the last eight."""
+    _display(line=line)
+
+
 def result(text: str) -> None:
     """Submit one short, public, single-line result before exiting."""
     _call("run.result", text=text)
 
 
+def propose(reference: str, values: dict[str, str]) -> None:
+    """Offer a saved snippet for human review. This never sends input."""
+    def unique(pairs):
+        data = dict(pairs)
+        if len(pairs) != len(data):
+            raise ValueError("Duplicate field.")
+        return data
+
+    if not isinstance(reference, str) or len(reference.encode()) > 4096:
+        raise ValueError("Invalid reference.")
+    data = json.loads(reference, object_pairs_hook=unique)
+    if (type(data) is not dict or set(data) != {"v", "action", "args"}
+            or type(data["v"]) is not int or data["v"] != 1
+            or type(data["action"]) is not str or len(data["action"]) != 64
+            or any(c not in "0123456789abcdef" for c in data["action"])
+            or type(data["args"]) is not list or len(data["args"]) > 8
+            or type(values) is not dict):
+        raise ValueError("Expected a version 1 snippet reference.")
+    keys = []
+    for item in data["args"]:
+        if (type(item) is not list or len(item) != 2 or item[1] != ""
+                or type(item[0]) is not str or not item[0] or len(item[0]) > 64
+                or not all(c.isalnum() or c in "_.-" for c in item[0]) or item[0] in keys):
+            raise ValueError("Expected unique empty snippet parameters.")
+        keys.append(item[0])
+    if set(keys) != set(values) or any(type(v) is not str or not v.strip() or not v.isprintable()
+                                      for v in values.values()):
+        raise ValueError("Fill each parameter with a short single-line value.")
+    data["args"] = [[k, values[k]] for k in keys]
+    payload = "mint-action:" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    if len(payload) > 512 or len(json.dumps(payload, ensure_ascii=False).encode()) > 3900:
+        raise ValueError("Suggestion exceeds the interactive result limit.")
+    result(payload)
+
+
 def _main():
-    global _reader, _writer, run_id
+    global _reader, _writer, run_id, _display_version
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -71,6 +128,7 @@ def _main():
     grant = _call("run.hello", version=1, capabilities=methods)
     if grant["version"] != 1 or grant["capabilities"] != methods:
         raise ValueError("Unsupported host.")
+    _display_version = grant.get("display_version")
     run_id = grant["run_id"]
     sys.argv = sys.argv[1:]
     path = Path(sys.argv[0])

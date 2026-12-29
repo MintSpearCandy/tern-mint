@@ -21,6 +21,76 @@ library only.
 4. Run again and select **Cancel** while the question is visible. The pending
    answer is discarded. A new run gets a fresh ID and new questions.
 
+## Suggest a saved snippet
+
+1. Open **Mint Snippets**, save a text snippet such as `echo {{port}}`,
+   reopen it and select **Copy reference**. The clipboard receives a
+   revision ID and empty parameter slots. The name, project path and
+   command stay out of that reference.
+2. Paste the copied JSON into a trusted script as `reference`. For this
+   example the value of `reference` must come from your own library.
+
+   ```python
+   # mint-tool: rpc-v1
+   import mint_run as run
+   reference = r'''PASTE THE COPIED REFERENCE HERE'''
+   run.propose(reference, {"port": "COM7"})
+   ```
+
+3. Run the tool. With the tool focused, open **Mint Snippets**, select
+   the same library and choose **Review tool suggestion**. Inspect every
+   expanded argument and the full command. Values are literal substitutions
+   and can contain shell syntax. Never put secrets in the suggestion.
+4. Choose insert or send, select terminals, check their foreground
+   processes and confirm. The local history links the input receipt with
+   the tool run ID. An accepted write does not prove that the program
+   succeeded.
+
+The suggestion uses the existing single `run.result` slot and its 512
+character limit. The reserved prefix `mint-action:` marks a JSON object
+with `v` set to 1, a full lowercase SHA-256 `action` ID, and `args` pairs
+in template order. No target, command, file slot or permission field is
+accepted. You can also expand the suggestion in the tool, copy its JSON
+and paste it under **Review suggestion** in a terminal's snippet library. A pasted
+suggestion is reviewed as a separate request without a tool identity.
+After editing the snippet, copy a fresh reference. A reference identifies
+a revision and provides no authorization.
+
+### Check an Agent reply from a terminal
+
+Copy a reference from a saved text snippet. Share it with a chat only
+if the parameter names are suitable to share. Ask for one line of JSON
+with the same reference, filling just the argument values. Keep secrets
+out of the chat. Mint does not send the reference or any prompt for you.
+
+In a local terminal in the same session, open **Snippets**, choose the
+same library, then **Review suggestion**. Select the Agent block by
+number. Only the latest completed reply in a live, idle chat is eligible.
+A single JSON line in a JSON fence is also accepted. If the chat uses
+another format, paste the reference manually. Pasted text has no link to
+the chat.
+
+Check the full expanded command, including shell punctuation. Choose
+**Fill** or **Send**, pick the receiving terminals and confirm. A changed
+chat, snippet or target invalidates the approval. You can cancel before
+confirmation. Stopping a dispatch cannot recall input already accepted.
+Recent actions identify the source as an Agent suggestion and keep only
+a redacted dispatch summary. An acknowledged write is not an exit code.
+
+### Suggest the same snippet from Luau
+
+A reviewed Luau tool can return one suggestion as its final result. Copy
+the reference from Snippets and replace the example string below.
+
+```luau
+local reference = 'PASTE_REFERENCE_HERE'
+return mint.propose(reference, {port = "COM7"})
+```
+
+This only builds a string. The desktop still requires explicit review,
+terminal selection and confirmation. Changing the tool selection clears
+the displayed suggestion. The same 512-character result limit applies.
+
 ## Write a tool
 
 Use an ordinary version 1 Python action with a script below the definition
@@ -62,6 +132,41 @@ effects cannot be undone. Windows limits the job to eight active processes and
 bind the job. Normal Python actions without the marker keep their original
 execution and output behavior.
 
+### Live output
+
+Choose the longer series in [interactive.json](interactive.json) to see the
+line chart, table and recent log. The values are simulated. Send only public
+data. The host owns the controls and styles. Display updates cannot attach
+actions, prompt for a decision or supply the final result.
+
+~~~python
+# mint-tool: rpc-v1
+import mint_run as run
+
+run.trend("Latency (ms)", [7, 3, 8, 4])
+run.table(["Phase", "Time"], [["Read", "7 ms"], ["Write", "4 ms"]])
+run.log("Sample complete")
+run.result("Four samples")
+~~~
+
+Use the same calls with `mint.` and dense arrays in a Luau action. See
+[sandbox.luau](sandbox.luau). In either language:
+
+* `trend(label, points)` replaces a single series. Include units in the label
+  (40 characters). Supply 2–64 evenly spaced, finite numbers in ±10¹².
+* `table(columns, rows)` replaces the entire read-only table. Supply 1–4
+  distinct headers of up to 24 characters and 1–10 rows of equal width.
+  Format each cell as a string of up to 64 characters.
+* `log(line)` appends one line of up to 160 characters. The view keeps only
+  the last eight lines and counts earlier lines omitted.
+
+All strings must contain printable, nonblank text. Calls count toward
+the same per-run message and frame limits as progress and questions. The
+host coalesces display changes at 200 ms intervals and flushes the final
+snapshot on success. Changing the action or parameters, running again,
+cancelling or failing clears the display. Nothing from these display calls
+is added to action history. Ordinary Python scripts still run as you.
+
 ### Protocol v1
 
 The packaged bootstrap and the reviewed tool host own a private pair of pipes.
@@ -76,7 +181,9 @@ Each frame is one UTF-8 JSON-RPC 2.0 object terminated by LF. Request IDs are
 successive positive integers starting at 1. The bootstrap sends `run.hello`
 with version 1 and the ordered list `run.progress`, `run.ask`, `run.result`.
 Mint returns the same version and capabilities plus the run ID, script digest
-and limits. The three methods take exactly one parameter each, respectively
+and limits. The optional `display_version: 1` grant enables `run.display`
+with exactly one shape (`label, points`, `columns, rows` or `line`) and a
+Boolean acknowledgement. The three original methods take exactly one parameter each, respectively
 `percent`, `question` and `text`. Acknowledgements return true except for the
 question, which returns the user's boolean answer. Limits are 4,096 bytes per
 line including LF, 128 requests including hello, four questions and one

@@ -111,21 +111,21 @@ impl Tunnel {
 
 #[derive(Clone)]
 struct Network {
-	tab:        Tab,
-	jump_label: String,
-	socks:      Proxy,
-	http:       Proxy,
-	forwards:   Vec<Tunnel>,
+	tab:      Tab,
+	jumps:    Vec<Connection>,
+	socks:    Proxy,
+	http:     Proxy,
+	forwards: Vec<Tunnel>,
 }
 
 impl Default for Network {
 	fn default() -> Self {
 		Self {
-			tab:        Tab::Basic,
-			jump_label: String::new(),
-			socks:      Proxy { user: String::new(), host: String::new(), port: "1080".into() },
-			http:       Proxy { user: String::new(), host: String::new(), port: "8080".into() },
-			forwards:   Vec::new(),
+			tab:      Tab::Basic,
+			jumps:    Vec::new(),
+			socks:    Proxy { user: String::new(), host: String::new(), port: "1080".into() },
+			http:     Proxy { user: String::new(), host: String::new(), port: "8080".into() },
+			forwards: Vec::new(),
 		}
 	}
 }
@@ -226,8 +226,16 @@ impl Network {
 				focus:   format!("tn-mint-forward-{field}-{i}"),
 			};
 			let listen = port(&row.listen).ok_or_else(|| invalid("listen"))?;
-			if !bindings.insert((&row.direction, listen)) {
+			if !bindings.insert((row.direction == "remote", listen)) {
 				return Err(invalid("listen"));
+			}
+			if row.direction == "dynamic" {
+				value.forwards.push(Forward {
+					direction: row.direction.clone(),
+					listen,
+					..Default::default()
+				});
+				continue;
 			}
 			if !mint_store::valid_host(&row.host) {
 				return Err(invalid("host"));
@@ -329,7 +337,11 @@ impl Target {
 				direction: f.direction,
 				listen:    f.listen.to_string(),
 				host:      f.host,
-				port:      f.port.to_string(),
+				port:      if f.port == 0 {
+					String::new()
+				} else {
+					f.port.to_string()
+				},
 			})
 			.collect();
 		Self {
@@ -455,11 +467,8 @@ impl Draft {
 			Some(value.clone())
 		};
 		let mut current = Target::from_entry(value);
-		if let Some(entry) = entries
-			.iter()
-			.find(|e| e.id == current.value.jump && can_jump(e, &current.value.id))
-		{
-			current.network.jump_label = jump_name(entry);
+		if let Ok(hops) = mint_store::Jumps::new(entries).route(&current.value) {
+			current.network.jumps = hops.into_iter().cloned().collect();
 		}
 		Self::open(current, previous)
 	}
@@ -551,7 +560,7 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 }
 
 fn submit(doc: &mut Document, prefs: Prefs) {
-	let Some((handle, previous, result)) = with_model(doc, prefs, |model| {
+	let Some((handle, previous, result, jumps)) = with_model(doc, prefs, |model| {
 		let Screen::Edit(draft) = &mut model.mint.screen else {
 			return None;
 		};
@@ -560,7 +569,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 		if let Err(issue) = &result {
 			draft.current.network.tab = issue.tab;
 		}
-		Some((handle, draft.previous.clone(), result))
+		Some((handle, draft.previous.clone(), result, draft.current.network.jumps.clone()))
 	}) else {
 		return;
 	};
@@ -579,9 +588,10 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			return;
 		},
 	};
-	let needs_helper =
-		value.kind.local_terminal() || previous.as_ref().is_some_and(Connection::has_vault_scope);
-	let save = move || mint_store::save(previous.as_ref(), value);
+	let needs_helper = value.route == "jump"
+		|| value.kind.local_terminal()
+		|| previous.as_ref().is_some_and(Connection::has_vault_scope);
+	let save = move || mint_store::save(previous.as_ref(), value, &jumps);
 	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
 		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
 			return;
@@ -1734,10 +1744,10 @@ impl Form<'_> {
 		let ctl = self.slot(&tr!("mint_settings.jump"), &tr!("mint_settings.jump_hint"));
 		let label = if self.target.value.jump.is_empty() {
 			tr!("mint_settings.choose_jump").into_owned()
-		} else if self.target.network.jump_label.is_empty() {
-			tr!("mint_settings.jump_missing").into_owned()
+		} else if let Some(hop) = self.target.network.jumps.first() {
+			jump_name(hop)
 		} else {
-			self.target.network.jump_label.clone()
+			tr!("mint_settings.jump_missing").into_owned()
 		};
 		let selected = self.target.value.jump.clone();
 		let editing = self.target.value.id.clone();
@@ -1749,24 +1759,63 @@ impl Form<'_> {
 		caption(doc, anchor, "tn-mint-jump-label", &label);
 		stencil_kit::decorative_icon(doc, Icon::Chev, anchor);
 		doc.append(ctl, anchor);
+		if !self.target.network.jumps.is_empty() {
+			for (i, hop) in self.target.network.jumps.iter().rev().enumerate() {
+				let auth = if hop.password {
+					tr!("mint_settings.password")
+				} else {
+					tr!("mint_settings.key")
+				};
+				caption(
+					doc,
+					self.sec,
+					"tn-mint-hop",
+					&format!("{} · {} · {} · {auth}", i + 1, hop.name, hop.summary()),
+				);
+				caption(doc, self.sec, "tn-mint-hop-pin", &hop.fingerprint);
+			}
+			if !self.target.value.host.is_empty() {
+				let mut dest = self.target.value.clone();
+				if let Some(port) = port(&self.target.port) {
+					dest.port = port;
+					caption(doc, self.sec, "tn-mint-hop", &format!("→ {}", dest.summary()));
+				}
+			}
+		}
 		doc.on_event(anchor, EventKind::Click, move |doc, _| {
 			let mut menu = Menu::default()
 				.label(tr!("mint_settings.jump").into_owned())
 				.class("tn-mint-options");
 			match mint_store::load() {
-				Ok(mut entries) => {
-					entries.retain(|entry| can_jump(entry, &editing));
-					entries.sort_by_cached_key(jump_name);
+				Ok(entries) => {
+					let index = mint_store::Jumps::new(&entries);
+					let mut entries = entries
+						.iter()
+						.filter(|entry| can_jump(entry, &editing))
+						.filter_map(|entry| {
+							index
+								.path(&editing, &entry.id)
+								.ok()
+								.map(|hops| (entry, hops))
+						})
+						.collect::<Vec<_>>();
+					entries.sort_by_cached_key(|(e, _)| jump_name(e));
 					if entries.is_empty() {
 						menu = menu
 							.item(MenuItem::new(tr!("mint_settings.no_jump").into_owned()).disabled(true));
 					}
-					for entry in entries {
-						let name = jump_name(&entry);
-						let item = MenuItem::new(name.clone())
-							.detail(entry.summary())
+					for (entry, hops) in entries {
+						let detail = hops
+							.iter()
+							.rev()
+							.map(|e| e.summary())
+							.collect::<Vec<_>>()
+							.join(" → ");
+						let item = MenuItem::new(jump_name(entry))
+							.detail(detail)
 							.checked(entry.id == selected);
-						let id = entry.id;
+						let id = entry.id.clone();
+						let hops = hops.into_iter().cloned().collect::<Vec<_>>();
 						menu = menu.item(item.on_click(move |doc| {
 							if !doc.contains(anchor) {
 								return;
@@ -1774,7 +1823,7 @@ impl Form<'_> {
 							with_model(doc, prefs, |m| {
 								if let Screen::Edit(draft) = &mut m.mint.screen {
 									draft.current.value.jump.clone_from(&id);
-									draft.current.network.jump_label.clone_from(&name);
+									draft.current.network.jumps.clone_from(&hops);
 								}
 							});
 							rebuild(doc, prefs, "tn-mint-jump");
@@ -1926,6 +1975,7 @@ impl Form<'_> {
 		for (class, name, direction) in [
 			("tn-mint-forward-local", tr!("mint_settings.local"), "local"),
 			("tn-mint-forward-remote", tr!("mint_settings.remote"), "remote"),
+			("tn-mint-forward-dynamic", tr!("mint_settings.dynamic"), "dynamic"),
 		] {
 			let selected = self.target.network.forwards[index].direction == direction;
 			let node = self.choice(ctl, &format!("{class}-{index}"), &name, selected, move |d| {
@@ -1936,6 +1986,7 @@ impl Form<'_> {
 		if self.target.network.forwards[index].direction == "remote" {
 			caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.remote_hint"));
 		}
+		let dynamic = self.target.network.forwards[index].direction == "dynamic";
 		self.pair(|form| {
 			form.indexed_field(
 				index,
@@ -1943,6 +1994,9 @@ impl Form<'_> {
 				&tr!("mint_settings.listen"),
 				|d, i| &mut d.network.forwards[i].listen,
 			);
+			if dynamic {
+				return;
+			}
 			form.indexed_field(
 				index,
 				"tn-mint-forward-host",
@@ -1956,6 +2010,9 @@ impl Form<'_> {
 				|d, i| &mut d.network.forwards[i].port,
 			);
 		});
+		if dynamic {
+			caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.dynamic_hint"));
+		}
 	}
 
 	fn protocol(&mut self) {
@@ -2543,7 +2600,7 @@ mod tests {
 	}
 
 	#[test]
-	fn ssh_jump_candidates_exclude_self_and_indirect_or_unverified_hosts() {
+	fn ssh_jump_candidates_exclude_self_incomplete_and_unverified_hosts() {
 		let mut host = Connection {
 			id: "gateway".into(),
 			identity: "test-key".into(),
@@ -2557,6 +2614,9 @@ mod tests {
 		host.prompt = false;
 		host.route = "jump".into();
 		assert!(!can_jump(&host, "target"));
+		host.jump = "outer".into();
+		assert!(can_jump(&host, "target"));
+		host.jump.clear();
 		host.route.clear();
 		host.identity.clear();
 		host.password = true;
@@ -2582,6 +2642,11 @@ mod tests {
 			.forwards
 			.push(target.network.forwards[0].clone());
 		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-forward-listen-1");
+		target.network.forwards[1].direction = "dynamic".into();
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-forward-listen-1");
+		let mut socks = target.network.forwards[1].clone();
+		socks.listen = "1080".into();
+		target.network.forwards.push(socks);
 		target.network.forwards[1].direction = "remote".into();
 		target.value.login.push(LoginStep::default());
 		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-login-send-0");
@@ -2594,6 +2659,11 @@ mod tests {
 		target.value.login[0].optional = true;
 		target.value.login[0].timeout = 30;
 		let saved = target.edited().unwrap();
+		assert_eq!(saved.forwards[2], Forward {
+			direction: "dynamic".into(),
+			listen: 1080,
+			..Default::default()
+		});
 		let Screen::Edit(mut draft) = Draft::existing(saved.clone(), false, &[]) else {
 			unreachable!()
 		};

@@ -412,7 +412,7 @@ const USAGE: &str = "mint-ssh --fingerprint HOST PORT [TIMEOUT]\nmint-ssh --quic
                      USER SHA256:FINGERPRINT\nmint-ssh [--expected-sha256 HEX] INVENTORY [ID \
                      (shell | files | probe | probe-route | run TASK | ls REMOTE | list-json \
                      REMOTE | put LOCAL REMOTE | get REMOTE LOCAL [--max-bytes N] | put-tree PLAN \
-                     [--apply SHA256] | build-checkout PLAN PLANHASH)]";
+                     [--apply SHA256] | build-checkout PLAN PLANHASH [--receive DIR DIRID])]";
 
 fn main() -> ExitCode {
 	match execute() {
@@ -475,8 +475,12 @@ fn quick_host(args: &[String]) -> Result<Host> {
 }
 
 fn inventory_digest(bytes: &[u8]) -> String {
+	sha256_hex(Sha256::digest(bytes))
+}
+
+fn sha256_hex(bytes: sha2::digest::Output<Sha256>) -> String {
 	let mut actual = String::with_capacity(64);
-	for byte in Sha256::digest(bytes) {
+	for byte in bytes {
 		write!(actual, "{byte:02x}").expect("writing to a string");
 	}
 	actual
@@ -533,7 +537,15 @@ async fn start() -> Result<ExitCode> {
 	}
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(&h, vec!["shell".into()], None, files_channel.as_deref(), None).await;
+		return dispatch(
+			&h,
+			vec!["shell".into()],
+			None,
+			#[cfg(windows)]
+			files_channel.as_deref().map(channel::Launch::prepare),
+			None,
+		)
+		.await;
 	}
 	if first == "--fingerprint" {
 		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
@@ -629,12 +641,13 @@ async fn start() -> Result<ExitCode> {
 		require(single && h.fingerprint.is_empty() && route::requires_input(h), USAGE)?;
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		drop(catalog);
-		let verified = channel::first::confirm(h, &path, &bytes, address).await?;
+		let launch = channel::Launch::prepare(address)?;
+		let verified = channel::first::confirm(h, &path, &bytes, &launch).await?;
 		return dispatch(
 			&verified.host,
 			args,
 			verified.binding.as_ref(),
-			Some(address),
+			Some(Ok(launch)),
 			Some((verified.session, verified.gate)),
 		)
 		.await;
@@ -672,17 +685,28 @@ async fn start() -> Result<ExitCode> {
 	// Keep the process object pinned through authentication. Normal launches
 	// can tolerate an unavailable optional files channel. A retry cannot.
 	#[cfg(windows)]
-	let _peer = retry
-		.map(|_| channel::Launch::prepare(files_channel.as_deref().ok_or(Error::Message(USAGE))?))
-		.transpose()?;
-	dispatch(h, args, binding.as_ref(), files_channel.as_deref(), None).await
+	let launch = if retry.is_some() {
+		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
+		Some(Ok(channel::Launch::prepare(address)?))
+	} else {
+		files_channel.as_deref().map(channel::Launch::prepare)
+	};
+	dispatch(
+		h,
+		args,
+		binding.as_ref(),
+		#[cfg(windows)]
+		launch,
+		None,
+	)
+	.await
 }
 
 async fn dispatch(
 	h: &Host,
 	args: Vec<String>,
 	binding: Option<&vault::Binding>,
-	files_channel: Option<&str>,
+	#[cfg(windows)] files_channel: Option<Result<channel::Launch<'_>>>,
 	connected: Option<(client::Handle<Pinned>, forward::Gate)>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
@@ -724,7 +748,10 @@ async fn dispatch(
 		[op, _, _] if op == "put" => Action::Transfer,
 		[op, ..] if op == "list-json" || op == "get" => Action::Browse(browse::parse(h, &args)?),
 		[op, plan, digest] if op == "build-checkout" => {
-			Action::Build(checkout::prepare(plan, digest)?)
+			Action::Build(checkout::prepare(plan, digest, None)?)
+		},
+		[op, plan, digest, flag, dir, id] if op == "build-checkout" && flag == "--receive" => {
+			Action::Build(checkout::prepare(plan, digest, Some((dir, id)))?)
 		},
 		[op, plan, rest @ ..] if op == "put-tree" => {
 			let Some(batch) = tree::prepare(h, plan, rest)? else {
@@ -738,26 +765,31 @@ async fn dispatch(
 		Some((session, gate)) => (Some(session), gate),
 		None => (None, forward::Gate::default()),
 	};
-	// Pin the intended GUI process before any human authentication delay.
-	// Expose the listener only once the transport has been authenticated.
-	#[cfg(windows)]
-	let files_channel = files_channel.map(channel::Launch::prepare);
 	let session = connect(h, gate.clone(), binding, verified).await?;
 	let mut pending = None;
 	let code = match action {
 		Action::Run(None) => {
-			let shell = forward::shell(
-				&session,
-				&h.forwards,
-				gate,
-				network_limit(h.timeout, 15),
-				terminal::run(&session, None, &h.login),
-			);
 			#[cfg(windows)]
-			let shell = channel::with_files(&session, h, files_channel, shell);
-			#[cfg(not(windows))]
-			let _ = files_channel;
-			shell.await
+			let control = files_channel
+				.as_ref()
+				.and_then(|launch| launch.as_ref().ok())
+				.and_then(|launch| channel::forwarding::Control::open(launch, h));
+			forward::managed(&session, |opens| {
+				let shell = forward::shell(
+					&session,
+					opens,
+					#[cfg(windows)]
+					control,
+					&h.forwards,
+					gate,
+					network_limit(h.timeout, 15),
+					terminal::run(&session, None, &h.login),
+				);
+				#[cfg(windows)]
+				let shell = channel::with_files(&session, h, files_channel, shell);
+				shell
+			})
+			.await
 		},
 		Action::Run(cmd) => terminal::run(&session, cmd, &[]).await,
 		Action::Files => {

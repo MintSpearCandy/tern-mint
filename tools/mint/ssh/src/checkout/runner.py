@@ -102,24 +102,37 @@ def validate(plan, manifest):
         relative(name)
     check(len(set(map(str.casefold, artifacts))) == len(artifacts))
     fields(manifest, "format project checkout repositories files payload_bytes")
-    check(manifest["format"] == "mint-local-changes-v1")
+    extended = manifest["format"] == "mint-local-changes-v2"
+    check(extended or manifest["format"] == "mint-local-changes-v1")
     check(all(text(manifest[k], 4096) and manifest[k] for k in ("project", "checkout")))
     repos = manifest["repositories"]
     files = manifest["files"]
     check(type(repos) is list and 1 <= len(repos) <= 32 and type(files) is list and 1 <= len(files) <= 128)
     roots = []
-    for repo in repos:
-        fields(repo, "path head index_sha256")
+    ranges = set()
+    for i, repo in enumerate(repos):
+        older = extended and "base" in repo
+        fields(repo, "path head index_sha256" + (" base commits" if older else ""))
+        if extended:
+            check(repo["index_sha256"] is None)
+        if older:
+            check(type(repo["commits"]) is int and 1 <= repo["commits"] <= 32
+                  and hexadecimal(repo["base"], 40, 64) and repo["base"] != repo["head"]
+                  and len(repo["head"]) == len(repo["base"]))
+            ranges.add(i)
         if repo["path"] != ".":
             relative(repo["path"])
         roots.append("" if repo["path"] == "." else repo["path"])
         check(hexadecimal(repo["head"], 40, 64)
               and (repo["index_sha256"] is None or hexadecimal(repo["index_sha256"], 64)))
     check(len(set(map(str.casefold, roots))) == len(roots), UNSAFE)
+    check(bool(ranges) == extended)
+    pending = ranges.copy()
     total = 0
     names = set()
     for change in files:
-        fields(change, "repo path staged modified untracked deleted bytes sha256")
+        fields(change, "repo path staged modified untracked deleted bytes sha256"
+               + (" origin" if extended else ""))
         name = change["path"]
         relative(name)
         idx = change["repo"]
@@ -128,7 +141,16 @@ def validate(plan, manifest):
         check(name.casefold() not in names, UNSAFE)
         names.add(name.casefold())
         flags = [change[k] for k in ("staged", "modified", "untracked", "deleted")]
-        check(all(type(v) is bool for v in flags) and any(flags))
+        check(all(type(v) is bool for v in flags))
+        if extended:
+            source = change["origin"]
+            check(source in ("commit", "overlay", "disk")
+                  and (source == "commit") != any(flags[:3]))
+            if source != "disk":
+                check(idx in ranges)
+                pending.discard(idx)
+        else:
+            check(any(flags))
         size = change["bytes"]
         check(type(size) is int and 0 <= size <= 8 * MiB)
         if change["deleted"]:
@@ -137,6 +159,7 @@ def validate(plan, manifest):
             check(hexadecimal(change["sha256"], 64))
         total += size
     check(type(manifest["payload_bytes"]) is int and total == manifest["payload_bytes"] <= 64 * MiB, LIMIT)
+    check(not pending)
     return roots
 
 
@@ -157,7 +180,7 @@ def save(path, data):
         out.write(data)
 
 
-def digest(path, limit):
+def digest(path, limit, blocks=None):
     # Build products are untrusted, including their directory components.
     flags = os.O_RDONLY | os.O_NOFOLLOW
     fd = os.open("/", flags | os.O_DIRECTORY)
@@ -179,6 +202,8 @@ def digest(path, limit):
             count += len(block)
             check(count <= limit, LIMIT)
             sha.update(block)
+            if blocks is not None:
+                blocks.append(block)
         after = os.fstat(raw)
         check(before.st_size == count == after.st_size and before.st_mtime_ns == after.st_mtime_ns
               and before.st_ctime_ns == after.st_ctime_ns, HASH)
@@ -366,11 +391,16 @@ class Workspace:
     def validate_changes(self):
         for path, change in self.changes.items():
             if path not in self.modes:
-                check(not change["deleted"] and (change["staged"] or change["untracked"]),
+                # A local addition subsequently deleted on disk has no
+                # baseline file to omit. Never create it as an intermediate.
+                ranged = change.get("origin") in ("commit", "overlay")
+                if change["deleted"] and change.get("origin") == "overlay":
+                    continue
+                check(not change["deleted"] and (ranged or change["staged"] or change["untracked"]),
                       "Missing tracked baseline path")
                 self.parents(path)
                 self.reserve(path, False)
-            elif change["untracked"]:
+            elif change["untracked"] and change.get("origin") != "overlay":
                 check(change["staged"], "Unexpected tracked baseline path")
 
     def apply(self):
@@ -472,10 +502,12 @@ def main():
     src = run / "src"
     env = isolated_env(run / "home", run / "tmp")
     os.chdir(run)
-    repos = [Repo(base / name, r["head"], env, src) for name, r in zip(roots, manifest["repositories"])]
+    repos = [Repo(base / name, r.get("base", r["head"]), env, src) for name, r in zip(roots, manifest["repositories"])]
     ws = Workspace(src, roots, manifest["files"])
-    for prefix, repo in zip(roots, repos):
+    for prefix, repo, record in zip(roots, repos, manifest["repositories"]):
         note(f"HEAD {prefix or '.'} {repo.expected}")
+        if "base" in record:
+            note(f"Local HEAD {record['head']} · {record['commits']} commits · net files only")
         repo.extract(ws, prefix)
     ws.validate_changes()
     send(b"B")
@@ -483,27 +515,47 @@ def main():
     for repo in repos:
         repo.check_head()
     send(b"G")
-    check(take(4) == b"RUN\n", "Launch cancelled")
+    decision = take(4)
+    check(decision in (b"RUN\n", b"GET\n"), "Launch cancelled")
+    receive = decision == b"GET\n"
+    check(not receive or plan["artifacts"])
     inputs = ws.verify()
     note("Input SHA256 " + inputs)
     for repo in repos:
         repo.check_head()
     check(not select.select([sys.stdin.buffer], [], [], 0)[0], "Launch cancelled")
     note(f"Launching once in {src}")
+    if receive:
+        identity = dict(directory=str(run), input_sha256=inputs)
+        send(b"H", json.dumps(identity, ensure_ascii=False).encode("utf8"))
     code = build(plan["argv"], src, env)
     note(f"Build exit {code}")
     products = []
+    # Buffer the same bounded bytes we hash. Never reopen a product after
+    # verification or stream unverified file names to the client.
+    blocks = [] if receive else None
+    remaining = 64 * MiB
     if code == 0:
         for path in plan["artifacts"]:
             try:
-                size, sha = digest(src / path, 512 * MiB)
+                size, sha = digest(src / path, remaining if receive else 512 * MiB, blocks)
+                if receive:
+                    remaining -= size
             except (Stop, OSError):
-                raise Stop(f"Cannot verify artifact {path}") from None
+                suffix = " (64 MiB combined return limit)" if receive else ""
+                raise Stop(f"Cannot verify artifact {path}{suffix}") from None
             products.append(dict(path=path, bytes=size, sha256=sha))
             note(f"Artifact {path} · {size} bytes · SHA256 {sha}")
     receipt = dict(run_id=plan["run_id"], plan_sha256=expected, manifest_sha256=plan["manifest_sha256"],
                    input_sha256=inputs, repositories=manifest["repositories"], exit_code=code, artifacts=products)
     save(run / "result.json", json.dumps(receipt, sort_keys=True, indent=2).encode())
+    if receive and code == 0:
+        report = dict(receipt, directory=str(run))
+        del report["repositories"]
+        send(b"R", json.dumps(report, ensure_ascii=False).encode("utf8"))
+        for block in blocks:
+            for i in range(0, len(block), 65536):
+                send(b"A", block[i:i + 65536])
     return code
 
 

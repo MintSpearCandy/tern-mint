@@ -2307,6 +2307,13 @@ fn drawn(app: &Tern) -> Vec<u64> {
 	panes
 }
 
+/// A restored page needs an actual place on stage. Neither a warm-up
+/// layout nor a departing pane still held by a slide counts.
+pub(super) fn presents(app: &Tern, id: u64) -> bool {
+	app.stage.pane(id).is_some_and(|view| view.placed)
+		&& (app.pip.shows(id) || drawn(app).contains(&id))
+}
+
 /// The pane with the keys on the stage: the front summoned pane, else the
 /// shown tab's focused one.
 fn keyed(app: &Tern) -> Option<u64> {

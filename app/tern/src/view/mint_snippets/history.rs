@@ -3,7 +3,10 @@
 use super::*;
 pub(super) use crate::mint_actions::{Journal, Outcome, Tally};
 use crate::{
-	mint_actions::{Action, Fault, Record, Run, Source},
+	mint_actions::{
+		Action, Fault, Record, Run, Source,
+		timeline::{HEAD, Phase},
+	},
 	mint_store::snippets::plan::{Action as Step, Issue, Location, Plan},
 };
 
@@ -12,7 +15,7 @@ impl Journal {
 		Self::for_scope(doc, &library.root)
 	}
 
-	pub(in crate::view) fn single(&self, send: bool, requested: bool) {
+	pub(in crate::view) fn single(&self, send: bool, requested: bool, tag: Option<u32>) {
 		let action = if send { Action::Send } else { Action::Insert };
 		let result = if requested {
 			Outcome::Requested
@@ -21,6 +24,7 @@ impl Journal {
 		};
 		self
 			.begin(Source::Snippet, action, 1)
+			.snippet(tag, None)
 			.finish(result, None, Tally::default());
 	}
 
@@ -33,8 +37,10 @@ impl Journal {
 		issue.into()
 	}
 
-	pub(in crate::view) fn batch(&self, plan: &Plan, targets: usize) -> Run {
-		let source = if plan.plain {
+	pub(in crate::view) fn batch(&self, plan: &Plan, targets: usize, from_agent: bool) -> Run {
+		let source = if from_agent {
+			Source::Agent
+		} else if plan.plain {
 			Source::Batch
 		} else if plan
 			.script()
@@ -55,19 +61,60 @@ impl Journal {
 	}
 }
 
+fn phase_name(phase: Phase) -> String {
+	match phase {
+		Phase::Admitted => tr!("run_inspect.admitted"),
+		Phase::Worker => tr!("run_inspect.worker"),
+		Phase::Lease => tr!("run_inspect.lease"),
+		Phase::Check => tr!("run_inspect.check"),
+		Phase::Allowed => tr!("run_inspect.allowed"),
+		Phase::GateClosed => tr!("run_inspect.gateclosed"),
+		Phase::GateTimeout => tr!("run_inspect.gatetimeout"),
+		Phase::Wait => tr!("run_inspect.wait"),
+		Phase::WaitDone => tr!("run_inspect.waitdone"),
+		Phase::Send => tr!("run_inspect.send"),
+		Phase::Accepted => tr!("run_inspect.accepted"),
+		Phase::Refused => tr!("snips.declined"),
+		Phase::Unconfirmed => tr!("snips.unknown"),
+		Phase::Captured => tr!("run_inspect.captured"),
+		Phase::Cancel => tr!("run_inspect.cancel"),
+		Phase::Deadline => tr!("run_inspect.deadline"),
+		Phase::Revoked => tr!("run_inspect.revoked"),
+		Phase::LocalReleased => tr!("run_inspect.localreleased"),
+		Phase::Running => tr!("run_inspect.running"),
+		Phase::Replaced => tr!("run_inspect.replaced"),
+		Phase::Detached => tr!("run_inspect.detached"),
+		Phase::Lost => tr!("run_inspect.lost"),
+		Phase::Finished => tr!("run_inspect.finished"),
+	}
+	.into_owned()
+}
+
+fn milliseconds(ms: u64) -> String {
+	if ms == 0 {
+		"<1 ms".to_owned()
+	} else {
+		format!("{ms} ms")
+	}
+}
+
+// Both entry points use the same snapshot. Build the clipboard text only
+// from typed fields, without traversing the window, scope or terminal.
 impl Record {
-	fn draw(&self, doc: &mut Document, parent: NodeId) {
+	fn labels(&self) -> (String, String, String) {
 		let s = self.summary;
 		let kind = match s.source {
 			Source::Snippet if s.action == Action::Insert => tr!("snips.fill"),
 			Source::Snippet => tr!("snips.send"),
 			Source::Batch => tr!("snips.batch_kind"),
+			Source::Agent => tr!("agent_review.origin"),
 			Source::Luau => "Luau".into(),
 			Source::Plan => tr!("snips.plan_kind"),
 			Source::Preview if matches!(s.location, Some(Location::Line(_))) => "Luau".into(),
 			Source::Preview => tr!("snips.review_kind"),
 			Source::Tool => tr!("action_run.tool"),
 			Source::PythonTool => tr!("action_run.python"),
+			Source::LuauTool => tr!("action_run.luau_tool"),
 		};
 		let result = match s.result {
 			Outcome::Requested => tr!("snips.requested"),
@@ -83,25 +130,133 @@ impl Record {
 			Outcome::Cancelled => tr!("action_run.cancelled"),
 			Outcome::TimedOut => tr!("action_run.timed_out"),
 		};
-		let row = part(doc, parent, "ms-run");
+
 		let heading = format!("{}   {kind} · {result}", self.at.strftime("%H:%M:%S"));
-		text(doc, row, "ms-title", &heading);
-		text(doc, row, "ms-meta", &format!("{} · {}", s.action, s.id));
+		let mut description = format!("{} · {}", s.action, s.id);
+		if let Some(ms) = self.timeline.duration() {
+			description.push_str(&format!(" · {} {}", tr!("run_inspect.elapsed"), milliseconds(ms)));
+		}
 		let mut detail = Vec::new();
+		if let Some(tag) = s.snippet {
+			detail.push(format!("{} {tag:08x}", tr!("action_ref.label")));
+		}
+		if let Some(parent) = s.proposed_by {
+			detail.push(format!("{} {parent}", tr!("action_ref.tool")));
+		}
 		if let Some(location) = s.location {
 			detail.push(location.label());
 		}
 		if s.targets != 0 {
 			detail.push(format!("{} {}", tr!("snips.target_count"), s.targets));
-			if matches!(s.source, Source::Batch | Source::Plan | Source::Luau) {
+			if matches!(s.source, Source::Agent | Source::Batch | Source::Plan | Source::Luau) {
 				detail.push(format!("{} {}", tr!("snips.sent"), s.tally.accepted));
 				detail.push(format!("{} {}", tr!("snips.captured"), s.tally.captured));
 			}
 		}
-		if !detail.is_empty() {
-			text(doc, row, "ms-meta", &detail.join(" · "));
-		}
+		(heading, description, detail.join(" · "))
 	}
+
+	fn notes(&self) -> String {
+		let trace = &self.timeline;
+		let mut lines = Vec::new();
+		if trace.skipped != 0 {
+			lines.push(format!("{} · {}", tr!("run_inspect.skipped"), trace.skipped));
+		}
+		if trace.duration().is_none() {
+			lines.push(tr!("run_inspect.unmeasured").into_owned());
+		}
+		let s = self.summary;
+		for (i, p) in trace.points().enumerate() {
+			if i == HEAD && trace.omitted > 0 {
+				lines.push(format!("… {} · {}", tr!("run_inspect.gap"), trace.omitted));
+			}
+			let mut parts = Vec::new();
+			if let Some(t) = p.ms {
+				parts.push(format!("+{t} ms"));
+			}
+			if p.step > 0 {
+				parts.push(format!("{} {}", tr!("snips.step"), p.step));
+			}
+			if p.target > 0 {
+				parts.push(format!("{} {}", tr!("run_inspect.target"), p.target));
+			}
+			parts.push(phase_name(p.phase));
+			lines.push(parts.join(" · "));
+		}
+		let boundary = match s.source {
+			Source::Tool | Source::PythonTool | Source::LuauTool => tr!("run_inspect.tool"),
+			Source::Agent | Source::Batch | Source::Luau | Source::Plan => tr!("run_inspect.batch"),
+			_ => tr!("run_inspect.single"),
+		};
+		lines.push(boundary.into_owned());
+		lines.join("\n")
+	}
+
+	fn draw(&self, doc: &mut Document, parent: NodeId) -> NodeId {
+		let (heading, description, detail) = self.labels();
+		let row = part(doc, parent, "ms-run");
+		text(doc, row, "ms-title", &heading);
+		let line = part(doc, row, "ms-row");
+		text(doc, line, "ms-meta", &description);
+		let toggle = control(doc, line, "ms-inspect");
+		let label = doc.append_text(toggle, &tr!("run_inspect.details"));
+		doc.set_attr(toggle, "aria-expanded", "false");
+		if !detail.is_empty() {
+			text(doc, row, "ms-meta", &detail);
+		}
+		let item = self.clone();
+		doc.on_event(toggle, EventKind::Click, move |doc, event| {
+			event.stop();
+			if let Some(expanded) = doc
+				.state::<Option<NodeId>>(toggle)
+				.copied()
+				.flatten()
+				.filter(|id| doc.contains(*id))
+			{
+				doc.remove(expanded);
+				doc.set_state(toggle, None::<NodeId>);
+				doc.set_attr(toggle, "aria-expanded", "false");
+				doc.set_text(label, &tr!("run_inspect.details"));
+				return;
+			}
+			let expanded = part(doc, row, "ms-inspection");
+			doc.set_state(toggle, Some(expanded));
+			doc.set_attr(toggle, "aria-expanded", "true");
+			doc.set_text(label, &tr!("run_inspect.less"));
+			let copy = control(doc, expanded, "ms-copy-run");
+			let copy_label = doc.append_text(copy, &tr!("run_inspect.copy"));
+			let notes = item.notes();
+			text(doc, expanded, "ms-meta", &notes);
+			let summary = [heading.as_str(), description.as_str(), detail.as_str(), &notes]
+				.into_iter()
+				.filter(|s| !s.is_empty())
+				.collect::<Vec<_>>()
+				.join("\n");
+			doc.on_event(copy, EventKind::Click, move |doc, event| {
+				event.stop();
+				let summary = summary.clone();
+				defer(doc, move |app| {
+					if !app.ui.contains(copy) {
+						return;
+					}
+					app.session.out.copy(summary);
+					app.ui.set_text(copy_label, &tr!("run_inspect.copied"));
+					app.render();
+				});
+			});
+		});
+		row
+	}
+}
+
+// Tool history has no snippet Panel. Keep these controls independent of it.
+fn control(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
+	let button = doc.create(Tag::Button);
+	for c in ["btn", "sm", "ghost", class] {
+		doc.add_class(button, c);
+	}
+	doc.append(parent, button);
+	button
 }
 
 pub(super) fn button_in(doc: &mut Document, row: NodeId, body: NodeId) {
@@ -132,13 +287,40 @@ fn show(doc: &mut Document, p: &Panel) {
 
 fn draw(doc: &mut Document, body: NodeId, records: Vec<Record>) {
 	text(doc, body, "ms-meta", &tr!("snips.history_hint"));
-	let list = part(doc, body, "ms-results");
 	if records.is_empty() {
-		text(doc, list, "ms-meta", &tr!("snips.no_runs"));
+		text(doc, body, "ms-meta", &tr!("snips.no_runs"));
+		return;
 	}
-	for record in records {
-		record.draw(doc, list);
-	}
+	let search = field(doc, body, "ms-run-search", &tr!("run_inspect.find"), "");
+	let list = part(doc, body, "ms-results");
+	let rows = records
+		.iter()
+		.map(|record| {
+			let s = record.summary;
+			let row = record.draw(doc, list);
+			(row, s.id, s.proposed_by)
+		})
+		.collect::<Vec<_>>();
+	let empty = part(doc, list, "ms-collapsed");
+	text(doc, empty, "ms-meta", &tr!("run_inspect.none"));
+	doc.on_event(search, EventKind::Input, move |doc, _| {
+		let typed = doc.input_value(search).to_owned();
+		let mut found = false;
+		for &(row, id, parent) in &rows {
+			let visible = id.matches(&typed, parent);
+			if visible {
+				doc.remove_class(row, "ms-collapsed");
+			} else {
+				doc.add_class(row, "ms-collapsed");
+			}
+			found |= visible;
+		}
+		if found {
+			doc.add_class(empty, "ms-collapsed");
+		} else {
+			doc.remove_class(empty, "ms-collapsed");
+		}
+	});
 }
 
 pub(in crate::view) fn tool_history(app: &mut Tern, journal: &Journal) {

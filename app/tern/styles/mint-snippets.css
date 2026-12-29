@@ -38,6 +38,17 @@
 		min-height: 96px;
 		gap: 2px;
 	}
+	.ms-inspect {
+		margin-left: auto;
+	}
+	.ms-inspection {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		flex: none;
+		min-width: 0;
+	}
 	.ms-run {
 		display: flex;
 		flex: none;

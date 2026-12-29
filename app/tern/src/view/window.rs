@@ -34,7 +34,9 @@ use stencil_platform::{Display, Rect};
 use stencil_termview::Keyboard;
 use stencil_thread::Wake;
 use stencil_ui::{
-	Document, InputEvent, Modifiers, Preferences, css::Length, input::EditMenu,
+	Document, InputEvent, Modifiers, Preferences,
+	css::Length,
+	input::{EditMenu, PasteFocus},
 	picture::Picture as CanvasPicture,
 };
 use stencil_webview::{WebCalls, WebReport};
@@ -969,6 +971,7 @@ fn read_paste(app: &mut Tern, reader: Box<dyn stencil_window::Clipboard + Send>,
 	// The block the paste was asked in: its landing must find it focused
 	// still ([`land_paste`]).
 	let block = app.session.focus_id();
+	let focus = PasteFocus::capture(&app.ui);
 	// A pane's or a draft's paste reads what it hands on; the others read
 	// everything any route reads, to run in memory.
 	let whole = !matches!(landing, Landing::Pane(_) | Landing::Draft);
@@ -983,7 +986,7 @@ fn read_paste(app: &mut Tern, reader: Box<dyn stencil_window::Clipboard + Send>,
 				pane_data(clipboard)
 			}
 		},
-		move |doc, data| super::defer(doc, move |app| land_paste(app, landing, block, data)),
+		move |doc, data| super::defer(doc, move |app| land_paste(app, landing, block, focus, data)),
 	);
 }
 
@@ -1006,9 +1009,15 @@ fn read_ahead(clipboard: &dyn stencil_window::Clipboard) -> ClipboardData {
 }
 
 /// Lands a paste [`read_paste`] read: `data` where `landing` says, while
-/// the block focused when the paste was asked (`block`) still is; dropped
-/// (logged) otherwise, as a pane's paste is when its pane closed.
-fn land_paste(app: &mut Tern, landing: Landing, block: Option<u64>, data: ClipboardData) {
+/// the original block and control still have focus. An explicit terminal
+/// destination is independent of focus and only requires the pane to exist.
+fn land_paste(
+	app: &mut Tern,
+	landing: Landing,
+	block: Option<u64>,
+	focus: PasteFocus,
+	data: ClipboardData,
+) {
 	if let Landing::Pane(pane) = landing {
 		if app.session.pane(pane).is_none() {
 			tracing::info!(pane, "the pane closed before the clipboard was read: paste discarded");
@@ -1018,7 +1027,7 @@ fn land_paste(app: &mut Tern, landing: Landing, block: Option<u64>, data: Clipbo
 		app.render();
 		return;
 	}
-	if app.session.focus_id() != block {
+	if app.session.focus_id() != block || !focus.is_current(&app.ui) {
 		tracing::info!("focus moved before the clipboard was read: paste discarded");
 		return;
 	}
@@ -1723,6 +1732,10 @@ impl Doc for Tern {
 		self.stage.reclaim_terms(&mut self.session);
 		self.drain_deferred();
 		self.session.set_window_focused(focused);
+		#[cfg(windows)]
+		if !focused {
+			super::mint_blocks::desktop::pause(&self.ui);
+		}
 		// An inactive window recedes: its glass frosts, its glows rest
 		// (`html.inactive` in the sheets).
 		let html = self.ui.root();
@@ -1959,6 +1972,8 @@ impl Doc for Tern {
 			self.desktop.report.refresh_hz = Some(host.refresh_hz());
 		}
 		self.turn(host);
+		#[cfg(windows)]
+		super::mint_blocks::desktop::sync(self, host);
 		// The turn is over, whatever it last looked at: panes parsing in the
 		// background parse on.
 		self.session.release_screens();
@@ -2812,6 +2827,50 @@ mod tests {
 		fn detach(&self) -> Option<Box<dyn stencil_window::Clipboard + Send>> {
 			Some(Box::new(self.clone()))
 		}
+	}
+
+	/// Even in a single block the menu's delayed paste must not follow focus
+	/// into another field. The last request also fences all the earlier reads.
+	#[test]
+	fn a_stalled_paste_stays_with_the_original_field() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Settings::default() };
+		let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
+		let body = app.ui.body();
+		let mut field = || {
+			let node = app.ui.create(stencil_ui::Tag::Input);
+			app.ui.append(body, node);
+			node
+		};
+		let first = field();
+		let second = field();
+		let (answer, gate) = flume::bounded::<()>(0);
+		let ask = |app: &mut Tern, text| {
+			app.input.paste = Some(super::super::Paste::Text);
+			paste_asked(app, &Stalled { gate: gate.clone(), text });
+		};
+		app.ui.focus(first);
+		ask(&mut app, "wrong field");
+		app.ui.focus(second);
+		ask(&mut app, "left and returned");
+		app.ui.focus(first);
+		app.ui.focus(second);
+		ask(&mut app, "window changed");
+		app.ui.handle_input(InputEvent::WindowFocus(false));
+		app.ui.handle_input(InputEvent::WindowFocus(true));
+		ask(&mut app, "accepted");
+		drop(answer);
+		let deadline = Instant::now() + Duration::from_secs(10);
+		loop {
+			app.ui.drain_work();
+			app.drain_deferred();
+			if app.ui.input_value(second).contains("accepted") {
+				break;
+			}
+			assert!(Instant::now() < deadline, "the current paste did not arrive");
+			thread::sleep(Duration::from_millis(10));
+		}
+		assert_eq!(app.ui.input_value(first), "");
+		assert_eq!(app.ui.input_value(second), "accepted");
 	}
 
 	/// Pastes from an app that stopped answering return to the UI at once

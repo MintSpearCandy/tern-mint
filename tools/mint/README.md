@@ -75,7 +75,9 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   hardware control lines even in **Receive only** mode.
 - **Remote Desktop (RDP)** creates a local control block. Press **F** in
   that block to show or refocus the separate [Windows RDP window](README-MintRdp.md).
-  Verify the target there and select **Connect** to sign in. Press **Q** in
+  Verify the target there and select **Connect** to sign in. To see the
+  desktop in the original block, hide sensitive content and select
+  **Read-only block preview** in that window after login. Press **Q** in
   the block to end the host. No credentials are stored in the profile.
 - SSH defaults to password authentication. Save the host, port, username
   and display name. Enter the password at the hidden terminal prompt.
@@ -166,8 +168,8 @@ keeps the terminal history without rerunning the program.
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v9.json`. Explicit groups use
-`groups-v9.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v10.json`. Explicit groups use
+`groups-v10.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced

@@ -253,11 +253,20 @@ fn local_json(path: &Path) -> Option<&str> {
 fn preview(
 	app: &mut Tern,
 	target: Target,
-	args: Vec<String>,
+	mut args: Vec<String>,
 	title: String,
 	placement: panels::Placement,
 	review: Option<(&str, String)>,
 ) {
+	// Surface runs out of process. Snapshot the window's resolved locale
+	// once, without exposing settings or changing the tool's own argv.
+	let locale = stencil_i18n::active_locale();
+	let language = match (locale.language(), locale.script(), locale.region()) {
+		("zh", Some("Hant"), _) | ("zh", None, Some("TW" | "HK" | "MO")) => "zh-Hant",
+		("zh", ..) => "zh-Hans",
+		_ => "en",
+	};
+	args.extend(["--ui-language".into(), language.into()]);
 	match mint_blocks::surface("mint_tool.py", args) {
 		Ok(argv) => {
 			let (scope, stamp) = review.map_or(("", None), |(root, stamp)| (root, Some(stamp)));

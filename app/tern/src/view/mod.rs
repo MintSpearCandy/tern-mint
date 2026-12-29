@@ -143,6 +143,8 @@ mod mint_files;
 #[cfg(windows)]
 mod mint_filter;
 #[cfg(windows)]
+mod mint_forward;
+#[cfg(windows)]
 mod mint_keep;
 #[cfg(windows)]
 pub(crate) mod mint_projects;

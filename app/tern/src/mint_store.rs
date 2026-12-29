@@ -2,6 +2,7 @@
 //! selected host and its pin. Passwords are entered in the client terminal.
 
 pub(crate) mod device_shortcuts;
+pub(crate) mod peer;
 pub(crate) mod rejoin;
 
 use std::{
@@ -43,9 +44,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v9.json";
-const GROUPS: &str = "groups-v9.json";
-const GROUP_MOVE: &str = "groups-move-v9.json";
+const ENTRIES: &str = "entries-v10.json";
+const GROUPS: &str = "groups-v10.json";
+const GROUP_MOVE: &str = "groups-move-v10.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -524,7 +525,7 @@ impl Connection {
 	pub(crate) fn can_be_jump(&self) -> bool {
 		self.kind == Kind::Ssh
 			&& !self.id.is_empty()
-			&& self.route.is_empty()
+			&& (self.route.is_empty() || (self.route == "jump" && !self.jump.is_empty()))
 			&& !self.interactive
 			&& !self.prompt
 			&& !self.fingerprint.is_empty()
@@ -549,13 +550,16 @@ impl Connection {
 		require(
 			self.forwards.len() <= 8
 				&& self.forwards.iter().all(|rule| {
-					matches!(rule.direction.as_str(), "local" | "remote")
+					let valid_target = match rule.direction.as_str() {
+						"dynamic" => rule.host.is_empty() && rule.port == 0,
+						"local" | "remote" => rule.port != 0 && valid_host(&rule.host),
+						_ => false,
+					};
+					valid_target
 						&& rule.listen != 0
-						&& rule.port != 0
-						&& valid_host(&rule.host)
-						&& bindings.insert((&rule.direction, rule.listen))
+						&& bindings.insert((rule.direction == "remote", rule.listen))
 				}),
-			"请检查转发地址及端口，同方向监听端口不能重复 / Check forwarding addresses and unique \
+			"请检查转发地址及端口，同一端监听端口不能重复 / Check forwarding addresses and unique \
 			 listener ports",
 		)?;
 		require(
@@ -721,6 +725,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
 		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v9.json"), LIMIT)? {
+		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v8.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v7.json"), LIMIT)? {
@@ -775,19 +781,52 @@ fn dependents<'a>(rows: &'a [Connection], id: &'a str) -> impl Iterator<Item = &
 		.filter(move |row| row.route == "jump" && row.jump == id)
 }
 
+/// A connection refers to its nearest jump. Keep references in that
+/// order; reverse them for a human-readable route and for dialling.
+pub(crate) struct Jumps<'a>(std::collections::BTreeMap<&'a str, &'a Connection>);
+
+impl<'a> Jumps<'a> {
+	pub(crate) fn new(rows: &'a [Connection]) -> Self {
+		Self(rows.iter().map(|e| (e.id.as_str(), e)).collect())
+	}
+
+	pub(crate) fn path(&self, editing: &str, first: &str) -> Result<Vec<&'a Connection>, String> {
+		let mut chain: Vec<&Connection> = Vec::new();
+		let mut next = first;
+		loop {
+			require(
+				chain.len() < 2 && next != editing && !chain.iter().any(|e| e.id == next),
+				&stencil_i18n::tr!("mint_settings.jump_limit"),
+			)?;
+			let hop = self
+				.0
+				.get(next)
+				.copied()
+				.filter(|j| j.can_be_jump())
+				.ok_or_else(|| stencil_i18n::tr!("mint_settings.jump_missing").into_owned())?;
+			chain.push(hop);
+			if hop.route.is_empty() {
+				return Ok(chain);
+			}
+			next = &hop.jump;
+		}
+	}
+
+	pub(crate) fn route(&self, e: &Connection) -> Result<Vec<&'a Connection>, String> {
+		if e.route == "jump" {
+			self.path(&e.id, &e.jump)
+		} else {
+			Ok(Vec::new())
+		}
+	}
+}
+
 fn check_routes(rows: &[Connection]) -> Result<(), String> {
-	let eligible: std::collections::BTreeSet<_> = rows
-		.iter()
-		.filter(|row| row.can_be_jump())
-		.map(|row| &row.id)
-		.collect();
-	require(
-		rows
-			.iter()
-			.all(|row| row.route != "jump" || eligible.contains(&row.jump)),
-		"跳板机须为已核对指纹的直连 SSH，使用密码或无口令私钥。删除前请先解除引用 / Select a pinned \
-		 direct SSH profile or unlink dependents first",
-	)
+	let index = Jumps::new(rows);
+	for e in rows.iter().filter(|e| e.route == "jump") {
+		index.route(e)?;
+	}
+	Ok(())
 }
 
 fn transport(e: &Connection) -> serde_json::Value {
@@ -826,7 +865,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v8.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v9.json"),
+		None if file == "groups-v9.json" => group_bytes(dir, "groups-v8.json"),
 		None if file == "groups-v8.json" => group_bytes(dir, "groups-v7.json"),
 		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
 		None if file == "groups-v6.json" => read(&dir.join(OLD_GROUPS), LIMIT),
@@ -870,6 +910,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	recover_move_at(dir, "groups-move-v6.json", "entries-v6.json", "groups-v6.json")?;
 	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
 	recover_move_at(dir, "groups-move-v8.json", "entries-v8.json", "groups-v8.json")?;
+	recover_move_at(dir, "groups-move-v9.json", "entries-v9.json", "groups-v9.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -967,6 +1008,9 @@ impl Store {
 		};
 		edited.normalize();
 		edited.validate()?;
+		if edited.route == "jump" {
+			Jumps::new(&self.rows).route(&edited)?;
+		}
 		// Compile only for the edited record, never for every row on a list
 		// refresh.
 		require(
@@ -989,7 +1033,8 @@ impl Store {
 				require(
 					transport(old) == transport(&edited)
 						&& old.kind == edited.kind
-						&& old.route == edited.route,
+						&& old.route == edited.route
+						&& old.jump == edited.jump,
 					"已有连接引用此跳板机，请先解除引用再修改登录参数 / Unlink dependent profiles \
 					 before changing jump transport",
 				)?;
@@ -1229,7 +1274,9 @@ impl Store {
 
 	fn interactive_route(&self, e: &Connection) -> bool {
 		match e.route.as_str() {
-			"jump" => self.rows.iter().any(|row| row.id == e.jump && row.password),
+			"jump" => Jumps::new(&self.rows)
+				.route(e)
+				.is_ok_and(|hops| hops.iter().any(|j| j.password)),
 			"http" | "socks5" => !e.proxy_user.is_empty(),
 			_ => false,
 		}
@@ -1250,15 +1297,18 @@ impl Store {
 		let mut host = transport(e);
 		match e.route.as_str() {
 			"jump" => {
-				let jump = self.rows.iter().find(|row| row.id == e.jump).ok_or(STALE)?;
-				jump.check_resources()?;
-				// Only pass connection parameters. Saved credentials and shell
-				// automation belong to the standalone profile.
-				let mut endpoint = transport(jump);
-				if let Some(map) = endpoint.as_object_mut() {
-					map.remove("remember");
+				// Never carry standalone vault access, automation or forwards
+				// into a tunnel, even on an indirect jump.
+				let mut cursor = &mut host;
+				for jump in Jumps::new(&self.rows).route(e)? {
+					jump.check_resources()?;
+					let mut endpoint = transport(jump);
+					if let Some(map) = endpoint.as_object_mut() {
+						map.remove("remember");
+					}
+					cursor["jump"] = endpoint;
+					cursor = &mut cursor["jump"];
 				}
-				host["jump"] = endpoint;
 			},
 			"http" | "socks5" => {
 				host["proxy"] =
@@ -1304,12 +1354,31 @@ impl Store {
 	}
 }
 
+/// Snapshot used while a user is reviewing a previously unknown target.
+/// Include public key identities, never secret key bytes.
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct RouteProof {
+	pub(crate) hops: Vec<Connection>,
+	keys:            Vec<Option<String>>,
+}
+
+impl RouteProof {
+	fn capture(store: &Store, e: &Connection) -> Result<Self, String> {
+		let hops = Jumps::new(&store.rows).route(e)?;
+		let keys = hops
+			.iter()
+			.map(|j| rejoin::public_key(j))
+			.collect::<Result<_, _>>()?;
+		Ok(Self { hops: hops.into_iter().cloned().collect(), keys })
+	}
+}
+
 /// One saved, unpinned route. A changed endpoint, jump profile or derived
 /// catalog invalidates the prompt, even when the display name is unchanged.
 pub(crate) struct FirstRoute {
 	pub(crate) entry: Connection,
 	pub(crate) argv:  Vec<String>,
-	jump:             Option<Connection>,
+	pub(crate) proof: RouteProof,
 }
 
 impl FirstRoute {
@@ -1336,8 +1405,8 @@ impl FirstRoute {
 		let command = if files { "files" } else { "shell" };
 		let mut argv = store.catalog(entry, client(exe)?, host, command)?;
 		argv.insert(1, "--first-route".into());
-		let jump = store.rows.iter().find(|row| row.id == entry.jump).cloned();
-		Ok(Self { entry: entry.clone(), argv, jump })
+		let proof = RouteProof::capture(store, entry)?;
+		Ok(Self { entry: entry.clone(), argv, proof })
 	}
 
 	fn check(&self, store: &Store, exe: &Path) -> Result<(), String> {
@@ -1348,7 +1417,7 @@ impl FirstRoute {
 		};
 		require(
 			store.interactive_route(&self.entry)
-				&& store.rows.iter().find(|row| row.id == self.entry.jump) == self.jump.as_ref()
+				&& RouteProof::capture(store, &self.entry)? == self.proof
 				&& client(exe)? == Path::new(program)
 				&& first == "--first-route"
 				&& flag == "--expected-sha256"
@@ -1533,8 +1602,17 @@ pub(crate) fn credential_saved(previous: &Connection) -> Result<bool, String> {
 pub(crate) fn save(
 	previous: Option<&Connection>,
 	edited: Connection,
+	expected: &[Connection],
 ) -> Result<Connection, String> {
-	Store::open(profile()?)?.save(previous, edited)
+	let store = Store::open(profile()?)?;
+	if edited.route == "jump" {
+		let hops = Jumps::new(&store.rows).route(&edited)?;
+		require(hops.iter().copied().eq(expected.iter()), STALE)?;
+		for hop in hops {
+			hop.check_resources()?;
+		}
+	}
+	store.save(previous, edited)
 }
 
 /// Resolve the current snapshot when showing the impact. Delete independently
@@ -1715,12 +1793,20 @@ pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.ensure_current(entry)
 }
 
-pub(crate) fn probe_args(entry: &Connection) -> Result<Vec<String>, String> {
-	Store::open(profile()?)?.probe_args(entry, &env::current_exe().map_err(|_| IO)?)
+pub(crate) fn probe_args(entry: &Connection) -> Result<(Vec<String>, RouteProof), String> {
+	let store = Store::open(profile()?)?;
+	let args = store.probe_args(entry, &env::current_exe().map_err(|_| IO)?)?;
+	Ok((args, RouteProof::capture(&store, entry)?))
 }
 
-pub(crate) fn trust(entry: &Connection, pin: String) -> Result<Connection, String> {
-	Store::open(profile()?)?.trust(entry, pin)
+pub(crate) fn trust(
+	entry: &Connection,
+	pin: String,
+	proof: &RouteProof,
+) -> Result<Connection, String> {
+	let store = Store::open(profile()?)?;
+	require(RouteProof::capture(&store, entry)? == *proof, STALE)?;
+	store.trust(entry, pin)
 }
 
 #[cfg(test)]
@@ -1808,6 +1894,81 @@ mod tests {
 		assert_eq!(launch["login"][0]["send"], "pwd");
 		open().delete(&pinned).unwrap();
 		open().delete(&jump).unwrap();
+	}
+
+	#[test]
+	fn double_jump_checks_dependencies_and_carries_only_transport() {
+		let root = tempfile::tempdir().unwrap();
+		let open = || Store::open(root.path().join("profile")).unwrap();
+		let exe = root.path().join("tern.exe");
+		fs::write(exe.with_file_name("mint-ssh.exe"), []).unwrap();
+		let base = fixture(root.path());
+		let outer = open()
+			.save(None, Connection {
+				name: "outer".into(),
+				password: true,
+				remember: true,
+				login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+				forwards: vec![Forward {
+					direction: "local".into(),
+					listen:    3010,
+					host:      "127.0.0.1".into(),
+					port:      22,
+				}],
+				..base.clone()
+			})
+			.unwrap();
+		let inner = open()
+			.save(None, Connection {
+				name: "inner".into(),
+				port: 2222,
+				route: "jump".into(),
+				jump: outer.id.clone(),
+				..base.clone()
+			})
+			.unwrap();
+		let target = open()
+			.save(None, Connection {
+				name: "target".into(),
+				port: 2223,
+				route: "jump".into(),
+				jump: inner.id.clone(),
+				fingerprint: String::new(),
+				..base.clone()
+			})
+			.unwrap();
+		assert!(open().interactive_route(&target));
+		let catalog = open().launch_host(&target, false).unwrap();
+		assert_eq!(catalog["jump"]["id"], inner.id);
+		let hop = &catalog["jump"]["jump"];
+		assert_eq!(hop["id"], outer.id);
+		for field in ["forwards", "remember", "login"] {
+			assert!(hop.get(field).is_none());
+		}
+		let pending = FirstRoute::launch(&open(), &target, &exe, true).unwrap();
+		{
+			let mut store = open();
+			assert!(pending.check(&store, &exe).is_ok());
+			let edited = store.rows.iter_mut().find(|e| e.id == outer.id).unwrap();
+			edited.name = "new name".into();
+			assert!(pending.check(&store, &exe).is_err());
+		}
+		let other = open()
+			.save(None, Connection { name: "other".into(), port: 2224, ..base.clone() })
+			.unwrap();
+		assert!(
+			open()
+				.save(Some(&inner), Connection { jump: other.id, ..inner.clone() })
+				.is_err()
+		);
+		let rows = [outer.clone(), inner.clone(), Connection {
+			fingerprint: base.fingerprint,
+			..target.clone()
+		}];
+		let index = Jumps::new(&rows);
+		assert!(index.path("", &target.id).is_err());
+		assert!(index.path(&outer.id, &inner.id).is_err());
+		assert!(index.path("", &inner.id).is_ok());
 	}
 
 	#[test]
@@ -1945,6 +2106,17 @@ mod tests {
 		assert!(row.validate().is_err());
 		row.forwards[1].direction = "remote".into();
 		assert!(row.validate().is_ok());
+		row.forwards.push(Forward {
+			direction: "dynamic".into(),
+			listen: 8022,
+			..Default::default()
+		});
+		assert!(row.validate().is_err());
+		row.forwards[2].listen = 1080;
+		assert!(row.validate().is_ok());
+		row.forwards[2].host = "localhost".into();
+		assert!(row.validate().is_err());
+		row.forwards.pop();
 		row.login.push(LoginStep {
 			expect: "$".into(),
 			send: "date\nexit".into(),
@@ -2165,6 +2337,48 @@ mod tests {
 		open().create_group("Boards").unwrap();
 		assert_eq!(fs::read(dir.join(OLD_ENTRIES)).unwrap(), bytes);
 		assert_eq!(fs::read(dir.join(OLD_GROUPS)).unwrap(), br#"["Lab"]"#);
+	}
+
+	#[test]
+	fn dynamic_forwards_keep_v9_readable_and_recover_its_group_move_before_import() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		fs::create_dir_all(&dir).unwrap();
+		let open = || Store::open(dir.clone()).unwrap();
+		let mut previous = fixture(root.path());
+		previous.id = "1".repeat(32);
+		previous.group = "Lab".into();
+		previous.normalize();
+		let bytes = serde_json::to_vec(&[&previous]).unwrap();
+		write(&dir.join("entries-v9.json"), &bytes).unwrap();
+		let moved = br#"["New"]"#;
+		write(&dir.join("groups-v9.json"), moved).unwrap();
+		let pending = GroupMove {
+			before:      vec!["Lab".into()],
+			moved:       digest(moved),
+			old_entries: Some(digest(&bytes)),
+			new_entries: "uncommitted".into(),
+		};
+		write(&dir.join("groups-move-v9.json"), &serde_json::to_vec(&pending).unwrap()).unwrap();
+		assert_eq!(open().rows, [previous.clone()]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab"]);
+		assert!(!dir.join("groups-move-v9.json").exists());
+		assert!(!dir.join(ENTRIES).exists() && !dir.join(GROUPS).exists());
+		let mut edited = previous.clone();
+		edited.forwards.push(Forward {
+			direction: "dynamic".into(),
+			listen: 1080,
+			..Default::default()
+		});
+		let saved = open().save(Some(&previous), edited).unwrap();
+		open().create_group("Serial").unwrap();
+		assert_eq!(open().rows, [saved]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab", "Serial"]);
+		assert_eq!(fs::read(dir.join("entries-v9.json")).unwrap(), bytes);
+		assert_eq!(fs::read(dir.join("groups-v9.json")).unwrap(), br#"["Lab"]"#);
+		// A corrupt current file must not silently revive the older snapshot.
+		write(&dir.join(ENTRIES), b"[").unwrap();
+		assert!(Store::open(dir).is_err());
 	}
 
 	#[test]

@@ -16,11 +16,11 @@ pub(crate) struct Ticket {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Review {
 	pub(crate) entry: Connection,
-	pub(crate) jump:  Option<Connection>,
+	pub(crate) jumps: Vec<Connection>,
 	ticket:           Ticket,
 }
 
-fn public_key(entry: &Connection) -> Result<Option<String>, String> {
+pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
 	if entry.password {
 		return Ok(None);
 	}
@@ -37,36 +37,26 @@ impl Ticket {
 		)?;
 		store.ensure_current(entry)?;
 		let host = store.launch_host(entry, false)?;
-		let jump = if entry.route == "jump" {
-			Some(
-				store
-					.rows
-					.iter()
-					.find(|j| j.id == entry.jump)
-					.ok_or(STALE)?
-					.clone(),
-			)
-		} else {
-			None
-		};
+		let route = RouteProof::capture(store, entry)?;
 		// The wire catalog includes auth, route and optional automation. An
 		// identity file can be replaced without changing its path, so bind
-		// the public half of both keys as well.
-		let revision = digest(
-			&serde_json::to_vec(&(
-				&host,
-				public_key(entry)?,
-				jump.as_ref().map(public_key).transpose()?,
-			))
-			.map_err(|_| IO)?,
-		);
+		// the public half of every key as well.
+		// Keep the original null / single fingerprint representation for
+		// direct and single-hop launches. Only a chain needs an array.
+		let keys = match route.keys.as_slice() {
+			[] => serde_json::Value::Null,
+			[key] => serde_json::json!(key),
+			keys => serde_json::json!(keys),
+		};
+		let revision =
+			digest(&serde_json::to_vec(&(&host, public_key(entry)?, keys)).map_err(|_| IO)?);
 		let mut chars = entry.name.chars().filter(|&c| !matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
 		let mut label: String = chars.by_ref().take(40).collect();
 		if chars.next().is_some() {
 			label.push('…');
 		}
 		let ticket = Self { id: entry.id.clone(), revision, label };
-		Ok((Review { entry: entry.clone(), jump, ticket }, host))
+		Ok((Review { entry: entry.clone(), jumps: route.hops, ticket }, host))
 	}
 
 	pub(crate) fn start(entry: &Connection) -> Result<(Vec<String>, Self), String> {

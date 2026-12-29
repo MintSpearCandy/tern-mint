@@ -66,15 +66,16 @@ Use **Settings → Connections → SSH**. Older native profiles start with
 direct access, no forwarding and no login steps. An independent SFTP
 profile can also select a route.
 
-- **Jump host** selects one direct SSH profile by ID. First verify its
+- **Jump host** selects a saved SSH profile by ID. It may itself use one
+  direct jump (two hops maximum, no proxy or cycles). For each hop, verify its
   fingerprint and configure password authentication or an unencrypted
   OpenSSH Ed25519 identity. The jump client checks the fingerprint before
   requesting a password. A saved password for the standalone jump profile
   is never read by a routed connection.
   Unlink dependents before changing its transport or deleting it.
   The target still uses its own fingerprint and authentication method.
-  Only the target receives login steps. The jump host must allow TCP
-  forwarding to the target.
+  Only the target receives login steps and forwarding rules. Each jump
+  host must allow TCP forwarding to the next endpoint.
 - **SOCKS5** and **HTTP CONNECT** default to anonymous access. Entering a
   proxy username requires SOCKS5 username/password or HTTP Basic. There
   is no downgrade to anonymous access. Only use a trusted network as
@@ -93,8 +94,45 @@ profile can also select a route.
   Remote reverses those roles. Only request remote forwards on trusted
   servers. The client requests 127.0.0.1, rejects non-loopback origins and
   checks reported bindings. The server controls its actual listener.
-  Startup fails if a requested listener cannot be established. Closing
-  the shell releases its listeners. A second shell needs free ports.
+  Failure to establish a fixed listener stops shell startup. Closing
+  the shell releases all listeners and relays, even if a file view keeps
+  the transport open. All rules share a limit of 64 active connections,
+  including connections awaiting authentication.
+- **Forwarding** beside Files on an active Windows SSH shell lists the
+  current listeners. Add a local rule, review the loopback port and the
+  destination as seen by the SSH server, then apply. Other local programs
+  can use that port. Editing or stopping a local rule also closes its
+  active streams. To change the destination, choose a different local
+  port or stop the old rule first, then add a new one on the same port.
+  An occupied port leaves the previous rule intact.
+  Refresh to check the list after an interruption. Remote listeners and
+  SOCKS5 are read-only here. These changes apply only to this shell.
+  Closing the dialog after confirmation does not cancel the request.
+  Closing the shell releases all
+  listeners. Temporary listeners also stop if the managing window exits.
+  Edit the connection settings separately for future launches.
+- **Local SOCKS5** is an optional forwarding rule for an interactive SSH
+  shell. Choose a free local port under **Forwarding**. After SSH login,
+  check the displayed `127.0.0.1` ports before setting a separate temporary
+  password (12–128 printable ASCII characters without spaces, input hidden).
+  Press Enter with an empty password to skip all dynamic rules. A skipped
+  rule or occupied dynamic port leaves the SSH shell and fixed rules
+  available. Change the port in connection settings and reconnect to retry.
+  Local fixed and SOCKS5 listeners cannot share a port.
+
+  Configure a password-capable SOCKS5 client for `127.0.0.1`, the selected
+  port, username `mint` and the password just set. Never reuse your SSH
+  password or save this temporary password in a profile or login step.
+  SOCKS5 authentication is cleartext on the loopback link. Any local process
+  with the password can use the tunnel. Use only trusted clients. The
+  helper retains this password in memory for this shell only. It requires
+  a fresh choice on reconnect. Only TCP CONNECT is supported. The SSH
+  server opens the destination connection subject to its forwarding policy.
+
+  **Switching builds.** The first change saves a v10 connection list.
+  Older builds keep their original list, even when the new list includes
+  dynamic forwards. Do not replace a v9 file with a v10 copy. Older builds
+  cannot read dynamic rules. Changes in separate lists are not synchronized.
 - **Login steps** send up to eight single lines in order after PTY and
   shell acceptance. Leave the prompt empty for an immediate send, or
   specify literal text such as `board$`. Each send appends CR. Manual input,
@@ -122,17 +160,22 @@ profile can also select a route.
   can leave a partial remote file. Opening a separate `files` terminal
   authenticates again and starts no shell, login steps or forwards.
 
-The native picker resolves jump IDs into a single-host snapshot. A manual
-inventory can use a nested `jump` host object with its own pin and key or password mode, or
+The native picker resolves jump IDs into a snapshot of the chain. A manual
+inventory can use up to two nested `jump` hosts, each with its own ID, pin and key or password mode, or
 `"proxy":{"kind":"socks5","host":"localhost","port":1080}` (also `http`).
 For an authenticated proxy, add `"user":"operator"` to the proxy object.
 Never add a password to the file. Run `uv run --python 3.14 check_jump_password.py target/debug/mint-ssh.exe`
-to test password routes against temporary loopback servers.
+to test password routes against temporary loopback servers. Run
+`uv run --python 3.14 check_hops.py target/debug/mint-ssh.exe` for two hops.
 
 Shell options are arrays such as
 `"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
 and `"login":[{"expect":"board$","send":"pwd"}]`. The remote direction is
-`remote`. Use only trusted inventories.
+`remote`. A local SOCKS5 rule uses
+`{"direction":"dynamic","listen":1080,"host":"","port":0}`.
+The destination comes from the authenticated client. Use only trusted inventories.
+On Windows, test this mode with
+`uv run check_socks.py target/debug/mint-ssh.exe` against temporary loopback fixtures.
 
 For prompts that vary, use a login sequence like this one.
 
@@ -397,6 +440,26 @@ login steps and port forwards. The lower-level invocation is
 mint-ssh.exe --expected-sha256 CATALOG_SHA256 CATALOG HOST_ID build-checkout ABSOLUTE_BUILD_JSON PLAN_SHA256
 ~~~
 
+Windows builds keep artifacts on the server by default. With a non-empty
+artifact list, choose **Receive artifacts** in the final review to save a copy
+for that run only. Choose an existing, trusted local directory outside the
+project and Mint profile. No links, device names, conflicting paths or existing
+run folders are accepted. This adds `--receive DIRECTORY DIRECTORY_ID` after
+the plan digest. The ID is the volume serial, file index and creation FILETIME
+as 8, 16 and 16 lowercase hex digits. The directory stays local.
+
+On success, each side buffers at most 64 MiB of combined artifact data.
+The helper checks the command plan, input digest, remote directory, exit
+status, file lengths and SHA-256 hashes before publishing a new
+`mint-build-<run_id>` directory. It contains `receipt.json` and the original
+relative paths under `files/`. Mint never opens or executes these files.
+These checks rely on a trusted build host and do not certify the firmware.
+
+A failed or cancelled transfer does not retry the build. Check the exit
+code and the remote run directory before deciding whether to rebuild.
+A local `.mint-build-<run_id>.partial` folder is incomplete. Discard it only
+after checking the run ID and waiting for the helper to exit.
+
 Use lowercase SHA-256 of the exact reviewed bytes. `build.json` sits beside
 the exported `manifest.json`, empty `.mint-change-package` marker and selected
 payload under `files/`. Supply UTF-8 without a BOM. For example, replacing
@@ -418,13 +481,25 @@ Use a dedicated non-root Linux account with an ordinary absolute home
 matching the account database, Python 3.9+ as `python3` and Git in
 `/usr/bin/git` (recommend 2.31+). Prefer read-only baselines and keep them
 stable. A standard full clone of each repository must exist at the same
-relative path, checked out at the exact committed HEAD. For local clones
+relative path, checked out at the reviewed base commit. For local clones
 use `--no-hardlinks`. Linked worktrees, shared object stores, partial or
 shallow clones, metadata links, Git config includes, tracked links and
 submodules are unsupported. A parent may not track a child repository
 or its contents. Only Git object bytes and the executable bit are used.
 The working files, staged changes, checkout filters and LFS smudging are
 excluded. Review any untracked content and secrets before approving.
+
+By default the base of each repository is its local HEAD. To build with
+unpushed commits, open **Repositories** in the project's changes preview
+and select the remote checkout's exact ancestor for each affected repository.
+Review all net changes from that base to local HEAD. Only a linear range of
+up to 32 commits per repository is supported. No Git history, intermediate
+files or commit messages are uploaded. The `mint-local-changes-v2` manifest
+records the selected bases, HEADs, counts and final file sources. Explicitly
+selected working files override committed bytes, including deletions.
+Unselected edits are excluded. Review the final file list before approving.
+The original format still applies without a range. A diverged remote HEAD,
+unsupported path, mode change or invalid range requires a new review.
 
 The client checks the plan, manifest and all selected bytes before
 connecting. The server uses a fixed embedded worker. It creates

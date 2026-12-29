@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from mint_tool import HERE, open_tool
+from mint_text import language
 
 
 class NativeToolTests(unittest.TestCase):
@@ -48,6 +49,40 @@ class NativeToolTests(unittest.TestCase):
         panel.finish()
         lines = len((HERE / "count_lines.py").read_text(encoding="utf8").splitlines())
         self.assertEqual(panel.output, f"Read {lines} lines from count_lines.py")
+
+    def test_ui_language_is_host_only_and_read_only_stays_locked(self):
+        original = open_tool(self.path)
+        for tag, scope, run, preview in (("en", "Project", "Run", "Preview only"),
+                                         ("zh-Hans", "项目", "运行", "仅预览"),
+                                         ("zh-Hant", "專案", "執行", "僅預覽")):
+            with self.subTest(language=tag):
+                token = language.set(tag)
+                self.addCleanup(language.reset, token)
+                panel = open_tool(self.path, expected=original.source_stamp, read_only=True, project=True)
+                self.assertEqual(panel.argv(), original.argv())
+                self.assertEqual(panel.digest, original.digest)
+                tree = panel.view()
+                self.assertIn(scope, tree["main"][0].props["spans"][0]["t"])
+                button = tree["dock"][0].children[0].props
+                self.assertEqual(button["text"], run)
+                self.assertTrue(button["disabled"])
+                panel.on_action(button["actions"]["click"])
+                self.assertIsNone(panel.process)
+                child = self.child("--local", self.path, "--ui-language", tag)
+                self.assertEqual(child.returncode, 0, child.stderr)
+                self.assertIn(preview, child.stdout)
+                self.assertFalse(self.result.exists())
+        self.assertNotEqual(self.child("--local", self.path, "--ui-language", "zh-Hant --project").returncode, 0)
+
+    def test_localized_validation_keeps_location_and_type(self):
+        self.path.write_text("{\n!!")
+        invalid = self.child("--local", self.path, "--ui-language", "zh-Hans")
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("第 2 行", invalid.stderr)
+        self.path.unlink()
+        absent = self.child("--local", self.path, "--ui-language", "zh-Hant")
+        self.assertNotEqual(absent.returncode, 0)
+        self.assertIn("找不到檔案", absent.stderr)
 
     def test_local_requires_run_and_rechecks_definition(self):
         result = self.child("--local", self.path)

@@ -2373,6 +2373,14 @@ impl Session {
 		// A safe start: a pane whose restore panics is skipped, the others
 		// restore (#113).
 		let mut skipped = Vec::new();
+		// Only the initial attachment. Live updates may carry deliberate
+		// background navigations (including a script opening a parked page).
+		#[cfg(windows)]
+		let defer_web = mode != Adopt::Update
+			&& self.settings.browser_defer_restore
+			&& crate::view::mint::enabled();
+		#[cfg(not(windows))]
+		let defer_web = false;
 		for saved in s.panes {
 			let (id, label) = (saved.id, saved_label(&saved));
 			// AssertUnwindSafe: the restore shares `old` alone (the client
@@ -2381,7 +2389,7 @@ impl Session {
 			let restored = crate::unwind::isolate(
 				"adopt",
 				tag(id),
-				AssertUnwindSafe(|| restore_pane(host, saved, &mut old, &daemon, &config)),
+				AssertUnwindSafe(|| restore_pane(host, saved, &mut old, &daemon, &config, defer_web)),
 			);
 			if let Some(mut pane) = restored {
 				if pane.shell.is_empty() {
@@ -4241,7 +4249,15 @@ fn follow_tabs(mine: &mut Tabs, theirs: &Tabs) {
 		.iter()
 		.map(|(key, their)| {
 			let page = match mine.get(key) {
-				Some(page) if their.sent <= page.sent => Page { zoom: their.zoom, ..page.clone() },
+				// An unseen page must not visit an address that another
+				// window has just marked as interrupted.
+				Some(page) if their.sent <= page.sent => {
+					let mut local = Page { zoom: their.zoom, ..page.clone() };
+					if local.deferred && their.paused && their.sent == local.sent {
+						local.pause();
+					}
+					local
+				},
 				_ => their.clone(),
 			};
 			(key, page)
@@ -4249,6 +4265,17 @@ fn follow_tabs(mine: &mut Tabs, theirs: &Tabs) {
 		.collect();
 	if let Some(followed) = Tabs::from_list(list, theirs.shown_key()) {
 		*mine = followed;
+	}
+}
+
+/// Defer each unseen address independently. The marker stays in this
+/// window, never in the published structure or the navigation counter.
+fn defer_pages(tabs: &mut Tabs) {
+	for page in tabs.pages_mut() {
+		if !page.paused && !page.url.is_empty() {
+			page.deferred = true;
+			page.loading = None;
+		}
 	}
 }
 
@@ -4262,6 +4289,7 @@ fn restore_pane(
 	old: &mut Vec<Pane>,
 	daemon: &Client,
 	config: &stencil_term::Config,
+	defer_web: bool,
 ) -> Pane {
 	let id = tagged(host, saved.id);
 	let found = old.iter().position(|p| p.id == id);
@@ -4344,6 +4372,12 @@ fn restore_pane(
 			pane
 		},
 	};
+	if defer_web
+		&& found.is_none()
+		&& let Some(tabs) = pane.tabs_mut()
+	{
+		defer_pages(tabs);
+	}
 	if saved.restored {
 		// Restored after the daemon crashed: a login shell runs
 		// there now, and ↵ after it exits restarts that.

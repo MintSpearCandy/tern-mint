@@ -47608,9 +47608,14 @@ zh-Hans = "跳板机不可用，请重新选择。"
 zh-Hant = "跳板主機無法使用，請重新選擇。"
 
 [mint_settings.jump_hint]
-en = "Choose a verified direct SSH profile. Use an unencrypted key or enter the jump password each time."
-zh-Hans = "选择已核对指纹的直连 SSH。可用无口令私钥，或每次单独输入跳板密码。"
-zh-Hant = "選擇已核對指紋的直連 SSH。可用無密碼私鑰，或每次單獨輸入跳板密碼。"
+en = "Up to two verified SSH hops. Use a password per hop or an unencrypted Ed25519 key. No proxies, interactive challenges, saved passwords, login steps or forwarding rules on hops."
+zh-Hans = "最多两台已核对指纹的 SSH 跳板。每台单独输入密码或使用无口令 Ed25519 私钥。不可混用代理或交互验证，不继承已存密码、登录步骤和转发。"
+zh-Hant = "最多兩台已核對指紋的 SSH 跳板。每台分別輸入密碼或使用無密碼 Ed25519 私鑰。不可混用代理或互動驗證，不繼承已存密碼、登入步驟和轉送。"
+
+[mint_settings.jump_limit]
+en = "Choose at most two jump hosts. A route cannot refer back to itself."
+zh-Hans = "最多使用两台跳板机，路由不可循环引用。"
+zh-Hant = "最多使用兩台跳板主機，路由不可循環參照。"
 
 [mint_settings.no_jump]
 en = "No eligible SSH connections"
@@ -47653,9 +47658,19 @@ zh-Hans = "添加转发"
 zh-Hant = "新增轉送"
 
 [mint_settings.forward_hint]
-en = "SSH shell only. The listener requests 127.0.0.1 on the selected side. The other side connects to the destination."
-zh-Hans = "仅用于 SSH 终端。在所选一端请求监听 127.0.0.1，另一端连接目标。"
-zh-Hant = "僅用於 SSH 終端機。在所選的一端要求監聽 127.0.0.1，由另一端連線至目標。"
+en = "SSH shell only. Listen on 127.0.0.1 and connect from the other end. Local and SOCKS5 rules need separate ports."
+zh-Hans = "仅用于 SSH 终端。请求监听 127.0.0.1，由另一端连接目标。本机与 SOCKS5 不能共用端口。"
+zh-Hant = "僅用於 SSH 終端機。要求監聽 127.0.0.1，由另一端連線至目標。本機與 SOCKS5 不可共用連接埠。"
+
+[mint_settings.dynamic]
+en = "Local SOCKS5"
+zh-Hans = "本机 SOCKS5"
+zh-Hant = "本機 SOCKS5"
+
+[mint_settings.dynamic_hint]
+en = "TCP only. Use the client username mint and a separate temporary password, or leave it blank at login to skip. Older builds keep their own list."
+zh-Hans = "仅支持 TCP。客户端用户名为 mint。连接时单独设置临时密码，留空则跳过。旧版仍使用原连接列表。"
+zh-Hant = "僅支援 TCP。用戶端使用者名稱為 mint。連線時另設臨時密碼，留空則略過。舊版仍使用原連線清單。"
 
 [mint_settings.forward_invalid]
 en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
@@ -48353,9 +48368,9 @@ zh-Hans = "请输入 DNS 主机名或 IPv4 地址，端口为 1–65535。"
 zh-Hant = "請輸入 DNS 主機名稱或 IPv4 位址，連接埠為 1–65535。"
 
 [mint_settings.rdp_hint]
-en = "DNS name or IPv4. The block controls a separate Windows window. Select Connect there to sign in."
-zh-Hans = "使用 DNS 主机名或 IPv4。此块控制独立窗口，须在窗口内点击“连接”才会联网。"
-zh-Hant = "使用 DNS 主機名稱或 IPv4。此區塊控制獨立視窗，須在視窗內按下「連線」才會連網。"
+en = "DNS name or IPv4. Select Connect in the separate window to sign in. Read-only block preview is optional after login."
+zh-Hans = "使用 DNS 主机名或 IPv4。在独立窗口点击“连接”才会联网，登录后可选“块内只读预览”。"
+zh-Hant = "使用 DNS 主機名稱或 IPv4。在獨立視窗按下「連線」才會連網，登入後可選「區塊唯讀預覽」。"
 
 [mint_settings.rdp_missing]
 en = "The RDP host requires Windows PowerShell 5.1 and the bundled Start-MintRdp.ps1."
@@ -49317,15 +49332,20 @@ en = "Name on PATH"
 zh-Hans = "PATH 中的程序名"
 zh-Hant = "PATH 中的程式名稱"
 
+[mint_builder.luau]
+en = "Relative .luau path · sandboxed"
+zh-Hans = "相对 .luau 路径 · 沙箱运行"
+zh-Hant = "相對 .luau 路徑 · 沙箱執行"
+
 [mint_builder.script]
 en = "Relative .py path"
 zh-Hans = "相对 .py 路径"
 zh-Hant = "相對 .py 路徑"
 
 [mint_builder.script_hint]
-en = "Choose a Python file in the destination folder or a subfolder."
-zh-Hans = "请选择目标文件夹或其子文件夹中的 Python 文件。"
-zh-Hant = "請選擇目標資料夾或其子資料夾中的 Python 檔案。"
+en = "Choose a Python or Luau file in the destination folder or a subfolder."
+zh-Hans = "请选择目标文件夹或其子文件夹中的 Python 或 Luau 文件。"
+zh-Hant = "請選擇目標資料夾或其子資料夾中的 Python 或 Luau 檔案。"
 
 [mint_builder.arg]
 en = "Argument"
@@ -49398,9 +49418,9 @@ zh-Hans = "请检查动作名称、空白命令参数和 $form 引用。"
 zh-Hant = "請檢查動作名稱、空白命令參數和 $form 引用。"
 
 [mint_builder.command_error]
-en = "Use a program name without a path, or a local Python script."
-zh-Hans = "请填写不含路径的程序名，或指定本机 Python 脚本。"
-zh-Hant = "請填寫不含路徑的程式名稱，或指定本機 Python 指令碼。"
+en = "Use a program name without a path, or a local Python or Luau script."
+zh-Hans = "请填写不含路径的程序名，或指定本机 Python 或 Luau 脚本。"
+zh-Hant = "請填寫不含路徑的程式名稱，或指定本機 Python 或 Luau 指令碼。"
 
 [mint_library.title]
 en = "Tool library"
@@ -49562,6 +49582,81 @@ en = "Local change package"
 zh-Hans = "本地变更包"
 zh-Hant = "本機變更套件"
 
+[mint_sync.older]
+en = "Earlier base…"
+zh-Hans = "较早基线…"
+zh-Hant = "較早基準…"
+
+[mint_sync.reset_range]
+en = "Use HEAD"
+zh-Hans = "改用 HEAD"
+zh-Hant = "改用 HEAD"
+
+[mint_sync.ancestor_hint]
+en = "Choose the exact commit checked out on the build host. Only the nearest 32 linear ancestors are listed. No remote lookup or push."
+zh-Hans = "请选择编译机该仓当前检出的完整提交号。只列最近 32 个线性祖先，不访问远端，不推送。"
+zh-Hant = "請選擇建置機該存放庫目前簽出的完整提交編號。只列最近 32 個線性祖先，不存取遠端，不推送。"
+
+[mint_sync.previous]
+en = "Base · {n} commits behind"
+zh-Hans = "基线 · 落后 {n} 次提交"
+zh-Hant = "基準 · 落後 {n} 次提交"
+
+[mint_sync.compare]
+en = "Compare"
+zh-Hans = "查看差异"
+zh-Hant = "查看差異"
+
+[mint_sync.net]
+en = "Committed changes"
+zh-Hans = "已提交的净变更"
+zh-Hant = "已提交的淨變更"
+
+[mint_sync.range_hint]
+en = "Includes all net changes from the base to HEAD. Selected disk versions take precedence. Review sensitive files. No history or push."
+zh-Hans = "包含基线到 HEAD 的全部净变更。勾选的磁盘版本优先，请核对敏感文件。不会传送历史或推送。"
+zh-Hant = "包含基準到 HEAD 的全部淨變更。勾選的磁碟版本優先，請核對敏感檔案。不會傳送歷程或推送。"
+
+[mint_sync.include_range]
+en = "Include this range"
+zh-Hans = "纳入此提交范围"
+zh-Hant = "納入此提交範圍"
+
+[mint_sync.ranges]
+en = "Earlier base in {n} repositories. Committed changes included. Tick files to use disk versions instead."
+zh-Hans = "{n} 个仓库使用较早基线，已纳入提交净变更。勾选文件将改用磁盘版本。"
+zh-Hant = "{n} 個存放庫使用較早基準，已納入提交淨變更。勾選檔案將改用磁碟版本。"
+
+[mint_sync.origin_commit]
+en = "Committed HEAD"
+zh-Hans = "HEAD 提交版本"
+zh-Hant = "HEAD 提交版本"
+
+[mint_sync.origin_disk]
+en = "Disk"
+zh-Hans = "磁盘版本"
+zh-Hant = "磁碟版本"
+
+[mint_sync.origin_overlay]
+en = "Disk overrides HEAD"
+zh-Hans = "磁盘覆盖提交版本"
+zh-Hant = "磁碟覆蓋提交版本"
+
+[mint_sync.no_base]
+en = "No earlier linear commit. A root or merge commit cannot be crossed."
+zh-Hans = "没有更早的线性提交。不能越过初始提交或合并提交。"
+zh-Hant = "沒有更早的線性提交。無法越過初始提交或合併提交。"
+
+[mint_sync.no_delta]
+en = "No net file changes in this range. Choose another base."
+zh-Hans = "这段提交没有净文件变化，请选择其他基线。"
+zh-Hant = "這段提交沒有淨檔案變化，請選擇其他基準。"
+
+[mint_sync.range_blocked]
+en = "Cannot safely reproduce this range. Check the repository state, excluded paths, file types, modes and size. No partial range is allowed."
+zh-Hans = "无法安全还原此范围。请检查仓库状态、排除路径、文件类型、权限和大小。不能只纳入部分提交差异。"
+zh-Hant = "無法安全還原此範圍。請檢查存放庫狀態、排除路徑、檔案類型、權限與大小。不能只納入部分提交差異。"
+
 [mint_sync.limit]
 en = "Scan limit reached or selection exceeds 128 files or 64 MiB. Narrow the selection or checkout."
 zh-Hans = "扫描达到上限，或所选项超过 128 个文件或 64 MiB。请缩小选择或副本范围。"
@@ -49658,9 +49753,9 @@ zh-Hans = "重新扫描"
 zh-Hant = "重新掃描"
 
 [mint_sync.hint]
-en = "Compare disk bytes without Git filters or global ignore rules. Line endings can appear as changes."
-zh-Hans = "按磁盘字节比较，不运行 Git 过滤器，不读取全局忽略规则。换行差异也会显示。"
-zh-Hant = "按磁碟位元組比較，不執行 Git 篩選器，不讀取全域忽略規則。換行差異也會顯示。"
+en = "Raw disk bytes, no Git filters or global ignores. For local commits choose an earlier base under Repositories."
+zh-Hans = "按磁盘字节比较，不运行 Git 过滤器或读取全局忽略规则。纳入本地提交请在仓库页选较早基线。"
+zh-Hant = "按磁碟位元組比較，不執行 Git 篩選器或讀取全域忽略規則。納入本機提交請在存放庫頁選較早基準。"
 
 [mint_sync.changes]
 en = "Changes"
@@ -49688,9 +49783,9 @@ zh-Hans = "下一页"
 zh-Hant = "下一頁"
 
 [mint_sync.selected]
-en = "{n} selected"
-zh-Hans = "已选 {n} 项"
-zh-Hant = "已選 {n} 項"
+en = "Disk selections · {n}"
+zh-Hans = "工作区已选 {n} 项"
+zh-Hant = "工作區已選 {n} 項"
 
 [mint_sync.review]
 en = "Review package"
@@ -50442,6 +50537,11 @@ en = "Tool report"
 zh-Hans = "工具自报"
 zh-Hant = "工具回報"
 
+[action_run.luau_tool]
+en = "Luau tool report"
+zh-Hans = "Luau 工具自报"
+zh-Hant = "Luau 工具回報"
+
 [action_run.python]
 en = "Python tool report"
 zh-Hans = "Python 工具自报"
@@ -50476,6 +50576,181 @@ zh-Hant = "已逾時"
 en = "Action history"
 zh-Hans = "动作历史"
 zh-Hant = "動作記錄"
+
+[run_inspect.admitted]
+en = "Batch confirmed"
+zh-Hans = "已确认批量任务"
+zh-Hant = "已確認批次任務"
+
+[run_inspect.worker]
+en = "Worker started"
+zh-Hans = "工作线程开始处理"
+zh-Hant = "工作執行緒開始處理"
+
+[run_inspect.lease]
+en = "Input lease acquired"
+zh-Hans = "已取得输入权"
+zh-Hant = "已取得輸入權"
+
+[run_inspect.check]
+en = "Waiting for UI check"
+zh-Hans = "等待界面核对"
+zh-Hant = "等待介面核對"
+
+[run_inspect.allowed]
+en = "UI check passed"
+zh-Hans = "界面核对通过"
+zh-Hant = "介面核對通過"
+
+[run_inspect.gateclosed]
+en = "Check refused or closed"
+zh-Hans = "核对未通过或已关闭"
+zh-Hant = "核對未通過或已關閉"
+
+[run_inspect.gatetimeout]
+en = "UI check timed out"
+zh-Hans = "界面核对超时"
+zh-Hant = "介面核對逾時"
+
+[run_inspect.wait]
+en = "Wait started"
+zh-Hans = "开始等待"
+zh-Hant = "開始等待"
+
+[run_inspect.waitdone]
+en = "Wait completed"
+zh-Hans = "等待完成"
+zh-Hant = "等待完成"
+
+[run_inspect.send]
+en = "Input submitted for dispatch"
+zh-Hans = "开始派发输入"
+zh-Hant = "開始派發輸入"
+
+[run_inspect.accepted]
+en = "Daemon acknowledged input"
+zh-Hans = "后台已确认接收输入"
+zh-Hant = "背景程序已確認接收輸入"
+
+[run_inspect.captured]
+en = "Capture returned"
+zh-Hans = "截取已返回"
+zh-Hant = "擷取已回傳"
+
+[run_inspect.cancel]
+en = "Cancellation observed"
+zh-Hans = "已收到取消信号"
+zh-Hant = "已收到取消訊號"
+
+[run_inspect.deadline]
+en = "Run time limit reached"
+zh-Hans = "达到运行时限"
+zh-Hant = "達到執行時限"
+
+[run_inspect.revoked]
+en = "Input authority revoked"
+zh-Hans = "输入权已撤销"
+zh-Hant = "輸入權已撤銷"
+
+[run_inspect.localreleased]
+en = "Local input handle dropped"
+zh-Hans = "本地输入句柄已释放"
+zh-Hant = "本機輸入控制代碼已釋放"
+
+[run_inspect.running]
+en = "Tool reported running"
+zh-Hans = "工具报告运行中"
+zh-Hant = "工具回報執行中"
+
+[run_inspect.replaced]
+en = "Next run seen before final report"
+zh-Hans = "下一次运行已出现，未收到结束报告"
+zh-Hant = "下次執行已出現，未收到結束回報"
+
+[run_inspect.detached]
+en = "Tool observation ended early"
+zh-Hans = "工具观察提前结束"
+zh-Hant = "工具觀察提前結束"
+
+[run_inspect.lost]
+en = "Observer lost before final report"
+zh-Hans = "未收到终态，观察已结束"
+zh-Hant = "未收到最終狀態，觀察已結束"
+
+[run_inspect.finished]
+en = "Final report received"
+zh-Hans = "已收到最终回执"
+zh-Hant = "已收到最終回報"
+
+[run_inspect.find]
+en = "#ID for one run, ID for related runs"
+zh-Hans = "#编号查单次运行，编号查关联运行"
+zh-Hant = "#編號查單次執行，編號查關聯執行"
+
+[run_inspect.details]
+en = "Details"
+zh-Hans = "详情"
+zh-Hant = "詳情"
+
+[run_inspect.less]
+en = "Collapse"
+zh-Hans = "收起"
+zh-Hant = "收合"
+
+[run_inspect.copy]
+en = "Copy summary"
+zh-Hans = "复制摘要"
+zh-Hant = "複製摘要"
+
+[run_inspect.copied]
+en = "Summary copied"
+zh-Hans = "已复制摘要"
+zh-Hant = "已複製摘要"
+
+[run_inspect.none]
+en = "No matching reports in this scope"
+zh-Hans = "当前范围没有匹配的回执"
+zh-Hant = "目前範圍沒有符合的回報"
+
+[run_inspect.gap]
+en = "Intermediate events omitted"
+zh-Hans = "中间已省略的节点数"
+zh-Hant = "中間已省略的節點數"
+
+[run_inspect.skipped]
+en = "Unseen tool sequence numbers before this report"
+zh-Hans = "本次之前未观察到的工具序号数"
+zh-Hant = "本次之前未觀察到的工具序號數"
+
+[run_inspect.elapsed]
+en = "Observed"
+zh-Hans = "观察时长"
+zh-Hant = "觀察時間"
+
+[run_inspect.unmeasured]
+en = "No start observed. Duration unavailable."
+zh-Hans = "未记录起点，无法计算耗时。"
+zh-Hant = "未記錄起點，無法計算耗時。"
+
+[run_inspect.tool]
+en = "Timing covers reports seen by this window. Only a reported exit includes a process code. Cancellation and timeout do not confirm cleanup."
+zh-Hans = "计时仅覆盖本窗口观察到的工具报告。退出码由工具报告，取消和超时无法证明进程已回收。"
+zh-Hant = "計時僅涵蓋本視窗觀察到的工具回報。結束代碼由工具回報，取消和逾時無法證明程序已回收。"
+
+[run_inspect.batch]
+en = "From confirmation to receipt. Target numbers follow review order. Dispatch does not confirm command execution."
+zh-Hans = "从确认到回执，目标按预览顺序编号。派发成功无法证明命令已执行。"
+zh-Hant = "從確認到回報，目標按預覽順序編號。派發成功無法證明命令已執行。"
+
+[run_inspect.single]
+en = "This receipt covers only the local request or review."
+zh-Hans = "此回执仅反映本机请求或审核结果。"
+zh-Hant = "此回報僅反映本機請求或審核結果。"
+
+[run_inspect.target]
+en = "Target"
+zh-Hans = "目标"
+zh-Hant = "目標"
 
 [snips.history_hint]
 en = "This scope in the last 32 reports for this window. Tools report their own exits. Check results before repeating an action."
@@ -50853,9 +51128,9 @@ zh-Hans = "搜索已保存的 SSH 连接"
 zh-Hant = "搜尋已儲存的 SSH 連線"
 
 [mint_build.requires]
-en = "Use a trusted, non-root Linux account with Python 3.9+ and Git 2.31+. Choose a full clone at matching commits. Prefer read-only access to that clone."
-zh-Hans = "使用可信的 Linux 普通账户，需要 Python 3.9+ 和 Git 2.31+。基线须为提交一致的完整克隆，建议基线只读。"
-zh-Hant = "使用可信的 Linux 一般帳戶，需要 Python 3.9+ 和 Git 2.31+。基準須為提交一致的完整複本，建議基準唯讀。"
+en = "Use a trusted, non-root Linux account with Python 3.9+ and Git 2.31+. Use full clones at the reviewed base commits, preferably read-only."
+zh-Hans = "使用可信的 Linux 普通账户，需要 Python 3.9+ 和 Git 2.31+。基线须为匹配所选提交的完整克隆，建议基线只读。"
+zh-Hant = "使用可信的 Linux 一般帳戶，需要 Python 3.9+ 和 Git 2.31+。基準須為符合所選提交的完整複本，建議基準唯讀。"
 
 [mint_build.no_hosts]
 en = "No verified SSH connections. Save an SSH connection and verify its host key first."
@@ -50931,6 +51206,46 @@ zh-Hant = "核對遠端編譯"
 en = "Upload and build"
 zh-Hans = "上传并编译"
 zh-Hant = "上傳並編譯"
+
+[mint_build.receive]
+en = "Receive artifacts…"
+zh-Hans = "接收产物…"
+zh-Hant = "接收產物…"
+
+[mint_build.folder]
+en = "Existing local destination folder"
+zh-Hans = "已存在的本机目标文件夹"
+zh-Hant = "現有的本機目標資料夾"
+
+[mint_build.use_folder]
+en = "Use for this build"
+zh-Hans = "本次接收"
+zh-Hant = "本次接收"
+
+[mint_build.keep_remote]
+en = "Keep remote only"
+zh-Hans = "仅保留远端"
+zh-Hant = "僅保留遠端"
+
+[mint_build.change_folder]
+en = "Change destination…"
+zh-Hans = "更改接收目录…"
+zh-Hant = "變更接收目錄…"
+
+[mint_build.delivery_note]
+en = "After a successful build, receive all listed files in a new folder. Up to 64 MiB total. Mint verifies SHA-256 and never overwrites or opens the files. The folder choice applies only to this run."
+zh-Hans = "编译成功后接收下列全部文件，新建目录并核对 SHA-256。合计最多 64 MiB，不覆盖、不自动打开。接收目录仅对本次生效。"
+zh-Hant = "建置成功後接收下列全部檔案，建立新目錄並核對 SHA-256。合計最多 64 MiB，不覆寫、不自動開啟。接收目錄僅對本次生效。"
+
+[mint_build.bad_destination]
+en = "Choose an existing local folder outside the checkout and profile, without links or conflicting output. If it changed, select it again."
+zh-Hans = "请选择项目副本和配置目录以外的现有本机文件夹，不允许链接或同名产物目录。如果目录有变化，请重新选择。"
+zh-Hant = "請選擇專案副本和設定目錄以外的現有本機資料夾，不允許連結或同名產物目錄。如果目錄有變更，請重新選擇。"
+
+[mint_build.return_path]
+en = "Receive up to 64 MiB · {path}"
+zh-Hans = "接收不超过 64 MiB · {path}"
+zh-Hant = "接收不超過 64 MiB · {path}"
 
 [mint_build.warning]
 en = "Upload only the selection. Start from committed files in a new directory. Remote edits are excluded. The command has your SSH account permissions. Local files and the remote directory can remain after disconnect."
@@ -51271,3 +51586,213 @@ zh-Hant = "已停用直接輸入。請先核對目標與前景程序。"
 en = "Terminal snippets from"
 zh-Hans = "来自此终端的片段"
 zh-Hant = "來自此終端的片段"
+
+[core.mint.rdp_preview]
+en = "Read-only preview · F to interact in the separate window · Q to end"
+zh-Hans = "只读预览　按 F 在独立窗口操作　按 Q 结束"
+zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
+
+[core.mint.rdp_unavailable]
+en = "Preview unavailable · F to open the separate window"
+zh-Hans = "预览不可用　按 F 打开独立窗口"
+zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"
+
+[action_ref.invalid]
+en = "Use a saved text snippet with matching, nonempty arguments. Files and scripts are excluded."
+zh-Hans = "请使用已保存的纯文本片段，逐项填写参数。暂不支持文件和脚本。"
+zh-Hant = "請使用已儲存的純文字片段，逐項填寫參數。暫不支援檔案和指令稿。"
+
+[action_ref.save]
+en = "Save your changes before copying the reference."
+zh-Hans = "请先保存修改，再复制引用。"
+zh-Hant = "請先儲存修改，再複製參照。"
+
+[action_ref.label]
+en = "Snippet"
+zh-Hans = "片段"
+zh-Hant = "片段"
+
+[action_ref.stale]
+en = "No exact match in this library. Check the project and copy a new reference."
+zh-Hans = "当前库没有匹配的片段版本。请核对项目并重新复制引用。"
+zh-Hant = "目前的程式庫沒有相符的片段版本。請核對專案並重新複製參照。"
+
+[action_ref.tool]
+en = "Tool run"
+zh-Hans = "工具运行"
+zh-Hant = "工具執行"
+
+[action_ref.pasted]
+en = "Pasted suggestion"
+zh-Hans = "手动粘贴的建议"
+zh-Hant = "手動貼上的建議"
+
+[action_ref.copy]
+en = "Copy reference"
+zh-Hans = "复制引用"
+zh-Hant = "複製參照"
+
+[action_ref.copied]
+en = "Reference copied without values"
+zh-Hans = "已复制引用，不含参数值"
+zh-Hant = "已複製參照，不含參數值"
+
+[action_ref.check]
+en = "Arguments can contain shell commands. Check every character before choosing terminals."
+zh-Hans = "参数可能包含可执行命令。请核对展开后的完整内容，再选择终端。"
+zh-Hant = "參數可能包含可執行命令。請核對展開後的完整內容，再選擇終端。"
+
+[action_ref.hint]
+en = "Paste a suggestion for a saved snippet in this library. You choose where it goes and whether to press Enter."
+zh-Hans = "粘贴此库中已保存片段的操作建议。目标终端和是否回车由你选择。"
+zh-Hant = "貼上此程式庫已儲存片段的操作建議。目標終端和是否按下 Enter 由你選擇。"
+
+[action_ref.input]
+en = "Paste suggestion"
+zh-Hans = "粘贴建议"
+zh-Hant = "貼上建議"
+
+[action_ref.review]
+en = "Review"
+zh-Hans = "核对内容"
+zh-Hant = "核對內容"
+
+[action_ref.pull]
+en = "Review tool suggestion"
+zh-Hans = "核对工具建议"
+zh-Hant = "核對工具建議"
+
+[action_ref.request]
+en = "Review suggestion"
+zh-Hans = "核对建议"
+zh-Hant = "核對建議"
+
+[action_ref.missing]
+en = "No suggestion from this tool. Finish a supported tool run first."
+zh-Hans = "此工具还没有建议。请先完成一次支持片段建议的工具运行。"
+zh-Hant = "此工具尚無建議。請先完成一次支援片段建議的工具執行。"
+
+[action_ref.expired]
+en = "The source changed. Review the latest suggestion."
+zh-Hans = "建议来源已变化，请重新核对。"
+zh-Hant = "建議來源已變更，請重新核對。"
+
+[mint_forward.title]
+en = "SSH forwarding"
+zh-Hans = "SSH 会话转发"
+zh-Hant = "SSH 工作階段轉送"
+
+[mint_forward.scope]
+en = "Changes last for this SSH session only. Saved settings stay unchanged. Remote and SOCKS5 rules are read-only."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。远程和 SOCKS5 规则只读。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。遠端和 SOCKS5 規則唯讀。"
+
+[mint_forward.closed]
+en = "Cannot confirm the current rules. Finish signing in and reopen Forwarding in the original SSH tab to check before trying again."
+zh-Hans = "无法确认当前规则。请完成登录，在原 SSH 标签页重新打开转发，核对后再操作。"
+zh-Hant = "無法確認目前規則。請完成登入，在原 SSH 分頁重新開啟轉送，核對後再操作。"
+
+[mint_forward.stale]
+en = "Rules changed. Review the updated list before editing again."
+zh-Hans = "规则已变化，请核对更新后的列表再操作。"
+zh-Hant = "規則已變更，請核對更新後的清單再操作。"
+
+[mint_forward.busy]
+en = "Cannot listen on this local port. Try a different port."
+zh-Hans = "无法监听此本机端口，请更换端口。"
+zh-Hant = "無法監聽此本機連接埠，請更換連接埠。"
+
+[mint_forward.limit]
+en = "Up to 8 rules per session"
+zh-Hans = "每个会话最多 8 条规则"
+zh-Hant = "每個工作階段最多 8 條規則"
+
+[mint_forward.same]
+en = "No changes to apply"
+zh-Hans = "规则未改动"
+zh-Hant = "規則未變更"
+
+[mint_forward.empty]
+en = "No active listeners"
+zh-Hans = "当前没有监听"
+zh-Hant = "目前沒有監聽"
+
+[mint_forward.temp]
+en = "Temporary"
+zh-Hans = "临时"
+zh-Hant = "暫時"
+
+[mint_forward.refresh]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[mint_forward.add]
+en = "Add local forward"
+zh-Hans = "添加本机转发"
+zh-Hant = "新增本機轉送"
+
+[mint_forward.host]
+en = "Destination host as seen from the SSH server"
+zh-Hans = "目标主机（从 SSH 服务器访问）"
+zh-Hant = "目標主機（從 SSH 伺服器存取）"
+
+[mint_forward.review]
+en = "Review"
+zh-Hans = "核对"
+zh-Hant = "核對"
+
+[mint_forward.disconnect]
+en = "Existing connections through this listener will close."
+zh-Hans = "通过该监听端口的现有连接将断开。"
+zh-Hant = "透過此監聽連接埠的現有連線將中斷。"
+
+[mint_forward.exposure]
+en = "Other local applications can use this port to reach the destination through your SSH session."
+zh-Hans = "本机其他程序可使用此端口，通过你的 SSH 会话访问目标。"
+zh-Hant = "本機其他程式可使用此連接埠，透過你的 SSH 工作階段存取目標。"
+
+[mint_forward.restart]
+en = "Choose another listen port, or stop the existing rule before creating a new one on the same port."
+zh-Hans = "请更换监听端口。要沿用原端口，请先停止原规则再新建。"
+zh-Hant = "請更換監聽連接埠。若要沿用原連接埠，請先停止原規則再新增。"
+
+[mint_forward.inactive]
+en = "The dialog lost focus. No request was sent. Reopen Forwarding to review the rules."
+zh-Hans = "窗口已失去焦点，未发送请求。请重新打开转发并核对规则。"
+zh-Hant = "視窗已失去焦點，未傳送要求。請重新開啟轉送並核對規則。"
+
+[agent_review.empty]
+en = "To read a suggestion directly, open an Agent chat in this session and wait for its reply."
+zh-Hans = "也可从当前会话的 Agent 块读取建议。等回复完成，再打开此页。"
+zh-Hant = "也可從目前工作階段的 Agent 區塊讀取建議。等回覆完成，再開啟此頁。"
+
+[agent_review.title]
+en = "Read from a chat"
+zh-Hans = "从 Agent 读取"
+zh-Hant = "從 Agent 讀取"
+
+[agent_review.hint]
+en = "Choose a chat to check only its latest reply. Ask for the saved reference as a single line of JSON."
+zh-Hans = "选择来源后仅读取最新回复。请让 Agent 以单行 JSON 返回已保存的片段引用。"
+zh-Hant = "選擇來源後僅讀取最新回覆。請讓 Agent 以單行 JSON 傳回已儲存的片段參照。"
+
+[agent_review.changed]
+en = "The reply or session changed. Reopen the suggestion and choose the source again."
+zh-Hans = "回复或会话已变化，请重新打开建议页并选择来源。"
+zh-Hant = "回覆或工作階段已變更，請重新開啟建議頁並選擇來源。"
+
+[agent_review.invalid]
+en = "The latest reply must contain just one complete reference. You can also paste it above."
+zh-Hans = "最新回复需要仅包含一条完整的操作引用。也可在上方手动粘贴。"
+zh-Hant = "最新回覆需要僅包含一筆完整的操作參照。也可在上方手動貼上。"
+
+[agent_review.untrusted]
+en = "Check every argument before sending"
+zh-Hans = "请逐项检查参数"
+zh-Hant = "請逐項檢查參數"
+
+[agent_review.origin]
+en = "Reviewed Agent suggestion"
+zh-Hans = "已核对的 Agent 建议"
+zh-Hant = "已核對的 Agent 建議"

@@ -11,7 +11,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import mint_display
 from mint_job import Job
+from mint_text import tr
 
 METHODS = ["run.progress", "run.ask", "run.result"]
 FRAME = 4096
@@ -25,10 +27,10 @@ def interactive(path, expected):
     with Path(path).open("rb") as stream:
         data = stream.read(1024 * 1024 + 1)
     if len(data) > 1024 * 1024 or hashlib.sha256(data).digest() != expected:
-        raise ValueError("Changed tool source.")
+        raise ValueError(tr("Changed tool source."))
     marker = data.removeprefix(b"\xef\xbb\xbf").partition(b"\n")[0].rstrip(b"\r")
     if marker.startswith(b"# mint-tool:") and marker != b"# mint-tool: rpc-v1":
-        raise ValueError("Unsupported Mint tool protocol.")
+        raise ValueError(tr("Unsupported Mint tool protocol."))
     return marker == b"# mint-tool: rpc-v1"
 
 
@@ -64,6 +66,8 @@ def request(line, serial):
                 or params != {"version": 1, "capabilities": METHODS}):
             raise ValueError
         return method, None
+    if method == "run.display":
+        return method, mint_display.parse(params)
     if method == "run.progress" and set(params) == {"percent"}:
         n = params["percent"]
         if type(n) is int and 0 <= n <= 100:
@@ -82,6 +86,7 @@ class State:
     result: str | None
     stopped: str | None
     code: int | None
+    display: mint_display.Output = mint_display.Output()
 
 
 class Invocation:
@@ -91,12 +96,15 @@ class Invocation:
     UI never waits on a child, nor does the reader perform any rendering.
     """
 
-    def __init__(self, argv, directory, run_id, digest):
+    def __init__(self, argv, directory, run_id, digest, *, bootstrap=None):
+        self._bootstrap = bootstrap
         self._grant = {
+            "display_version": 1,
             "version": 1, "run_id": run_id, "sha256": digest.hex(),
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
             "max_questions": QUESTIONS, "timeout_seconds": TIMEOUT, "concurrency": 1,
         }
+        self._display = mint_display.Stream()
         self._changed = threading.Condition()
         self._done = threading.Event()
         started = time.monotonic()
@@ -118,7 +126,8 @@ class Invocation:
 
     def snapshot(self):
         with self._changed:
-            return State(self._progress, self._prompt, self._result, self._stopped, self._code)
+            data = self._display.read(time.monotonic(), final=self._code == 0)
+            return State(self._progress, self._prompt, self._result, self._stopped, self._code, data)
 
     def answer(self, key, value):
         with self._changed:
@@ -132,6 +141,7 @@ class Invocation:
         with self._changed:
             if self._code is not None or self._stopped:
                 return
+            self._display = mint_display.Stream()
             self._stopped = reason
             self._prompt = self._answer = self._result = None
             self._changed.notify_all()
@@ -160,7 +170,9 @@ class Invocation:
             if method == "run.hello":
                 self._connected = True
                 return self._grant
-            if method == "run.progress":
+            if method == "run.display":
+                self._display.latest = self._display.latest.update(*value)
+            elif method == "run.progress":
                 self._progress = value
             elif method == "run.ask":
                 self._prompt = secrets.token_hex(12), value
@@ -178,6 +190,12 @@ class Invocation:
         child = self._job.child
         serial = questions = 0
         try:
+            # Only the bundled Luau VM accepts a reviewed source frame.
+            # Keep bootstrap IO off the UI and inside the same watchdog.
+            if self._bootstrap is not None:
+                child.stdin.write(self._bootstrap)
+                child.stdin.flush()
+                self._bootstrap = None
             while line := child.stdout.readline(FRAME + 1):
                 serial += 1
                 method, value = request(line, serial)
