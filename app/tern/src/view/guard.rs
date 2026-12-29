@@ -87,6 +87,7 @@ fn needs_confirmation(app: &Tern, targets: &[Target], running: usize) -> bool {
 	#[cfg(windows)]
 	if !super::mint_keep::impact(app, targets).is_empty()
 		|| super::mint_close::Plan::interrupts_copy(app, targets)
+		|| super::mint_close::Plan::interrupts_service(app, targets)
 	{
 		return true;
 	}
@@ -203,7 +204,9 @@ pub fn quit(app: &mut Tern) -> bool {
 	let running = running(app, Target::Window);
 	let ask = asks(app.session.settings.confirm_close, running.len());
 	#[cfg(windows)]
-	let ask = ask || super::mint_close::Plan::interrupts_copy(app, &[Target::Window]);
+	let ask = ask
+		|| super::mint_close::Plan::interrupts_copy(app, &[Target::Window])
+		|| super::mint_close::Plan::interrupts_service(app, &[Target::Window]);
 	if !ask {
 		return false;
 	}
@@ -230,9 +233,27 @@ pub fn limit(app: &mut Tern, tab: u64, limits: Limits) {
 }
 
 #[cfg(windows)]
+pub(super) fn service_restart_blocked(app: &mut Tern, target: Target) -> bool {
+	if !super::mint_close::Plan::interrupts_service(app, &[target]) {
+		return false;
+	}
+	stencil_kit::toast_level(
+		&mut app.ui,
+		ToastLevel::Error,
+		&tr!("mint_services.temporary"),
+		&tr!("mint_services.restart_blocked"),
+	);
+	app.render();
+	true
+}
+
+#[cfg(windows)]
 pub(super) fn can_restart(app: &mut Tern, tab: u64) -> bool {
 	if let Some(space) = locked(app, Target::Tab(tab)) {
 		refuse_locked(app, space);
+		return false;
+	}
+	if service_restart_blocked(app, Target::Tab(tab)) {
 		return false;
 	}
 	if super::mint_close::Plan::interrupts_copy(app, &[Target::Tab(tab)]) {
@@ -344,7 +365,13 @@ pub(super) fn running(app: &Tern, target: Target) -> Vec<String> {
 		.into_iter()
 		.filter_map(|id| s.pane(id))
 		.filter(|p| p.runs_program())
-		.map(Pane::label)
+		.map(|p| {
+			#[cfg(windows)]
+			if matches!(p.mint_purpose, Some(crate::session::mint_keep::Purpose::Service(_))) {
+				return tr!("mint_services.temporary").into_owned();
+			}
+			Pane::label(p)
+		})
 		.collect()
 }
 

@@ -16,6 +16,36 @@ fn example(dir: &Path) -> Spec {
 }
 
 #[test]
+fn mint_session_service_review_is_read_only_and_rejects_drift() {
+	let root = tempfile::tempdir().unwrap();
+	let dir = root.path();
+	let mut spec = example(dir);
+	spec.port = None;
+	let entry = Entry { spec, source: None };
+	update(dir, None, Some(entry.clone())).unwrap();
+	let snap = runtime::snapshot(dir, &entry, false).unwrap();
+	let review = |e: &Entry, s: &Snapshot| runtime::session_plan_at(dir, e, s);
+	let first = review(&entry, &snap).unwrap();
+	assert_eq!(first.args, entry.spec.args);
+	assert_eq!(first.root, dir);
+	assert!(!current(dir, &entry.spec.name).exists());
+	let mut changed = snap.clone();
+	changed.state = State::Running;
+	assert!(review(&entry, &changed).is_err());
+	fs::write(&entry.spec.program, b"changed").unwrap();
+	assert_ne!(first, review(&entry, &snap).unwrap());
+	let mut edited = entry.clone();
+	edited.spec.args.push("extra".into());
+	update(dir, Some(&entry), Some(edited.clone())).unwrap();
+	assert!(review(&entry, &snap).is_err());
+	let mut wsl = edited.clone();
+	wsl.spec.program = dir.join("wsl.exe");
+	fs::write(&wsl.spec.program, b"fixture").unwrap();
+	update(dir, Some(&edited), Some(wsl.clone())).unwrap();
+	assert!(review(&wsl, &snap).is_err());
+}
+
+#[test]
 fn imports_only_the_reviewed_reference_and_never_executes() {
 	let root = tempfile::tempdir().unwrap();
 	let base = root.path();

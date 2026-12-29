@@ -537,7 +537,20 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 	#[cfg(windows)]
 	plan.details(&mut details);
 	#[cfg(windows)]
-	let ends = ends || !held.is_empty() || plan.copying();
+	let ends =
+		ends || !held.is_empty() || plan.copying() || (!keeps && plan.services().next().is_some());
+	#[cfg(windows)]
+	let retain = if !window && plan.services().next().is_some() {
+		details.push(tr!("mint_services.close_hint").into_owned());
+		plan
+			.keep_candidate()
+			.filter(|id| {
+				super::mint_keep::available(app, super::commands::Command::KeepTerminal, Some(*id))
+			})
+			.map(|id| (id, plan.clone(), targets.clone()))
+	} else {
+		None
+	};
 	#[cfg(windows)]
 	if !held.is_empty() {
 		let examples = held
@@ -553,7 +566,7 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 		open.close(&mut app.ui);
 	}
 	let panel = app.regions.panel;
-	let handle = Dialog::new(tr!("stage.ask.close", what = AsRef::<str>::as_ref(&what)))
+	let dialog = Dialog::new(tr!("stage.ask.close", what = AsRef::<str>::as_ref(&what)))
 		.alert()
 		.icon(if ends { Icon::Warn } else { Icon::Info })
 		.danger(ends)
@@ -605,8 +618,32 @@ pub fn close(app: &mut Tern, targets: Vec<guard::Target>, running: &[String]) {
 					<p class="fm-help">{detail}</p>
 				</div>
 			);
+		});
+	#[cfg(windows)]
+	let dialog = if let Some((id, plan, targets)) = retain {
+		dialog.button(tr!("mint_services.keep"), Side::Lead, move |doc| {
+			let (plan, targets) = (plan.clone(), targets.clone());
+			crate::view::defer(doc, move |app| {
+				if let Some(open) = app.asks.closing.take() {
+					open.close(&mut app.ui);
+				}
+				if !plan.accept(app, &targets) {
+					return;
+				}
+				let cmd = super::commands::Command::KeepTerminal;
+				if targets.iter().any(|t| guard::locked(app, *t).is_some())
+					|| !super::mint_keep::available(app, cmd, Some(id))
+				{
+					super::mint_close::changed(app);
+					return;
+				}
+				super::mint_keep::run(app, cmd, Some(id));
+			});
 		})
-		.open(&mut app.ui, panel);
+	} else {
+		dialog
+	};
+	let handle = dialog.open(&mut app.ui, panel);
 	app.asks.closing = Some(handle);
 }
 
