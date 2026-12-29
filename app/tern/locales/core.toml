@@ -49597,6 +49597,51 @@ en = "Select a single command up to 4096 bytes to create a shortcut."
 zh-Hans = "请选择单行命令作为快捷按钮，最多 4096 字节。"
 zh-Hant = "請選取單行命令作為快速按鈕，最多 4096 位元組。"
 
+[workbench.appearance]
+en = "Scene appearance"
+zh-Hans = "场景外观"
+zh-Hant = "場景外觀"
+
+[workbench.icon]
+en = "Scene icon"
+zh-Hans = "场景图标"
+zh-Hant = "場景圖示"
+
+[workbench.icon_folder]
+en = "Folder"
+zh-Hans = "文件夹"
+zh-Hant = "資料夾"
+
+[workbench.icon_terminal]
+en = "Terminal"
+zh-Hans = "终端"
+zh-Hant = "終端機"
+
+[workbench.icon_server]
+en = "Server"
+zh-Hans = "服务器"
+zh-Hant = "伺服器"
+
+[workbench.icon_chip]
+en = "Chip"
+zh-Hans = "芯片"
+zh-Hant = "晶片"
+
+[workbench.icon_port]
+en = "Port"
+zh-Hans = "接口"
+zh-Hant = "介面"
+
+[workbench.icon_web]
+en = "Network"
+zh-Hans = "网络"
+zh-Hant = "網路"
+
+[workbench.file_value]
+en = "Enter a path or browse…"
+zh-Hans = "输入路径或浏览…"
+zh-Hant = "輸入路徑或瀏覽…"
+
 [workbench.to_clipboard]
 en = "Copy to clipboard only"
 zh-Hans = "仅复制到剪贴板"

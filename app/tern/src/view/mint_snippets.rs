@@ -8,12 +8,13 @@ mod history;
 pub(super) mod quick_input;
 pub(super) use history::tool_history;
 mod quick_edit;
+pub(super) use quick_edit::swatches;
 mod receipts;
 mod repeat;
 mod suggest;
 pub(super) use suggest::ReplySource;
 
-const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
+pub(super) const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 
 use std::path::{Path, PathBuf};
 
@@ -374,7 +375,8 @@ fn argument_field(
 		return field(doc, body, "ms-param", key, prior);
 	}
 	let row = part(doc, body, "ms-row");
-	let input = field(doc, row, "ms-param", key, prior);
+	let input = field(doc, row, "ms-param", &tr!("workbench.file_value"), prior);
+	doc.set_attr(input, "aria-label", key);
 	let pick = doc.create(Tag::Button);
 	doc.add_classes(pick, "btn sm ghost ms-browse");
 	doc.append_text(pick, &tr!("mint_settings.browse"));

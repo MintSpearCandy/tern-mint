@@ -5,6 +5,7 @@ mod actions;
 mod controls;
 mod dock;
 mod quick;
+mod scenes;
 mod sections;
 mod snapshot;
 
@@ -22,7 +23,7 @@ use super::{Tern, defer, menus, mint_blocks, mint_channels, mint_snippets, stage
 use crate::mint_store::snippets::{
 	self, Library,
 	quick::{Layout, Mode, Settings, Tone},
-	scenes::{Edit as SceneEdit, Scenes},
+	scenes::{Badge, Edit as SceneEdit, Scenes, Symbol},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

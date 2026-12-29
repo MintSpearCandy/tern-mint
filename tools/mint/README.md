@@ -91,8 +91,8 @@ dashboard, [check the shortcut and profile](#upgrading-from-the-dashboard).
   passphrase in the same way. The key file itself must stay available.
   For servers that use keyboard-interactive prompts (such as a one-time
   code), select the interactive login method. Answers are hidden. This
-  does not automatically
-  combine an SSH key with a second authentication method. Advanced settings
+  does not automatically combine an SSH key with a second authentication
+  method. Advanced settings
   let you change keepalive (30 seconds by default, 0 disables it) and timeout
   (0 uses the built-in defaults of 8 seconds for a probe and 15 for login).
 - **Route** selects direct access, a pinned SSH jump profile, SOCKS5 or
@@ -309,9 +309,10 @@ On Windows, use the right sidebar button on the tab bar or choose
 follows the focused terminal. Select its name to switch terminals.
 Drag the divider to resize the sidebar. Double-click to restore its width.
 
-- **Quick** groups buttons by scene. Choose **+** to create one. Use the
-  grid button to select automatic, list, two, three or four columns for
-  this scene. Drag to reorder or right-click for more actions.
+- **Quick** groups buttons by scene. Use the scene menu to create a scene
+  or change its icon and color. Choose **+** to add a button. Use the grid
+  button for automatic sizing, a list or two to four columns per scene.
+  Drag to reorder or right-click for more actions. See [Quick commands](snippets.md).
 - **Snippets** searches names, groups and command text. Pin or unpin a
   button here without deleting its snippet. Select the folder for the
   global library or a specific local project.

@@ -166,45 +166,50 @@ impl Editor {
 		let row = part(doc, parent, "ms-row");
 		let title = tr!("quick_editor.color");
 		text(doc, row, "ms-caption", &title);
-		let strip = part(doc, row, "ms-swatches");
-		doc.set_attr(strip, "role", "radiogroup");
-		doc.set_attr(strip, "aria-label", title.into_owned());
-		for (tone, key, label) in [
-			(Tone::Blue, "blue", tr!("quick_editor.blue")),
-			(Tone::Cyan, "cyan", tr!("quick_editor.cyan")),
-			(Tone::Green, "green", tr!("quick_editor.green")),
-			(Tone::Amber, "amber", tr!("quick_editor.amber")),
-			(Tone::Purple, "purple", tr!("quick_editor.purple")),
-			(Tone::Red, "red", tr!("quick_editor.red")),
-		] {
-			let id = doc.create(Tag::Button);
-			doc.add_class(id, "ms-tone");
-			doc.set_attr(id, "data-tone", key);
-			doc.set_attr(id, "role", "radio");
-			doc.set_attr(id, "aria-label", label.clone().into_owned());
-			doc.set_attr(id, "title", label.into_owned());
-			doc.set_attr(
-				id,
-				"aria-checked",
-				if self.options.get().tone == tone {
-					"true"
-				} else {
-					"false"
-				},
-			);
-			doc.append(strip, id);
-			let spot = part(doc, id, "ms-spot");
-			stencil_kit::decorative_icon(doc, Icon::Check, spot);
-			let editor = self.clone();
-			doc.on_event(id, EventKind::Click, move |doc, _| {
-				editor.options.set(Options { tone, ..editor.options.get() });
-				for child in doc.children(strip).to_vec() {
-					doc.set_attr(child, "aria-checked", if child == id { "true" } else { "false" });
-				}
-			});
-		}
-		focus::roving(doc, strip, focus::Axis::Both);
+		let editor = self.clone();
+		swatches(doc, row, self.options.get().tone, move |tone| {
+			editor.options.set(Options { tone, ..editor.options.get() });
+		});
 	}
+}
+
+pub(in crate::view) fn swatches(
+	doc: &mut Document,
+	row: NodeId,
+	selected: Tone,
+	select: impl Fn(Tone) + Clone + 'static,
+) {
+	let title = tr!("quick_editor.color");
+	let strip = part(doc, row, "ms-swatches");
+	doc.set_attr(strip, "role", "radiogroup");
+	doc.set_attr(strip, "aria-label", title.into_owned());
+	for (tone, key, label) in [
+		(Tone::Blue, "blue", tr!("quick_editor.blue")),
+		(Tone::Cyan, "cyan", tr!("quick_editor.cyan")),
+		(Tone::Green, "green", tr!("quick_editor.green")),
+		(Tone::Amber, "amber", tr!("quick_editor.amber")),
+		(Tone::Purple, "purple", tr!("quick_editor.purple")),
+		(Tone::Red, "red", tr!("quick_editor.red")),
+	] {
+		let id = doc.create(Tag::Button);
+		doc.add_class(id, "ms-tone");
+		doc.set_attr(id, "data-tone", key);
+		doc.set_attr(id, "role", "radio");
+		doc.set_attr(id, "aria-label", label.clone().into_owned());
+		doc.set_attr(id, "title", label.into_owned());
+		doc.set_attr(id, "aria-checked", if selected == tone { "true" } else { "false" });
+		doc.append(strip, id);
+		let spot = part(doc, id, "ms-spot");
+		stencil_kit::decorative_icon(doc, Icon::Check, spot);
+		let select = select.clone();
+		doc.on_event(id, EventKind::Click, move |doc, _| {
+			select(tone);
+			for child in doc.children(strip).to_vec() {
+				doc.set_attr(child, "aria-checked", if child == id { "true" } else { "false" });
+			}
+		});
+	}
+	focus::roving(doc, strip, focus::Axis::Both);
 }
 
 #[cfg(test)]

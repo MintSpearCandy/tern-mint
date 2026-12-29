@@ -2,7 +2,9 @@
 
 ## Quick commands
 
-Open **Terminal Workbench** from the tab bar. In **Quick**, choose **+**
+Open **Terminal Workbench** at the right end of the tab bar. In **Quick**,
+use the scene menu to name a new scene or change the current scene's icon
+and color. A scene can start with an empty scratchpad. Choose **+**
 and enter a name, a scene and a command. For example, give `echo ready`
 the name `Check`. New buttons fill the terminal input by default. To
 execute the command on a click, explicitly select **Send + Enter** in its
@@ -11,15 +13,25 @@ editor. Review the target first, especially when working with raw devices.
 - Changing the command resets the button to fill only. The layout, order
   and colors are stored per library separately from the snippet text.
 - For a parameterized button, enter values, preview the expanded command
-  and confirm. Changing the values requires a new preview.
+  and confirm. Changing the values requires a new preview. Use **Browse**
+  for a local filename. A named parameter such as `{{file:image}}` must
+  still refer to a local file at confirmation. The plain variable
+  `{{file}}` also accepts other text, such as a path on the remote host.
+  The text is inserted literally. Add any quoting your shell requires.
+- Choose **Copy** for a clipboard button. The preview lets you check
+  expanded parameters without typing into a terminal. Right-click
+  **Copy as written** to get the original template.
 - Type in the scratchpad to keep temporary notes for the current scene.
   Select part of the text to use only that part. **Fill** places it at
   the prompt. **Send** or Ctrl+Enter appends Enter. Esc returns focus
-  to the terminal. Multi-line input requires review, and multi-line fill
-  requires bracketed paste support. Placeholders in a draft remain literal.
+  to the terminal. Select a single line to send, or to fill an SSH, serial
+  or TCP terminal. A local shell with bracketed paste can also accept a
+  multi-line fill after review. Placeholders in a draft remain literal.
 - Switching scenes or closing the sidebar keeps temporary edits in this
   window. They disappear when the window closes. To keep a draft across
-  launches, save it explicitly in the snippet library.
+  launches, use the scratchpad menu to save the scene's draft locally.
+  Clearing the saved copy leaves your current edit alone. Keep secrets out
+  of drafts and snippets.
 
 ## Snippet library
 

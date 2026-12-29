@@ -90,16 +90,22 @@ pub(super) fn scenes(app: &mut Tern, anchor: NodeId) {
 	let w = &app.workbench;
 	let Some(c) = &w.catalog else { return };
 	let mut items = vec![MenuItem::section(tr!("workbench.scenes"))];
-	for group in c.groups.iter() {
+	for (index, group) in c.groups.iter().enumerate() {
+		let symbol = scenes::badge(c, group, index).symbol;
 		let label = scene_label(group);
 		let value = group.clone();
 		items.push(
-			menu(label, Icon::Folder, anchor, move |app| scene(app, &value))
+			menu(label, scenes::symbol_icon(symbol), anchor, move |app| scene(app, &value))
 				.checked(w.group == *group),
 		);
 	}
 	items.push(MenuItem::separator());
-	items.push(menu(tr!("workbench.new_scene"), Icon::FolderPlus, anchor, new_scene));
+	items.push(menu(tr!("workbench.new_scene"), Icon::FolderPlus, anchor, |app| {
+		scenes::edit(app, true)
+	}));
+	items.push(menu(tr!("workbench.appearance"), Icon::Palette, anchor, |app| {
+		scenes::edit(app, false)
+	}));
 	if !w.group.is_empty()
 		&& !c.by_scene.contains_key(&w.group.to_lowercase())
 		&& c.scenes.draft(&w.group).is_none()
@@ -111,56 +117,6 @@ pub(super) fn scenes(app: &mut Tern, anchor: NodeId) {
 	items.push(menu(tr!("workbench.add"), Icon::Plus, anchor, |app| edit(app, None)));
 	items.push(menu(tr!("workbench.manage"), Icon::Clipboard, anchor, manager));
 	menus::toggle_below(app, anchor, items);
-}
-
-fn new_scene(app: &mut Tern) {
-	use std::{cell::Cell, rc::Rc};
-
-	use stencil_kit::{Dialog, DialogSize, TextField};
-	let owner = Rc::new(Cell::new(None::<(DialogHandle, NodeId)>));
-	let confirm = owner.clone();
-	let generation = app.workbench.load;
-	let dialog = Dialog::new(tr!("workbench.new_scene"))
-		.icon(Icon::FolderPlus)
-		.size(DialogSize::Sm)
-		.primary(tr!("mint_settings.save"), move |doc| {
-			let Some((dialog, input)) = confirm.get() else {
-				return;
-			};
-			let name = doc.input_value(input).trim().to_owned();
-			defer(doc, move |app| {
-				if !dialog.is_open(&app.ui) || !app.workbench.open {
-					return;
-				}
-				let w = &mut app.workbench;
-				let result = if !w.loading
-					&& w.load == generation
-					&& let Some(c) = &mut w.catalog
-				{
-					c.scenes.update(&c.library, &name, SceneEdit::Create)
-				} else {
-					Err(tr!("snips.changed").into_owned())
-				};
-				if let Err(e) = result {
-					return dialog.set_error(&mut app.ui, Some(&e));
-				}
-				dialog.close(&mut app.ui);
-				w.select(&app.ui, name);
-				let scope = w.root.clone();
-				reload(app, scope);
-			});
-		})
-		.open(&mut app.ui, app.regions.panel);
-	dialog.set_body(&mut app.ui, |doc, body| {
-		let field = TextField::<()>::default()
-			.label(tr!("quick_editor.scene"))
-			.render(doc, body);
-		doc.add_class(field.input, "mw-scene-name");
-		doc.set_attr(field.input, "autocomplete", "off");
-		doc.set_attr(field.input, "spellcheck", "false");
-		owner.set(Some((dialog, field.input)));
-		field.focus(doc);
-	});
 }
 
 fn remove_empty(app: &mut Tern) {

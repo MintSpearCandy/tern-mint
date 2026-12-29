@@ -126,10 +126,12 @@
 		&[aria-pressed="true"] { color: var(--t1); background: var(--row-cur); font-weight: 600; }
 	}
 	.mw-scene .ico { width: 14px; height: 14px; }
-	.mw-scene[data-tint="0"] .ico { color: var(--ok); }
-	.mw-scene[data-tint="1"] .ico { color: var(--warn); }
-	.mw-scene[data-tint="2"] .ico { color: var(--data-0); }
-	.mw-scene[data-tint="3"] .ico { color: var(--data-3); }
+	.mw-scene[data-tint="green"] .ico { color: var(--ok); }
+	.mw-scene[data-tint="amber"] .ico { color: var(--warn); }
+	.mw-scene[data-tint="blue"] .ico { color: var(--data-0); }
+	.mw-scene[data-tint="purple"] .ico { color: var(--data-3); }
+	.mw-scene[data-tint="cyan"] .ico { color: var(--data-4); }
+	.mw-scene[data-tint="red"] .ico { color: var(--bad); }
 	.mw-head {
 		gap: 6px;
 		padding: 8px 0 6px;

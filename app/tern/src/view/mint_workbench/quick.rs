@@ -2,6 +2,17 @@ use stencil_ui::PointerButton;
 
 use super::*;
 
+fn tone_name(tone: Tone) -> &'static str {
+	match tone {
+		Tone::Blue => "blue",
+		Tone::Green => "green",
+		Tone::Amber => "amber",
+		Tone::Red => "red",
+		Tone::Cyan => "cyan",
+		Tone::Purple => "purple",
+	}
+}
+
 fn scenes(d: &mut Document, body: NodeId, w: &Workbench, c: &Catalog) {
 	let row = node(d, body, "mw-scenes");
 	let strip = node(d, row, "mw-strip");
@@ -11,10 +22,13 @@ fn scenes(d: &mut Document, body: NodeId, w: &Workbench, c: &Catalog) {
 	for (idx, group) in c.groups.iter().enumerate().skip(first).take(count) {
 		let label = actions::scene_label(group);
 		let name = group.clone();
-		let button = labeled(d, strip, "mw-scene", Icon::Folder, &label, move |app, _| {
-			actions::scene(app, &name)
-		});
-		d.set_attr(button, "data-tint", format!("{}", idx % 4));
+		let badge = scenes::badge(c, group, idx);
+		let button =
+			labeled(d, strip, "mw-scene", scenes::symbol_icon(badge.symbol), &label, move |app, _| {
+				actions::scene(app, &name)
+			});
+		d.set_attr(button, "data-tint", tone_name(badge.tone));
+		d.set_attr(button, "title", label);
 		d.set_attr(button, "aria-pressed", if w.group == *group { "true" } else { "false" });
 	}
 	icon(d, row, "mw-scenes-menu", Icon::More, &tr!("workbench.scenes"), actions::scenes);
@@ -64,14 +78,7 @@ pub(super) fn draw(d: &mut Document, body: NodeId, w: &Workbench, c: &Catalog) -
 					}
 				}
 			});
-			d.add_class(button, match opts.tone {
-				Tone::Blue => "blue",
-				Tone::Green => "green",
-				Tone::Amber => "amber",
-				Tone::Red => "red",
-				Tone::Cyan => "cyan",
-				Tone::Purple => "purple",
-			});
+			d.add_class(button, tone_name(opts.tone));
 			let (key, mode) = match opts.mode {
 				Mode::Fill => ("fill", tr!("workbench.fill")),
 				Mode::Send => ("send", tr!("workbench.send")),
