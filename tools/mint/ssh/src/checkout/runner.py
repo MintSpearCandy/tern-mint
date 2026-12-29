@@ -93,7 +93,9 @@ def owns(roots, path):
 
 def validate(plan, manifest):
     strict = plan["format"] == VERIFIED
-    fields(plan, "format manifest_sha256 base run_id argv artifacts" + (" upload_bytes" if strict else ""))
+    fields(plan, "format manifest_sha256 base run_id argv artifacts"
+           + (" upload_bytes" if strict else "")
+           + (" compare_disk" if plan.get("compare_disk") is True else ""))
     check((strict or plan["format"] == "mint-remote-build-v1") and hexadecimal(plan["run_id"], 32))
     base = plan["base"]
     check(text(base, 1024) and base.startswith("/") and all(map(part, base[1:].split("/"))), UNSAFE)
@@ -190,8 +192,8 @@ def save(path, data):
         out.write(data)
 
 
-def digest(path, limit, blocks=None):
-    # Build products are untrusted, including their directory components.
+def open_parent(path):
+    # Never follow links, including in intermediate directory components.
     flags = os.O_RDONLY | os.O_NOFOLLOW
     fd = os.open("/", flags | os.O_DIRECTORY)
     try:
@@ -199,9 +201,22 @@ def digest(path, limit, blocks=None):
             child = os.open(name, flags | os.O_DIRECTORY, dir_fd=fd)
             os.close(fd)
             fd = child
-        raw = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=fd)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def digest(path, limit, blocks=None):
+    fd = open_parent(path)
+    try:
+        raw = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
     finally:
         os.close(fd)
+    return digest_file(raw, limit, blocks)
+
+
+def digest_file(raw, limit, blocks=None):
     sha = hashlib.sha256()
     with os.fdopen(raw, "rb") as file:
         before = os.fstat(raw)
@@ -218,6 +233,42 @@ def digest(path, limit, blocks=None):
         check(before.st_size == count == after.st_size and before.st_mtime_ns == after.st_mtime_ns
               and before.st_ctime_ns == after.st_ctime_ns, HASH)
     return count, sha.hexdigest()
+
+
+def disk_entry(path):
+    # Only absence of the final name is evidence of deletion. O_PATH lets
+    # us reject special files without opening a device or waiting on a pipe.
+    parent = open_parent(path)
+    try:
+        try:
+            return os.open(path.name, os.O_PATH | os.O_NOFOLLOW, dir_fd=parent)
+        except FileNotFoundError:
+            return None
+    finally:
+        os.close(parent)
+
+
+def disk_input(path, limit):
+    entry = disk_entry(path)
+    if entry is None:
+        return None
+    try:
+        before = os.fstat(entry)
+        check(stat.S_ISREG(before.st_mode) and before.st_nlink == 1, UNSAFE)
+        raw = os.open(f"/proc/self/fd/{entry}", os.O_RDONLY)
+        size, sha = digest_file(raw, limit)
+        # Resolve again from the root to detect replacement during the read.
+        current = disk_entry(path)
+        check(current is not None, UNSAFE)
+        try:
+            after = os.fstat(current)
+            check(os.path.samestat(before, after) and before.st_ctime_ns == after.st_ctime_ns
+                  and before.st_mtime_ns == after.st_mtime_ns and before.st_size == size, UNSAFE)
+        finally:
+            os.close(current)
+        return size, sha, 0o700 if before.st_mode & stat.S_IXUSR else 0o600
+    finally:
+        os.close(entry)
 
 
 def isolated_env(home, tmp):
@@ -393,7 +444,9 @@ class Repo:
             ws.metadata -= len(path.encode())
             check(ws.old_nodes >= 0 and ws.metadata >= 0, LIMIT)
             if mode is not None:
-                size, _ = self.fetch(oid, b"blob", min(128 * MiB, ws.old_bytes))
+                size, sha = self.fetch(oid, b"blob", min(128 * MiB, ws.old_bytes))
+                if path in ws.baselines:
+                    ws.baselines[path] = size, sha, mode
                 ws.old_bytes -= size
                 old[path] = oid, mode
         return old
@@ -421,6 +474,8 @@ class Repo:
                             change = delta.pop(path, None)
                             check(change and mode == (previous[1] if previous else 0o600), RANGE)
                     size, sha = ws.blob(self, oid, path, mode)
+                    if delta is None and path in ws.baselines:
+                        ws.baselines[path] = size, sha, mode
                     if change:
                         net_bytes += size
                         check(size <= 8 * MiB and net_bytes <= 64 * MiB, LIMIT)
@@ -442,7 +497,10 @@ class Repo:
 
 
 class Workspace:
-    def __init__(self, src, roots, changes):
+    def __init__(self, src, roots, changes, compare):
+        # A verified range extracts the tip, but its comparison base is
+        # the older tree. Include commit-only entries even with no upload.
+        self.baselines = {c["path"]: None for c in compare}
         self.src = src
         self.roots = roots
         self.changes = {c["path"]: c for c in changes}
@@ -507,6 +565,28 @@ class Workspace:
                 self.reserve(path, False)
             elif change["untracked"] and change.get("origin") != "overlay":
                 check(change["staged"], "Unexpected tracked baseline path")
+
+    def compare_disk(self, base, files):
+        if not self.baselines:
+            return
+        remaining = 256 * MiB
+        for change in files:
+            path = change["path"]
+            original = self.baselines[path]
+            selected = None
+            if not change["deleted"]:
+                mode = self.inputs[path][2] if path in self.inputs else self.modes.get(path, 0o600)
+                selected = change["bytes"], change["sha256"], mode
+            try:
+                actual = disk_input(base / path, min(remaining, 128 * MiB))
+            except (Stop, OSError):
+                raise Stop(f"Cannot check remote file. Build stopped: {path}") from None
+            if actual is not None:
+                remaining -= actual[0]
+            if actual not in (original, selected):
+                reason = "Remote edit" if original == selected else "Conflicting edits"
+                raise Stop(f"{reason}. Compare before rebuilding: {path}")
+        note("Remote disk check passed for listed paths")
 
     def apply(self):
         for path, change in self.changes.items():
@@ -611,7 +691,8 @@ def main():
     records = manifest["repositories"]
     repos = [Repo(base / name, r.get("base", r["head"]), env, src, strict) for name, r in zip(roots, records)]
     files = manifest["files"]
-    ws = Workspace(src, roots, [f for f in files if not strict or f["origin"] != "commit"])
+    ws = Workspace(src, roots, [f for f in files if not strict or f["origin"] != "commit"],
+                   files if plan.get("compare_disk") else [])
     verified = []
     for idx, (prefix, repo, record) in enumerate(zip(roots, repos, records)):
         note(f"HEAD {prefix or '.'} {repo.expected}")
@@ -631,6 +712,7 @@ def main():
     if strict:
         check(len(verified) == sum("base" in r for r in records) > 0, RANGE)
         note(f"Verified all ranges · disk upload {plan['upload_bytes']} bytes")
+    ws.compare_disk(base, files)
     send(b"V" if strict else b"B")
     ws.apply()
     for repo in repos:
@@ -642,6 +724,7 @@ def main():
     check(not receive or plan["artifacts"])
     inputs = ws.verify()
     note("Input SHA256 " + inputs)
+    ws.compare_disk(base, files)
     for repo in repos:
         repo.check_head()
     check(not select.select([sys.stdin.buffer], [], [], 0)[0], "Launch cancelled")

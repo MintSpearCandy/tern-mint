@@ -114,6 +114,7 @@ pub(crate) struct Review {
 	pub(crate) environment: Option<environments::Snapshot>,
 	receive:                Option<(PathBuf, Directory)>,
 	verified_upload:        Option<usize>,
+	compare_disk:           bool,
 	plan:                   Vec<u8>,
 	package:                Package,
 }
@@ -138,6 +139,7 @@ impl Review {
 			environment: None,
 			receive: None,
 			verified_upload: None,
+			compare_disk: false,
 			plan: Vec::new(),
 			package: package.clone(),
 		}
@@ -148,6 +150,16 @@ impl Review {
 		self.verified_upload
 	}
 
+	pub(crate) fn compares_disk(&self) -> bool {
+		self.compare_disk
+	}
+
+	pub(crate) fn compare_disk(mut self, enabled: bool) -> Result<Self, String> {
+		self.compare_disk = enabled;
+		let verified = self.verified_upload.is_some();
+		self.verification(verified)
+	}
+
 	// A per-review decision, never a saved build preference. Bind the
 	// transport subset and the full local package to the same plan digest.
 	pub(crate) fn verification(mut self, enabled: bool) -> Result<Self, String> {
@@ -155,6 +167,9 @@ impl Review {
 			"format":"mint-remote-build-v1", "run_id":self.run_id, "manifest_sha256":self.manifest,
 			"base":self.options.base,"argv":self.options.argv,"artifacts":self.options.artifacts,
 		});
+		if self.compare_disk {
+			plan["compare_disk"] = true.into();
+		}
 		self.verified_upload = if enabled {
 			require(!self.package.ranges.is_empty(), &tr!("mint_build.bad_repos"))?;
 			require(

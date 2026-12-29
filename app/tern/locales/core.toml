@@ -51632,6 +51632,16 @@ en = "One argument per line. Spaces are literal. Artifact paths are relative to 
 zh-Hans = "每行一个参数，空格原样保留。产物路径相对于编译目录。计划在本地以明文保存，请勿填写密钥或密码。"
 zh-Hant = "每行一個參數，空格原樣保留。產物路徑相對於編譯目錄。計畫在本機以明文儲存，請勿填寫金鑰或密碼。"
 
+[mint_build.compare_disk]
+en = "Check remote edits on listed paths"
+zh-Hans = "检查清单路径的远端修改"
+zh-Hant = "檢查清單路徑的遠端修改"
+
+[mint_build.compare_scope]
+en = "For this build, check remote files before upload and launch. Stop if they match neither the base nor the selected inputs, or cannot be checked. Index and unsaved edits are excluded."
+zh-Hans = "本次上传文件前和编译前核对远端磁盘文件。与基线和所选输入都不同或无法核实时停止。不检查暂存区和未保存的编辑。"
+zh-Hant = "本次上傳檔案前和建置前核對遠端磁碟檔案。與基準和所選輸入都不同或無法核實時停止。不檢查暫存區和未儲存的編輯。"
+
 [mint_build.verify_commits]
 en = "Require commits on host"
 zh-Hans = "要求远端已有提交"

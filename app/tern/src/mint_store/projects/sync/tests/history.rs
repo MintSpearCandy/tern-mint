@@ -252,6 +252,20 @@ fn mint_sync_strict_verification_is_explicit_per_review_and_requires_an_ordinary
 	assert_eq!(first.verified_upload(), None);
 	let strict = first.clone().verification(true).unwrap();
 	assert_eq!(strict.verified_upload(), Some(4));
+	let checked = first
+		.clone()
+		.compare_disk(true)
+		.unwrap()
+		.verification(true)
+		.unwrap();
+	assert!(checked.compares_disk());
+	assert_eq!(checked.verified_upload(), Some(4));
+	assert_eq!(checked.run_id, first.run_id);
+	assert_eq!(checked.manifest, first.manifest);
+	assert!(!draft(&package).compares_disk());
+	let unchecked = checked.compare_disk(false).unwrap();
+	assert!(!unchecked.compares_disk());
+	assert_eq!(unchecked.verified_upload(), Some(4));
 	let committed = view.plan_with(&BTreeSet::new(), &package.ranges).unwrap();
 	assert_eq!(
 		draft(&committed)
