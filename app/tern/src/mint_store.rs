@@ -550,13 +550,16 @@ impl Connection {
 		require(
 			self.forwards.len() <= 8
 				&& self.forwards.iter().all(|rule| {
-					matches!(rule.direction.as_str(), "local" | "remote")
+					let valid_target = match rule.direction.as_str() {
+						"dynamic" => rule.host.is_empty() && rule.port == 0,
+						"local" | "remote" => rule.port != 0 && valid_host(&rule.host),
+						_ => false,
+					};
+					valid_target
 						&& rule.listen != 0
-						&& rule.port != 0
-						&& valid_host(&rule.host)
-						&& bindings.insert((&rule.direction, rule.listen))
+						&& bindings.insert((rule.direction == "remote", rule.listen))
 				}),
-			"请检查转发地址及端口，同方向监听端口不能重复 / Check forwarding addresses and unique \
+			"请检查转发地址及端口，同一端监听端口不能重复 / Check forwarding addresses and unique \
 			 listener ports",
 		)?;
 		require(
@@ -2099,6 +2102,17 @@ mod tests {
 		assert!(row.validate().is_err());
 		row.forwards[1].direction = "remote".into();
 		assert!(row.validate().is_ok());
+		row.forwards.push(Forward {
+			direction: "dynamic".into(),
+			listen: 8022,
+			..Default::default()
+		});
+		assert!(row.validate().is_err());
+		row.forwards[2].listen = 1080;
+		assert!(row.validate().is_ok());
+		row.forwards[2].host = "localhost".into();
+		assert!(row.validate().is_err());
+		row.forwards.pop();
 		row.login.push(LoginStep {
 			expect: "$".into(),
 			send: "date\nexit".into(),
