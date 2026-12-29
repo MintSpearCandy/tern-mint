@@ -148,6 +148,10 @@ struct VisibleApproval {
 	dialog: DialogHandle,
 }
 
+pub(super) fn focus_epoch(doc: &Document) -> u64 {
+	binding::epoch(doc)
+}
+
 // Losing focus does not cause a render. Revoke even if the original window
 // becomes active again before any new frame is presented.
 pub(super) fn window_blurred(app: &mut Tern) {
