@@ -1510,7 +1510,7 @@ impl Client {
 		if !self.supports_mint(wire::RAW_LEVEL) {
 			return Err(io::Error::new(
 				io::ErrorKind::Unsupported,
-				stencil_i18n::tr!("daemon.cli.raw_old").into_owned(),
+				stencil_i18n::tr!("daemon.cli.raw_old", level = wire::RAW_LEVEL),
 			));
 		}
 		match self.ask(|id| Request::RawObserve { id, pane }, Some(QUERY))? {
