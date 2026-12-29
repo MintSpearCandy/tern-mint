@@ -187,6 +187,9 @@ if ($portable) {
     $expected[$supplement] = $record.noticesSha256
     # Normalize ZIP metadata and file order for repeat packaging of a verified build.
     $timestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    # Filtered pipeline values can be PSObject-wrapped strings. Normalize
+    # the array itself before passing it to the ordinal .NET comparer.
+    $paths = [string[]]$paths
     [Array]::Sort($paths, [StringComparer]::Ordinal)
 }
 
