@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import mint_display as display
 import mint_rpc as rpc
 from mint_block import Panel
 from mint_tool import HERE, open_tool
@@ -65,6 +66,9 @@ class Sandboxed(unittest.TestCase):
             panel.on_action(f"{answer}-{token}")
             self.wait(panel)
             self.assertEqual(panel.output, expected)
+            self.assertEqual(panel.completed_display.trend, ("Sample values", (12, 15, 30)))
+            self.assertEqual(panel.completed_display.lines, ("Range calculated",))
+            self.assertEqual(panel.completed_display.table[1][1], ("High", "30"))
             self.assertIn(".l.exit.0", panel.receipt)
         with patch.object(rpc, "TIMEOUT", 0.5):
             self.run_panel(panel)
@@ -132,7 +136,9 @@ class Sandboxed(unittest.TestCase):
             panel.on_action(panel.action("run"))
             self.assertIn(".l.denied.", panel.receipt)
             for code in ('error("secret")', 'mint.send("secret")', 'while true do end',
-                         'return string.rep("a",513)', 'return os.getenv("USER")'):
+                         'return string.rep("a",513)', 'return os.getenv("USER")',
+                         'mint.trend("x",{1,2,z=4}); return "bad"',
+                         'mint.table({"A"},{{"x", "y"}}); return "bad"'):
                 source.write_text(code)
                 panel = open_tool(definition)
                 self.run_panel(panel)
@@ -140,6 +146,39 @@ class Sandboxed(unittest.TestCase):
                 self.assertIn(".l.exit.1", panel.receipt)
                 self.assertEqual(panel.output, "")
                 self.assertNotIn("secret", panel.status)
+
+
+class Display(unittest.TestCase):
+    def test_only_bounded_data_not_node_or_action_properties(self):
+        for data in [
+            {"line": "escape\x1b[1m"}, {"line": "a" * 161}, {"line": "text", "role": "mint.run"},
+            {"columns": ["a", "a"], "rows": [["b", "c"]]},
+            {"columns": ["a"], "rows": [["b", "c"]]},
+            {"columns": ["a"], "rows": [[{"text": "x", "actions": {"click": "run"}}]]},
+            {"columns": ["a"], "rows": [["b"]] * 11},
+            {"columns": ["a", "b", "c", "d", "e"], "rows": [["1"] * 5]},
+            {"label": "n", "points": [0, True]}, {"label": "n", "points": [1, float("nan")]},
+            {"label": "n", "points": [1, 1e18]}, {"label": "n", "points": [0] * 65},
+            {"label": "n", "points": [0, 1], "token": "red"},
+        ]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                rpc.request(frame(2, "run.display", **data), 2)
+
+    def test_coalescing_retains_tail_and_flushes_terminal_state(self):
+        stream = display.Stream()
+        stream.latest = stream.latest.update(*display.parse({"line": "first"}))
+        first = stream.read(5.0)
+        for i in range(100):
+            stream.latest = stream.latest.update(*display.parse({"line": str(i)}))
+            stream.latest = stream.latest.update(*display.parse({"label": "x", "points": [0, i]}))
+            self.assertIs(stream.read(5.0 + i / 1000), first)
+        visible = stream.read(5.21)
+        self.assertEqual(visible.total, 101)
+        self.assertEqual(visible.lines, tuple(str(i) for i in range(92, 100)))
+        self.assertEqual(visible.trend, ("x", (0, 99)))
+        stream.latest = stream.latest.update(*display.parse({"line": "last"}))
+        self.assertEqual(stream.read(5.22, final=True).lines[-1], "last")
+        self.assertEqual(visible.lines[-1], "99")
 
 
 class Protocol(unittest.TestCase):
@@ -310,6 +349,28 @@ run.result(f"{run.run_id} {a} {b}")
         self.assertTrue(panel.receipt.endswith(".p.exit.0"))
         self.assertNotIn("PRIVATE_DIAGNOSTIC", str(panel.view()))
         self.assertNotIn("True", panel.receipt)
+
+    def test_data_is_transient_and_does_not_enter_results(self):
+        panel = self.panel("run.trend('Signal', [2, 1, 3])\n"
+                           "run.table(['A', 'B'], [['x', 'y']])\n"
+                           "for i in range(80): run.log(f'only-here-{i}')\nrun.result('done')")
+        self.start(panel)
+        self.wait(panel)
+        data = panel.completed_display
+        self.assertEqual(data.lines[-1], "only-here-79")
+        self.assertEqual(len(data.lines), 8)
+        self.assertEqual(data.table, (("A", "B"), (("x", "y"),)))
+        self.assertEqual(panel.output, "done")
+        self.assertNotIn("only-here", panel.receipt)
+        roles = {n.props.get("role") for n in panel.view()["main"]}
+        self.assertTrue({"mint.trend", "mint.table", "mint.log"} <= roles)
+        panel.on_action("action-0")
+        self.assertIsNone(panel.completed_display)
+        panel = self.panel("run.log('sensitive')\nrun.table(['A'], [['x','y']])")
+        self.start(panel)
+        self.wait(panel)
+        self.assertIsNone(panel.completed_display)
+        self.assertNotIn("sensitive", str(panel.view()))
 
     def test_abandoned_request_cannot_control_a_new_process(self):
         panel = open_tool(HERE / "interactive.json")

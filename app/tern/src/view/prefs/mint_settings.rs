@@ -226,8 +226,16 @@ impl Network {
 				focus:   format!("tn-mint-forward-{field}-{i}"),
 			};
 			let listen = port(&row.listen).ok_or_else(|| invalid("listen"))?;
-			if !bindings.insert((&row.direction, listen)) {
+			if !bindings.insert((row.direction == "remote", listen)) {
 				return Err(invalid("listen"));
+			}
+			if row.direction == "dynamic" {
+				value.forwards.push(Forward {
+					direction: row.direction.clone(),
+					listen,
+					..Default::default()
+				});
+				continue;
 			}
 			if !mint_store::valid_host(&row.host) {
 				return Err(invalid("host"));
@@ -329,7 +337,11 @@ impl Target {
 				direction: f.direction,
 				listen:    f.listen.to_string(),
 				host:      f.host,
-				port:      f.port.to_string(),
+				port:      if f.port == 0 {
+					String::new()
+				} else {
+					f.port.to_string()
+				},
 			})
 			.collect();
 		Self {
@@ -1963,6 +1975,7 @@ impl Form<'_> {
 		for (class, name, direction) in [
 			("tn-mint-forward-local", tr!("mint_settings.local"), "local"),
 			("tn-mint-forward-remote", tr!("mint_settings.remote"), "remote"),
+			("tn-mint-forward-dynamic", tr!("mint_settings.dynamic"), "dynamic"),
 		] {
 			let selected = self.target.network.forwards[index].direction == direction;
 			let node = self.choice(ctl, &format!("{class}-{index}"), &name, selected, move |d| {
@@ -1973,6 +1986,7 @@ impl Form<'_> {
 		if self.target.network.forwards[index].direction == "remote" {
 			caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.remote_hint"));
 		}
+		let dynamic = self.target.network.forwards[index].direction == "dynamic";
 		self.pair(|form| {
 			form.indexed_field(
 				index,
@@ -1980,6 +1994,9 @@ impl Form<'_> {
 				&tr!("mint_settings.listen"),
 				|d, i| &mut d.network.forwards[i].listen,
 			);
+			if dynamic {
+				return;
+			}
 			form.indexed_field(
 				index,
 				"tn-mint-forward-host",
@@ -1993,6 +2010,9 @@ impl Form<'_> {
 				|d, i| &mut d.network.forwards[i].port,
 			);
 		});
+		if dynamic {
+			caption(self.doc, self.sec, "tn-mint-help", &tr!("mint_settings.dynamic_hint"));
+		}
 	}
 
 	fn protocol(&mut self) {
@@ -2622,6 +2642,11 @@ mod tests {
 			.forwards
 			.push(target.network.forwards[0].clone());
 		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-forward-listen-1");
+		target.network.forwards[1].direction = "dynamic".into();
+		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-forward-listen-1");
+		let mut socks = target.network.forwards[1].clone();
+		socks.listen = "1080".into();
+		target.network.forwards.push(socks);
 		target.network.forwards[1].direction = "remote".into();
 		target.value.login.push(LoginStep::default());
 		assert_eq!(target.edited().unwrap_err().focus, "tn-mint-login-send-0");
@@ -2634,6 +2659,11 @@ mod tests {
 		target.value.login[0].optional = true;
 		target.value.login[0].timeout = 30;
 		let saved = target.edited().unwrap();
+		assert_eq!(saved.forwards[2], Forward {
+			direction: "dynamic".into(),
+			listen: 1080,
+			..Default::default()
+		});
 		let Screen::Edit(mut draft) = Draft::existing(saved.clone(), false, &[]) else {
 			unreachable!()
 		};

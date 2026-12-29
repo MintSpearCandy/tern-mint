@@ -47643,9 +47643,19 @@ zh-Hans = "添加转发"
 zh-Hant = "新增轉送"
 
 [mint_settings.forward_hint]
-en = "SSH shell only. The listener requests 127.0.0.1 on the selected side. The other side connects to the destination."
-zh-Hans = "仅用于 SSH 终端。在所选一端请求监听 127.0.0.1，另一端连接目标。"
-zh-Hant = "僅用於 SSH 終端機。在所選的一端要求監聽 127.0.0.1，由另一端連線至目標。"
+en = "SSH shell only. Listen on 127.0.0.1 and connect from the other end. Local and SOCKS5 rules need separate ports."
+zh-Hans = "仅用于 SSH 终端。请求监听 127.0.0.1，由另一端连接目标。本机与 SOCKS5 不能共用端口。"
+zh-Hant = "僅用於 SSH 終端機。要求監聽 127.0.0.1，由另一端連線至目標。本機與 SOCKS5 不可共用連接埠。"
+
+[mint_settings.dynamic]
+en = "Local SOCKS5"
+zh-Hans = "本机 SOCKS5"
+zh-Hant = "本機 SOCKS5"
+
+[mint_settings.dynamic_hint]
+en = "TCP only. Clients must support password authentication as mint. Set a temporary password when connecting or leave blank to skip. Never reuse your SSH password. Remove all SOCKS5 forwards before downgrading."
+zh-Hans = "仅 TCP。客户端须支持密码认证，用户名 mint。连接时设置临时密码，留空跳过。请勿复用 SSH 密码。回退旧版前请先移除所有 SOCKS5 转发。"
+zh-Hant = "僅限 TCP。用戶端須支援密碼驗證，使用者名稱 mint。連線時設定臨時密碼，留空略過。請勿重複使用 SSH 密碼。退回舊版前請先移除所有 SOCKS5 轉送。"
 
 [mint_settings.forward_invalid]
 en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
@@ -51182,6 +51192,46 @@ en = "Upload and build"
 zh-Hans = "上传并编译"
 zh-Hant = "上傳並編譯"
 
+[mint_build.receive]
+en = "Receive artifacts…"
+zh-Hans = "接收产物…"
+zh-Hant = "接收產物…"
+
+[mint_build.folder]
+en = "Existing local destination folder"
+zh-Hans = "已存在的本机目标文件夹"
+zh-Hant = "現有的本機目標資料夾"
+
+[mint_build.use_folder]
+en = "Use for this build"
+zh-Hans = "本次接收"
+zh-Hant = "本次接收"
+
+[mint_build.keep_remote]
+en = "Keep remote only"
+zh-Hans = "仅保留远端"
+zh-Hant = "僅保留遠端"
+
+[mint_build.change_folder]
+en = "Change destination…"
+zh-Hans = "更改接收目录…"
+zh-Hant = "變更接收目錄…"
+
+[mint_build.delivery_note]
+en = "After a successful build, receive all listed files in a new folder. Up to 64 MiB total. Mint verifies SHA-256 and never overwrites or opens the files. The folder choice applies only to this run."
+zh-Hans = "编译成功后接收下列全部文件，新建目录并核对 SHA-256。合计最多 64 MiB，不覆盖、不自动打开。接收目录仅对本次生效。"
+zh-Hant = "建置成功後接收下列全部檔案，建立新目錄並核對 SHA-256。合計最多 64 MiB，不覆寫、不自動開啟。接收目錄僅對本次生效。"
+
+[mint_build.bad_destination]
+en = "Choose an existing local folder outside the checkout and profile, without links or conflicting output. If it changed, select it again."
+zh-Hans = "请选择项目副本和配置目录以外的现有本机文件夹，不允许链接或同名产物目录。如果目录有变化，请重新选择。"
+zh-Hant = "請選擇專案副本和設定目錄以外的現有本機資料夾，不允許連結或同名產物目錄。如果目錄有變更，請重新選擇。"
+
+[mint_build.return_path]
+en = "Receive up to 64 MiB · {path}"
+zh-Hans = "接收不超过 64 MiB · {path}"
+zh-Hant = "接收不超過 64 MiB · {path}"
+
 [mint_build.warning]
 en = "Upload only the selection. Start from committed files in a new directory. Remote edits are excluded. The command has your SSH account permissions. Local files and the remote directory can remain after disconnect."
 zh-Hans = "只上传所选变更，基于已提交代码创建新目录。远端未提交的修改不参与编译。命令拥有该 SSH 账户的权限。断线后本地变更包和远端目录可能保留。"
@@ -51611,3 +51661,88 @@ zh-Hant = "此工具尚無建議。請先完成一次支援片段建議的工具
 en = "The tool result changed. Review the latest suggestion."
 zh-Hans = "工具结果已变化，请重新核对建议。"
 zh-Hant = "工具結果已變更，請重新核對建議。"
+
+[mint_forward.title]
+en = "SSH forwarding"
+zh-Hans = "SSH 会话转发"
+zh-Hant = "SSH 工作階段轉送"
+
+[mint_forward.scope]
+en = "Changes last for this SSH session only. Saved settings stay unchanged. Remote and SOCKS5 rules are read-only."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。远程和 SOCKS5 规则只读。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。遠端和 SOCKS5 規則唯讀。"
+
+[mint_forward.closed]
+en = "Cannot confirm the current rules. Finish signing in and reopen Forwarding in the original SSH tab to check before trying again."
+zh-Hans = "无法确认当前规则。请完成登录，在原 SSH 标签页重新打开转发，核对后再操作。"
+zh-Hant = "無法確認目前規則。請完成登入，在原 SSH 分頁重新開啟轉送，核對後再操作。"
+
+[mint_forward.stale]
+en = "Rules changed. Review the updated list before editing again."
+zh-Hans = "规则已变化，请核对更新后的列表再操作。"
+zh-Hant = "規則已變更，請核對更新後的清單再操作。"
+
+[mint_forward.busy]
+en = "Cannot listen on this local port. Try a different port."
+zh-Hans = "无法监听此本机端口，请更换端口。"
+zh-Hant = "無法監聽此本機連接埠，請更換連接埠。"
+
+[mint_forward.limit]
+en = "Up to 8 rules per session"
+zh-Hans = "每个会话最多 8 条规则"
+zh-Hant = "每個工作階段最多 8 條規則"
+
+[mint_forward.same]
+en = "No changes to apply"
+zh-Hans = "规则未改动"
+zh-Hant = "規則未變更"
+
+[mint_forward.empty]
+en = "No active listeners"
+zh-Hans = "当前没有监听"
+zh-Hant = "目前沒有監聽"
+
+[mint_forward.temp]
+en = "Temporary"
+zh-Hans = "临时"
+zh-Hant = "暫時"
+
+[mint_forward.refresh]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[mint_forward.add]
+en = "Add local forward"
+zh-Hans = "添加本机转发"
+zh-Hant = "新增本機轉送"
+
+[mint_forward.host]
+en = "Destination host as seen from the SSH server"
+zh-Hans = "目标主机（从 SSH 服务器访问）"
+zh-Hant = "目標主機（從 SSH 伺服器存取）"
+
+[mint_forward.review]
+en = "Review"
+zh-Hans = "核对"
+zh-Hant = "核對"
+
+[mint_forward.disconnect]
+en = "Existing connections through this listener will close."
+zh-Hans = "通过该监听端口的现有连接将断开。"
+zh-Hant = "透過此監聽連接埠的現有連線將中斷。"
+
+[mint_forward.exposure]
+en = "Other local applications can use this port to reach the destination through your SSH session."
+zh-Hans = "本机其他程序可使用此端口，通过你的 SSH 会话访问目标。"
+zh-Hant = "本機其他程式可使用此連接埠，透過你的 SSH 工作階段存取目標。"
+
+[mint_forward.restart]
+en = "Choose another listen port, or stop the existing rule before creating a new one on the same port."
+zh-Hans = "请更换监听端口。要沿用原端口，请先停止原规则再新建。"
+zh-Hant = "請更換監聽連接埠。若要沿用原連接埠，請先停止原規則再新增。"
+
+[mint_forward.inactive]
+en = "The dialog lost focus. No request was sent. Reopen Forwarding to review the rules."
+zh-Hans = "窗口已失去焦点，未发送请求。请重新打开转发并核对规则。"
+zh-Hant = "視窗已失去焦點，未傳送要求。請重新開啟轉送並核對規則。"

@@ -24,7 +24,7 @@ from conpty_fixture import console, kernel
 
 @contextmanager
 def connect(path, pid):
-    assert re.fullmatch(r"\\\\\.\\pipe\\tern-mint-(files|trust)-[0-9a-f]{32}", path)
+    assert re.fullmatch(r"\\\\\.\\pipe\\tern-mint-(files|trust|forward)-[0-9a-f]{32}", path)
     kernel.CreateFileW.restype = c.c_void_p
     deadline = time.monotonic() + 3
     while True:

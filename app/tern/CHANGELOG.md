@@ -15,6 +15,11 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Collect remote build output on Windows.** Choose an existing folder at review to receive up to 64 MiB of named files after a successful build. Mint checks the run, inputs, file list and each digest before publishing a new folder with its receipt. It never overwrites earlier results.
+- **Discard delayed clipboard data when its destination changes.** If a clipboard read finishes after Escape, a focus change or input replacement, it no longer pastes into the new field. An explicit paste to a selected terminal keeps its original destination.
+- **Show measurements inside interactive tool blocks.** Python and Luau actions can update a compact table, a line trend and an eight-line log without scripting the UI. Updates are batched and bounded. Cancelled or failed runs clear their measurements.
+- **Manage local forwarding in a live SSH block.** Review, add, move or stop loopback forwards for this session without editing the saved profile. To change a destination on the same port, stop the old rule first. Remote and dynamic forwards are listed read-only.
+- **Optional local SOCKS5 in SSH sessions.** Add a loopback port, then opt in with a separate temporary password at each login. The proxy supports authenticated TCP connections only. Updated connections are saved in a separate v10 list so older builds can still read v9.
 - **Run interactive Luau tools in a block.** Review arguments and source, follow progress, answer a bounded prompt or cancel the run. The sandbox has no terminal, file, process or network API. A returned snippet suggestion still needs manual review and target selection.
 - **Keep keyboard actions on the focused control.** Moving between panes, opening a dialog or switching windows while holding Space no longer clicks the next button on release. In a web block, Tab to a toolbar button and use Enter or Space. Escape returns input to the page.
 - **Review a snippet suggestion before sending.** Copy a saved text snippet reference without values. Paste a filled suggestion or review an interactive Python result in Snippets. Choose the terminals and confirm the exact text yourself. Session receipts link the run and snippet revision without recording values.

@@ -111,6 +111,41 @@ effects cannot be undone. Windows limits the job to eight active processes and
 bind the job. Normal Python actions without the marker keep their original
 execution and output behavior.
 
+### Live output
+
+Choose the longer series in [interactive.json](interactive.json) to see the
+line chart, table and recent log. The values are simulated. Send only public
+data. The host owns the controls and styles. Display updates cannot attach
+actions, prompt for a decision or supply the final result.
+
+~~~python
+# mint-tool: rpc-v1
+import mint_run as run
+
+run.trend("Latency (ms)", [7, 3, 8, 4])
+run.table(["Phase", "Time"], [["Read", "7 ms"], ["Write", "4 ms"]])
+run.log("Sample complete")
+run.result("Four samples")
+~~~
+
+Use the same calls with `mint.` and dense arrays in a Luau action. See
+[sandbox.luau](sandbox.luau). In either language:
+
+* `trend(label, points)` replaces a single series. Include units in the label
+  (40 characters). Supply 2–64 evenly spaced, finite numbers in ±10¹².
+* `table(columns, rows)` replaces the entire read-only table. Supply 1–4
+  distinct headers of up to 24 characters and 1–10 rows of equal width.
+  Format each cell as a string of up to 64 characters.
+* `log(line)` appends one line of up to 160 characters. The view keeps only
+  the last eight lines and counts earlier lines omitted.
+
+All strings must contain printable, nonblank text. Calls count toward
+the same per-run message and frame limits as progress and questions. The
+host coalesces display changes at 200 ms intervals and flushes the final
+snapshot on success. Changing the action or parameters, running again,
+cancelling or failing clears the display. Nothing from these display calls
+is added to action history. Ordinary Python scripts still run as you.
+
 ### Protocol v1
 
 The packaged bootstrap and the reviewed tool host own a private pair of pipes.
@@ -125,7 +160,9 @@ Each frame is one UTF-8 JSON-RPC 2.0 object terminated by LF. Request IDs are
 successive positive integers starting at 1. The bootstrap sends `run.hello`
 with version 1 and the ordered list `run.progress`, `run.ask`, `run.result`.
 Mint returns the same version and capabilities plus the run ID, script digest
-and limits. The three methods take exactly one parameter each, respectively
+and limits. The optional `display_version: 1` grant enables `run.display`
+with exactly one shape (`label, points`, `columns, rows` or `line`) and a
+Boolean acknowledgement. The three original methods take exactly one parameter each, respectively
 `percent`, `question` and `text`. Acknowledgements return true except for the
 question, which returns the user's boolean answer. Limits are 4,096 bytes per
 line including LF, 128 requests including hello, four questions and one

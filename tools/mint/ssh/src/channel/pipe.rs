@@ -4,6 +4,7 @@ use std::{
 	io,
 	os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
 	ptr,
+	sync::Arc,
 };
 
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -28,7 +29,7 @@ use windows_sys::Win32::{
 
 use crate::{Error, Result, require};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Account {
 	sid:      String,
 	elevated: bool,
@@ -101,7 +102,7 @@ fn endpoint(value: &str) -> Result<(&str, u32)> {
 
 pub(super) struct Pipe {
 	pub(super) server: NamedPipeServer,
-	pub(super) gui:    Gui,
+	pub(super) gui:    Arc<Gui>,
 }
 
 pub(super) struct Gui {
@@ -145,8 +146,26 @@ impl<'a> Launch<'a> {
 		self.create("files")
 	}
 
-	pub(super) fn trust(self) -> Result<Pipe> {
-		self.create("trust")
+	// Duplicate the pinned object rather than reopening a potentially
+	// recycled PID after interactive authentication.
+	fn duplicate(&self, service: &str) -> Result<Pipe> {
+		Self { peer: self.peer.try_clone()?, me: self.me.clone(), pid: self.pid, name: self.name }
+			.create(service)
+	}
+
+	pub(super) fn forwarding(&self) -> Result<Pipe> {
+		self.duplicate("forward")
+	}
+
+	pub(super) fn trust(&self) -> Result<Pipe> {
+		self.duplicate("trust")
+	}
+
+	pub(crate) fn verify(&self) -> Result<()> {
+		// SAFETY: the original process handle has SYNCHRONIZE rights
+		// and remains owned throughout this check.
+		let alive = unsafe { WaitForSingleObject(self.peer.as_raw_handle(), 0) == WAIT_TIMEOUT };
+		require(alive && account(self.peer.as_raw_handle())? == self.me, "Desktop session changed")
 	}
 
 	pub(super) fn sync(self) -> Result<Pipe> {
@@ -154,6 +173,7 @@ impl<'a> Launch<'a> {
 	}
 
 	pub(super) fn create(self, service: &str) -> Result<Pipe> {
+		self.verify()?;
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
 		let sddl = format!("D:P(A;;GA;;;{}){label}\0", me.sid)
@@ -196,7 +216,7 @@ impl<'a> Launch<'a> {
 			LocalFree(descriptor);
 			result?
 		};
-		Ok(Pipe { server, gui: Gui { process: peer, pid } })
+		Ok(Pipe { server, gui: Arc::new(Gui { process: peer, pid }) })
 	}
 }
 

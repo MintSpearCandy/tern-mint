@@ -306,7 +306,7 @@ impl Sides {
 #[derive(Default)]
 pub struct Tabbar {
 	#[cfg(windows)]
-	mint_actions:   Option<[NodeId; 4]>,
+	mint_actions:   Option<[NodeId; 5]>,
 	/// `#tabbar`.
 	bar:            NodeId,
 	/// `.tb-tabs`, the strip's focus, drag and layout owner.
@@ -990,6 +990,13 @@ pub fn mount(app: &mut Tern) {
 				<i:folder/><span class="lbl">{label}</span>
 			</button>
 		);
+		let label = stencil_i18n::tr!("mint_settings.forwards");
+		let forward = ui!(retain ui, inner =>
+			<button class="icon-btn tb-row tb-mint-off" data-role="mint-forward" title={label.as_ref()} aria-label={label.as_ref()}
+				on:click={|doc,_| super::defer(doc,super::mint_forward::open)}>
+				<i:link/><span class="lbl">{label}</span>
+			</button>
+		);
 		let label = stencil_i18n::tr!("mint_debug.title");
 		let device = ui!(retain ui, inner =>
 			<button class="icon-btn tb-row tb-mint-off" data-role="mint-debug" title={label.as_ref()} aria-label={label.as_ref()}
@@ -1014,8 +1021,9 @@ pub fn mount(app: &mut Tern) {
 		);
 		ui.insert_before(inner, save, before);
 		ui.insert_before(inner, files, before);
+		ui.insert_before(inner, forward, before);
 		ui.insert_before(inner, device, before);
-		mint_actions = Some([files, device, save, filter]);
+		mint_actions = Some([files, forward, device, save, filter]);
 	}
 	tabrow::listen(ui, tabs);
 	ui.on_action::<TabbarAction>(bar, |doc, act| {
@@ -1202,8 +1210,10 @@ pub fn sync(app: &mut Tern) {
 	sync_find(app);
 	sync_prefs(app);
 	#[cfg(windows)]
-	if let Some([files, device, save, filter]) = app.tabbar.mint_actions {
+	if let Some([files, forward, device, save, filter]) = app.tabbar.mint_actions {
 		let kind = super::mint_channels::kind(app);
+		let hidden = !super::mint_forward::available(app);
+		app.ui.toggle_class(forward, "tb-mint-off", hidden);
 		app.ui
 			.toggle_class(files, "tb-mint-off", kind != Some("files"));
 		app.ui
