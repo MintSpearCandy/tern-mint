@@ -74,10 +74,12 @@ fn launch(app: &mut Tern, target: Target, space: Identity, entry: Connection, pl
 			};
 			if target.matches(app)
 				&& space.matches(&app.session)
-				&& app
-					.session
-					.project_open(&space, false, root, Some((title, args)))
-			{
+				&& app.session.project_open(
+					&space,
+					false,
+					root,
+					Some((title, args, crate::session::mint_keep::Purpose::Terminal)),
+				) {
 				app.render();
 			} else {
 				error(app, &projects::stale());

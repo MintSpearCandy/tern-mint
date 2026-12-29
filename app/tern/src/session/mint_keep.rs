@@ -24,6 +24,14 @@ pub(crate) fn reserved(name: &str) -> bool {
 	name.eq_ignore_ascii_case(NAME) || name.eq_ignore_ascii_case(LEGACY)
 }
 
+/// Transient origin for the close review. Never persist a command or replay it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Purpose {
+	Terminal,
+	Task,
+	Build,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Process {

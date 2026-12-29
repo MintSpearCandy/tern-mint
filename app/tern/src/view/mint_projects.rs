@@ -531,7 +531,7 @@ impl Picker {
 						if !p.tasks.contains(&task) || Launch::prepare(&p.root, &task)? != plan {
 							return Err(projects::stale());
 						}
-						Some((task.name, plan.encode()?))
+						Some((task.name, plan.encode()?, crate::session::mint_keep::Purpose::Task))
 					} else {
 						None
 					};

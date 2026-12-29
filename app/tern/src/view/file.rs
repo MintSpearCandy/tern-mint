@@ -427,6 +427,10 @@ pub struct Files {
 /// blocks ([`guard_close`]).
 #[derive(Default)]
 struct Settling {
+	/// Re-check resource ownership before discarding text and after asynchronous
+	/// saves.
+	#[cfg(windows)]
+	closing:     Option<(guard::Target, std::sync::Arc<super::mint_close::Plan>)>,
 	/// Blocks whose unsaved text the user chose not to save: the close
 	/// loses it without asking again.
 	discarded:   Vec<u64>,
@@ -829,7 +833,12 @@ enum Ask {
 	Close(u64),
 	/// Save, don't save or cancel closing tab or session `target`, whose
 	/// `blocks` hold unsaved text the close would lose ([`guard_close`]).
-	CloseAll { blocks: Vec<u64>, target: guard::Target },
+	CloseAll {
+		blocks: Vec<u64>,
+		target: guard::Target,
+		#[cfg(windows)]
+		plan:   std::sync::Arc<super::mint_close::Plan>,
+	},
 	/// Save, don't save or cancel showing dirty block `id`'s file as a
 	/// table ([`show_table`]).
 	Table(u64),
