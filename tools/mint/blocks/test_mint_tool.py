@@ -117,6 +117,57 @@ class NativeToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             open_tool(other)
 
+    def test_receipts_follow_admitted_runs_and_ignore_old_events(self):
+        script = self.root / "report.py"
+        script.write_text("import sys\nprint('secret-output')\nsys.exit(17)\n")
+        panel = open_tool(self.path)
+        self.addCleanup(panel.finish, "Cancelled")
+        button = panel.action("run")
+        peer = open_tool(self.path)
+        self.addCleanup(peer.finish, "Cancelled")
+        peer.on_action(button)
+        self.assertIsNone(peer.process)
+        panel.on_action("run")
+        self.assertIsNone(panel.process)
+        panel.on_action(button)
+        cancel = panel.action("cancel")
+        self.assertIn(".running.0", panel.view()["dock"][0].props["role"])
+        panel.finish()
+        receipt = panel.view()["dock"][0].props["role"]
+        self.assertEqual(receipt, f"mint.r1.{panel.source_stamp}.1.{panel.run_id}.1.p.exit.17")
+        self.assertEqual(panel.output, "secret-output")
+        panel.on_action(button)
+        self.assertIsNone(panel.process)
+        panel.on_action(panel.action("run"))
+        panel.on_action(cancel)
+        self.assertIsNotNone(panel.process)
+        self.assertNotEqual(cancel, panel.action("cancel"))
+        panel.finish()
+        script.write_text("print('replacement')\n")
+        panel.on_action(panel.action("run"))
+        self.assertTrue(panel.receipt.endswith(".p.denied.0"))
+        self.assertIsNone(panel.process)
+
+    def test_cancel_and_timeout_have_distinct_typed_receipts(self):
+        (self.root / "report.py").write_text("import time\ntime.sleep(20)\n")
+        panel = open_tool(self.path)
+        self.addCleanup(panel.finish, "Cancelled")
+        panel.on_action(panel.action("run"))
+        panel.on_action(panel.action("cancel"))
+        self.assertIsNone(panel.process)
+        self.assertTrue(panel.receipt.endswith(".p.cancel.0"))
+        panel.on_action(panel.action("run"))
+        panel.deadline = 0
+        self.assertTrue(panel.poll())
+        self.assertTrue(panel.receipt.endswith(".p.timeout.0"))
+
+    def test_readonly_does_not_emit_or_execute(self):
+        panel = open_tool(self.path, read_only=True)
+        panel.on_action(panel.action("run"))
+        self.assertFalse(self.result.exists())
+        self.assertIsNone(panel.receipt)
+        self.assertNotIn("role", panel.view()["dock"][0].props)
+
     @unittest.skipUnless(os.name == "nt", "Windows path syntax")
     def test_reject_network_and_stream_paths_before_reading(self):
         for name in [r"\\server\share\tool.json", r"\\.\pipe\tool.json", r"C:\file:tool.json"]:

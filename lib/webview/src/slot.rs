@@ -354,6 +354,9 @@ impl std::fmt::Debug for WebAddresses {
 /// [`Document::native_slot`](stencil_ui::Document::native_slot)).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebSlot {
+	/// The document owns the recovery surface. No native controller should
+	/// exist, including when another property (such as its store) changes.
+	pub suspended: bool,
 	/// The element whose box the page fills.
 	pub node: NodeId,
 	/// The address the page shows or is to load (empty: nothing yet, no web
@@ -477,6 +480,7 @@ impl WebSlot {
 			node,
 			url: String::new(),
 			title: String::new(),
+			suspended: false,
 			hidden: false,
 			frozen: false,
 			stand_in: false,
@@ -509,7 +513,7 @@ impl WebSlot {
 
 	/// Whether its page has the keyboard: focused and not hidden.
 	const fn keyboard(&self) -> bool {
-		self.focused && !self.hidden
+		self.focused && !self.hidden && !self.suspended
 	}
 
 	/// A navigation or reload can restart a slot whose controller died.
@@ -534,6 +538,9 @@ impl NativeView for WebSlot {
 	}
 
 	fn fields(&self) -> Vec<(&'static str, String)> {
+		if self.suspended {
+			return Vec::new();
+		}
 		vec![("url", self.url.clone()), ("title", self.title.clone())]
 	}
 
@@ -690,6 +697,9 @@ pub trait WebDocument {
 	/// Hides element `node`'s web view while `hidden` (app policy: its
 	/// overlays cover the element).
 	fn set_web_hidden(&mut self, node: NodeId, hidden: bool);
+
+	/// Tear down the native page and discard pending requests while suspended.
+	fn suspend_web(&mut self, node: NodeId, suspended: bool);
 
 	/// Keeps element `node`'s native web view out of sight while `frozen`
 	/// (live, where it was, taking no input): the document draws a still of
@@ -885,11 +895,28 @@ impl WebDocument for Document {
 
 	fn web_focus(&mut self, node: NodeId, focus: bool) {
 		if let Some(slot) = slot_mut(self, node)
+			&& !slot.suspended
 			&& slot.focused != focus
 		{
 			slot.focused = focus;
 			slot.focus = Some(focus);
 			sync_keyboard(self, node);
+		}
+	}
+
+	fn suspend_web(&mut self, node: NodeId, suspended: bool) {
+		if let Some(slot) = slot_mut(self, node)
+			&& slot.suspended != suspended
+		{
+			slot.suspended = suspended;
+			slot.focused = false;
+			slot.title.clear();
+			let _ = self.take_web_requests(node);
+			if suspended {
+				self.release_web_still(node);
+			}
+			sync_keyboard(self, node);
+			self.mark_paint(node);
 		}
 	}
 
@@ -1146,6 +1173,12 @@ pub fn take_in(doc: &mut Document, node: NodeId, event: &WebEvent) -> bool {
 		tracing::debug!(id = ?node, "web view event has no slot");
 		return false;
 	};
+	if slot.suspended {
+		if let WebEvent::Snapshot { key, .. } = event {
+			doc.release_image_for(node, *key);
+		}
+		return false;
+	}
 	let mut replaced = None;
 	match event {
 		WebEvent::Url(url) if !url.is_empty() && slot.load.as_deref() == Some(url.as_str()) => {

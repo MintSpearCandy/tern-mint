@@ -66,6 +66,17 @@ pub(super) fn menu(app: &mut Tern, id: u64, chip: NodeId) {
 	};
 	let page = view.page(&app.ui);
 	let mut items = Vec::new();
+	if app
+		.session
+		.pane(id)
+		.and_then(crate::session::Pane::tabs)
+		.is_some_and(|tabs| tabs.iter().any(|(_, page)| page.paused))
+	{
+		items.push(MenuItem::section(label(&app.session, &current)));
+		items.push(MenuItem::new(tr!("stage.mint_web.resolve")).disabled(true));
+		menus::toggle_below(app, chip, items);
+		return;
+	}
 	if automated(&current.profile()) {
 		items.push(MenuItem::section(tr!("stage.mint_web.agent")));
 		items.push(MenuItem::new(tr!("stage.mint_web.agent_only")).disabled(true));

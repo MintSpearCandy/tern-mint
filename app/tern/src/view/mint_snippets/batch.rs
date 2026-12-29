@@ -348,6 +348,8 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
 	let journal = history::Journal::for_library(doc, &req.library);
+	let receipt = journal.batch(&req.plan, req.targets.len());
+	let run_id = receipt.id();
 	let cancel = Arc::new(AtomicBool::new(false));
 	// At most 32 steps × 16 terminals × (check + receipt), then a final report.
 	let (tx, rx) = flume::bounded(2 * 32 * 16 + 1);
@@ -361,6 +363,7 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 			doc.set_attr(doc.children(row)[0], "disabled", true);
 			Ok(())
 		});
+		text(doc, row, "ms-meta", &run_id.to_string());
 		let status = part(doc, body, "ms-title");
 		let current = doc.append_text(status, &tr!("snips.progress"));
 		let log = part(doc, body, "ms-results");
@@ -415,12 +418,10 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 					let can_restart =
 						result.is_err() && live.steps.iter().any(|op| matches!(op, Action::Input(..)));
 					let untouched = rows.iter().map(|r| r.finish(doc)).collect::<Vec<_>>();
-					doc.set_text(
-						current,
-						&result
-							.err()
-							.unwrap_or_else(|| tr!("snips.finished").into_owned()),
-					);
+					let summary = result
+						.err()
+						.unwrap_or_else(|| tr!("snips.finished").into_owned());
+					doc.set_text(current, &format!("{run_id} · {summary}"));
 					let offer = can_restart && untouched.contains(&true);
 					if offer {
 						text(doc, body, "ms-meta", &tr!("snips.retry_help"));
@@ -470,14 +471,14 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 		let mut step = None;
 		let result = req.execute(&front, cancel.clone(), &report, &mut step);
 		let place = step.filter(|_| result.is_err()).map(Location::Step);
-		journal.finish(
-			&req.plan,
-			req.targets.len(),
-			tally.get(),
-			place,
-			result.is_ok(),
-			cancel.load(Ordering::Acquire),
-		);
+		let outcome = if result.is_ok() {
+			history::Outcome::Dispatched
+		} else if cancel.load(Ordering::Acquire) {
+			history::Outcome::Stopped
+		} else {
+			history::Outcome::Failed
+		};
+		receipt.finish(outcome, place, tally.get());
 		let result = match (place, result) {
 			(Some(location), Err(reason)) => Err(format!("{} · {reason}", location.label())),
 			(_, result) => result,

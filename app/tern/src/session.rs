@@ -132,6 +132,15 @@ pub enum Landing {
 	Over,
 }
 
+/// Only the launch path that owns a capability may install it. A transport
+/// cannot claim tool reports and a reporting tool cannot offer SSH rejoin.
+#[cfg(windows)]
+enum MintStart {
+	Terminal(Option<String>),
+	Ssh(crate::mint_store::rejoin::Ticket),
+	Tool(Box<crate::mint_actions::Observer>),
+}
+
 /// What a pane the window's plugins open runs (`cx.layout`'s `launch`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Launch {
@@ -2029,7 +2038,7 @@ impl Session {
 		title: String,
 		quick_address: Option<String>,
 	) -> bool {
-		self.open_mint_process(argv, landing, title, quick_address, None)
+		self.open_mint_process(argv, landing, title, MintStart::Terminal(quick_address))
 	}
 
 	#[cfg(windows)]
@@ -2047,7 +2056,18 @@ impl Session {
 		{
 			return false;
 		}
-		self.open_mint_process(argv, landing, title, None, Some(ticket))
+		self.open_mint_process(argv, landing, title, MintStart::Ssh(ticket))
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn open_mint_tool(
+		&mut self,
+		argv: Vec<String>,
+		landing: Landing,
+		title: String,
+		observer: crate::mint_actions::Observer,
+	) -> bool {
+		self.open_mint_process(argv, landing, title, MintStart::Tool(Box::new(observer)))
 	}
 
 	#[cfg(windows)]
@@ -2056,8 +2076,7 @@ impl Session {
 		mut argv: Vec<String>,
 		landing: Landing,
 		title: String,
-		quick_address: Option<String>,
-		ticket: Option<crate::mint_store::rejoin::Ticket>,
+		start: MintStart,
 	) -> bool {
 		if argv.is_empty()
 			|| self.current_host() != hosts::LOCAL
@@ -2081,13 +2100,15 @@ impl Session {
 		let id = self.id_on(hosts::LOCAL);
 		let cwd = self.start_dir();
 		let mut mint_channel = crate::mint_channel::Launch::attach(&mut argv);
-		if let Some(channel) = &mut mint_channel {
-			channel.quick_address = quick_address;
-			channel.rejoin = ticket;
-		} else if ticket.is_some() {
-			return false;
+		let mut mint_reports = None;
+		match (start, &mut mint_channel) {
+			(MintStart::Terminal(address), Some(channel)) => channel.quick_address = address,
+			(MintStart::Terminal(_), None) => {},
+			(MintStart::Ssh(ticket), Some(channel)) => channel.rejoin = Some(ticket),
+			(MintStart::Tool(observer), None) => mint_reports = Some(observer),
+			_ => return false,
 		}
-		self.push_pane(Pane { title, mint_channel, ..Pane::new(id, cwd, None) });
+		self.push_pane(Pane { title, mint_channel, mint_reports, ..Pane::new(id, cwd, None) });
 		let program = argv.remove(0);
 		self.start_process(id, limits, false, Some((program, argv)));
 		let restore = std::mem::replace(&mut self.nav.landing, landing);

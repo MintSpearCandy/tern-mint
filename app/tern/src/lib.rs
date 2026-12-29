@@ -106,6 +106,8 @@ pub mod managed;
 #[cfg(desktop)]
 pub mod manual;
 #[cfg(windows)]
+pub(crate) mod mint_actions;
+#[cfg(windows)]
 pub(crate) mod mint_channel;
 #[cfg(windows)]
 pub(crate) mod mint_store;

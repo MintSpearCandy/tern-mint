@@ -55604,6 +55604,16 @@ en = "Could not export to this profile."
 zh-Hans = "无法导出到当前配置目录。"
 zh-Hant = "無法匯出至目前設定目錄。"
 
+[stage.mint_web.resolve]
+en = "Reload or close stopped tabs before switching profiles."
+zh-Hans = "请先重新加载或关闭已停止的网页，再切换登录环境。"
+zh-Hant = "請先重新載入或關閉已停止的網頁，再切換登入環境。"
+
+[stage.mint_web.paused]
+en = "The page stopped. The last action may have completed. Review the page in the app before continuing."
+zh-Hans = "网页已停止，上一次操作的结果未知。请先在应用中检查。"
+zh-Hant = "網頁已停止，上一次操作的結果未知。請先在應用程式中確認。"
+
 [stage.mint_web.inspect]
 en = "Open page DevTools"
 zh-Hans = "打开网页开发者工具"

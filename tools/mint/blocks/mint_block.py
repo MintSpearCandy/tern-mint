@@ -200,7 +200,9 @@ class Panel:
     def finish(self, stop=None):
         if not self.process:
             return
-        if stop and self.process.poll() is None:
+        if self.process.poll() is not None:
+            stop = None
+        if stop:
             self.process.kill()
         code = self.process.wait()
         self.process = None
@@ -212,6 +214,13 @@ class Panel:
         self.output = "".join(c for c in result if c.isprintable() or c in "\n\t").strip()
         if len(data) > LIMIT:
             self.output += "\n[Output clipped]"
+        return code, stop
+
+    def action(self, event):
+        return event
+
+    def on_action(self, event):
+        self.dispatch(event)
 
     def view(self):
         busy = self.process is not None
@@ -221,7 +230,7 @@ class Panel:
         ]
 
         def button(label, event, **props):
-            return ui.button(label, key=event, role="mint." + event, actions={"click": event}, **props)
+            return ui.button(label, key=event, role="mint." + event, actions={"click": self.action(event)}, **props)
 
         for i, field in enumerate(self.fields):
             controls = [
@@ -242,7 +251,7 @@ class Panel:
             main.append(ui.code(self.output, wrap=True, key="output"))
         if not self.allow_run:
             main.append(ui.text("Read-only preview. To run actions, review the files and enable Run when opening a new tool block.", key="notice"))
-        primary = button("Cancel", "cancel") if busy else button(
+        primary = button("Cancel", "cancel", title="Stop this process. Earlier changes may remain.") if busy else button(
             "Run", "run", variant="primary", disabled=not self.allow_run
         )
         return {"main": main, "dock": [ui.row(primary, button("Close", "close"), gap="sm", key="controls")]}
@@ -266,7 +275,7 @@ def show(panel):
                 if isinstance(item, tern_sdk.ActionEvent) and item.sf == surface.id:
                     if item.act == "close":
                         break
-                    panel.dispatch(item.act)
+                    panel.on_action(item.act)
                     changed = True
                 if panel.poll() or changed:
                     surface.render(panel.view())
