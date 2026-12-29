@@ -238,15 +238,22 @@ pub(super) fn form_note(doc: &mut Document, body: NodeId, review: &Inspection) {
 	line(doc, body, "mt-note mb-layout-summary", &format!("{layout} · {density} · {groups}"));
 }
 
-/// Keep one-time pairing separate from registering or editing a tool.
-pub(super) fn report(app: &mut Tern, menu: Rc<Menu>, file: PathBuf, info: Inspection) {
+/// Packaged tools have no registration action or persistent run grant.
+pub(super) fn packaged(
+	app: &mut Tern,
+	menu: Rc<Menu>,
+	tool: Builtin,
+	file: PathBuf,
+	info: Inspection,
+) {
+	let (title, hint) = description(tool);
 	let mut entry = Entry::new(file, &info, None);
-	entry.title = tr!("mint_report.title").into_owned();
+	entry.title = title.clone();
 	let state = Rc::new(Fields::default());
 	let run = state.clone();
 	let placement = panels::Placement::new(app, menu.context.target);
-	let spec = Dialog::new(tr!("mint_report.title"))
-		.subtitle(tr!("mint_report.hint"))
+	let spec = Dialog::new(title)
+		.subtitle(hint)
 		.primary(tr!("mint_library.open"), move |doc| {
 			let Some(h) = run.dialog(doc) else { return };
 			if !doc.window_focused()
@@ -261,11 +268,21 @@ pub(super) fn report(app: &mut Tern, menu: Rc<Menu>, file: PathBuf, info: Inspec
 			let (menu, entry, placement) = (menu.clone(), entry.clone(), placement.clone());
 			defer(doc, move |app| launch(app, menu, entry, read_only, placement, None));
 		});
-	let h = present(app, spec, "mt-report");
+	let report = tool == Builtin::Report;
+	let h = present(app, spec, if report { "mt-report" } else { "mt-sample" });
 	state.owner.set(Some(h));
 	h.set_body(&mut app.ui, |doc, body| {
-		line(doc, body, "mt-note", &tr!("mint_report.permission"));
-		line(doc, body, "mt-heading", &tr!("mint_report.steps"));
+		if report {
+			line(doc, body, "mt-note", &tr!("mint_report.permission"));
+			line(doc, body, "mt-heading", &tr!("mint_report.steps"));
+		} else {
+			let boundary = if info.single_luau {
+				tr!("mint_samples.luau")
+			} else {
+				tr!("mint_samples.python")
+			};
+			line(doc, body, "mt-note", &boundary);
+		}
 		line(doc, body, "mt-file", &info.actions[0].1);
 		run_option(doc, body, move |value| state.allow.set(value));
 	});

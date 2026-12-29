@@ -129,10 +129,16 @@ permissions, Python actions, commands or tools with multiple actions.
 
 ## Expand details in a running tool
 
-In the tool chooser, open **detail-luau.json** or **detail-python.json** from
-this directory. Review the matching script before enabling Run. Both compare
-the same three offline firmware samples. Luau runs in the bundled sandbox.
-Python runs with your account's permissions.
+In **Custom tool**, search for **Firmware comparison** under **Built-in
+examples** and choose Luau or Python. You can also find **Reading range**
+and **Sample trend** there. The chooser verifies the selected definition and
+script against the running build before offering a read-only preview. If you
+edited a copy, open it as a local tool to review your changes.
+
+Both firmware examples compare the same three offline samples. Luau runs in
+the bundled sandbox. Python runs with your account's permissions. Review
+[detail.luau](detail.luau) or [detail.py](detail.py), check **Enable Run for
+this instance**, open the block and select **Run**.
 
 1. Select **Expand** on Board 02 to see the versions in both slots.
 2. Select **Differences**. Board 01 disappears and Board 02 stays expanded.

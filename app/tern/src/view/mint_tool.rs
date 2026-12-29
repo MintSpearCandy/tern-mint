@@ -20,7 +20,7 @@ use super::{
 };
 use crate::mint_store::{
 	projects::Identity,
-	tools::{self, Entry, Import, Inspection, Library},
+	tools::{self, Builtin, Entry, Import, Inspection, Library},
 };
 
 #[derive(Clone, Debug)]
@@ -73,6 +73,72 @@ fn work<T: Send + 'static>(
 	}
 }
 
+/// Keep display order and activation in the same list. Saved tools occupy
+/// the prefix, so filtering does not change the meaning of an item index.
+#[derive(Clone, Copy)]
+enum Source {
+	Preview,
+	Builder,
+	Packaged(Builtin),
+	Agent,
+	Browse,
+	Import,
+}
+
+const SOURCES: &[Source] = &[
+	Source::Preview,
+	Source::Builder,
+	Source::Packaged(Builtin::Report),
+	Source::Agent,
+	Source::Browse,
+	Source::Import,
+	Source::Packaged(Builtin::FirmwareLuau),
+	Source::Packaged(Builtin::FirmwarePython),
+	Source::Packaged(Builtin::Range),
+	Source::Packaged(Builtin::Trend),
+];
+
+fn description(tool: Builtin) -> (String, String) {
+	let (label, hint) = match tool {
+		Builtin::Report => (tr!("mint_report.title"), tr!("mint_report.hint")),
+		Builtin::FirmwareLuau => (tr!("mint_samples.firmware_luau"), tr!("mint_samples.compare")),
+		Builtin::FirmwarePython => (tr!("mint_samples.firmware_python"), tr!("mint_samples.compare")),
+		Builtin::Range => (tr!("mint_samples.range"), tr!("mint_samples.analyze")),
+		Builtin::Trend => (tr!("mint_samples.trend"), tr!("mint_samples.chart")),
+	};
+	(label.into_owned(), hint.into_owned())
+}
+
+impl Source {
+	fn item(self) -> picker::Item {
+		use tern_icons::Icon;
+		let mut group = tr!("mint_library.sources");
+		let (label, detail, icon) = match self {
+			Self::Preview => {
+				(tr!("mint_tool.example").into_owned(), "Python".to_owned(), Icon::Wrench)
+			},
+			Self::Builder => (tr!("mint_builder.new").into_owned(), String::new(), Icon::Plus),
+			Self::Packaged(tool) => {
+				if tool != Builtin::Report {
+					group = tr!("mint_samples.group");
+				}
+				let (label, hint) = description(tool);
+				(label, hint, Icon::Wrench)
+			},
+			Self::Agent => {
+				(tr!("mint_tool_agent.review").into_owned(), "Luau".to_owned(), Icon::Wrench)
+			},
+			Self::Browse => (
+				tr!("mint_tool.browse").into_owned(),
+				tr!("mint_tool.review").into_owned(),
+				Icon::Folder,
+			),
+			Self::Import => (tr!("mint_library.import").into_owned(), String::new(), Icon::FolderGo),
+		};
+		picker::Item { label, detail, group: group.into_owned(), icon, current: false }
+	}
+}
+
 #[derive(Debug)]
 pub(super) struct Menu {
 	context: Context,
@@ -105,26 +171,30 @@ impl Menu {
 	}
 
 	pub(super) fn entries(&self) -> impl Iterator<Item = picker::Item> + '_ {
-		self.visible.iter().map(|&i| {
-			let e = &self.lib.catalog.entries[i];
-			let group = if e.group.is_empty() {
-				self.scope(e)
-			} else {
-				format!("{}    /    {}", self.scope(e), e.group)
-			};
-			picker::Item {
-				label: e.title.clone(),
-				detail: e
-					.file
-					.file_name()
-					.unwrap_or_default()
-					.to_string_lossy()
-					.into_owned(),
-				group,
-				icon: tern_icons::Icon::Wrench,
-				current: false,
-			}
-		})
+		self
+			.visible
+			.iter()
+			.map(|&i| {
+				let e = &self.lib.catalog.entries[i];
+				let group = if e.group.is_empty() {
+					self.scope(e)
+				} else {
+					format!("{}    /    {}", self.scope(e), e.group)
+				};
+				picker::Item {
+					label: e.title.clone(),
+					detail: e
+						.file
+						.file_name()
+						.unwrap_or_default()
+						.to_string_lossy()
+						.into_owned(),
+					group,
+					icon: tern_icons::Icon::Wrench,
+					current: false,
+				}
+			})
+			.chain(SOURCES.iter().copied().map(Source::item))
 	}
 
 	pub(super) fn select(self: Rc<Self>, app: &mut Tern, index: usize) {
@@ -136,8 +206,11 @@ impl Menu {
 			self.inspect(app, entry.file.clone(), Some(entry));
 			return;
 		}
-		match index - self.visible.len() {
-			0 => preview(
+		let Some(&source) = SOURCES.get(index - self.visible.len()) else {
+			return;
+		};
+		match source {
+			Source::Preview => preview(
 				app,
 				self.context.target,
 				vec!["--example".into()],
@@ -145,23 +218,22 @@ impl Menu {
 				panels::Placement::new(app, self.context.target),
 				None,
 			),
-			1 => builder::open(app, self, None),
-			2 => self.report(app),
-			3 => agent::choose(app, self),
-			4 => self.choose(app, false),
-			5 => self.choose(app, true),
-			_ => {},
+			Source::Builder => builder::open(app, self, None),
+			Source::Packaged(tool) => self.packaged(app, tool),
+			Source::Agent => agent::choose(app, self),
+			Source::Browse => self.choose(app, false),
+			Source::Import => self.choose(app, true),
 		}
 	}
 
-	fn report(self: Rc<Self>, app: &mut Tern) {
+	fn packaged(self: Rc<Self>, app: &mut Tern, tool: Builtin) {
 		let ctx = self.context.clone();
 		work(
 			app,
 			&ctx,
 			move || {
-				let file = mint_blocks::bundled("report.json")?;
-				let info = tools::inspect_report(&file)?;
+				let file = mint_blocks::bundled(tool.name())?;
+				let info = tool.inspect(&file)?;
 				Ok((file, info))
 			},
 			move |app, result| {
@@ -169,7 +241,7 @@ impl Menu {
 					return;
 				}
 				match result {
-					Ok((file, info)) => dialogs::report(app, self, file, info),
+					Ok((file, info)) => dialogs::packaged(app, self, tool, file, info),
 					Err(e) => mint_blocks::error(app, &e),
 				}
 			},

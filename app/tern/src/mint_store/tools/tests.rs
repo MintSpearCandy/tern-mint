@@ -7,16 +7,47 @@ fn mint_report_receiver_checks_shipped_definition_and_script() {
 	let script = root.path().join("mint_report.py");
 	fs::write(&file, include_bytes!("../../../../../tools/mint/blocks/report.json")).unwrap();
 	fs::write(&script, include_bytes!("../../../../../tools/mint/blocks/mint_report.py")).unwrap();
-	let report = inspect_report(&file).unwrap();
+	let report = Builtin::Report.inspect(&file).unwrap();
 	assert_eq!(inspect(&file).unwrap(), report);
 	assert_eq!(report.actions.len(), 1);
 	assert_eq!(report.actions[0].1, "Python   mint_report.py");
 	fs::write(&script, "print(42)").unwrap();
-	assert!(inspect_report(&file).is_err());
+	assert!(Builtin::Report.inspect(&file).is_err());
 	assert_ne!(inspect(&file).unwrap().stamp, report.stamp);
 	fs::write(&file, r#"{"version":1,"title":"Similar","fields":[],"actions":[{"label":"Run","command":"echo","args":[]}]}"#).unwrap();
 	assert!(inspect(&file).is_ok());
-	assert!(inspect_report(&file).is_err());
+	assert!(Builtin::Report.inspect(&file).is_err());
+}
+
+#[test]
+fn bundled_samples_match_one_action_and_reject_substitutions() {
+	for (choice, name, luau) in [
+		(Builtin::FirmwareLuau, "detail.luau", true),
+		(Builtin::FirmwarePython, "detail.py", false),
+		(Builtin::Range, "sandbox.luau", true),
+		(Builtin::Trend, "interactive.py", false),
+	] {
+		let root = tempfile::tempdir().unwrap();
+		let file = root.path().join(choice.name());
+		let script = root.path().join(name);
+		let (_, definition, body) = choice.files();
+		fs::write(&file, definition).unwrap();
+		assert!(choice.inspect(&file).is_err());
+		fs::write(&script, body).unwrap();
+		let approved = choice.inspect(&file).unwrap();
+		assert_eq!(approved, inspect(&file).unwrap());
+		assert_eq!(approved.single_luau, luau);
+		assert_eq!(approved.actions.len(), 1);
+		assert!(approved.actions[0].1.contains(name));
+		assert!(Builtin::Report.inspect(&file).is_err());
+		fs::write(&script, "return 42").unwrap();
+		assert!(choice.inspect(&file).is_err());
+		assert_ne!(approved.stamp, inspect(&file).unwrap().stamp);
+		fs::write(&script, body).unwrap();
+		fs::write(&file, [definition, b" "].concat()).unwrap();
+		assert!(inspect(&file).is_ok());
+		assert!(choice.inspect(&file).is_err());
+	}
 }
 
 #[test]
