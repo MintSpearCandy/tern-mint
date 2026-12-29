@@ -107,26 +107,30 @@ fn review(doc: &mut Document, p: &mut Panel, raw: &str, source: Source) -> Resul
 	p.entry = p.library.rows[request.index].clone();
 	let context = Context { source, tag: request.tag, name: p.entry.name.clone() };
 	p.dialog.set_body(doc, |doc, body| {
-		let top = part(doc, body, "ms-row");
-		p.back(doc, top);
-		context.summary(doc, body);
+		let (list, actions) = batch::review_layout(doc, body);
+		p.back(doc, actions);
+		let row = batch::review_buttons(doc, actions);
+		context.summary(doc, list);
 		let scope = if p.entry.group.is_empty() {
 			p.scope()
 		} else {
 			format!("{} · {}", p.scope(), p.entry.group)
 		};
-		text(doc, body, "ms-meta", &scope);
+		text(doc, list, "ms-meta", &scope);
 		for (key, value) in &request.args {
-			text(doc, body, "ms-meta", &format!("{key} = {value}"));
+			text(doc, list, "ms-meta", &format!("{key} = {value}"));
 		}
 		match request.preview {
 			Preview::Text(value) => {
-				text(doc, body, "ms-code", &value);
-				text(doc, body, "ms-meta", &tr!("action_ref.check"));
-				batch::options(doc, body, request.args, false, Some(context));
+				text(doc, list, "ms-code", &value);
+				text(doc, list, "ms-meta", &tr!("action_ref.check"));
+				text(doc, list, "ms-meta", &tr!("snips.intent"));
+				batch::options(doc, body, row, request.args, false, Some(context));
 			},
 			Preview::Steps { plan, expanded } => {
-				batch::review_steps(doc, body, plan, &expanded, request.args, context);
+				text(doc, list, "ms-meta", &tr!("step_ref.review"));
+				batch::describe(doc, list, &expanded);
+				batch::review_steps(doc, body, row, plan, request.args, context);
 			},
 		}
 	});

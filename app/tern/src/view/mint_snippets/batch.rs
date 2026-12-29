@@ -40,7 +40,7 @@ fn background<T: Send + 'static>(
 	Ok(())
 }
 
-fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
+pub(super) fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
 	for (i, action) in steps.iter().enumerate() {
 		let label = match action {
 			Action::Capture => tr!("snips.capture"),
@@ -55,17 +55,36 @@ fn describe(doc: &mut Document, body: NodeId, steps: &[Action]) {
 	}
 }
 
+// Anchor callbacks to the dialog body. Only the variable-height details
+// scroll, so the forward and back actions never move between steps.
+pub(super) fn review_layout(doc: &mut Document, body: NodeId) -> (NodeId, NodeId) {
+	let list = part(doc, body, "ms-review-list");
+	let actions = part(doc, body, "ms-row");
+	doc.add_class(actions, "ms-review-actions");
+	(list, actions)
+}
+
+pub(super) fn review_buttons(doc: &mut Document, actions: NodeId) -> NodeId {
+	let row = part(doc, actions, "ms-row");
+	doc.add_class(row, "ms-review-buttons");
+	row
+}
+
+fn review_back(doc: &mut Document, actions: NodeId, body: NodeId) {
+	button(doc, actions, body, "ms-edit", &tr!("snips.back"), |doc, p| {
+		p.edit(doc);
+		Ok(())
+	});
+}
+
 pub(super) fn review_steps(
 	doc: &mut Document,
 	body: NodeId,
+	row: NodeId,
 	plan: Plan,
-	expanded: &[Action],
 	args: Vec<(String, String)>,
 	context: suggest::Context,
 ) {
-	text(doc, body, "ms-meta", &tr!("step_ref.review"));
-	describe(doc, body, expanded);
-	let row = part(doc, body, "ms-row");
 	button(doc, row, body, "ms-review-steps", &tr!("snips.targets"), move |doc, p| {
 		choose(doc, p, plan.clone(), args.clone(), false, Some(context.clone()))
 	});
@@ -166,17 +185,19 @@ pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(Str
 }
 
 pub(super) fn intent(doc: &mut Document, body: NodeId, args: Vec<(String, String)>, saved: bool) {
-	options(doc, body, args, saved, None);
+	let row = part(doc, body, "ms-row");
+	options(doc, body, row, args, saved, None);
+	text(doc, body, "ms-meta", &tr!("snips.intent"));
 }
 
 pub(super) fn options(
 	doc: &mut Document,
 	body: NodeId,
+	row: NodeId,
 	args: Vec<(String, String)>,
 	saved: bool,
 	proposal: Option<suggest::Context>,
 ) {
-	let row = part(doc, body, "ms-row");
 	for enter in [false, true] {
 		let proposal = proposal.clone();
 		let args = args.clone();
@@ -189,7 +210,6 @@ pub(super) fn options(
 			choose(doc, p, Plan::text(&p.entry, enter)?, args.clone(), saved, proposal.clone())
 		});
 	}
-	text(doc, body, "ms-meta", &tr!("snips.intent"));
 }
 
 fn choose(
@@ -257,16 +277,13 @@ fn choose(
 		}
 		let targets = binding::candidates(app);
 		dialog.set_body(&mut app.ui, |doc, body| {
-			let row = part(doc, body, "ms-row");
-			button(doc, row, body, "ms-edit", &tr!("snips.back"), |doc, p| {
-				p.edit(doc);
-				Ok(())
-			});
-			text(doc, body, "ms-title", &req.name);
-			text(doc, body, "ms-meta", &tr!("snips.select"));
+			let (list, actions) = review_layout(doc, body);
+			review_back(doc, actions, body);
+			text(doc, list, "ms-title", &req.name);
+			text(doc, list, "ms-meta", &tr!("snips.select"));
 			let chosen = Rc::new(RefCell::new(Vec::new()));
 			for target in targets {
-				let row = part(doc, body, "ms-row");
+				let row = part(doc, list, "ms-row");
 				let selected = chosen.clone();
 				let label = target.summary();
 				let pane = target.pane;
@@ -289,7 +306,7 @@ fn choose(
 				doc.set_attr(id, "data-pane", pane.to_string());
 				doc.set_attr(id, "aria-pressed", "false");
 			}
-			let row = part(doc, body, "ms-row");
+			let row = review_buttons(doc, actions);
 			button(doc, row, body, "ms-check", &tr!("snips.preview"), move |doc, _| {
 				let mut req = req.clone();
 				req.targets = chosen.borrow().clone();
@@ -336,8 +353,7 @@ fn preview(
 }
 
 fn approval_bar(doc: &mut Document, actions: NodeId, dialog: DialogHandle, focus: u64) -> NodeId {
-	let bar = part(doc, actions, "ms-row");
-	doc.add_class(bar, "ms-review-buttons");
+	let bar = review_buttons(doc, actions);
 	doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
 	reactive::install::<Approval>(doc, bar, (dialog, focus));
 	bar
@@ -346,7 +362,7 @@ fn approval_bar(doc: &mut Document, actions: NodeId, dialog: DialogHandle, focus
 fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_reselect: bool) {
 	let dialog = p.dialog;
 	dialog.set_body(doc, |doc, body| {
-		let list = part(doc, body, "ms-review-list");
+		let (list, actions) = review_layout(doc, body);
 		text(doc, list, "ms-title", &format!("{} · {}", req.name, p.scope()));
 		if let Some(source) = &req.proposal {
 			source.summary(doc, list);
@@ -377,12 +393,7 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_r
 		if req.steps.iter().any(|s| matches!(s, Action::Input(..))) {
 			text(doc, list, "ms-meta", &tr!("snips.reserve"));
 		}
-		let actions = part(doc, body, "ms-row");
-		doc.add_class(actions, "ms-review-actions");
-		button(doc, actions, body, "ms-edit", &tr!("snips.back"), |doc, p| {
-			p.edit(doc);
-			Ok(())
-		});
+		review_back(doc, actions, body);
 		let bar = approval_bar(doc, actions, dialog, req.origin.focus);
 		let label = if repeated {
 			tr!("agent_repeat.confirm")
