@@ -185,6 +185,7 @@ impl Request {
 		report: impl Fn(Event),
 		step_number: &mut Option<usize>,
 		trace: &mut Timeline,
+		review: Option<(&super::repeat::Review, crate::mint_actions::RunId)>,
 	) -> Result {
 		let start = Instant::now();
 		trace.mark(Phase::Worker);
@@ -240,6 +241,12 @@ impl Request {
 		};
 		if reserved.is_some() {
 			trace.mark(Phase::Lease);
+			// A previous worker could have attempted input between approval
+			// and acquiring the exclusive lease. Require a fresh preview.
+			if review.is_some_and(|(r, _)| r.changed()) {
+				trace.mark(Phase::GateClosed);
+				return Err(tr!("snip_target.again").into_owned());
+			}
 		}
 		for (i, step) in self.steps.iter().enumerate() {
 			*step_number = Some(i + 1);
@@ -304,6 +311,9 @@ impl Request {
 				let captured = match step {
 					Action::Input(text, enter) => {
 						let input = reserved.as_mut().ok_or_else(stopped)?;
+						if let Some((review, run)) = review {
+							review.mark(n, run);
+						}
 						trace.at(Phase::Send, i + 1, n + 1);
 						let sent = Instant::now();
 						let result = input.send(pane, text, *enter);

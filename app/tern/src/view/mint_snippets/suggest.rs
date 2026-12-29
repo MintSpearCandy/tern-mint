@@ -45,8 +45,15 @@ impl Context {
 		}
 	}
 
+	pub(super) fn agent(&self) -> Option<ReplySource> {
+		match self.source {
+			Source::Agent(source) => Some(source),
+			_ => None,
+		}
+	}
+
 	pub(super) fn from_agent(&self) -> bool {
-		matches!(self.source, Source::Agent(_))
+		self.agent().is_some()
 	}
 
 	pub(super) fn summary(&self, doc: &mut Document, body: NodeId) {

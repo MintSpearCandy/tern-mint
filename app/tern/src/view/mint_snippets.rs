@@ -6,6 +6,7 @@ mod dispatch;
 mod history;
 pub(super) use history::tool_history;
 mod receipts;
+mod repeat;
 mod suggest;
 pub(super) use suggest::ReplySource;
 
