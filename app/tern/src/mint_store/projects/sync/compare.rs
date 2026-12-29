@@ -138,16 +138,96 @@ impl Row {
 
 pub(crate) struct Report {
 	pub(crate) changes: Changes,
+	pub(crate) shared:  Vec<Shared>,
 	pub(crate) rows:    BTreeMap<String, Row>,
 	pub(crate) skipped: [usize; 2],
+}
+
+/// Both sides have a local change at this path. The result describes saved
+/// bytes only, even when the two edits started at unrelated commits.
+pub(crate) struct Shared {
+	pub(crate) repo:   String,
+	pub(crate) path:   String,
+	pub(crate) result: Outcome,
+	pub(crate) edits:  [Edit; 2],
+}
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+pub(crate) struct Edit {
+	pub(crate) staged:    bool,
+	pub(crate) modified:  bool,
+	pub(crate) untracked: bool,
+	pub(crate) mode:      bool,
+}
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+pub(crate) enum Outcome {
+	DeletedA,
+	DeletedB,
+	Different,
+	BothDeleted,
+	EqualBytes,
+	Unknown,
+}
+
+impl Outcome {
+	fn compare(a: &Change, b: &Change) -> Self {
+		match (a.deleted, b.deleted, &a.sha256, &b.sha256) {
+			(true, true, None, None) => Self::BothDeleted,
+			(true, false, None, Some(_)) => Self::DeletedA,
+			(false, true, Some(_), None) => Self::DeletedB,
+			(false, false, Some(x), Some(y)) if x == y && a.bytes == b.bytes => Self::EqualBytes,
+			(false, false, Some(_), Some(_)) => Self::Different,
+			_ => Self::Unknown,
+		}
+	}
+
+	fn priority(self) -> u8 {
+		match self {
+			Self::DeletedA | Self::DeletedB | Self::Unknown => 0,
+			Self::Different => 1,
+			Self::BothDeleted => 2,
+			Self::EqualBytes => 3,
+		}
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn mint_sync_shared_requires_evidence_for_both_sides() {
+	let mut a = Change {
+		repo:        0,
+		path:        "file".into(),
+		origin:      None,
+		mode_change: false,
+		staged:      true,
+		modified:    false,
+		untracked:   false,
+		deleted:     false,
+		bytes:       0,
+		sha256:      Some(digest(b"")),
+	};
+	let mut b = a.clone();
+	assert_eq!(Outcome::compare(&a, &b), Outcome::EqualBytes);
+	b.sha256 = None;
+	assert_eq!(Outcome::compare(&a, &b), Outcome::Unknown);
+	b.deleted = true;
+	assert_eq!(Outcome::compare(&a, &b), Outcome::DeletedB);
+	assert_eq!(Outcome::compare(&b, &a), Outcome::DeletedA);
+	a.sha256 = None;
+	assert_eq!(Outcome::compare(&a, &b), Outcome::Unknown);
+	a.deleted = true;
+	assert_eq!(Outcome::compare(&a, &b), Outcome::BothDeleted);
 }
 
 fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
 	let mut disks = BTreeMap::<String, [Files; 2]>::new();
 	let mut rows = BTreeMap::<String, Row>::new();
-	let mut changed = BTreeSet::new();
+	let mut changed = BTreeMap::new();
+	let mut shared = Vec::new();
 	let skipped = pair.each_ref().map(|(p, _)| p.skipped.len());
-	for (i, (p, snapshot)) in pair.into_iter().enumerate() {
+	let [(first, a), (second, b)] = pair;
+	for (i, (p, snapshot)) in [(&first, a), (&second, b)].into_iter().enumerate() {
 		// Match exact project-relative names. Components/core and Libs/core
 		// are unrelated even if they share a commit. Do not fold case.
 		for (repo, (tracking, files)) in p.repos.iter().zip(snapshot.repos) {
@@ -155,18 +235,30 @@ fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
 			rows.entry(repo.path.clone()).or_default().sides[i] =
 				Some(Side { tracking, head: repo.head.clone(), ..Side::default() });
 		}
-		for file in p.changes {
+		for file in &p.changes {
 			let path = &p.repos[file.repo].path;
 			let row = rows.get_mut(path).expect("scanned repository");
 			let side = row.sides[i].as_mut().expect("scanned side");
 			// A staged deletion followed by an untracked replacement can be both.
 			side.tracked += usize::from(file.staged || file.modified);
 			side.untracked += usize::from(file.untracked);
+			let key = (path.as_str(), file.path.as_str());
 			if i == 0 {
-				changed.insert((path.clone(), file.path));
-			} else if changed.contains(&(path.clone(), file.path.clone())) {
+				changed.insert(key, file);
+			} else if let Some(left) = changed.remove(&key) {
 				row.overlap += 1;
-				row.example.get_or_insert(file.path);
+				row.example.get_or_insert_with(|| file.path.clone());
+				shared.push(Shared {
+					repo:   path.clone(),
+					path:   file.path.clone(),
+					result: Outcome::compare(left, file),
+					edits:  [left, file].map(|f| Edit {
+						staged:    f.staged,
+						modified:  f.modified,
+						untracked: f.untracked,
+						mode:      f.mode_change,
+					}),
+				});
 			}
 		}
 	}
@@ -174,7 +266,12 @@ fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
 	for (repo, files) in disks {
 		changes.compare(&repo, files);
 	}
-	Report { rows, skipped, changes }
+	// Each preview is capped at 4096 local edits. Keep even matching
+	// outcomes and deletions outside the disk-difference detail budget.
+	shared.sort_unstable_by(|a, b| {
+		(a.result.priority(), &a.repo, &a.path).cmp(&(b.result.priority(), &b.repo, &b.path))
+	});
+	Report { rows, skipped, changes, shared }
 }
 
 pub(crate) fn open(book: &Book, pair: [&Project; 2]) -> Result<Report, String> {

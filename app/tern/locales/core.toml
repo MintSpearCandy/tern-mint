@@ -49922,6 +49922,51 @@ en = "File differences"
 zh-Hans = "磁盘差异"
 zh-Hant = "磁碟差異"
 
+[checkout.shared]
+en = "Changed on both"
+zh-Hans = "双端修改"
+zh-Hant = "兩端修改"
+
+[checkout.shared_scope]
+en = "Each side uses its own baseline. One-sided deletions and differing bytes may conflict. Matching saved bytes can hide staged differences."
+zh-Hans = "两端各按自己的基线判断。单侧删除或内容不同可能引起冲突。落盘内容相同，暂存的修改仍可能不同。"
+zh-Hant = "兩端各依自己的基準判斷。單側刪除或內容不同可能引起衝突。已儲存的內容相同，暫存的修改仍可能不同。"
+
+[checkout.no_shared]
+en = "No scanned path has local changes on both sides."
+zh-Hans = "已扫描的路径中未发现双端修改。"
+zh-Hant = "已掃描的路徑中未發現兩端修改。"
+
+[checkout.deleted_a]
+en = "Deleted in A · Present in B"
+zh-Hans = "A 已删除 · B 保留"
+zh-Hant = "A 已刪除 · B 保留"
+
+[checkout.deleted_b]
+en = "Present in A · Deleted in B"
+zh-Hans = "A 保留 · B 已删除"
+zh-Hant = "A 保留 · B 已刪除"
+
+[checkout.deleted_both]
+en = "Deleted on both sides"
+zh-Hans = "两端均已删除"
+zh-Hant = "兩端均已刪除"
+
+[checkout.equal_bytes]
+en = "Saved bytes match"
+zh-Hans = "落盘内容相同"
+zh-Hant = "已儲存的內容相同"
+
+[checkout.unverified]
+en = "Could not verify saved contents"
+zh-Hans = "未能核对落盘内容"
+zh-Hant = "無法核對已儲存的內容"
+
+[checkout.mode]
+en = "Mode change"
+zh-Hans = "文件模式变更"
+zh-Hant = "檔案模式變更"
+
 [checkout.no_difference]
 en = "No differences found among scanned files."
 zh-Hans = "已扫描文件中未发现差异。"
