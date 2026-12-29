@@ -51521,3 +51521,13 @@ zh-Hant = "透過此監聽連接埠的現有連線將中斷。"
 en = "Other local applications can use this port to reach the destination through your SSH session."
 zh-Hans = "本机其他程序可使用此端口，通过你的 SSH 会话访问目标。"
 zh-Hant = "本機其他程式可使用此連接埠，透過你的 SSH 工作階段存取目標。"
+
+[mint_forward.restart]
+en = "Choose another listen port, or stop the existing rule before creating a new one on the same port."
+zh-Hans = "请更换监听端口。要沿用原端口，请先停止原规则再新建。"
+zh-Hant = "請更換監聽連接埠。若要沿用原連接埠，請先停止原規則再新增。"
+
+[mint_forward.inactive]
+en = "The dialog lost focus. No request was sent. Reopen Forwarding to review the rules."
+zh-Hans = "窗口已失去焦点，未发送请求。请重新打开转发并核对规则。"
+zh-Hant = "視窗已失去焦點，未傳送要求。請重新開啟轉送並核對規則。"

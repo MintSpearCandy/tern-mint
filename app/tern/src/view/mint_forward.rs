@@ -196,9 +196,24 @@ impl Panel {
 		if self.pending.replace(true) {
 			return;
 		}
+		// A delayed click must not borrow focus from a different window
+		// or a dialog that was subsequently dismissed.
+		let foreground = doc.window_focused() && doc.top_layer() == Some(self.h.layer);
 		let p = self.clone();
 		defer(doc, move |app| {
 			if !p.h.is_open(&app.ui) {
+				return;
+			}
+			if !foreground
+				|| !app.session.window_focused
+				|| !app.ui.window_focused()
+				|| app.ui.top_layer() != Some(p.h.layer)
+				|| !app.ui.layer_allows(p.h.body)
+				|| !app.ui.visible(p.h.body)
+			{
+				p.h.set_body(&mut app.ui, |doc, body| {
+					line(doc, body, "fw-error", &tr!("mint_forward.inactive"));
+				});
 				return;
 			}
 			if !p.current(app) || p.client.send(value).is_err() {
@@ -219,6 +234,7 @@ impl Panel {
 					"busy" => tr!("mint_forward.busy"),
 					"limit" => tr!("mint_forward.limit"),
 					"same" => tr!("mint_forward.same"),
+					"restart" => tr!("mint_forward.restart"),
 					_ => tr!("mint_settings.forward_invalid"),
 				};
 				line(doc, body, "fw-error", &text);
@@ -273,6 +289,9 @@ impl Panel {
 		self.h.set_body(doc, |doc, body| {
 			s.header(doc, body);
 			let number = |n: u16| if n == 0 { String::new() } else { n.to_string() };
+			if old.is_some() {
+				line(doc, body, "fw-info", &tr!("mint_forward.restart"));
+			}
 			let listen = field(
 				doc,
 				body,
@@ -301,6 +320,8 @@ impl Panel {
 					doc.set_text(message, &tr!("mint_settings.forward_invalid"));
 				} else if Some(&rule) == old.as_ref() {
 					doc.set_text(message, &tr!("mint_forward.same"));
+				} else if old.as_ref().is_some_and(|old| old.listen == rule.listen) {
+					doc.set_text(message, &tr!("mint_forward.restart"));
 				} else {
 					p.review(doc, s.clone(), old.clone(), Some(rule));
 				}

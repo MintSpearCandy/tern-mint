@@ -227,7 +227,7 @@ impl Client {
 						},
 					}
 				};
-				pump(pipe, rx, &mailbox).await
+				pump(pipe, rx, &mailbox, child.is_some()).await
 			};
 			tokio::select! {
 				_ = dropped=>{},
@@ -278,15 +278,29 @@ async fn pump(
 	pipe: impl AsyncRead + AsyncWrite + Unpin,
 	rx: Receiver<Vec<u8>>,
 	out: &Mailbox,
+	forwarding: bool,
 ) -> Result<(), String> {
 	let (read, mut write) = tokio::io::split(pipe);
 	let mut read = BufReader::new(read);
 	let mut line = Vec::new();
+	// A forward pipe may exist before the shell starts serving, e.g.
+	// during the interactive SOCKS prompt. Bound the initial snapshot
+	// and every reply, but never expire an idle review or file transfer.
+	let deadline = || tokio::time::Instant::now() + Duration::from_secs(5);
+	let mut awaiting = forwarding.then(deadline);
 	loop {
 		let mut frame = (&mut read).take(MAX_EVENT - line.len() as u64);
 		tokio::select! {
-			n=frame.read_until(b'\n',&mut line)=>{
-				if n.map_err(|_|ENDED)?==0{return Err(ENDED.into())}
+			n=async {
+				let read = frame.read_until(b'\n',&mut line);
+				if let Some(by) = awaiting {
+					tokio::time::timeout_at(by, read).await.map_err(|_| ENDED)?
+				} else {
+					read.await
+				}.map_err(|_| ENDED)
+			}=>{
+				if n? == 0 {return Err(ENDED.into())}
+				awaiting = None;
 				if line.last()!=Some(&b'\n'){return Err(INVALID.into())}
 				let event=serde_json::from_slice::<Value>(&line).map_err(|_|INVALID)?;
 				if !event.is_object(){return Err(INVALID.into())}
@@ -296,6 +310,7 @@ async fn pump(
 			request=rx.recv_async()=>{
 				let data=request.map_err(|_|ENDED)?;
 				tokio::time::timeout(Duration::from_secs(5),write.write_all(&data)).await.map_err(|_|ENDED)?.map_err(|_|ENDED)?;
+				awaiting = forwarding.then(deadline);
 			}
 		}
 	}
