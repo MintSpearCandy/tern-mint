@@ -2,6 +2,8 @@
 //! No password, alias lookup or shell input is involved in attaching a view.
 mod drop;
 mod model;
+#[path = "../../../../tools/mint/ssh/src/channel/stamp.rs"]
+mod stamp;
 mod surface;
 
 use std::{
@@ -41,32 +43,33 @@ impl Sessions {
 }
 
 struct Browser {
-	key:         String,
-	terminal:    u64,
-	auto:        bool,
-	block:       Option<u64>,
-	dialog:      Option<DialogHandle>,
-	view:        Option<surface::View>,
-	position:    Option<surface::Position>,
-	client:      Option<Client>,
-	host:        String,
-	local:       Option<PathBuf>,
-	remote:      String,
-	local_page:  Page,
-	remote_page: Page,
-	local_seq:   u64,
-	loading:     bool,
-	serial:      u64,
-	ticket:      u64,
-	job:         Option<Job>,
-	preview:     Option<Preview>,
-	progress:    u64,
-	cancelling:  bool,
-	notice:      String,
-	failed:      bool,
-	recent:      VecDeque<Transfer>,
-	expanded:    bool,
-	scroll:      surface::Scroll,
+	key:          String,
+	terminal:     u64,
+	auto:         bool,
+	block:        Option<u64>,
+	dialog:       Option<DialogHandle>,
+	view:         Option<surface::View>,
+	position:     Option<surface::Position>,
+	client:       Option<Client>,
+	host:         String,
+	upload_stamp: bool,
+	local:        Option<PathBuf>,
+	remote:       String,
+	local_page:   Page,
+	remote_page:  Page,
+	local_seq:    u64,
+	loading:      bool,
+	serial:       u64,
+	ticket:       u64,
+	job:          Option<Job>,
+	preview:      Option<Preview>,
+	progress:     u64,
+	cancelling:   bool,
+	notice:       String,
+	failed:       bool,
+	recent:       VecDeque<Transfer>,
+	expanded:     bool,
+	scroll:       surface::Scroll,
 }
 
 enum Job {
@@ -104,6 +107,7 @@ impl Browser {
 			position: None,
 			client: None,
 			host: String::new(),
+			upload_stamp: false,
 			local: None,
 			remote: ".".into(),
 			local_page: Page::default(),
@@ -191,6 +195,7 @@ impl Browser {
 
 	fn connect(&mut self, app: &mut Tern) {
 		self.client = None;
+		self.upload_stamp = false;
 		self.job = Some(Job::Open);
 		self.preview = None;
 		self.message("", false);
@@ -299,13 +304,17 @@ impl Browser {
 		}
 	}
 
-	fn event(&mut self, app: &mut Tern, msg: Value) {
+	fn event(&mut self, app: &mut Tern, mut msg: Value) {
+		if msg["event"] == "error" && msg["code"] == "source_changed" {
+			msg["message"] = json!(tr!("mint_files.source_changed").into_owned());
+		}
 		let event = msg["event"].as_str().unwrap_or_default();
 		if matches!(self.job, Some(Job::Open)) {
 			if event != "ready" || msg["version"] != 1 {
 				self.ended(tr!("mint_files.expired").into_owned());
 				return;
 			}
+			self.upload_stamp = msg["upload_stamp"] == 1;
 			self.host = format!(
 				"{}@{}:{}",
 				msg["user"].as_str().unwrap_or_default(),
@@ -452,8 +461,19 @@ impl Browser {
 		} else if let Some(local) = &self.local
 			&& self.client.is_some()
 			&& !self.host.is_empty()
+			&& let Some(preview) = Preview::new(local, &self.remote, side, entry)
 		{
-			self.preview = Preview::new(local, &self.remote, side, entry);
+			self.review(app, preview);
+		}
+	}
+
+	fn review(&mut self, app: &mut Tern, preview: Preview) {
+		if preview.source == Side::Local {
+			drop::inspect(app, self, tr!("mint_files.source_changed").into_owned(), move || {
+				preview.checked()
+			});
+		} else {
+			self.preview = Some(preview);
 		}
 	}
 
@@ -540,7 +560,7 @@ impl Browser {
 					.iter()
 					.find(|r| r.id == id && !matches!(r.outcome, Outcome::Done))
 				{
-					self.preview = Some(record.preview.clone());
+					self.review(app, record.preview.clone());
 					self.expanded = false;
 				}
 			},
@@ -556,8 +576,15 @@ impl Browser {
 					if !t.rename_to(name) {
 						return;
 					}
+					if t.source == Side::Local && !self.upload_stamp {
+						self.message(tr!("mint_files.update_helper"), true);
+						return;
+					}
+					let Some(request) = t.request(self.serial + 1) else {
+						self.message(tr!("mint_files.source_changed"), true);
+						return;
+					};
 					self.serial += 1;
-					let request = t.request(self.serial);
 					self.progress = 0;
 					self.job = Some(Job::Copy(t));
 					if let Err(e) = self.send(request) {

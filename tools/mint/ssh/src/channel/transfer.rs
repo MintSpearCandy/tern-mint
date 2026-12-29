@@ -46,6 +46,30 @@ async fn list(ssh: &client::Handle<Pinned>, remote: &str, offset: usize) -> Resu
 	Ok(page)
 }
 
+fn open_source(
+	local: &str,
+	size: Option<u64>,
+	stamp: Option<&super::stamp::Stamp>,
+) -> Result<(std::fs::File, u64)> {
+	let source = browse::local_path(local)?;
+	tree::plain(&source, false)?;
+	let file = std::fs::OpenOptions::new()
+		.read(true)
+		.share_mode(FILE_SHARE_READ)
+		.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+		.open(source)?;
+	let metadata = file.metadata()?;
+	let bytes = metadata.len();
+	require(metadata.is_file() && size.is_none_or(|n| n == bytes), "本地源文件已更改")?;
+	if let Some(expected) = stamp {
+		require(
+			size == Some(bytes) && super::stamp::Stamp::read(&file).as_ref() == Some(expected),
+			"本地源文件已更改",
+		)?;
+	}
+	Ok((file, bytes))
+}
+
 pub(super) async fn run(
 	ssh: &client::Handle<Pinned>,
 	request: Request,
@@ -84,19 +108,18 @@ pub(super) async fn run(
 			staged.persist_noclobber(target).map_err(|e| e.error)?;
 			Ok(done(bytes))
 		},
-		Request::Put { remote, local, size, .. } => {
+		Request::Put { remote, local, size, stamp, .. } => {
 			browse::remote_path(&remote, false)?;
 			require(Path::new(&local).is_absolute(), "需要本地绝对路径")?;
-			let source = browse::local_path(&local)?;
-			tree::plain(&source, false)?;
-			let file = std::fs::OpenOptions::new()
-				.read(true)
-				.share_mode(FILE_SHARE_READ)
-				.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-				.open(source)?;
-			let metadata = file.metadata()?;
-			let bytes = metadata.len();
-			require(metadata.is_file() && size.is_none_or(|n| n == bytes), "本地源文件已更改")?;
+			// Check the actual read handle before opening any SFTP subsystem.
+			let (file, bytes) = match open_source(&local, size, stamp.as_ref()) {
+				Err(_) if stamp.is_some() => {
+					return Ok(
+						json!({"event":"error","code":"source_changed","message":"无法核对本地文件，请重新选择"}),
+					);
+				},
+				result => result?,
+			};
 			let mut source = tokio::fs::File::from_std(file);
 			let prepare = async {
 				let sftp = open(ssh).await?;
@@ -166,5 +189,46 @@ async fn absent(sftp: &SftpSession, path: &str) -> Result<()> {
 		Err(SftpError::Status(s)) if s.status_code == StatusCode::NoSuchFile => Ok(()),
 		Ok(_) => Err(Error::Message("远端文件已存在")),
 		Err(e) => Err(e.into()),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use std::fs;
+
+	use super::open_source;
+	use crate::channel::stamp::Stamp;
+
+	#[test]
+	fn sender_checks_review_before_copy_and_accepts_legacy_requests() {
+		let dir = tempfile::tempdir().unwrap();
+		let path = dir.path().join("selected.bin");
+		let other = dir.path().join("edited.bin");
+		fs::write(&path, b"old").unwrap();
+		fs::write(&other, b"new").unwrap();
+		let local = path.to_str().unwrap();
+		let stamp = Stamp::read(&fs::File::open(&path).unwrap()).unwrap();
+		assert!(open_source(local, Some(3), Some(&stamp)).is_ok());
+		assert!(open_source(local, None, Some(&stamp)).is_err());
+		assert!(open_source(local, Some(4), Some(&stamp)).is_err());
+		fs::rename(&other, &path).unwrap();
+		assert!(open_source(local, Some(3), Some(&stamp)).is_err());
+		assert!(open_source(local, Some(3), None).is_ok());
+		let fresh = Stamp::read(&fs::File::open(&path).unwrap()).unwrap();
+		let (reader, _) = open_source(local, Some(3), Some(&fresh)).unwrap();
+		assert!(fs::write(&path, b"bad").is_err());
+		drop(reader);
+		// Same file identity and length, different revision. Set a known
+		// timestamp rather than relying on clock granularity or sleeps.
+		fs::write(&path, b"mod").unwrap();
+		fs::File::options()
+			.write(true)
+			.open(&path)
+			.unwrap()
+			.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+			.unwrap();
+		assert!(open_source(local, Some(3), Some(&fresh)).is_err());
+		fs::remove_file(&path).unwrap();
+		assert!(open_source(local, Some(3), Some(&fresh)).is_err());
 	}
 }
