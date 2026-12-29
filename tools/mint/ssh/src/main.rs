@@ -533,7 +533,15 @@ async fn start() -> Result<ExitCode> {
 	}
 	if first == "--quick-shell" {
 		let h = quick_host(&args.collect::<Vec<_>>())?;
-		return dispatch(&h, vec!["shell".into()], None, files_channel.as_deref(), None).await;
+		return dispatch(
+			&h,
+			vec!["shell".into()],
+			None,
+			#[cfg(windows)]
+			files_channel.as_deref().map(channel::Launch::prepare),
+			None,
+		)
+		.await;
 	}
 	if first == "--fingerprint" {
 		let usage = "用法：mint-ssh --fingerprint 主机地址 端口 [超时秒数]";
@@ -629,12 +637,13 @@ async fn start() -> Result<ExitCode> {
 		require(single && h.fingerprint.is_empty() && route::requires_input(h), USAGE)?;
 		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
 		drop(catalog);
-		let verified = channel::first::confirm(h, &path, &bytes, address).await?;
+		let launch = channel::Launch::prepare(address)?;
+		let verified = channel::first::confirm(h, &path, &bytes, &launch).await?;
 		return dispatch(
 			&verified.host,
 			args,
 			verified.binding.as_ref(),
-			Some(address),
+			Some(Ok(launch)),
 			Some((verified.session, verified.gate)),
 		)
 		.await;
@@ -672,17 +681,28 @@ async fn start() -> Result<ExitCode> {
 	// Keep the process object pinned through authentication. Normal launches
 	// can tolerate an unavailable optional files channel. A retry cannot.
 	#[cfg(windows)]
-	let _peer = retry
-		.map(|_| channel::Launch::prepare(files_channel.as_deref().ok_or(Error::Message(USAGE))?))
-		.transpose()?;
-	dispatch(h, args, binding.as_ref(), files_channel.as_deref(), None).await
+	let launch = if retry.is_some() {
+		let address = files_channel.as_deref().ok_or(Error::Message(USAGE))?;
+		Some(Ok(channel::Launch::prepare(address)?))
+	} else {
+		files_channel.as_deref().map(channel::Launch::prepare)
+	};
+	dispatch(
+		h,
+		args,
+		binding.as_ref(),
+		#[cfg(windows)]
+		launch,
+		None,
+	)
+	.await
 }
 
 async fn dispatch(
 	h: &Host,
 	args: Vec<String>,
 	binding: Option<&vault::Binding>,
-	files_channel: Option<&str>,
+	#[cfg(windows)] files_channel: Option<Result<channel::Launch<'_>>>,
 	connected: Option<(client::Handle<Pinned>, forward::Gate)>,
 ) -> Result<ExitCode> {
 	let files = matches!(args.as_slice(), [op] if op == "files");
@@ -738,10 +758,6 @@ async fn dispatch(
 		Some((session, gate)) => (Some(session), gate),
 		None => (None, forward::Gate::default()),
 	};
-	// Pin the intended GUI process before any human authentication delay.
-	// Expose the listener only once the transport has been authenticated.
-	#[cfg(windows)]
-	let files_channel = files_channel.map(channel::Launch::prepare);
 	let session = connect(h, gate.clone(), binding, verified).await?;
 	let mut pending = None;
 	let code = match action {
@@ -764,8 +780,6 @@ async fn dispatch(
 				);
 				#[cfg(windows)]
 				let shell = channel::with_files(&session, h, files_channel, shell);
-				#[cfg(not(windows))]
-				let _ = files_channel;
 				shell
 			})
 			.await

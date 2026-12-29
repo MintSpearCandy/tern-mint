@@ -148,13 +148,24 @@ impl<'a> Launch<'a> {
 
 	// Duplicate the pinned object rather than reopening a potentially
 	// recycled PID after interactive authentication.
-	pub(super) fn forwarding(&self) -> Result<Pipe> {
+	fn duplicate(&self, service: &str) -> Result<Pipe> {
 		Self { peer: self.peer.try_clone()?, me: self.me.clone(), pid: self.pid, name: self.name }
-			.create("forward")
+			.create(service)
 	}
 
-	pub(super) fn trust(self) -> Result<Pipe> {
-		self.create("trust")
+	pub(super) fn forwarding(&self) -> Result<Pipe> {
+		self.duplicate("forward")
+	}
+
+	pub(super) fn trust(&self) -> Result<Pipe> {
+		self.duplicate("trust")
+	}
+
+	pub(crate) fn verify(&self) -> Result<()> {
+		// SAFETY: the original process handle has SYNCHRONIZE rights
+		// and remains owned throughout this check.
+		let alive = unsafe { WaitForSingleObject(self.peer.as_raw_handle(), 0) == WAIT_TIMEOUT };
+		require(alive && account(self.peer.as_raw_handle())? == self.me, "Desktop session changed")
 	}
 
 	pub(super) fn sync(self) -> Result<Pipe> {
@@ -162,6 +173,7 @@ impl<'a> Launch<'a> {
 	}
 
 	pub(super) fn create(self, service: &str) -> Result<Pipe> {
+		self.verify()?;
 		let Self { name, me, peer, pid } = self;
 		let label = if me.elevated { "S:(ML;;NW;;;HI)" } else { "" };
 		let sddl = format!("D:P(A;;GA;;;{}){label}\0", me.sid)
