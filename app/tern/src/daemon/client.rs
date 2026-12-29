@@ -1530,7 +1530,7 @@ impl Client {
 		if !self.supports_mint(wire::OBSERVE_LEVEL) {
 			return Err(io::Error::new(
 				io::ErrorKind::Unsupported,
-				stencil_i18n::tr!("daemon.cli.observe_old").into_owned(),
+				stencil_i18n::tr!("daemon.cli.observe_old", level = wire::OBSERVE_LEVEL),
 			));
 		}
 		match self.ask(|id| Request::Observe { id, pane, start, replay, sink }, Some(QUERY))? {

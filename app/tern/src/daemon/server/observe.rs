@@ -265,7 +265,7 @@ impl Daemon {
 		let result = self.observe_page(from, pane, start, replay, sink);
 		let reply = match result {
 			Ok(page) => Reply::Observed { id, page },
-			Err(why) => Reply::Error { id, error: why.into() },
+			Err(error) => Reply::Error { id, error },
 		};
 		self.send(from, &reply);
 	}
@@ -277,7 +277,7 @@ impl Daemon {
 		start: bool,
 		replay: bool,
 		sink: u64,
-	) -> Result<Observation, &'static str> {
+	) -> Result<Observation, String> {
 		// The daemon stamps every network hello as Remote regardless of
 		// its claimed role. An observer has no window, focus or input lease.
 		let client = self
@@ -290,7 +290,9 @@ impl Daemon {
 					&& c.conn.version >= wire::OBSERVE_LEVEL
 					&& !c.key.every
 			})
-			.ok_or("Local CLI required.")?;
+			.ok_or_else(|| {
+				stencil_i18n::tr!("daemon.cli.observe_client", level = wire::OBSERVE_LEVEL)
+			})?;
 		if start {
 			self
 				.panes
@@ -308,7 +310,7 @@ impl Daemon {
 				.ok_or("Select a live local terminal outside password entry.")?;
 			self.streams.start(from, pane, replay, sink)?;
 		}
-		self.streams.pull(from, pane)
+		self.streams.pull(from, pane).map_err(Into::into)
 	}
 }
 
