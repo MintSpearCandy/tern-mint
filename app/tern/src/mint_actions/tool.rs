@@ -62,6 +62,9 @@ impl Notice {
 			},
 			("cancel", 0) => Some(Outcome::Cancelled),
 			("timeout", 0) => Some(Outcome::TimedOut),
+			("protocol", 0) if matches!(source, Source::PythonTool | Source::LuauTool) => {
+				Some(Outcome::Protocol)
+			},
 			("denied", 0) => Some(Outcome::NotStarted),
 			_ => return None,
 		};
@@ -206,18 +209,20 @@ impl Observer {
 			self.completed = None;
 			let mut run = self.journal.run(notice.id, notice.source, notice.action, 0);
 			run.timeline.skipped = skipped;
-			if notice.result.is_none() {
-				run.timeline.mark(Phase::Running);
-			}
 			self.pending = Some(run);
 		}
-		if let Some(result) = notice.result
-			&& let Some(run) = self.pending.as_ref()
-			&& run.id() == notice.id
-			&& run.report.action == notice.action
-			&& run.report.source == notice.source
-			&& let Some(run) = self.pending.take()
-		{
+		let Some(pending) = self.pending.as_mut().filter(|run| {
+			run.id() == notice.id
+				&& run.report.action == notice.action
+				&& run.report.source == notice.source
+		}) else {
+			return;
+		};
+		let Some(result) = notice.result else {
+			pending.timeline.mark(Phase::Running);
+			return;
+		};
+		if let Some(run) = self.pending.take() {
 			if matches!(notice.source, Source::PythonTool | Source::LuauTool)
 				&& result == Outcome::Exited(0)
 			{
@@ -253,6 +258,24 @@ mod tests {
 		observer.receive(notice("5.123456abcdef.1.l.running.0"));
 		observer.retire();
 		assert_eq!(journal.list()[0].timeline.points().last().unwrap().phase, Phase::Detached);
+	}
+
+	#[test]
+	fn protocol_failure_cannot_authorize_a_later_success_for_the_same_run() {
+		let journal = Journal::new(Window::default(), "");
+		let mut owner = Observer::new(journal.clone(), None);
+		owner.receive(notice("1.123456abcdef.1.p.running.0"));
+		owner.receive(notice("1.123456abcdef.2.p.running.0"));
+		owner.receive(notice("1.123456abcdef.1.l.running.0"));
+		owner.receive(notice("1.123456abcdef.1.p.running.0"));
+		owner.receive(notice("1.123456abcdef.1.p.protocol.0"));
+		owner.receive(notice("1.123456abcdef.1.p.exit.0"));
+		assert_eq!(journal.list().len(), 1);
+		assert_eq!(journal.list()[0].summary.result, Outcome::Protocol);
+		assert_eq!(journal.list()[0].timeline.health.frames, 2);
+		assert!(owner.completed.is_none());
+		owner.receive(notice("2.123456abcdff.1.l.protocol.0"));
+		assert_eq!(journal.list()[0].summary.result, Outcome::Protocol);
 	}
 
 	#[test]
@@ -292,6 +315,8 @@ mod tests {
 			("p.exit.0", true),
 			("l.exit.0", true),
 			("l.cancel.0", false),
+			("p.protocol.0", false),
+			("l.protocol.0", false),
 			("c.exit.0", false),
 			("p.exit.1", false),
 			("p.cancel.0", false),
@@ -346,6 +371,8 @@ mod tests {
 			"1.0123456789ab.1.p.exit.1.private",
 			"1.0123456789ab.1.p.exit.+0",
 			"1.0123456789ab.1.p.cancel.1",
+			"1.0123456789ab.1.c.protocol.0",
+			"1.0123456789ab.1.l.protocol.1",
 			"1.0123456789ab.1.p.dispatched.0",
 			"1.0123456789ab.1.s.exit.0",
 			"1.0123456789ab.1.p.exit.4294967296",

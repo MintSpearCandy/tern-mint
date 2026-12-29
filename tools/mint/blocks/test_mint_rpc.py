@@ -496,6 +496,7 @@ os._exit(0)
                 self.start(panel)
                 self.wait(panel)
                 self.assertEqual(panel.status, "Protocol error")
+                self.assertTrue(panel.receipt.endswith(".p.protocol.0"))
                 self.assertFalse(panel.output)
                 self.assertNotIn("PRIVATE_RAW", str(panel.view()))
 
