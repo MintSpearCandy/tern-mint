@@ -121,14 +121,14 @@ pub(super) fn reference(doc: &mut Document, body: NodeId, entry: &Entry) {
 							.iter()
 							.map(|(k, id)| (k.clone(), doc.input_value(*id).to_owned()))
 							.collect();
-						choose(doc, p, saved.clone(), args, true)
+						choose(doc, p, saved.clone(), args, true, None)
 					});
 					button(doc, row, body, "ms-many", &tr!("snips.targets"), move |doc, p| {
 						let args = fields
 							.iter()
 							.map(|(k, id)| (k.clone(), doc.input_value(*id).to_string()))
 							.collect();
-						choose(doc, p, plan.clone(), args, false)
+						choose(doc, p, plan.clone(), args, false, None)
 					});
 				});
 			},
@@ -146,8 +146,19 @@ pub(super) fn many(doc: &mut Document, bar: NodeId, body: NodeId, args: Vec<(Str
 }
 
 pub(super) fn intent(doc: &mut Document, body: NodeId, args: Vec<(String, String)>, saved: bool) {
+	options(doc, body, args, saved, None);
+}
+
+pub(super) fn options(
+	doc: &mut Document,
+	body: NodeId,
+	args: Vec<(String, String)>,
+	saved: bool,
+	proposal: Option<suggest::Context>,
+) {
 	let row = part(doc, body, "ms-row");
 	for enter in [false, true] {
+		let proposal = proposal.clone();
 		let args = args.clone();
 		let (class, label) = if enter {
 			("ms-all-send", tr!("snips.send"))
@@ -155,7 +166,7 @@ pub(super) fn intent(doc: &mut Document, body: NodeId, args: Vec<(String, String
 			("ms-all-fill", tr!("snips.fill"))
 		};
 		button(doc, row, body, class, &label, move |doc, p| {
-			choose(doc, p, Plan::text(&p.entry, enter)?, args.clone(), saved)
+			choose(doc, p, Plan::text(&p.entry, enter)?, args.clone(), saved, proposal.clone())
 		});
 	}
 	text(doc, body, "ms-meta", &tr!("snips.intent"));
@@ -167,7 +178,9 @@ fn choose(
 	plan: Plan,
 	args: Vec<(String, String)>,
 	saved: bool,
+	proposal: Option<suggest::Context>,
 ) -> Result {
+	let tag = p.library.action_tag(&p.entry);
 	let steps = plan
 		.expand(&args)
 		.map_err(|issue| history::Journal::for_library(doc, &p.library).review(issue))?;
@@ -194,7 +207,13 @@ fn choose(
 			dialog.set_error(&mut app.ui, Some(&tr!("snips.scope")));
 			return;
 		};
+		if proposal.as_ref().is_some_and(|source| !source.current(app)) {
+			dialog.set_error(&mut app.ui, Some(&tr!("action_ref.expired")));
+			return;
+		}
 		let mut req = Request {
+			tag,
+			proposal,
 			origin,
 			window: session.window_key().to_owned(),
 			space: session.space,
@@ -302,6 +321,9 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 			Ok(())
 		});
 		text(doc, body, "ms-title", &format!("{} · {}", req.name, p.scope()));
+		if let Some(source) = &req.proposal {
+			source.summary(doc, body);
+		}
 		if let Some(path) = req.plan.script() {
 			text(doc, body, "ms-meta", &path.display().to_string());
 		}
@@ -366,6 +388,10 @@ impl Drop for Stop {
 
 fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 	if !req.origin.current(app)
+		|| req
+			.proposal
+			.as_ref()
+			.is_some_and(|source| !source.current(app))
 		|| app.session.space != req.space
 		|| app.session.current_space().name != req.name
 		|| app.session.window_key() != req.window
@@ -408,7 +434,9 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
 	let journal = history::Journal::for_library(doc, &req.library);
-	let receipt = journal.batch(&req.plan, req.targets.len());
+	let receipt = journal
+		.batch(&req.plan, req.targets.len())
+		.snippet(req.tag, req.proposal.as_ref().and_then(suggest::Context::parent));
 	let run_id = receipt.id();
 	let cancel = Arc::new(AtomicBool::new(false));
 	// At most 32 steps × 16 terminals × (check + receipt), then a final report.

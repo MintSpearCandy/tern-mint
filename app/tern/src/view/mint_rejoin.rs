@@ -221,6 +221,15 @@ fn show(doc: &mut Document, h: DialogHandle, source: Source, review: Rc<Review>,
 		if !e.forwards.is_empty() {
 			line(doc, list, "rj-name", &tr!("mint_settings.forwards"));
 			for f in &e.forwards {
+				if f.direction == "dynamic" {
+					line(
+						doc,
+						list,
+						"rj-detail",
+						&format!("{} · 127.0.0.1:{}", tr!("mint_settings.dynamic"), f.listen),
+					);
+					continue;
+				}
 				let side = if f.direction == "local" {
 					tr!("mint_settings.local")
 				} else {

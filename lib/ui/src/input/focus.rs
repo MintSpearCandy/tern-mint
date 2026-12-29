@@ -132,6 +132,7 @@ pub(super) fn set_focus(doc: &mut Document, node: Option<NodeId>, kind: FocusTyp
 		queue(doc, EventKind::FocusOut, old);
 	}
 	doc.input.focused = node;
+	doc.input.space_button = None;
 	doc.input.caret = None;
 	// Focus holds `content-visibility: auto` ancestors relevant.
 	if !doc.visibility.auto.is_empty() {

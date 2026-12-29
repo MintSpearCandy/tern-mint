@@ -2,7 +2,66 @@
 //! No path is resolved and no script-controlled output is written directly.
 use std::io::{BufRead, Write};
 
+use serde::{Deserialize, Serialize};
+
 use super::*;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Reference {
+	v:      u8,
+	action: String,
+	args:   Vec<(String, String)>,
+}
+
+// Return an ordinary result. The trusted desktop resolves the reference against
+// its own library only when a person explicitly opens the review.
+fn propose(_: &Lua, (raw, values): (Value, mlua::Table)) -> Result<String> {
+	let raw = text(raw, 4096)?;
+	if raw.len() > 4096 {
+		return Err(invalid());
+	}
+	let mut item: Reference = serde_json::from_str(&raw).map_err(|_| invalid())?;
+	if item.v != 1
+		|| item.action.len() != 64
+		|| !item
+			.action
+			.bytes()
+			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+		|| item.args.len() > 8
+	{
+		return Err(invalid());
+	}
+	let mut input = std::collections::BTreeMap::new();
+	for pair in values.pairs::<Value, Value>() {
+		if input.len() >= item.args.len() {
+			return Err(invalid());
+		}
+		let (k, v) = pair?;
+		let key = text(k, 64)?;
+		if !key
+			.chars()
+			.all(|c| c.is_alphanumeric() || "_.-".contains(c))
+		{
+			return Err(invalid());
+		}
+		input.insert(key, text(v, 512)?);
+	}
+	for (key, value) in &mut item.args {
+		if !value.is_empty() {
+			return Err(invalid());
+		}
+		*value = input.remove(key).ok_or_else(invalid)?;
+	}
+	if !input.is_empty() {
+		return Err(invalid());
+	}
+	let result = format!("mint-action:{}", serde_json::to_string(&item).map_err(|_| invalid())?);
+	if result.chars().count() > 512 {
+		return Err(invalid());
+	}
+	Ok(result)
+}
 
 fn invalid() -> Error {
 	Error::runtime("Invalid tool message")
@@ -151,6 +210,7 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 	if ch.borrow().display {
 		displays(&lua, &api, &ch)?;
 	}
+	api.set("propose", lua.create_function(propose)?)?;
 	let progress = ch.clone();
 	api.set(
 		"progress",
@@ -221,6 +281,26 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn propose_is_a_bounded_result_without_side_effects() {
+		let reference = json!({"action":"a".repeat(64),"args":[["x",""],["y",""]],"v":1});
+		let call = |s| invoke(s, &[json!(reference.to_string())], Rc::default());
+		let valid = call("return mint.propose(mint.args[1], {y='A',x='COM7'})").unwrap();
+		let value: Json = serde_json::from_str(valid.strip_prefix("mint-action:").unwrap()).unwrap();
+		assert_eq!(value["args"], json!([["x", "COM7"], ["y", "A"]]));
+		for s in [
+			"return mint.propose(mint.args[1], {z='A',x='COM7'})",
+			"return mint.propose(mint.args[1], {x='COM7'})",
+			"return mint.propose(mint.args[1], {x=42,y='ok'})",
+			"return mint.propose(mint.args[1], {x='test\\nok',y='ok'})",
+			"return mint.propose(mint.args[1], {x=string.rep('x',500),y='ok'})",
+			"return mint.propose(mint.args[1], {x='COM7',y='ok',send='yes'})",
+			"return mint.propose('{}', {})",
+		] {
+			assert!(call(s).is_err(), "{s}");
+		}
+	}
+
 	#[test]
 	fn tool_boundary() {
 		let call = |s| invoke(s, &[json!("blue")], Rc::default());

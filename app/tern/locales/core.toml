@@ -47643,9 +47643,19 @@ zh-Hans = "添加转发"
 zh-Hant = "新增轉送"
 
 [mint_settings.forward_hint]
-en = "SSH shell only. The listener requests 127.0.0.1 on the selected side. The other side connects to the destination."
-zh-Hans = "仅用于 SSH 终端。在所选一端请求监听 127.0.0.1，另一端连接目标。"
-zh-Hant = "僅用於 SSH 終端機。在所選的一端要求監聽 127.0.0.1，由另一端連線至目標。"
+en = "SSH shell only. Listen on 127.0.0.1 and connect from the other end. Local and SOCKS5 rules need separate ports."
+zh-Hans = "仅用于 SSH 终端。请求监听 127.0.0.1，由另一端连接目标。本机与 SOCKS5 不能共用端口。"
+zh-Hant = "僅用於 SSH 終端機。要求監聽 127.0.0.1，由另一端連線至目標。本機與 SOCKS5 不可共用連接埠。"
+
+[mint_settings.dynamic]
+en = "Local SOCKS5"
+zh-Hans = "本机 SOCKS5"
+zh-Hant = "本機 SOCKS5"
+
+[mint_settings.dynamic_hint]
+en = "TCP only. Clients must support password authentication as mint. Set a temporary password when connecting or leave blank to skip. Never reuse your SSH password. Remove all SOCKS5 forwards before downgrading."
+zh-Hans = "仅 TCP。客户端须支持密码认证，用户名 mint。连接时设置临时密码，留空跳过。请勿复用 SSH 密码。回退旧版前请先移除所有 SOCKS5 转发。"
+zh-Hant = "僅限 TCP。用戶端須支援密碼驗證，使用者名稱 mint。連線時設定臨時密碼，留空略過。請勿重複使用 SSH 密碼。退回舊版前請先移除所有 SOCKS5 轉送。"
 
 [mint_settings.forward_invalid]
 en = "Enter a destination and ports from 1 to 65535. Each listener on the same side needs a different port."
@@ -51356,3 +51366,168 @@ zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
 en = "Preview unavailable · F to open the separate window"
 zh-Hans = "预览不可用　按 F 打开独立窗口"
 zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"
+
+[action_ref.invalid]
+en = "Use a saved text snippet with matching, nonempty arguments. Files and scripts are excluded."
+zh-Hans = "请使用已保存的纯文本片段，逐项填写参数。暂不支持文件和脚本。"
+zh-Hant = "請使用已儲存的純文字片段，逐項填寫參數。暫不支援檔案和指令稿。"
+
+[action_ref.save]
+en = "Save your changes before copying the reference."
+zh-Hans = "请先保存修改，再复制引用。"
+zh-Hant = "請先儲存修改，再複製參照。"
+
+[action_ref.label]
+en = "Snippet"
+zh-Hans = "片段"
+zh-Hant = "片段"
+
+[action_ref.stale]
+en = "No exact match in this library. Check the project and copy a new reference."
+zh-Hans = "当前库没有匹配的片段版本。请核对项目并重新复制引用。"
+zh-Hant = "目前的程式庫沒有相符的片段版本。請核對專案並重新複製參照。"
+
+[action_ref.tool]
+en = "Tool run"
+zh-Hans = "工具运行"
+zh-Hant = "工具執行"
+
+[action_ref.pasted]
+en = "Pasted suggestion"
+zh-Hans = "手动粘贴的建议"
+zh-Hant = "手動貼上的建議"
+
+[action_ref.copy]
+en = "Copy reference"
+zh-Hans = "复制引用"
+zh-Hant = "複製參照"
+
+[action_ref.copied]
+en = "Reference copied without values"
+zh-Hans = "已复制引用，不含参数值"
+zh-Hant = "已複製參照，不含參數值"
+
+[action_ref.check]
+en = "Arguments can contain shell commands. Check every character before choosing terminals."
+zh-Hans = "参数可能包含可执行命令。请核对展开后的完整内容，再选择终端。"
+zh-Hant = "參數可能包含可執行命令。請核對展開後的完整內容，再選擇終端。"
+
+[action_ref.hint]
+en = "Paste a suggestion for a saved snippet in this library. You choose where it goes and whether to press Enter."
+zh-Hans = "粘贴此库中已保存片段的操作建议。目标终端和是否回车由你选择。"
+zh-Hant = "貼上此程式庫已儲存片段的操作建議。目標終端和是否按下 Enter 由你選擇。"
+
+[action_ref.input]
+en = "Paste suggestion"
+zh-Hans = "粘贴建议"
+zh-Hant = "貼上建議"
+
+[action_ref.review]
+en = "Review"
+zh-Hans = "核对内容"
+zh-Hant = "核對內容"
+
+[action_ref.pull]
+en = "Review tool suggestion"
+zh-Hans = "核对工具建议"
+zh-Hant = "核對工具建議"
+
+[action_ref.request]
+en = "Paste suggestion"
+zh-Hans = "粘贴建议"
+zh-Hant = "貼上建議"
+
+[action_ref.missing]
+en = "No suggestion from this tool. Finish a supported tool run first."
+zh-Hans = "此工具还没有建议。请先完成一次支持片段建议的工具运行。"
+zh-Hant = "此工具尚無建議。請先完成一次支援片段建議的工具執行。"
+
+[action_ref.expired]
+en = "The tool result changed. Review the latest suggestion."
+zh-Hans = "工具结果已变化，请重新核对建议。"
+zh-Hant = "工具結果已變更，請重新核對建議。"
+
+[mint_forward.title]
+en = "SSH forwarding"
+zh-Hans = "SSH 会话转发"
+zh-Hant = "SSH 工作階段轉送"
+
+[mint_forward.scope]
+en = "Changes last for this SSH session only. Saved settings stay unchanged. Remote and SOCKS5 rules are read-only."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。远程和 SOCKS5 规则只读。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。遠端和 SOCKS5 規則唯讀。"
+
+[mint_forward.closed]
+en = "Cannot confirm the current rules. Finish signing in and reopen Forwarding in the original SSH tab to check before trying again."
+zh-Hans = "无法确认当前规则。请完成登录，在原 SSH 标签页重新打开转发，核对后再操作。"
+zh-Hant = "無法確認目前規則。請完成登入，在原 SSH 分頁重新開啟轉送，核對後再操作。"
+
+[mint_forward.stale]
+en = "Rules changed. Review the updated list before editing again."
+zh-Hans = "规则已变化，请核对更新后的列表再操作。"
+zh-Hant = "規則已變更，請核對更新後的清單再操作。"
+
+[mint_forward.busy]
+en = "Cannot listen on this local port. Try a different port."
+zh-Hans = "无法监听此本机端口，请更换端口。"
+zh-Hant = "無法監聽此本機連接埠，請更換連接埠。"
+
+[mint_forward.limit]
+en = "Up to 8 rules per session"
+zh-Hans = "每个会话最多 8 条规则"
+zh-Hant = "每個工作階段最多 8 條規則"
+
+[mint_forward.same]
+en = "No changes to apply"
+zh-Hans = "规则未改动"
+zh-Hant = "規則未變更"
+
+[mint_forward.empty]
+en = "No active listeners"
+zh-Hans = "当前没有监听"
+zh-Hant = "目前沒有監聽"
+
+[mint_forward.temp]
+en = "Temporary"
+zh-Hans = "临时"
+zh-Hant = "暫時"
+
+[mint_forward.refresh]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[mint_forward.add]
+en = "Add local forward"
+zh-Hans = "添加本机转发"
+zh-Hant = "新增本機轉送"
+
+[mint_forward.host]
+en = "Destination host as seen from the SSH server"
+zh-Hans = "目标主机（从 SSH 服务器访问）"
+zh-Hant = "目標主機（從 SSH 伺服器存取）"
+
+[mint_forward.review]
+en = "Review"
+zh-Hans = "核对"
+zh-Hant = "核對"
+
+[mint_forward.disconnect]
+en = "Existing connections through this listener will close."
+zh-Hans = "通过该监听端口的现有连接将断开。"
+zh-Hant = "透過此監聽連接埠的現有連線將中斷。"
+
+[mint_forward.exposure]
+en = "Other local applications can use this port to reach the destination through your SSH session."
+zh-Hans = "本机其他程序可使用此端口，通过你的 SSH 会话访问目标。"
+zh-Hant = "本機其他程式可使用此連接埠，透過你的 SSH 工作階段存取目標。"
+
+[mint_forward.restart]
+en = "Choose another listen port, or stop the existing rule before creating a new one on the same port."
+zh-Hans = "请更换监听端口。要沿用原端口，请先停止原规则再新建。"
+zh-Hant = "請更換監聽連接埠。若要沿用原連接埠，請先停止原規則再新增。"
+
+[mint_forward.inactive]
+en = "The dialog lost focus. No request was sent. Reopen Forwarding to review the rules."
+zh-Hans = "窗口已失去焦点，未发送请求。请重新打开转发并核对规则。"
+zh-Hant = "視窗已失去焦點，未傳送要求。請重新開啟轉送並核對規則。"

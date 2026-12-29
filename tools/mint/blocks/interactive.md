@@ -21,6 +21,55 @@ library only.
 4. Run again and select **Cancel** while the question is visible. The pending
    answer is discarded. A new run gets a fresh ID and new questions.
 
+## Suggest a saved snippet
+
+1. Open **Mint Snippets**, save a text snippet such as `echo {{port}}`,
+   reopen it and select **Copy reference**. The clipboard receives a
+   revision ID and empty parameter slots. The name, project path and
+   command stay out of that reference.
+2. Paste the copied JSON into a trusted script as `reference`. For this
+   example the value of `reference` must come from your own library.
+
+   ```python
+   # mint-tool: rpc-v1
+   import mint_run as run
+   reference = r'''PASTE THE COPIED REFERENCE HERE'''
+   run.propose(reference, {"port": "COM7"})
+   ```
+
+3. Run the tool. With the tool focused, open **Mint Snippets**, select
+   the same library and choose **Review tool suggestion**. Inspect every
+   expanded argument and the full command. Values are literal substitutions
+   and can contain shell syntax. Never put secrets in the suggestion.
+4. Choose insert or send, select terminals, check their foreground
+   processes and confirm. The local history links the input receipt with
+   the tool run ID. An accepted write does not prove that the program
+   succeeded.
+
+The suggestion uses the existing single `run.result` slot and its 512
+character limit. The reserved prefix `mint-action:` marks a JSON object
+with `v` set to 1, a full lowercase SHA-256 `action` ID, and `args` pairs
+in template order. No target, command, file slot or permission field is
+accepted. You can also expand the suggestion in the tool, copy its JSON
+and use **Paste suggestion** in a terminal's snippet library. A pasted
+suggestion is reviewed as a separate request without a tool identity.
+After editing the snippet, copy a fresh reference. A reference identifies
+a revision and provides no authorization.
+
+### Suggest the same snippet from Luau
+
+A reviewed Luau tool can return one suggestion as its final result. Copy
+the reference from Snippets and replace the example string below.
+
+```luau
+local reference = 'PASTE_REFERENCE_HERE'
+return mint.propose(reference, {port = "COM7"})
+```
+
+This only builds a string. The desktop still requires explicit review,
+terminal selection and confirmation. Changing the tool selection clears
+the displayed suggestion. The same 512-character result limit applies.
+
 ## Write a tool
 
 Use an ordinary version 1 Python action with a script below the definition

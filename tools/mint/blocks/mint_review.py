@@ -175,7 +175,15 @@ class ReviewedPanel(Panel):
                     ui.button("No", key="no", role="mint.no", actions={"click": f"no-{token}"}),
                     ui.button("Yes", key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
                     key=f"reply-{token}", gap="sm"))
-            if self.output:
+            if self.output and self.output.startswith("mint-action:"):
+                live.append(ui.text("Open Snippets to review. No terminal input has been sent.",
+                                    key="result-origin"))
+                live.append(ui.section(
+                    ui.code(self.output.removeprefix("mint-action:"), wrap=True,
+                            key="envelope", role="mint.envelope"),
+                    head="Snippet suggestion", collapsible=True, collapsed=True,
+                    key="output", role="mint.proposal"))
+            elif self.output:
                 live.append(ui.text("Tool result", key="result-origin"))
                 live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
             display = self.frame.display if self.frame else self.completed_display
