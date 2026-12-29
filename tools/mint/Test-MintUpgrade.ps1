@@ -81,7 +81,7 @@ try {
             'target/release/OpenConsole.exe','target/release/conpty.dll','tools/mint/PORTABLE.md',
             'tools/mint/ssh/target/release/mint-ssh.exe','tools/mint/luau/target/release/mint-luau.exe',
             'tools/mint/device/target/release/mint-device.exe','tools/mint/blocks/mint_block.py',
-            'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_display.py','tools/mint/blocks/mint_run.py',
+            'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_display.py','tools/mint/blocks/mint_text.py','tools/mint/blocks/mint_run.py',
             'tools/mint/blocks/sandbox.json', 'tools/mint/blocks/sandbox.luau',
             'tools/build/conpty/LICENSE','tools/build/conpty/NOTICE.md','tools/build/conpty/terminal-NOTICE.md',
             'sdk/python/src/tern_sdk/__init__.py') {
