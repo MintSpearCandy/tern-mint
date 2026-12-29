@@ -20,6 +20,7 @@ versions (`src/changelog.rs`).
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Inspect version differences in a tool block.** Python and Luau tools can offer compact rows with text and actions. Try the sample firmware comparison, expand one board, filter differences and finish in the same run.
 - **Check for remote edits before compiling.** Optionally compare files on the build host with the selected paths before upload and before the build. A conflict stops the job without changing the remote working tree.
+- **Mark a step in web diagnostics.** Group request failures and console errors around a manual action on the current page. Markers stay in the live view and leave the export unchanged.
 - **Review a sequence suggested in chat.** Check saved steps, choose terminals and stop the batch from a receipt before returning to that terminal.
 - **Skip SSH login steps once.** In Settings › Connections, open a saved SSH profile’s More actions menu and choose **Skip login steps this time**. Regular opens keep the saved steps.
 - **Adjust related tool settings together.** Interactive Python and Luau tools can now show up to three sets of options. Apply to update the same run or finish with the last applied values.

@@ -32,6 +32,16 @@
   border-radius:6px;
  }
  .we-event:hover { background: var(--fill-2); }
+ .we-group {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 6px;
+  background: var(--fill-1);
+  overflow-wrap: anywhere;
+ }
+ .we-event.we-error, .we-note.we-limited { color: var(--warn-ink); }
  .we-note {
   flex:none;
   font-size:12px;

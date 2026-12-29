@@ -3,7 +3,7 @@
 use std::{
 	cell::{Cell, RefCell},
 	collections::VecDeque,
-	rc::Rc,
+	rc::{Rc, Weak},
 	time::Instant,
 };
 
@@ -55,12 +55,17 @@ fn severity(raw: &str) -> Option<&'static str> {
 }
 
 struct State {
-	start:   Instant,
-	events:  RefCell<VecDeque<WebSample>>,
-	skipped: Cell<usize>,
-	live:    Cell<bool>,
-	failed:  Cell<bool>,
-	hooks:   RefCell<Vec<Box<dyn FnOnce()>>>,
+	start:         Instant,
+	events:        RefCell<VecDeque<WebSample>>,
+	// A mark is the number of samples delivered so far and the time at which
+	// the user placed it. Equal millisecond timestamps don't imply order.
+	marks:         RefCell<Vec<(usize, u64)>>,
+	evicted:       Cell<usize>,
+	console_since: Cell<Option<u64>>,
+	skipped:       Cell<usize>,
+	live:          Cell<bool>,
+	failed:        Cell<bool>,
+	hooks:         RefCell<Vec<Box<dyn FnOnce()>>>,
 }
 
 impl State {
@@ -78,6 +83,9 @@ impl State {
 	fn discard(&self) {
 		self.stop();
 		self.events.borrow_mut().clear();
+		self.marks.borrow_mut().clear();
+		self.evicted.set(0);
+		self.console_since.set(None);
 		self.skipped.set(0);
 		self.failed.set(false);
 	}
@@ -95,9 +103,14 @@ impl State {
 		let mut events = self.events.borrow_mut();
 		if events.len() == LIMIT {
 			events.pop_front();
+			self.evicted.set(self.evicted.get().saturating_add(1));
 			self.skip();
 		}
-		events.push_back(WebSample { ms: self.start.elapsed().as_millis() as u64, event });
+		events.push_back(WebSample { ms: self.ms(), event });
+	}
+
+	fn ms(&self) -> u64 {
+		self.start.elapsed().as_millis() as u64
 	}
 
 	fn hook(&self, remove: impl FnOnce() + 'static) {
@@ -118,7 +131,61 @@ impl Drop for State {
 /// or navigating (including an in-page URL change) unsubscribes it.
 #[derive(Clone)]
 pub struct WebTrace(Rc<State>);
+
+/// Identity for deferred UI actions. Does not keep any listeners alive.
+#[derive(Clone)]
+pub struct WebTraceKey(Weak<State>);
+
+impl WebTraceKey {
+	/// Match one collection, even across restarts in the same controller.
+	pub fn matches(&self, trace: &WebTrace) -> bool {
+		self.0.ptr_eq(&Rc::downgrade(&trace.0))
+	}
+}
+
 impl WebTrace {
+	/// Marks are independent of the bounded response queue and never exported.
+	pub const MAX_MARKS: usize = 8;
+
+	/// Identify this particular collection.
+	pub fn key(&self) -> WebTraceKey {
+		WebTraceKey(Rc::downgrade(&self.0))
+	}
+
+	/// Time at which the console listener became available, relative to start.
+	pub fn console_since(&self) -> Option<u64> {
+		self.0.console_since.get()
+	}
+
+	/// Insert a local boundary. Returns its one-based number if accepted.
+	pub fn mark(&self) -> Option<usize> {
+		let mut marks = self.0.marks.borrow_mut();
+		if !self.active() || marks.len() >= Self::MAX_MARKS {
+			return None;
+		}
+		let offset = self
+			.0
+			.evicted
+			.get()
+			.saturating_add(self.0.events.borrow().len());
+		marks.push((offset, self.0.ms()));
+		Some(marks.len())
+	}
+
+	/// For each mark, the index of its first retained event (possibly the
+	/// end of the snapshot) and its time in milliseconds since trace start.
+	/// Consecutive empty sections keep their own marks.
+	pub fn marks(&self) -> Vec<(usize, u64)> {
+		let lost = self.0.evicted.get();
+		self
+			.0
+			.marks
+			.borrow()
+			.iter()
+			.map(|&(n, ms)| (n.saturating_sub(lost), ms))
+			.collect()
+	}
+
 	/// Ends collection, retaining the snapshot.
 	pub fn stop(&self) {
 		self.0.stop();
@@ -141,12 +208,15 @@ impl WebTrace {
 
 	fn empty() -> Self {
 		Self(Rc::new(State {
-			start:   Instant::now(),
-			events:  RefCell::default(),
-			skipped: Cell::default(),
-			live:    Cell::new(true),
-			failed:  Cell::default(),
-			hooks:   RefCell::default(),
+			start:         Instant::now(),
+			events:        RefCell::default(),
+			marks:         RefCell::default(),
+			evicted:       Cell::default(),
+			console_since: Cell::default(),
+			skipped:       Cell::default(),
+			live:          Cell::new(true),
+			failed:        Cell::default(),
+			hooks:         RefCell::default(),
 		}))
 	}
 
@@ -230,9 +300,16 @@ impl WebTrace {
 		let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _| {
 			if let Some(s) = state.upgrade()
 				&& s.live.get()
-				&& (result.is_err() || console(&s, &target).is_err())
 			{
-				s.failed.set(true);
+				let ready = result.is_ok() && console(&s, &target).is_ok();
+				// Subscribing may re-enter the controller and retire this trace.
+				if s.live.get() {
+					if ready {
+						s.console_since.set(Some(s.ms()));
+					} else {
+						s.failed.set(true);
+					}
+				}
 			}
 			Ok(())
 		}));
@@ -302,6 +379,61 @@ fn console(s: &Rc<State>, web: &ICoreWebView2) -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn web_trace_marks_use_insertion_order_and_ignore_dropped_inputs() {
+		let trace = WebTrace::empty();
+		trace.0.skip();
+		trace.0.push(WebMetric::Http(401));
+		assert_eq!(trace.mark(), Some(1));
+		assert_eq!(trace.mark(), Some(2));
+		trace.0.push(WebMetric::Http(503));
+		assert_eq!(trace.mark(), Some(3));
+		let indices = || {
+			trace
+				.marks()
+				.into_iter()
+				.map(|(i, _)| i)
+				.collect::<Vec<_>>()
+		};
+		assert_eq!(indices(), [1, 1, 2]);
+		for _ in 0..LIMIT - 1 {
+			trace.0.push(WebMetric::Http(200));
+		}
+		assert_eq!(indices(), [0, 0, 1]);
+		let (samples, skipped) = trace.snapshot();
+		assert_eq!((samples.len(), skipped), (LIMIT, 2));
+		assert!(matches!(samples[0].event, WebMetric::Http(503)));
+		trace.0.push(WebMetric::Http(200));
+		assert_eq!(indices(), [0, 0, 0]);
+	}
+
+	#[test]
+	fn web_trace_marks_are_local_and_stop_with_the_recording() {
+		let trace = WebTrace::empty();
+		let key = trace.key();
+		assert!(key.matches(&trace.clone()));
+		assert!(!key.matches(&WebTrace::empty()));
+		assert!(WebTrace::unavailable().mark().is_none());
+		trace.0.push(WebMetric::Http(202));
+		let before = serde_json::to_vec(&trace.snapshot().0).unwrap();
+		for n in 1..=WebTrace::MAX_MARKS {
+			assert_eq!(trace.mark(), Some(n));
+		}
+		assert_eq!(trace.mark(), None);
+		assert_eq!(trace.snapshot().1, 0);
+		assert_eq!(serde_json::to_vec(&trace.snapshot().0).unwrap(), before);
+		drop(trace);
+		assert!(key.0.upgrade().is_none());
+
+		let trace = WebTrace::empty();
+		trace.0.console_since.set(Some(13));
+		assert_eq!(trace.mark(), Some(1));
+		trace.stop();
+		assert_eq!(trace.mark(), None);
+		assert_eq!(trace.marks().len(), 1);
+		assert_eq!(trace.console_since(), Some(13));
+	}
 	#[test]
 	fn web_trace_bound_and_stop() {
 		let trace = WebTrace::empty();
@@ -319,12 +451,15 @@ mod tests {
 	fn web_trace_discards_degraded_source_on_navigation() {
 		let trace = WebTrace::empty();
 		trace.0.push(WebMetric::Http(204));
+		assert_eq!(trace.mark(), Some(1));
 		trace.0.failed.set(true);
 		trace.0.skip();
 		trace.0.discard();
 		trace.0.skip();
 		trace.0.push(WebMetric::Http(200));
 		assert!(!trace.active() && !trace.failed());
+		assert!(trace.marks().is_empty());
+		assert_eq!(trace.mark(), None);
 		let (events, dropped) = trace.snapshot();
 		assert!(events.is_empty());
 		assert_eq!(dropped, 0);
