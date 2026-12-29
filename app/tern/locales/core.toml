@@ -51898,9 +51898,9 @@ zh-Hans = "SSH 会话转发"
 zh-Hant = "SSH 工作階段轉送"
 
 [mint_forward.scope]
-en = "Changes last for this SSH session only. Saved settings stay unchanged."
-zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。"
-zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。"
+en = "Changes apply to this session. Save to the profile to use them on future logins."
+zh-Hans = "转发改动默认仅影响当前会话。保存到连接后，下次登录也会采用。"
+zh-Hant = "轉送變更預設僅影響目前的工作階段。儲存至連線後，下次登入也會套用。"
 
 [mint_forward.add_socks]
 en = "Add SOCKS5"
@@ -52136,3 +52136,68 @@ zh-Hant = "請逐項檢查參數"
 en = "Reviewed Agent suggestion"
 zh-Hans = "已核对的 Agent 建议"
 zh-Hant = "已核對的 Agent 建議"
+
+[mint_retain.open]
+en = "Save to profile…"
+zh-Hans = "保存到连接…"
+zh-Hant = "儲存到連線…"
+
+[mint_retain.stale]
+en = "Could not update the saved profile. Check the connection and review the rules again."
+zh-Hans = "无法更新已保存的连接。请检查连接配置并重新核对规则。"
+zh-Hant = "無法更新已儲存的連線。請檢查連線設定並重新核對規則。"
+
+[mint_retain.same]
+en = "No changes to save. Skipped SOCKS5 listeners stay in the profile."
+zh-Hans = "没有可保存的更改。登录时跳过的 SOCKS5 规则仍会保留。"
+zh-Hant = "沒有可儲存的變更。登入時略過的 SOCKS5 規則仍會保留。"
+
+[mint_retain.choose]
+en = "Choose the changes to keep for future connections. Unselected rules stay as saved."
+zh-Hans = "选择下次连接要采用的改动。未选择的规则保留原设置。"
+zh-Hant = "選擇下次連線要採用的變更。未選取的規則保留原設定。"
+
+[mint_retain.selected]
+en = "Selected"
+zh-Hans = "已选"
+zh-Hant = "已選"
+
+[mint_retain.select]
+en = "Select"
+zh-Hans = "选择"
+zh-Hant = "選取"
+
+[mint_retain.next]
+en = "Apply these changes the next time you connect. The current session will keep its listeners."
+zh-Hans = "以下更改将在下次连接时生效，当前会话的监听保持不变。"
+zh-Hant = "以下變更將在下次連線時生效，目前工作階段的監聽保持不變。"
+
+[mint_retain.password]
+en = "Your SOCKS5 password stays in this session. Choose a new one when you reconnect."
+zh-Hans = "SOCKS5 密码只在本次会话有效，下次连接需重新设置。"
+zh-Hant = "SOCKS5 密碼僅在本次工作階段有效，下次連線需重新設定。"
+
+[mint_retain.save]
+en = "Save selected changes"
+zh-Hans = "保存所选更改"
+zh-Hant = "儲存所選變更"
+
+[mint_retain.saved]
+en = "Profile updated. Changes take effect next time you connect."
+zh-Hans = "已更新连接配置，下次连接时生效。"
+zh-Hant = "已更新連線設定，下次連線時生效。"
+
+[mint_retain.remove]
+en = "Remove"
+zh-Hans = "移除"
+zh-Hant = "移除"
+
+[mint_retain.add]
+en = "Add"
+zh-Hans = "新增"
+zh-Hant = "新增"
+
+[mint_retain.pick]
+en = "Select at least one change."
+zh-Hans = "请至少选择一项更改。"
+zh-Hant = "請至少選取一項變更。"

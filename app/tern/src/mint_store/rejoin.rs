@@ -18,6 +18,14 @@ pub(crate) struct Review {
 	pub(crate) entry: Connection,
 	pub(crate) jumps: Vec<Connection>,
 	ticket:           Ticket,
+	keys:             (Option<String>, serde_json::Value),
+}
+
+fn revision(
+	host: &serde_json::Value,
+	keys: &(Option<String>, serde_json::Value),
+) -> Result<String, String> {
+	Ok(digest(&serde_json::to_vec(&(host, &keys.0, &keys.1)).map_err(|_| IO)?))
 }
 
 pub(super) fn public_key(entry: &Connection) -> Result<Option<String>, String> {
@@ -48,15 +56,15 @@ impl Ticket {
 			[key] => serde_json::json!(key),
 			keys => serde_json::json!(keys),
 		};
-		let revision =
-			digest(&serde_json::to_vec(&(&host, public_key(entry)?, keys)).map_err(|_| IO)?);
+		let keys = (public_key(entry)?, keys);
+		let revision = revision(&host, &keys)?;
 		let mut chars = entry.name.chars().filter(|&c| !matches!(c, '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'));
 		let mut label: String = chars.by_ref().take(40).collect();
 		if chars.next().is_some() {
 			label.push('…');
 		}
 		let ticket = Self { id: entry.id.clone(), revision, label };
-		Ok((Review { entry: entry.clone(), jumps: route.hops, ticket }, host))
+		Ok((Review { entry: entry.clone(), jumps: route.hops, ticket, keys }, host))
 	}
 
 	pub(crate) fn start(entry: &Connection) -> Result<(Vec<String>, Self), String> {
@@ -82,6 +90,25 @@ impl Ticket {
 }
 
 impl Review {
+	/// Only a fresh, explicit review can amend the original saved profile.
+	/// It changes the next launch. It never writes to the current shell.
+	pub(crate) fn save_forwards(&self, rules: Vec<Forward>) -> Result<Ticket, String> {
+		self.persist(&mut Store::open(profile()?)?, rules)
+	}
+
+	fn persist(&self, store: &mut Store, rules: Vec<Forward>) -> Result<Ticket, String> {
+		let (current, _) = self.ticket.resolve(store)?;
+		require(current == *self && rules != self.entry.forwards, STALE)?;
+		let mut edited = self.entry.clone();
+		edited.forwards = rules;
+		// Keep the identity and jump keys bound to the original review. A key
+		// file replaced during the write must still invalidate a future retry.
+		let mut ticket = self.ticket.clone();
+		ticket.revision = revision(&store.launch_host(&edited, false)?, &self.keys)?;
+		store.save_locked(Some(&self.entry), edited)?;
+		Ok(ticket)
+	}
+
 	pub(crate) fn prepare(&self, login: bool) -> Result<Vec<String>, String> {
 		let store = Store::open(profile()?)?;
 		let (review, host) = self.ticket.resolve(&store)?;

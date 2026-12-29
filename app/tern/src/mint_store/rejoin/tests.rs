@@ -99,3 +99,44 @@ fn mint_rejoin_binds_three_public_keys_even_when_paths_stay_put() {
 	key(&target.identity);
 	assert!(changed.ticket.resolve(&store).is_err());
 }
+
+#[test]
+fn saving_session_rules_only_updates_the_reviewed_profile_and_renews_its_ticket() {
+	let root = tempfile::tempdir().unwrap();
+	let mut store = Store::open(root.path().to_owned()).unwrap();
+	let mut saved = endpoint("a");
+	saved
+		.login
+		.push(LoginStep { send: "echo example".into(), ..Default::default() });
+	saved.normalize();
+	store.rows.push(saved.clone());
+	let (first, _) = Ticket::capture(&store, &saved).unwrap();
+	let rule = Forward {
+		direction: "local".into(),
+		listen:    8110,
+		host:      "localhost".into(),
+		port:      1200,
+	};
+	let dynamic = Forward { direction: "dynamic".into(), listen: 8111, ..Default::default() };
+	assert!(first.persist(&mut store, vec![]).is_err());
+	assert!(
+		first
+			.persist(&mut store, vec![rule.clone(), rule.clone()])
+			.is_err()
+	);
+	assert!(store.rows == [saved.clone()]);
+	let ticket = first
+		.persist(&mut store, vec![rule.clone(), dynamic.clone()])
+		.unwrap();
+	assert!(first.ticket.resolve(&store).is_err());
+	assert!(first.persist(&mut store, vec![rule.clone()]).is_err());
+	drop(store);
+	let mut reopened = Store::open(root.path().to_owned()).unwrap();
+	let (again, host) = ticket.resolve(&reopened).unwrap();
+	saved.forwards = vec![rule, dynamic];
+	assert!(again.entry == saved);
+	assert!(host["forwards"] == serde_json::json!(&saved.forwards));
+	reopened.rows[0].group = "changed".into();
+	assert!(again.persist(&mut reopened, vec![]).is_err());
+	assert_eq!(reopened.rows[0].forwards, saved.forwards);
+}

@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Save selected forwarding changes.** Compare live SSH listeners with the original saved profile. Choose which changes to use on later logins without saving a temporary SOCKS5 password or interrupting this connection.
 - **Keep live tool results and questions in view.** Review the source, permissions and complete launch arguments before starting. Once a tool starts, expand Run details to inspect the command and receipt without losing the current question.
 - **Adjust SOCKS5 forwarding during a session.** Move, add or stop loopback listeners from the running terminal using its existing temporary SOCKS5 authorization. When no password is available, the panel explains how to reconnect and enable forwarding.
 - **Compare two registered local checkouts.** Match repositories by their project-relative paths and inspect commit IDs, working changes, untracked files and possible overlap without switching sessions or writing to either checkout.
