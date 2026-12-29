@@ -49422,10 +49422,40 @@ en = "Check the prompt and clear any pending input"
 zh-Hans = "请检查提示并清空未提交的输入"
 zh-Hant = "請檢查提示並清空未送出的輸入"
 
-[workbench.recording]
-en = "Leaving this view ends capture."
-zh-Hans = "离开此页将停止记录。"
-zh-Hant = "離開此頁將停止記錄。"
+[workbench.terminal]
+en = "Terminal"
+zh-Hans = "终端"
+zh-Hant = "終端"
+
+[workbench.copy]
+en = "Copy selection or all"
+zh-Hans = "复制选中内容或全文"
+zh-Hant = "複製選取內容或全文"
+
+[workbench.copied]
+en = "Copied"
+zh-Hans = "已复制"
+zh-Hant = "已複製"
+
+[workbench.export]
+en = "Export screen to a new text file"
+zh-Hans = "将屏幕快照导出为新文本文件"
+zh-Hant = "將畫面快照匯出為新文字檔"
+
+[workbench.exported]
+en = "Snapshot saved"
+zh-Hans = "已保存屏幕快照"
+zh-Hant = "已儲存畫面快照"
+
+[workbench.export_failed]
+en = "Could not save this snapshot. Choose a new .txt file on a local drive."
+zh-Hans = "无法保存快照。请选择本机磁盘上未使用的 .txt 文件名。"
+zh-Hant = "無法儲存快照。請選擇本機磁碟上未使用的 .txt 檔名。"
+
+[workbench.no_screen]
+en = "Select a terminal and finish signing in to view its screen."
+zh-Hans = "请选择终端，完成登录后查看屏幕内容。"
+zh-Hant = "請選擇終端，完成登入後查看畫面內容。"
 
 [workbench.snapshot]
 en = "Current screen only. Refresh for new output."

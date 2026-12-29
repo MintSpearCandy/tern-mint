@@ -217,6 +217,7 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 		return;
 	}
 	let addr = Address::focused(app);
+	let ready = addr.is_some_and(|a| mint_channels::input_ready(app, a.pane));
 	let pane = app.session.focus_id();
 	let locale = stencil_i18n::revision();
 	let syncing = (
@@ -229,6 +230,15 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 		app.session.panes.len(),
 	);
 	let w = &mut app.workbench;
+	if w.ready != ready {
+		w.ready = ready;
+		if app.ui.contains(w.status) {
+			app.ui.toggle_class(w.status, "ready", ready);
+		}
+		if w.section == Section::Log {
+			w.dirty = true;
+		}
+	}
 	if let Some(editor) = w.editor
 		&& !editor.is_open(&app.ui)
 	{

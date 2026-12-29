@@ -287,6 +287,10 @@ pub(super) fn draft_menu(app: &mut Tern, anchor: NodeId) {
 	if let Some(draft) = app.workbench.draft {
 		let empty = app.ui.input_value(draft).is_empty();
 		if !empty {
+			items.insert(
+				0,
+				menu(tr!("workbench.copy"), Icon::Copy, anchor, move |app| copy_field(app, draft)),
+			);
 			items.push(menu(tr!("workbench.clear"), Icon::Trash, anchor, move |app| {
 				app.ui.focus(draft);
 				app.ui.select_input(draft);

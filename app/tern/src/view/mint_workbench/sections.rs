@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use super::*;
 use crate::{
 	mint_store::{projects::Identity, tools},
-	view::{broadcast::selection::Candidates, mint_context, mint_filter, mint_tool},
+	view::{broadcast::selection::Candidates, mint_context, mint_files, mint_tool},
 };
 
 fn heading(app: &mut Tern, body: NodeId, label: &str) {
@@ -154,62 +154,33 @@ pub(super) fn sync(app: &mut Tern, body: NodeId) {
 	}
 }
 
-pub(super) fn log(app: &mut Tern, body: NodeId) {
-	heading(app, body, &tr!("workbench.log"));
-	if mint_channels::kind(app).is_some() {
-		let rail = node(&mut app.ui, body, "mw-filter");
-		mint_filter::rail(app, rail);
-		text(&mut app.ui, body, "mw-tip mw-recording", &tr!("workbench.recording"));
-		return;
-	}
-	// Show the current screen on demand. Never persist terminal output or
-	// mirror it on the per-frame render path.
-	app.stage.reclaim_terms(&mut app.session);
-	let Some(term) = app
-		.session
-		.focused()
-		.filter(|_| Address::focused(app).is_some())
-		.and_then(|p| p.term.as_ref())
-		.filter(|t| !t.password_input() && !app.session.is_locked(app.session.space))
-	else {
-		text(&mut app.ui, body, "mw-note", &tr!("mint_filter.unavailable"));
-		return;
-	};
-	let screen = term.screen();
-	let offset = screen.display_offset() as i64;
-	let lines = (-offset..i64::from(screen.rows()) - offset)
-		.map(|row| {
-			screen
-				.runs_at_range(row)
-				.into_iter()
-				.map(|r| r.text)
-				.collect::<String>()
-				.trim_end()
-				.to_owned()
-		})
-		.collect::<Vec<_>>();
-	let d = &mut app.ui;
-	let field = search(d, body, "mw-filter-screen", &tr!("mint_filter.keyword"), "");
-	let view = node(d, body, "mw-output");
-	let content = d.append_text(view, &lines.join("\n"));
-	text(d, body, "mw-note", &tr!("workbench.snapshot"));
-	d.on_event(field, EventKind::Input, move |d, _| {
-		let q = d.input_value(field).to_lowercase();
-		d.set_text(
-			content,
-			&lines
-				.iter()
-				.filter(|s| s.to_lowercase().contains(&q))
-				.cloned()
-				.collect::<Vec<_>>()
-				.join("\n"),
-		);
-	});
-}
-
 pub(super) fn tools(app: &mut Tern, body: NodeId) {
 	heading(app, body, &tr!("workbench.tools"));
 	let rows = node(&mut app.ui, body, "mw-list");
+	let origin = Address::focused(app);
+	if mint_channels::kind(app) == Some("files") {
+		labeled(
+			&mut app.ui,
+			rows,
+			"mw-tool mw-files",
+			Icon::Folder,
+			&tr!("mint_files.title"),
+			move |app, _| {
+				if origin.is_none() || Address::focused(app) != origin {
+					return error(app, &tr!("core.commands.mint_target_changed"));
+				}
+				if app
+					.session
+					.focus_id()
+					.is_some_and(|id| mint_channels::input_ready(app, id))
+				{
+					mint_files::open(app)
+				} else {
+					error(app, &tr!("workbench.wait_login"))
+				}
+			},
+		);
+	}
 	if mint_channels::kind(app) == Some("debug") {
 		labeled(
 			&mut app.ui,
@@ -217,7 +188,13 @@ pub(super) fn tools(app: &mut Tern, body: NodeId) {
 			"mw-tool mw-device",
 			Icon::Activity,
 			&tr!("mint_debug.title"),
-			|app, _| mint_channels::inspect(app),
+			move |app, _| {
+				if origin.is_some() && Address::focused(app) == origin {
+					mint_channels::inspect(app)
+				} else {
+					error(app, &tr!("core.commands.mint_target_changed"))
+				}
+			},
 		);
 	}
 	labeled(

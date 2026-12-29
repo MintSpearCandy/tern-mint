@@ -6,6 +6,7 @@ mod controls;
 mod dock;
 mod quick;
 mod sections;
+mod snapshot;
 
 use std::collections::BTreeMap;
 
@@ -108,6 +109,8 @@ impl Address {
 #[derive(Default)]
 pub(super) struct Workbench {
 	host:        NodeId,
+	status:      NodeId,
+	ready:       bool,
 	grip:        NodeId,
 	toggle:      Option<NodeId>,
 	open:        bool,
@@ -238,15 +241,8 @@ fn draw(app: &mut Tern) {
 	clear(d, root);
 	let header = node(d, root, "mw-header");
 	let target = tap(d, header, "mw-target", actions::targets);
-	let status = node(
-		d,
-		target,
-		if address.is_some() {
-			"mw-dot ready"
-		} else {
-			"mw-dot"
-		},
-	);
+	let status = node(d, target, if w.ready { "mw-dot ready" } else { "mw-dot" });
+	w.status = status;
 	d.set_attr(status, "aria-hidden", "true");
 	text(
 		d,
@@ -301,7 +297,7 @@ fn draw(app: &mut Tern) {
 			}
 		},
 		Section::Sync => sections::sync(app, body),
-		Section::Log => sections::log(app, body),
+		Section::Log => snapshot::draw(app, body),
 		Section::Tools => sections::tools(app, body),
 	}
 }
@@ -327,7 +323,7 @@ fn name(app: &Tern, id: u64) -> String {
 		|| label.trim().is_empty()
 		|| crate::daemon::wire::Broadcast::sensitive(&label)
 	{
-		format!("{} #{}", tr!("mint_filter.block"), crate::session::hosts::native(id))
+		format!("{} #{}", tr!("workbench.terminal"), crate::session::hosts::native(id))
 	} else {
 		label.chars().take(84).collect()
 	}

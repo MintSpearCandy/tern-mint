@@ -95,6 +95,29 @@ pub(super) fn focus_term(app: &mut Tern) {
 	stage::focus_grid(app);
 }
 
+pub(super) fn copy_field(app: &mut Tern, field: NodeId) {
+	if !app.ui.contains(field)
+		|| !app.ui.window_focused()
+		|| app.session.is_locked(app.session.space)
+	{
+		return;
+	}
+	let input = app.ui.node(field).input();
+	let (a, b) = (input.anchor(), input.caret());
+	let value = if a == b {
+		input.value()
+	} else {
+		&input.value()[a.min(b)..a.max(b)]
+	};
+	if !value.is_empty() {
+		app.system.set_clipboard(stencil_window::ClipboardData {
+			text: Some(value.to_owned()),
+			..stencil_window::ClipboardData::default()
+		});
+		stencil_kit::toast(&mut app.ui, &tr!("workbench.copied"), "");
+	}
+}
+
 pub(super) fn head(d: &mut Document, parent: NodeId, label: &str) -> NodeId {
 	let h = node(d, parent, "mw-head");
 	text(d, h, "mw-heading mw-cut", label);
