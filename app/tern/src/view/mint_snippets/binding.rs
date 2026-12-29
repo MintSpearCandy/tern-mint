@@ -60,6 +60,10 @@ pub(super) struct Origin {
 }
 
 impl Origin {
+	pub(super) fn from_tool(&self) -> bool {
+		self.focus != self.terminal.pane
+	}
+
 	fn capture(app: &Tern) -> Option<Self> {
 		let s = &app.session;
 		let p = s.focused()?;

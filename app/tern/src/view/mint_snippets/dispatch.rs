@@ -67,15 +67,17 @@ pub(super) struct Front {
 
 #[derive(Clone)]
 pub(super) struct Request {
-	pub window:  String,
-	pub space:   u64,
-	pub name:    String,
-	pub origin:  super::binding::Origin,
-	pub targets: Vec<Target>,
-	pub library: Library,
-	pub plan:    Plan,
-	pub args:    Vec<(String, String)>,
-	pub steps:   Vec<Action>,
+	pub tag:      Option<u32>,
+	pub proposal: Option<super::suggest::Context>,
+	pub window:   String,
+	pub space:    u64,
+	pub name:     String,
+	pub origin:   super::binding::Origin,
+	pub targets:  Vec<Target>,
+	pub library:  Library,
+	pub plan:     Plan,
+	pub args:     Vec<(String, String)>,
+	pub steps:    Vec<Action>,
 }
 
 pub(super) enum Gate {

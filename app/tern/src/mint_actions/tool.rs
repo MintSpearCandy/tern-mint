@@ -79,6 +79,7 @@ pub(crate) struct Observer {
 	epoch:       Option<EpochId>,
 	sequence:    u32,
 	pending:     Option<Run>,
+	completed:   Option<(RunId, Action)>,
 	retired:     bool,
 }
 
@@ -91,6 +92,7 @@ impl Observer {
 			epoch: None,
 			sequence: 0,
 			pending: None,
+			completed: None,
 			retired: false,
 		}
 	}
@@ -144,6 +146,44 @@ impl Observer {
 		}
 	}
 
+	/// Called only on an explicit request from Snippets. No result is
+	/// harvested on a frame tick, and a matching receipt never grants input.
+	pub fn proposal(&self, instance: u64, surfaces: &Surfaces) -> Option<(RunId, String)> {
+		let (id, action) = self.completed?;
+		let live = surfaces.live()?;
+		let doc = live.doc();
+		if self.retired
+			|| self.instance != Some(instance)
+			|| self.epoch != Some(doc.epoch())
+			|| surfaces.app() != Some("mint-tools")
+			|| live.id() != "tool"
+			|| !live.listens()
+			|| live.mode() != SurfaceMode::Screen
+		{
+			return None;
+		}
+		let row = doc.children(doc.get("dock")?).next()?;
+		let report = Notice::parse(row.role()?, self.expected.as_deref())?;
+		if report.sequence != self.sequence
+			|| report.id != id
+			|| report.action != action
+			|| report.source != Source::PythonTool
+			|| report.result != Some(Outcome::Exited(0))
+		{
+			return None;
+		}
+		let section = doc
+			.children(doc.get("main")?)
+			.take(12)
+			.find(|n| n.role() == Some("mint.proposal"))?;
+		let payload = doc
+			.children(section)
+			.take(2)
+			.find(|n| n.role() == Some("mint.envelope"))?
+			.text();
+		(payload.len() <= 4096).then(|| (id, payload.to_owned()))
+	}
+
 	fn receive(&mut self, notice: Notice) {
 		if self.retired || notice.sequence < self.sequence {
 			return;
@@ -158,6 +198,7 @@ impl Observer {
 			// never supplies a missing exit status for an earlier invocation.
 			self.pending = None;
 			self.sequence = notice.sequence;
+			self.completed = None;
 			self.pending = Some(self.journal.run(notice.id, notice.source, notice.action, 0));
 		}
 		if let Some(result) = notice.result
@@ -167,6 +208,9 @@ impl Observer {
 			&& run.report.source == notice.source
 			&& let Some(run) = self.pending.take()
 		{
+			if notice.source == Source::PythonTool && result == Outcome::Exited(0) {
+				self.completed = Some((notice.id, notice.action));
+			}
 			run.finish(result, None, Tally::default());
 		}
 	}
@@ -200,6 +244,8 @@ mod tests {
 				json!({"sf":"tool","s":1,"ops":[
 					["add","main","tool",null,{"id":"main","k":"col"}],
 					["add","dock","tool",null,{"id":"dock","k":"col"}],
+						  ["add","suggest","main",null,{"id":"suggest","k":"section","p":{"role":"mint.proposal"}}],
+						  ["add","value","suggest",null,{"id":"value","k":"code","p":{"role":"mint.envelope","text":"selected"}}],
 					["add","controls","dock",null,{"id":"controls","k":"row","p":{"role":role}}]
 				]}),
 			),
@@ -207,6 +253,31 @@ mod tests {
 			screen.feed(format!("\x1b_tsp;{verb};{body}\x1b\\").as_bytes());
 		}
 		screen
+	}
+
+	#[test]
+	fn proposals_are_available_only_from_a_successful_live_reviewed_run() {
+		let stamp = "b".repeat(64);
+		for (report, valid) in [
+			("p.exit.0", true),
+			("c.exit.0", false),
+			("p.exit.1", false),
+			("p.cancel.0", false),
+			("p.running.0", false),
+		] {
+			let role = format!("mint.r1.{stamp}.1.abcdefabcdef.1.{report}");
+			let test = screen("mint-tools", &role);
+			let mut observer = Observer::new(Journal::new(Window::default(), ""), Some(stamp.clone()));
+			assert!(observer.proposal(1, test.surfaces()).is_none());
+			observer.observe(1, test.surfaces());
+			assert_eq!(
+				observer.proposal(1, test.surfaces()).map(|p| p.1),
+				valid.then(|| "selected".to_owned())
+			);
+			assert!(observer.proposal(2, test.surfaces()).is_none());
+			observer.detached();
+			assert!(observer.proposal(1, test.surfaces()).is_none());
+		}
 	}
 
 	#[test]
