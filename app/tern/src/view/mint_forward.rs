@@ -16,6 +16,8 @@ use crate::{
 
 #[derive(Deserialize)]
 struct Snapshot {
+	// Older helpers only support displaying dynamic rules.
+	dynamic_ready:  Option<bool>,
 	#[serde(default)]
 	remote_control: bool,
 	event:          String,
@@ -273,6 +275,7 @@ impl Panel {
 					"budget" => tr!("mint_forward.budget"),
 					"refused" => tr!("mint_forward.refused"),
 					"rollback" => tr!("mint_forward.rollback"),
+					"noauth" => tr!("mint_forward.socks_setup"),
 					_ => tr!("mint_settings.forward_invalid"),
 				};
 				line(doc, body, "fw-error", &text);
@@ -294,15 +297,28 @@ impl Panel {
 					continue;
 				}
 				line(doc, wrap, "fw-desc", &label);
-				if rule.direction == "local" {
+				let dynamic = rule.direction == "dynamic";
+				if rule.direction == "local" || (dynamic && s.dynamic_ready == Some(true)) {
+					let edit = if dynamic {
+						"fw-edit-socks ghost"
+					} else {
+						"fw-edit ghost"
+					};
+					let stop = if dynamic {
+						"fw-stop-socks ghost"
+					} else {
+						"fw-stop ghost"
+					};
 					let (p, s1, old) = (self.clone(), s.clone(), rule.clone());
-					button(doc, wrap, "fw-edit ghost", &tr!("mint_settings.edit"), move |doc| {
+					button(doc, wrap, edit, &tr!("mint_settings.edit"), move |doc| {
 						p.edit(doc, s1.clone(), Some(old.clone()), &old)
 					});
 					let (p, s1, old) = (self.clone(), s.clone(), rule.clone());
-					button(doc, wrap, "fw-stop ghost", &tr!("mint_services.stop"), move |doc| {
+					button(doc, wrap, stop, &tr!("mint_services.stop"), move |doc| {
 						p.review(doc, s1.clone(), Some(old.clone()), None)
 					});
+				} else if dynamic {
+					line(doc, wrap, "fw-info", &tr!("mint_forward.legacy"));
 				}
 			}
 			let actions = node(doc, body, Tag::Div, "fw-actions");
@@ -310,7 +326,32 @@ impl Panel {
 			button(doc, actions, "fw-refresh ghost", &tr!("mint_forward.refresh"), move |doc| {
 				p.request(doc, json!({"op":"list"}))
 			});
+			if s.dynamic_ready == Some(false) {
+				let (p, s1) = (self.clone(), s.clone());
+				button(
+					doc,
+					actions,
+					"fw-help-socks ghost",
+					&tr!("mint_forward.socks_help"),
+					move |doc| p.socks_help(doc, s1.clone()),
+				);
+			}
 			if s.rules.len() < 8 {
+				if s.dynamic_ready == Some(true) {
+					let (p, s1) = (self.clone(), s.clone());
+					button(
+						doc,
+						actions,
+						"fw-add-socks ghost",
+						&tr!("mint_forward.add_socks"),
+						move |doc| {
+							p.edit(doc, s1.clone(), None, &Forward {
+								direction: "dynamic".into(),
+								..Default::default()
+							});
+						},
+					);
+				}
 				if s.remote_control {
 					let (p, s1) = (self.clone(), s.clone());
 					button(
@@ -333,6 +374,18 @@ impl Panel {
 			} else {
 				line(doc, actions, "fw-info", &tr!("mint_forward.limit"));
 			}
+		});
+	}
+
+	fn socks_help(self: &Rc<Self>, doc: &mut Document, s: Rc<Snapshot>) {
+		self.h.set_body(doc, |doc, body| {
+			s.header(doc, body);
+			line(doc, body, "fw-setup", &tr!("mint_forward.socks_setup"));
+			let actions = node(doc, body, Tag::Div, "fw-actions");
+			let p = self.clone();
+			button(doc, actions, "fw-back ghost", &tr!("snips.back"), move |doc| {
+				p.list(doc, s.clone())
+			});
 		});
 	}
 
@@ -419,10 +472,13 @@ impl Panel {
 			s.header(doc, body);
 			let number = |n: u16| if n == 0 { String::new() } else { n.to_string() };
 			let remote = initial.direction == "remote";
+			let dynamic = initial.direction == "dynamic";
 			if remote {
 				line(doc, body, "fw-info", &tr!("mint_forward.remote_hint"));
+			} else if dynamic {
+				line(doc, body, "fw-info", &tr!("mint_forward.socks_hint"));
 			}
-			if old.is_some() {
+			if old.is_some() && !dynamic {
 				line(doc, body, "fw-info", &tr!("mint_forward.restart"));
 			}
 			let side = if remote {
@@ -437,14 +493,15 @@ impl Panel {
 				&format!("{side} 127.0.0.1 · {}", tr!("mint_settings.listen")),
 				&number(initial.listen),
 			);
-			let host = (!remote)
+			let host = (!remote && !dynamic)
 				.then(|| field(doc, body, "fw-host", &tr!("mint_forward.host"), &initial.host));
 			let destination = if remote {
 				tr!("mint_forward.destination")
 			} else {
 				tr!("mint_settings.port")
 			};
-			let port = field(doc, body, "fw-port", &destination, &number(initial.port));
+			let port =
+				(!dynamic).then(|| field(doc, body, "fw-port", &destination, &number(initial.port)));
 			let err = node(doc, body, Tag::Div, "fw-error");
 			let message = doc.append_text(err, "");
 			let actions = node(doc, body, Tag::Div, "fw-actions");
@@ -454,14 +511,23 @@ impl Panel {
 			});
 			let p = self.clone();
 			button(doc, actions, "fw-review", &tr!("mint_forward.review"), move |doc| {
-				let rule = Forward {
-					direction: if remote { "remote" } else { "local" }.into(),
-					listen:    doc.input_value(listen).trim().parse().unwrap_or(0),
-					host:      host
-						.map_or_else(|| "127.0.0.1".into(), |id| doc.input_value(id).trim().to_owned()),
-					port:      doc.input_value(port).trim().parse().unwrap_or(0),
+				let listen = doc.input_value(listen).trim().parse().unwrap_or(0);
+				let rule = if let Some(port) = port {
+					Forward {
+						direction: if remote { "remote" } else { "local" }.into(),
+						listen,
+						host: host.map_or_else(
+							|| "127.0.0.1".into(),
+							|id| doc.input_value(id).trim().to_owned(),
+						),
+						port: doc.input_value(port).trim().parse().unwrap_or(0),
+					}
+				} else {
+					Forward { direction: "dynamic".into(), listen, ..Default::default() }
 				};
-				if rule.listen == 0 || rule.port == 0 || !valid_host(&rule.host) {
+				if dynamic && rule.listen == 0 {
+					doc.set_text(message, &tr!("mint_forward.socks_invalid"));
+				} else if !dynamic && (rule.listen == 0 || rule.port == 0 || !valid_host(&rule.host)) {
 					doc.set_text(message, &tr!("mint_settings.forward_invalid"));
 				} else if Some(&rule) == old.as_ref() {
 					doc.set_text(message, &tr!("mint_forward.same"));
@@ -491,12 +557,18 @@ impl Panel {
 					&format!("{} · {}", tr!("mint_services.stop"), describe(rule)),
 				);
 				line(doc, body, "fw-info", &tr!("mint_forward.disconnect"));
+				if rule.direction == "dynamic" && next.is_none() {
+					line(doc, body, "fw-info", &tr!("mint_forward.socks_retained"));
+				}
 			}
 			let revision = s.revision;
 			let previous = old.as_ref().map(|r| r.listen);
 			let request = if let Some(rule) = &next {
 				line(doc, body, "fw-new", &describe(rule));
-				if rule.direction == "remote" {
+				if rule.direction == "dynamic" {
+					line(doc, body, "fw-info", &tr!("mint_forward.socks_trust"));
+					json!({"op":"socks","revision":revision,"previous":previous,"listen":rule.listen})
+				} else if rule.direction == "remote" {
 					line(doc, body, "fw-info", &tr!("mint_forward.trust"));
 					json!({"op":"start","revision":revision,"listen":rule.listen,"port":rule.port})
 				} else {
@@ -510,6 +582,8 @@ impl Panel {
 						 "port": rule.port
 					})
 				}
+			} else if old.as_ref().is_some_and(|rule| rule.direction == "dynamic") {
+				json!({"op":"stopsocks","revision":revision,"listen":previous})
 			} else {
 				json!({"op":"stop","revision":revision,"listen":previous})
 			};
