@@ -113,6 +113,9 @@ class Invocation:
         self._progress = self._prompt = self._answer = self._result = None
         self._stopped = self._code = None
         self._connected = False
+        # Only run.progress uses this single slot. Keep counts, not samples.
+        self._writes = self._overwritten = 0
+        self._pending_since = self._peak_wait = None
         self._job = Job(argv, directory)
         try:
             threading.Thread(target=self._watch, daemon=True).start()
@@ -126,8 +129,19 @@ class Invocation:
 
     def snapshot(self):
         with self._changed:
-            data = self._display.read(time.monotonic(), final=self._code == 0)
+            now = time.monotonic()
+            if self._pending_since is not None and self._code is None and not self._stopped:
+                self._peak_wait = max(self._peak_wait or 0, now - self._pending_since)
+                self._pending_since = None
+            data = self._display.read(now, final=self._code == 0)
             return State(self._progress, self._prompt, self._result, self._stopped, self._code, data)
+
+    def progress_report(self):
+        """Terminal snapshot only. A stop can precede the direct child's wait."""
+        with self._changed:
+            delay = "-" if self._peak_wait is None else int(self._peak_wait * 1000)
+            pending = int(self._pending_since is not None)
+            return f"{self._writes}.{self._overwritten}.{pending}.{delay}.{int(self._done.is_set())}"
 
     def answer(self, key, value):
         with self._changed:
@@ -173,6 +187,10 @@ class Invocation:
             if method == "run.display":
                 self._display.latest = self._display.latest.update(*value)
             elif method == "run.progress":
+                self._writes += 1
+                if self._pending_since is not None:
+                    self._overwritten += 1
+                self._pending_since = now
                 self._progress = value
             elif method == "run.ask":
                 self._prompt = secrets.token_hex(12), value

@@ -1,5 +1,6 @@
 """Run only synthetic, local scripts using the real reviewed tool host."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -262,6 +263,39 @@ class Interactive(unittest.TestCase):
                 return panel.frame.prompt[0]
             time.sleep(0.02)
         self.fail("Run did not settle")
+
+    def test_progress_slot_reports_only_unsampled_updates_of_this_invocation(self):
+        panel = self.panel("for i in range(12): run.progress(i)\nrun.result('PRIVATE_RESULT')")
+        child = self.start(panel)
+        # The host did not poll. Eleven writes replaced an unread value, and
+        # the last write never reached a running snapshot.
+        self.assertTrue(child._done.wait(5))
+        panel.poll()
+        dock = panel.view()["dock"][0]
+        tag = hashlib.sha256(panel.receipt.encode("ascii")).hexdigest()
+        self.assertEqual(dock.props["role"], panel.receipt)
+        self.assertEqual(dock.children[1].props["role"], f"mint.q1.{tag}.12.11.1.-.1")
+        self.assertEqual(dock.children[1].children[0].props["role"], "mint.close")
+        next_child = self.start(panel)
+        self.assertIsNone(panel.progress_role)
+        self.assertTrue(next_child._done.wait(5))
+        panel.poll()
+        self.assertNotIn(tag, panel.progress_role)
+
+    def test_progress_subscription_distinguishes_absent_reads_from_zero(self):
+        quiet = self.panel("run.result('OK')")
+        self.start(quiet)
+        self.wait(quiet)
+        self.assertTrue(quiet.progress_role.endswith(".0.0.0.-.1"))
+        panel = self.panel("run.progress(11)\nrun.ask('PRIVATE_QUESTION')\nrun.result('OK')")
+        child = self.start(panel)
+        self.wait(panel, True)
+        panel.on_action(panel.action("cancel"))
+        self.assertRegex(panel.progress_role, r"^mint\.q1\.[0-9a-f]{64}\.1\.0\.0\.[0-9]+\.[01]$")
+        previous = panel.progress_role
+        self.assertTrue(child._done.wait(5))
+        self.assertEqual(panel.progress_role, previous)
+        self.assertTrue(panel.receipt.endswith(".p.cancel.0"))
 
     def test_translated_question_preserves_script_data_and_receipt(self):
         token = language.set("zh-Hant")

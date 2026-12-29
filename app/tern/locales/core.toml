@@ -50892,6 +50892,36 @@ en = "UI frames reporting running"
 zh-Hans = "观察到的运行中界面帧"
 zh-Hant = "觀察到的執行中介面影格"
 
+[run_queue.host]
+en = "Host UI · longest terminal pump {peak} · backlog after {backlog}/{samples} report samples"
+zh-Hans = "宿主界面 · 终端处理最长 {peak} · 处理后仍积压 {backlog}/{samples} 次报告取样"
+zh-Hant = "宿主介面 · 終端機處理最長 {peak} · 處理後仍積壓 {backlog}/{samples} 次回報取樣"
+
+[run_queue.absent]
+en = "No progress subscription or cleanup data reported"
+zh-Hans = "未收到进度订阅与回收数据"
+zh-Hant = "未收到進度訂閱與回收資料"
+
+[run_queue.slot]
+en = "Tool report · progress updates {writes} · overwritten before sampling {replaced} · unread at end {unread}"
+zh-Hans = "工具自报 · 进度更新 {writes} 次 · 取样前被覆盖 {replaced} 次 · 结束时未读 {unread} 条"
+zh-Hant = "工具自報 · 進度更新 {writes} 次 · 取樣前被覆寫 {replaced} 次 · 結束時未讀 {unread} 筆"
+
+[run_queue.wait]
+en = "Tool report · longest wait for a progress sample {peak}"
+zh-Hans = "工具自报 · 进度写入至面板取样最长 {peak}"
+zh-Hant = "工具自報 · 進度寫入至面板取樣最長 {peak}"
+
+[run_queue.waited]
+en = "Tool report · direct child exit observed"
+zh-Hans = "工具自报 · 已观察到直接子进程退出"
+zh-Hant = "工具自報 · 已觀察到直接子程序結束"
+
+[run_queue.unconfirmed]
+en = "Tool report · direct child exit still unconfirmed at reporting time"
+zh-Hans = "工具自报 · 报告时尚未确认直接子进程退出"
+zh-Hant = "工具自報 · 回報時尚未確認直接子程序結束"
+
 [run_health.last]
 en = "Last such frame to observation end"
 zh-Hans = "末次运行帧至观察结束"
