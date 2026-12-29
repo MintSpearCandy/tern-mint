@@ -1,5 +1,30 @@
 use super::*;
 
+#[test]
+fn mint_tool_luau_review_tracks_exact_source() {
+	let tmp = tempfile::tempdir().unwrap();
+	let file = tmp.path().join("tool.json");
+	let script = tmp.path().join("ui.luau");
+	let raw = r#"{"version":1,"title":"Tool","actions":[{"luau":"ui.luau","label":"Check","args":[]}],"fields":[]}"#;
+	fs::write(&file, raw).unwrap();
+	assert!(inspect(&file).is_err());
+	fs::write(&script, "while true do end").unwrap();
+	let first = inspect(&file).unwrap();
+	assert!(first.actions[0].1.contains("Luau"));
+	fs::write(&script, "return 'ok'").unwrap();
+	assert_ne!(first.stamp, inspect(&file).unwrap().stamp);
+	for bad in [
+		raw.replace("ui.luau", "../ui.luau"),
+		raw.replace("\"luau\":", "\"command\":\"git\",\"luau\":"),
+	] {
+		fs::write(&file, bad).unwrap();
+		assert!(inspect(&file).is_err());
+	}
+	fs::write(&file, raw).unwrap();
+	fs::write(&script, vec![b'a'; 65537]).unwrap();
+	assert!(inspect(&file).is_err());
+}
+
 fn definition(dir: &Path, tool: &str) -> PathBuf {
 	let p = dir.join(tool);
 	fs::write(dir.join("count.py"), b"pass\n").unwrap();
@@ -137,6 +162,7 @@ fn authoring_does_not_publish_before_confirmation_or_adopt_existing_paths() {
 		label:   "One".into(),
 		command: Some("mint-nonexistent".into()),
 		python:  None,
+		luau:    None,
 		args:    vec!["--name".into(), "$form.name".into()],
 	};
 	let plan = d.preview().unwrap();

@@ -1739,7 +1739,8 @@ fn dismiss_chrome(app: &mut Tern) -> bool {
 		|| super::surface::escape(app)
 		|| git_escape(app)
 		|| close_find(app)
-		|| super::tabbar::escape_chrome(app);
+		|| super::tabbar::escape_chrome(app)
+		|| super::browser::escape_toolbar(app);
 	#[cfg(windows)]
 	if !handled && tool_back(app) {
 		return super::mint_tool::panels::escape(app);

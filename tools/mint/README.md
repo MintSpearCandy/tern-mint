@@ -168,8 +168,8 @@ keeps the terminal history without rerunning the program.
 The native list belongs to the local Mint profile. It is independent of
 older JSON catalogs and project files. Existing native SSH profiles
 are read until the first change. The updated list is then saved separately
-in the profile's `mint-connections/entries-v9.json`. Explicit groups use
-`groups-v9.json` when changed. Older versions continue
+in the profile's `mint-connections/entries-v10.json`. Explicit groups use
+`groups-v10.json` when changed. Older versions continue
 to read their original list. Later edits in an older version are not synced.
 To bring older connections into the desktop picker, use **Settings → Connections → Import**.
 Choose a local `workbench.json` or its connection, SSH or endpoint list. Keep referenced

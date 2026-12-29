@@ -9,7 +9,7 @@
 //! hides while one of Tern's overlays covers the stage (a web view draws
 //! above everything Tern draws; tab thumbnails freeze a block's view and
 //! draw a still of its page, `peek`); the focused block's page has keyboard
-//! focus unless its address field holds it; clicking the page focuses the
+//! focus unless its toolbar holds it. Clicking the page focuses the
 //! block; ⌘L focuses the address field; ⌘[ ⌘] (PCs Alt+← Alt+→) move the
 //! page back and forward and ⌘R (PCs Ctrl+R, F5) reloads it ([`run`]); a
 //! page asking for a new window gets
@@ -597,6 +597,16 @@ fn mount(ui: &mut Document, body: NodeId, id: u64, tabs: &Tabs) -> Browser {
 	#[cfg(target_os = "macos")]
 	super::webext::dress(ui, view);
 	receive(ui, view, id);
+	// A click inside the native page can bypass the document's pointer
+	// dispatch. Give up the toolbar button (and any pending Space release).
+	ui.on_capture_event(view.area(), EventKind::Native, move |doc, ev| {
+		if matches!(WebEvent::of(ev), Some(WebEvent::Focus(true)))
+			&& view.page(doc) == Some(ev.target)
+			&& toolbar_has_keys(doc, view)
+		{
+			doc.blur();
+		}
+	});
 	ui.on_action::<CapsuleAction>(view.root(), move |doc, action| {
 		let action = *action;
 		super::defer(doc, move |app| match action {
@@ -1206,7 +1216,7 @@ const fn sheet_covers(_: &Tern) -> bool {
 /// pages scripts drive, which stay live out of sight
 /// ([`super::automation::keep_live`]); whatever paints over a page covers it
 /// by itself (the window's driver blurs its still in). Keyboard focus goes
-/// to the focused browser block's page unless its address field, the find
+/// to the focused browser block's page unless its toolbar, the find
 /// bar, an overlay or a key sequence under way holds it, else back to the
 /// document. Browser pages zoom by the
 /// font size's `--tn-zoom` times the block's own page zoom.
@@ -1241,7 +1251,11 @@ pub fn sync(app: &mut Tern) {
 			.is_some()
 	});
 	for (id, &web) in stage.registered_entries::<Browser>() {
-		let want = !overlay && !away && focus == Some(id) && ui.focused() != Some(web.field());
+		let want = !overlay
+			&& !away
+			&& focus == Some(id)
+			&& ui.focused() != Some(web.field())
+			&& !toolbar_has_keys(ui, web);
 		let tabs = session.pane(id).and_then(Pane::tabs);
 		web.with(ui, |ui, view| {
 			view.allow_transfers(peers && !automation.drives(id));
@@ -1272,6 +1286,26 @@ pub fn sync(app: &mut Tern) {
 		}
 	}
 	super::automation::keep_live(app);
+}
+
+/// Tab onto a toolbar button keeps the keyboard in the document. A mouse
+/// press on a navigation button still leaves the keys with the page.
+fn toolbar_has_keys(ui: &Document, web: Browser) -> bool {
+	ui.focused().is_some_and(|node| {
+		ui.ancestors(node).any(|a| a == web.toolbar()) && ui.matches(node, "button:focus-visible")
+	})
+}
+
+/// Escape from a toolbar button returns to the page on the next focus sync.
+pub(super) fn escape_toolbar(app: &mut Tern) -> bool {
+	let Some(view) = app.session.focus_id().and_then(|id| web(app, id)) else {
+		return false;
+	};
+	if !toolbar_has_keys(&app.ui, view) {
+		return false;
+	}
+	app.ui.blur();
+	true
 }
 
 /// A `browser` world command.
@@ -1347,6 +1381,32 @@ mod tests {
 		let pending = ui.take_web_requests(page);
 		assert!(pending.navs.is_empty() && !pending.load);
 		assert!(ui.input_value(web.field()).is_empty());
+	}
+
+	#[test]
+	fn toolbar_keyboard_focus_yields_to_the_native_page() {
+		let settings = Settings { shell: String::from("/bin/sh"), ..Default::default() };
+		let mut app = Tern::new(Session::new(settings, std::env::temp_dir(), true));
+		let id = app.session.new_browser("about:blank", Where::Tab);
+		app.render();
+		let browser = web(&app, id).expect("browser");
+		let page = browser.page(&app.ui).expect("page");
+		let chip = app
+			.ui
+			.query_all_in(browser.toolbar(), ".kit-web-chip")
+			.expect("selector")[0];
+		app.ui.focus(chip);
+		sync(&mut app);
+		assert!(!app.ui.web_slot(page).expect("slot").focused);
+		assert!(escape_toolbar(&mut app));
+		sync(&mut app);
+		assert!(app.ui.web_slot(page).expect("slot").focused);
+		app.ui.focus(chip);
+		sync(&mut app);
+		stencil_webview::deliver(&mut app.ui, page, WebEvent::Focus(true));
+		sync(&mut app);
+		assert_ne!(app.ui.focused(), Some(chip));
+		assert!(app.ui.web_slot(page).expect("slot").focused);
 	}
 
 	#[test]

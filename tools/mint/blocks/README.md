@@ -49,6 +49,38 @@ The JSON file's parent folder is the working directory.
   Combined output goes to a temporary file. The view shows the first 8 KiB
   decoded as UTF-8. Avoid programs with unbounded output or background jobs.
 
+## Interactive Luau in a Mint tool block
+
+In the Mint tool chooser open [sandbox.json](sandbox.json). Check its
+[Luau source](sandbox.luau) and the arguments, enable Run for this instance
+and click Run. The tool requests a yes/no decision after calculating a range.
+Answering changes its report. Cancel discards the pending question. Every
+run starts fresh.
+
+In the tool editor choose **Luau** and select a relative `.luau` file
+inside the definition directory. Each action takes exactly one of `command`,
+`python` or `luau`. For example,
+
+~~~json
+{"label":"Analyze","luau":"sandbox.luau","args":["2,5,8"]}
+~~~
+
+Use this action only through the reviewed Mint host with the matching
+bundled mint-luau helper. The host still uses Python to draw the Surface.
+Only the Luau action runs in the restricted VM. Command and Python actions
+in the same file retain their ordinary account privileges.
+
+The VM receives the exact reviewed UTF-8 script (up to 64 KiB) and the
+expanded arguments in a read-only, one-based `mint.args` table. Call
+`mint.progress(integer)` with 0–100 or `mint.ask(question)` for a Boolean
+response (four printable questions of up to 160 characters). Return one
+printable string of up to 512 characters. The script has no file, shell,
+network or terminal API. No snippets or action plans run from its output.
+Reopen after edits. Limits include 8 MiB VM memory, a 500 ms execution
+budget checked at VM interrupts excluding host RPC waits, 128 requests
+including startup and result, 4 KiB request frames and 60 seconds overall
+including user decisions. The host terminates an unresponsive invocation.
+
 ## Interactive Python in a Mint tool block
 
 Open [interactive.json](interactive.json) through the native Mint tool chooser

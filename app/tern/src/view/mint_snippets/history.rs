@@ -12,7 +12,7 @@ impl Journal {
 		Self::for_scope(doc, &library.root)
 	}
 
-	pub(in crate::view) fn single(&self, send: bool, requested: bool) {
+	pub(in crate::view) fn single(&self, send: bool, requested: bool, tag: Option<u32>) {
 		let action = if send { Action::Send } else { Action::Insert };
 		let result = if requested {
 			Outcome::Requested
@@ -21,6 +21,7 @@ impl Journal {
 		};
 		self
 			.begin(Source::Snippet, action, 1)
+			.snippet(tag, None)
 			.finish(result, None, Tally::default());
 	}
 
@@ -68,6 +69,7 @@ impl Record {
 			Source::Preview => tr!("snips.review_kind"),
 			Source::Tool => tr!("action_run.tool"),
 			Source::PythonTool => tr!("action_run.python"),
+			Source::LuauTool => tr!("action_run.luau_tool"),
 		};
 		let result = match s.result {
 			Outcome::Requested => tr!("snips.requested"),
@@ -88,6 +90,12 @@ impl Record {
 		text(doc, row, "ms-title", &heading);
 		text(doc, row, "ms-meta", &format!("{} · {}", s.action, s.id));
 		let mut detail = Vec::new();
+		if let Some(tag) = s.snippet {
+			detail.push(format!("{} {tag:08x}", tr!("action_ref.label")));
+		}
+		if let Some(parent) = s.proposed_by {
+			detail.push(format!("{} {parent}", tr!("action_ref.tool")));
+		}
 		if let Some(location) = s.location {
 			detail.push(location.label());
 		}

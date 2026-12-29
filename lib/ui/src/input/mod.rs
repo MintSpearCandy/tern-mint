@@ -1142,6 +1142,8 @@ pub struct InputState {
 	had_keyboard_event: bool,
 	/// The window is not key (no caret blinking).
 	window_blurred: bool,
+	/// Button awaiting its own Space release. Invalidated even on a round trip.
+	space_button: Option<NodeId>,
 	/// A text field's caret moved or its value changed: bring it into view
 	/// after layout.
 	reveal: Option<NodeId>,
@@ -2162,8 +2164,8 @@ fn handle(doc: &mut Document, event: InputEvent, hit_test: HitTest<'_>) -> bool 
 			kinetic::track(doc, &wheel);
 			ran
 		},
-		InputEvent::KeyDown { key, mods, physical, .. } => {
-			let handled = keys::down(doc, key, mods, physical);
+		InputEvent::KeyDown { key, mods, physical, repeat } => {
+			let handled = keys::down(doc, key, mods, physical, repeat);
 			doc.input.menus_next = false;
 			handled
 		},
@@ -2182,6 +2184,9 @@ fn handle(doc: &mut Document, event: InputEvent, hit_test: HitTest<'_>) -> bool 
 		},
 		InputEvent::WindowFocus(focused) => {
 			doc.input.window_blurred = !focused;
+			if !focused {
+				doc.input.space_button = None;
+			}
 			// Coming back, the caret blinks again from now (it may have gone
 			// idle).
 			if focused && let Some(node) = focus::focused_field(doc) {

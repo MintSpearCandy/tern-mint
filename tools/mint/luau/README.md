@@ -1,5 +1,11 @@
 # Mint Luau action generator
 
+For a separate interactive Surface tool, use the
+[reviewed Luau tool workflow](../blocks/README.md#interactive-luau-in-a-mint-tool-block).
+The private `--tool rpc-v1` entry takes its input from Mint through a pipe.
+It exposes no action-generation functions. The following instructions apply
+only to standalone step generation.
+
 Build with `cargo build --locked`, test with `cargo test --locked`. Give
 `target/debug/mint-luau.exe` a trusted UTF-8 source file. It emits one JSON
 array of steps after successful completion. It never opens a terminal or

@@ -126,12 +126,10 @@ profile can also select a route.
   a fresh choice on reconnect. Only TCP CONNECT is supported. The SSH
   server opens the destination connection subject to its forwarding policy.
 
-  **Before downgrading**, use the current editor to remove all Local SOCKS5
-  forwarding rules and save each affected connection. Older versions that
-  share the v9 connection file reject the entire list if any such rule
-  remains. If this happens, reopen the newer version with the same profile
-  and remove those rules. Keep the file intact. Versions before v9 read
-  their own earlier lists and do not see later edits.
+  **Switching builds.** The first change saves a v10 connection list.
+  Older builds keep their original list, even when the new list includes
+  dynamic forwards. Do not replace a v9 file with a v10 copy. Older builds
+  cannot read dynamic rules. Changes in separate lists are not synchronized.
 - **Login steps** send up to eight single lines in order after PTY and
   shell acceptance. Leave the prompt empty for an immediate send, or
   specify literal text such as `board$`. Each send appends CR. Manual input,

@@ -22,6 +22,126 @@ def frame(serial, method, **params):
                        "params": params}).encode() + b"\n"
 
 
+HELPER = HERE.parent / "luau" / "target"
+EXE = "mint-luau.exe" if os.name == "nt" else "mint-luau"
+
+
+@unittest.skipUnless(any((HELPER / flavor / EXE).exists() for flavor in ("release", "debug")),
+                     "Build mint-luau first")
+class Sandboxed(unittest.TestCase):
+    def run_panel(self, panel):
+        panel.on_action(panel.action("run"))
+        self.assertIsInstance(panel.process, rpc.Invocation)
+        self.addCleanup(panel.finish, "Cancelled")
+
+    def wait(self, panel, prompt=False):
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            panel.poll()
+            if not panel.process:
+                self.assertFalse(prompt, panel.status)
+                return
+            if prompt and panel.frame and panel.frame.prompt:
+                return panel.frame.prompt[0]
+            time.sleep(0.01)
+        self.fail("Timeout")
+
+    def test_sandbox(self):
+        panel = open_tool(HERE / "sandbox.json")
+        self.assertIn("Luau", panel.preview())
+        self.assertIn("2,5,8", panel.preview())
+        panel.on_action("pick-0-1")
+        self.run_panel(panel)
+        first = self.wait(panel, True)
+        panel.view()
+        self.assertEqual(panel.frame.progress, 50)
+        panel.on_action(panel.action("cancel"))
+        self.assertIn(".l.cancel.", panel.receipt)
+        for answer, expected in (("yes", "Range 12 to 30 (difference 18)"), ("no", "Range 12 to 30")):
+            self.run_panel(panel)
+            token = self.wait(panel, True)
+            panel.on_action(f"yes-{first}")
+            self.assertEqual(panel.frame.prompt[0], token)
+            panel.on_action(f"{answer}-{token}")
+            self.wait(panel)
+            self.assertEqual(panel.output, expected)
+            self.assertIn(".l.exit.0", panel.receipt)
+        with patch.object(rpc, "TIMEOUT", 0.5):
+            self.run_panel(panel)
+            self.wait(panel)
+            self.assertIn(".l.timeout.", panel.receipt)
+
+    def test_sandbox_only_reviewed_bytes_cross_the_pipe(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "ui.json"
+            source = Path(d) / "sandbox.luau"
+            spec = (HERE / "sandbox.json").read_text()
+            definition.write_text(spec)
+            source.write_text('return "approved"')
+            panel = open_tool(definition)
+            review = panel.recheck
+
+            def swap():
+                review()
+                source.write_text('return "changed later"')
+
+            with patch.object(panel, "recheck", swap):
+                self.run_panel(panel)
+                self.wait(panel)
+                self.assertEqual(panel.output, "approved")
+            with self.assertRaises(ValueError):
+                open_tool(definition, expected=panel.source_stamp)
+            for contents in (spec.replace("sandbox.luau", "../sandbox.luau"),
+                             spec.replace('"luau":', '"command":"git","luau":')):
+                definition.write_text(contents)
+                with self.assertRaises(ValueError):
+                    open_tool(definition)
+            definition.write_text(spec)
+            source.write_bytes(b"x" * 65537)
+            with self.assertRaises(ValueError):
+                open_tool(definition)
+
+    def test_luau_proposal_is_an_explicit_successful_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "sandbox.json"
+            definition.write_bytes((HERE / "sandbox.json").read_bytes())
+            ref = json.dumps({"v": 1, "action": "a" * 64, "args": [["port", ""]]})
+            source = definition.with_suffix(".luau")
+            source.write_text("return mint.propose('" + ref + "', {port='COM7'})")
+            panel = open_tool(definition)
+            self.run_panel(panel)
+            self.wait(panel)
+            self.assertIn(".l.exit.0", panel.receipt)
+            self.assertTrue(panel.output.startswith("mint-action:"))
+            self.assertEqual(json.loads(panel.output.split(":", 1)[1])["args"], [["port", "COM7"]])
+            panel.on_action("pick-0-1")
+            self.assertEqual(panel.output, "")
+            self.assertIsNone(panel.result_label)
+
+    def test_sandbox_review_and_denial(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "sandbox.json"
+            definition.write_bytes((HERE / "sandbox.json").read_bytes())
+            source = definition.with_suffix(".luau")
+            source.write_bytes((HERE / "sandbox.luau").read_bytes())
+            panel = open_tool(definition, read_only=True)
+            panel.on_action(panel.action("run"))
+            self.assertIsNone(panel.process)
+            panel = open_tool(definition)
+            source.write_text('error("secret")')
+            panel.on_action(panel.action("run"))
+            self.assertIn(".l.denied.", panel.receipt)
+            for code in ('error("secret")', 'mint.send("secret")', 'while true do end',
+                         'return string.rep("a",513)', 'return os.getenv("USER")'):
+                source.write_text(code)
+                panel = open_tool(definition)
+                self.run_panel(panel)
+                self.wait(panel)
+                self.assertIn(".l.exit.1", panel.receipt)
+                self.assertEqual(panel.output, "")
+                self.assertNotIn("secret", panel.status)
+
+
 class Protocol(unittest.TestCase):
     def test_only_explicit_version_and_exact_capabilities(self):
         hello = frame(1, "run.hello", version=1, capabilities=rpc.METHODS)
@@ -112,6 +232,44 @@ class Interactive(unittest.TestCase):
         self.script.write_text("# mint-tool: rpc-v8\n", encoding="utf-8")
         with self.assertRaises(ValueError):
             open_tool(self.path)
+
+    def test_snippet_proposal_is_a_result_and_never_an_input_capability(self):
+        template = {"v": 1, "action": "b" * 64, "args": [["port", ""], ["baud", ""]]}
+        code = f'run.propose({json.dumps(template)!r}, {{"baud": "115200", "port": "串口 7"}})'
+        panel = self.panel(code)
+        self.start(panel)
+        self.wait(panel)
+        self.assertTrue(panel.receipt.endswith(".p.exit.0"))
+        self.assertEqual(json.loads(panel.output.removeprefix("mint-action:")),
+                         {**template, "args": [["port", "串口 7"], ["baud", "115200"]]})
+        offered = [row for row in panel.view()["main"] if row.props.get("role") == "mint.proposal"]
+        self.assertEqual(len(offered), 1)
+        self.assertTrue(offered[0].props["collapsed"])
+        self.assertNotIn("115200", panel.receipt)
+        self.assertEqual(rpc.METHODS, ["run.progress", "run.ask", "run.result"])
+
+    def test_failed_child_cannot_leave_a_suggestion(self):
+        panel = self.panel('run.result("mint-action:bad")\nraise SystemExit(3)')
+        self.start(panel)
+        self.wait(panel)
+        self.assertNotIn("mint.proposal", str(panel.view()))
+        self.assertFalse(panel.output)
+
+    def test_reject_target_overrides_duplicate_parameters_and_missing_values(self):
+        import mint_run
+        ref = {"v": 1, "action": "a" * 64, "args": [["name", ""]]}
+        with patch.object(mint_run, "result") as output:
+            for template, params in (
+                    ({**ref, "send": True}, {"name": "A"}),
+                    ({**ref, "target": 1}, {"name": "A"}),
+                    ({**ref, "v": True}, {"name": "A"}),
+                    ({**ref, "args": ref["args"] * 2}, {"name": "A"}),
+                    ({**ref, "args": [["file:path", ""]]}, {"file:path": "x"}),
+                    (ref, {}), (ref, {"name": "a", "other": "b"}), (ref, {"name": "a\r"}),
+                    (ref, {"name": "x" * 512})):
+                with self.subTest(params=list(params)), self.assertRaises(ValueError):
+                    mint_run.propose(json.dumps(template), params)
+            output.assert_not_called()
 
     def test_exact_script_bytes_after_process_creation(self):
         panel = self.panel("open('wrong-data','w').close()")
