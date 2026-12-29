@@ -52328,9 +52328,9 @@ zh-Hans = "回复或会话已变化，请重新打开建议页并选择来源。
 zh-Hant = "回覆或工作階段已變更，請重新開啟建議頁並選擇來源。"
 
 [agent_review.invalid]
-en = "The latest reply must contain just one complete reference. You can also paste it above."
-zh-Hans = "最新回复需要仅包含一条完整的操作引用。也可在上方手动粘贴。"
-zh-Hant = "最新回覆需要僅包含一筆完整的操作參照。也可在上方手動貼上。"
+en = "Ask for a single complete reference in the latest reply."
+zh-Hans = "请让对话的最新回复只包含一条完整的操作引用。"
+zh-Hant = "請讓對話的最新回覆只包含一筆完整的操作參照。"
 
 [agent_review.untrusted]
 en = "Check every argument before sending"
@@ -52486,3 +52486,23 @@ zh-Hant = "確認再次傳送"
 en = "Already attempted here"
 zh-Hans = "这条建议已尝试发送"
 zh-Hant = "這項建議已嘗試傳送"
+
+[step_ref.invalid]
+en = "Use saved input and wait steps without a preset session, files or scripts."
+zh-Hans = "请选择只含输入和等待的已保存步骤，移除预设会话、文件和脚本。"
+zh-Hant = "請選擇只含輸入與等待的已儲存步驟，移除預設工作階段、檔案和指令碼。"
+
+[step_ref.copy]
+en = "Copy steps reference"
+zh-Hans = "复制步骤引用"
+zh-Hant = "複製步驟參照"
+
+[step_ref.review]
+en = "Arguments can contain commands. Check each input and Enter before you select terminals."
+zh-Hans = "参数可能包含命令。请逐步核对输入内容和回车，再选择终端。"
+zh-Hant = "參數可能包含命令。請逐步核對輸入內容與換行，再選擇終端機。"
+
+[step_ref.chat]
+en = "For saved steps, select the chat with the original reply."
+zh-Hans = "多步操作需要核对原始回复。请选择提供建议的对话。"
+zh-Hant = "多步操作需要核對原始回覆。請選擇提供建議的對話。"

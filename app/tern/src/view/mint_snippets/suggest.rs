@@ -4,7 +4,7 @@ mod agent;
 pub(in crate::view) use agent::Agent as ReplySource;
 
 use super::*;
-use crate::mint_actions::RunId;
+use crate::{mint_actions::RunId, mint_store::snippets::action::Preview};
 
 #[derive(Clone)]
 enum Source {
@@ -99,7 +99,10 @@ pub(super) fn copy(doc: &mut Document, p: &Panel, status: NodeId) -> Result {
 
 fn review(doc: &mut Document, p: &mut Panel, raw: &str, source: Source) -> Result {
 	p.library.current()?;
-	let request = p.library.resolve(raw)?;
+	let request = match &source {
+		Source::Agent(_) => p.library.resolve_agent(raw)?,
+		Source::Paste | Source::Tool(..) => p.library.resolve(raw)?,
+	};
 	p.selected = Some(request.index);
 	p.entry = p.library.rows[request.index].clone();
 	let context = Context { source, tag: request.tag, name: p.entry.name.clone() };
@@ -116,9 +119,16 @@ fn review(doc: &mut Document, p: &mut Panel, raw: &str, source: Source) -> Resul
 		for (key, value) in &request.args {
 			text(doc, body, "ms-meta", &format!("{key} = {value}"));
 		}
-		text(doc, body, "ms-code", &request.text);
-		text(doc, body, "ms-meta", &tr!("action_ref.check"));
-		batch::options(doc, body, request.args, false, Some(context));
+		match request.preview {
+			Preview::Text(value) => {
+				text(doc, body, "ms-code", &value);
+				text(doc, body, "ms-meta", &tr!("action_ref.check"));
+				batch::options(doc, body, request.args, false, Some(context));
+			},
+			Preview::Steps { plan, expanded } => {
+				batch::review_steps(doc, body, plan, &expanded, request.args, context);
+			},
+		}
 	});
 	Ok(())
 }
@@ -152,7 +162,7 @@ pub(super) fn control(doc: &mut Document, row: NodeId, p: &Panel) {
 			.library
 			.rows
 			.iter()
-			.all(|e| e.reference || e.name.is_empty())
+			.all(|e| e.name.is_empty() || (e.reference && !e.can_suggest_steps()))
 	{
 		return;
 	}

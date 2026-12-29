@@ -67,8 +67,8 @@ In a local terminal in the same session, open **Snippets**, choose the
 same library, then **Review suggestion**. Select the Agent block by
 number. Only the latest completed reply in a live, idle chat is eligible.
 A single JSON line in a JSON fence is also accepted. If the chat uses
-another format, paste the reference manually. Pasted text has no link to
-the chat.
+another format, you can paste a single text snippet reference manually.
+Pasted text has no link to the chat.
 
 Check the full expanded command, including shell punctuation. Choose
 **Fill** or **Send**, pick the receiving terminals and confirm. A changed
@@ -76,6 +76,19 @@ chat, snippet or target invalidates the approval. You can cancel before
 confirmation. Stopping a dispatch cannot recall input already accepted.
 Recent actions identify the source as an Agent suggestion and keep only
 a redacted dispatch summary. An acknowledged write is not an exit code.
+
+For a self-contained sequence in this library, choose **Copy steps
+reference** in the saved entry. This reference uses version 2 and only
+works when you select a live chat. A pasted reference or tool result
+can still suggest a single text snippet. A sequence can use saved input,
+inline snippet and wait steps. It cannot read files, capture output,
+run a linked script or name a session.
+
+Review the expanded text of each step, including the Enter setting
+from the saved definition. Argument values may contain shell commands.
+Choose terminals yourself and confirm the preview. If the reply changes
+while the sequence is waiting, subsequent input stops. Earlier writes
+remain in effect. No terminal output is sent to the chat.
 
 When you review the same reply again, a run number beside a terminal
 means Mint already tried to write there. Check it before choosing
