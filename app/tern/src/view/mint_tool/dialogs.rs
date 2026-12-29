@@ -220,6 +220,57 @@ fn forget(app: &mut Tern, menu: Rc<Menu>, entry: Entry) {
 	state.owner.set(Some(h));
 }
 
+pub(super) fn form_note(doc: &mut Document, body: NodeId, review: &Inspection) {
+	let Some(form) = &review.form else {
+		return;
+	};
+	let layout = if form.paired {
+		tr!("mint_builder.pairs")
+	} else {
+		tr!("mint_builder.stack")
+	};
+	let density = if form.compact {
+		tr!("mint_builder.compact")
+	} else {
+		tr!("mint_builder.regular")
+	};
+	let groups = tr!("mint_builder.groups", count = form.groups);
+	line(doc, body, "mt-note mb-layout-summary", &format!("{layout} · {density} · {groups}"));
+}
+
+/// Keep one-time pairing separate from registering or editing a tool.
+pub(super) fn report(app: &mut Tern, menu: Rc<Menu>, file: PathBuf, info: Inspection) {
+	let mut entry = Entry::new(file, &info, None);
+	entry.title = tr!("mint_report.title").into_owned();
+	let state = Rc::new(Fields::default());
+	let run = state.clone();
+	let placement = panels::Placement::new(app, menu.context.target);
+	let spec = Dialog::new(tr!("mint_report.title"))
+		.subtitle(tr!("mint_report.hint"))
+		.primary(tr!("mint_library.open"), move |doc| {
+			let Some(h) = run.dialog(doc) else { return };
+			if !doc.window_focused()
+				|| doc.top_layer() != Some(h.layer)
+				|| !doc.layer_allows(h.body)
+				|| !doc.visible(h.body)
+			{
+				return;
+			}
+			let read_only = !run.allow.get();
+			h.close(doc);
+			let (menu, entry, placement) = (menu.clone(), entry.clone(), placement.clone());
+			defer(doc, move |app| launch(app, menu, entry, read_only, placement, None));
+		});
+	let h = present(app, spec, "mt-report");
+	state.owner.set(Some(h));
+	h.set_body(&mut app.ui, |doc, body| {
+		line(doc, body, "mt-note", &tr!("mint_report.permission"));
+		line(doc, body, "mt-heading", &tr!("mint_report.steps"));
+		line(doc, body, "mt-file", &info.actions[0].1);
+		run_option(doc, body, move |value| state.allow.set(value));
+	});
+}
+
 pub(super) fn inspect(
 	app: &mut Tern,
 	menu: Rc<Menu>,
@@ -271,7 +322,7 @@ pub(super) fn inspect(
 				h.close(doc);
 				let menu = menu.clone();
 				let placement = (*placement).clone();
-				defer(doc, move |app| launch(app, menu, selected, read_only, placement));
+				defer(doc, move |app| launch(app, menu, selected, read_only, placement, None));
 			}
 		});
 	}
@@ -307,6 +358,7 @@ pub(super) fn inspect(
 		};
 		let edit_menu = menu.clone();
 		let edit_saved = saved.clone();
+		let reference = saved.as_ref().and_then(|e| menu.lib.reference(e, review));
 		let edit = state.clone();
 		button(doc, form, "mt-add", &register, move |doc| {
 			let (Some(name), Some(group)) = (edit.name.get(), edit.group.get()) else {
@@ -349,24 +401,32 @@ pub(super) fn inspect(
 				}
 			}
 		});
+		if let Some(raw) = reference {
+			agent::reference(doc, body, h, raw);
+		}
+		form_note(doc, body, review);
 		for (action, cmd) in &review.actions {
 			let row = node(doc, body, Tag::Div, "mt-action", "");
 			line(doc, row, "mt-action-label", action);
 			line(doc, row, "mt-command", cmd);
 		}
 		placement.options(doc, body);
-		let permission = Checkbox::<()>::default()
-			.label(tr!("mint_library.allow"))
-			.checked(false)
-			.render(doc, body);
-		doc.add_class(permission.root, "mt-allow");
-		doc.on_action::<CheckAction>(permission.root, move |_, a| {
-			let CheckAction::Changed(value) = *a;
-			state.allow.set(value);
-			true
-		});
-		line(doc, body, "mt-note", &tr!("mint_library.permission"));
+		run_option(doc, body, move |value| state.allow.set(value));
 	});
+}
+
+pub(super) fn run_option(doc: &mut Document, body: NodeId, set: impl Fn(bool) + 'static) {
+	let permission = Checkbox::<()>::default()
+		.label(tr!("mint_library.allow"))
+		.checked(false)
+		.render(doc, body);
+	doc.add_class(permission.root, "mt-allow");
+	doc.on_action::<CheckAction>(permission.root, move |_, a| {
+		let CheckAction::Changed(value) = *a;
+		set(value);
+		true
+	});
+	line(doc, body, "mt-note", &tr!("mint_library.permission"));
 }
 
 pub(super) fn import(app: &mut Tern, menu: Rc<Menu>, plan: Import) {

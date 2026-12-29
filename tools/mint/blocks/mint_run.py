@@ -13,6 +13,7 @@ from pathlib import Path
 _reader = _writer = None
 _serial = 0
 run_id = None
+ui_language = "en"
 _display_version = None
 
 
@@ -108,7 +109,7 @@ def propose(reference: str, values: dict[str, str]) -> None:
 
 
 def _main():
-    global _reader, _writer, run_id, _display_version
+    global _reader, _writer, run_id, _display_version, ui_language
     # Hold the private reply pipe on a non-inheritable descriptor. Programs
     # started by the tool should see EOF instead of consuming an SDK reply.
     _reader = os.fdopen(os.dup(0), "rb")
@@ -130,6 +131,8 @@ def _main():
         raise ValueError("Unsupported host.")
     _display_version = grant.get("display_version")
     run_id = grant["run_id"]
+    locale = grant.get("ui_language")
+    ui_language = locale if locale in ("zh-Hans", "zh-Hant") else "en"
     sys.argv = sys.argv[1:]
     path = Path(sys.argv[0])
     with path.open("rb") as stream:

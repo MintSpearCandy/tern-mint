@@ -98,6 +98,99 @@ fn milliseconds(ms: u64) -> String {
 	}
 }
 
+impl crate::mint_actions::timeline::health::Health {
+	fn tool_samples(&self, lines: &mut Vec<String>, script: bool) {
+		let pump = &self.pump;
+		if pump.samples != 0 {
+			lines.push(
+				tr!(
+					"run_queue.host",
+					peak = milliseconds(pump.longest.as_millis() as u64),
+					backlog = pump.backlogged,
+					samples = pump.samples
+				)
+				.into_owned(),
+			);
+		}
+		let Some(q) = self.progress else {
+			if script {
+				lines.push(tr!("run_queue.absent").into_owned());
+			}
+			return;
+		};
+		lines.push(
+			tr!(
+				"run_queue.slot",
+				writes = q.writes,
+				replaced = q.overwritten,
+				unread = u8::from(q.pending)
+			)
+			.into_owned(),
+		);
+		if let Some(ms) = q.peak_ms {
+			lines.push(tr!("run_queue.wait", peak = milliseconds(u64::from(ms))).into_owned());
+		}
+		lines.push(
+			if q.waited {
+				tr!("run_queue.waited")
+			} else {
+				tr!("run_queue.unconfirmed")
+			}
+			.into_owned(),
+		);
+	}
+
+	fn explain(&self, lines: &mut Vec<String>) {
+		use crate::mint_actions::timeline::health::{Cause, Delivery};
+		let duration = |time: std::time::Duration| milliseconds(time.as_millis() as u64);
+		if let Some((cause, wait)) = self.stop {
+			let label = match cause {
+				Cause::User => tr!("run_health.manual"),
+				Cause::Context => tr!("run_health.context"),
+				Cause::Closed => tr!("run_health.closed"),
+			};
+			lines.push(format!("{label} · {}", duration(wait)));
+		}
+		match self.delivery() {
+			Some(Delivery::Handled(d)) => {
+				lines.push(format!("{} · {}", tr!("run_health.final"), duration(d)))
+			},
+			Some(Delivery::Dropped) => lines.push(tr!("run_health.dropped").into_owned()),
+			None => {},
+		}
+		if let Some(held) = self.held {
+			lines.push(format!("{} · {}", tr!("run_health.held"), duration(held)));
+		}
+		if let Some(worker) = self.worker {
+			lines.push(format!("{} · {}", tr!("run_health.worker"), duration(worker)));
+		}
+		for (key, value) in [
+			(tr!("run_health.unanswered"), &self.unanswered),
+			(tr!("run_health.queue"), &self.queue),
+			(tr!("run_health.check"), &self.check),
+			(tr!("run_health.reply"), &self.reply),
+			(tr!("run_health.write"), &self.write),
+		] {
+			if value.count == 0 {
+				continue;
+			}
+			let heading = if value.count == 1 {
+				key.into_owned()
+			} else {
+				format!("{key} ×{} · {}", value.count, tr!("run_health.peak"))
+			};
+			lines.push(format!(
+				"{heading} · {} · {} {} · {} {}",
+				duration(value.longest),
+				tr!("snips.step"),
+				value.step,
+				tr!("run_inspect.target"),
+				value.target
+			));
+		}
+	}
+}
+
 // Both entry points use the same snapshot. Build the clipboard text only
 // from typed fields, without traversing the window, scope or terminal.
 impl Record {
@@ -129,6 +222,7 @@ impl Record {
 			Outcome::NotStarted => tr!("action_run.not_started"),
 			Outcome::Cancelled => tr!("action_run.cancelled"),
 			Outcome::TimedOut => tr!("action_run.timed_out"),
+			Outcome::Protocol => tr!("run_inspect.protocol"),
 		};
 
 		let heading = format!("{}   {kind} · {result}", self.at.strftime("%H:%M:%S"));
@@ -166,6 +260,27 @@ impl Record {
 			lines.push(tr!("run_inspect.unmeasured").into_owned());
 		}
 		let s = self.summary;
+		if matches!(s.source, Source::Tool | Source::PythonTool | Source::LuauTool) {
+			if let Some(gap) = trace.health.report_gap {
+				lines.push(format!(
+					"{} · {} · {} {}",
+					tr!("run_health.frames"),
+					trace.health.frames,
+					tr!("run_health.last"),
+					milliseconds(gap.as_millis() as u64)
+				));
+			}
+			trace
+				.health
+				.tool_samples(&mut lines, matches!(s.source, Source::PythonTool | Source::LuauTool));
+			match s.result {
+				Outcome::Fault(Fault::Unknown) => lines.push(tr!("run_health.missing").into_owned()),
+				Outcome::Protocol => lines.push(tr!("run_health.invalid").into_owned()),
+				_ => {},
+			}
+		} else {
+			trace.health.explain(&mut lines);
+		}
 		for (i, p) in trace.points().enumerate() {
 			if i == HEAD && trace.omitted > 0 {
 				lines.push(format!("… {} · {}", tr!("run_inspect.gap"), trace.omitted));

@@ -7,6 +7,7 @@ mod history;
 pub(super) use history::tool_history;
 mod receipts;
 mod suggest;
+pub(super) use suggest::ReplySource;
 
 const SHEET: stencil_ui::Sheet = stencil_ui::sheet!("../../styles/mint-snippets.css");
 

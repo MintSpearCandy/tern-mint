@@ -68,11 +68,21 @@ fn json<T: serde::de::DeserializeOwned>(raw: &[u8]) -> Result<T, String> {
 	serde_json::from_slice(raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(raw)).map_err(|_| invalid())
 }
 
+// A missing preference leaves a v1 tool alone. Explicit null and objects
+// must fail here just as they do in the Surface host.
+fn preference<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
+	String::deserialize(de).map(Some)
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
 	pub version: u8,
 	pub title:   String,
+	#[serde(default, deserialize_with = "preference", skip_serializing_if = "Option::is_none")]
+	pub layout:  Option<String>,
+	#[serde(default, deserialize_with = "preference", skip_serializing_if = "Option::is_none")]
+	pub density: Option<String>,
 	pub fields:  Vec<Field>,
 	pub actions: Vec<Spec>,
 }
@@ -82,6 +92,8 @@ pub(crate) struct Definition {
 pub(crate) struct Field {
 	pub id:      String,
 	pub label:   String,
+	#[serde(default, skip_serializing_if = "String::is_empty")]
+	pub group:   String,
 	pub choices: Vec<String>,
 }
 
@@ -100,9 +112,20 @@ pub(crate) struct Spec {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Inspection {
-	pub title:   String,
-	pub actions: Vec<(String, String)>,
-	pub stamp:   String,
+	pub title:       String,
+	pub actions:     Vec<(String, String)>,
+	pub single_luau: bool,
+	pub stamp:       String,
+	pub form:        Option<Form>,
+}
+
+/// Only the display hints for review. Group labels remain plain data in the
+/// definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Form {
+	pub paired:  bool,
+	pub compact: bool,
+	pub groups:  usize,
 }
 
 /// Match ReviewedPanel.source_stamp. No shell, PATH lookup, Python or
@@ -113,8 +136,30 @@ pub(crate) fn inspect(file: &Path) -> Result<Inspection, String> {
 	inspect_bytes(file, &raw)
 }
 
+/// A built-in shortcut must always reference the single receiver shipped
+/// with this executable. Check the definition before following any paths.
+/// Opening and running it still use the regular stamp and permission checks.
+pub(crate) fn inspect_report(file: &Path) -> Result<Inspection, String> {
+	const DEFINITION: &[u8] = include_bytes!("../../../../tools/mint/blocks/report.json");
+	const RECEIVER: &[u8] = include_bytes!("../../../../tools/mint/blocks/mint_report.py");
+	filename(file, "json")?;
+	let mismatch = tr!("mint_report.mismatch");
+	require(bytes(file, JSON_LIMIT)? == DEFINITION, &mismatch)?;
+	let info = inspect_bytes(file, DEFINITION)?;
+	let mut hash = Sha256::new();
+	hash.update(Sha256::digest(DEFINITION));
+	hash.update(Sha256::digest(RECEIVER));
+	require(info.stamp == stencil_encoding::hex::encode(&hash.finalize()), &mismatch)?;
+	Ok(info)
+}
+
 fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	let def: Definition = json(raw)?;
+	require(
+		matches!(def.layout.as_deref(), None | Some("stack" | "pairs"))
+			&& matches!(def.density.as_deref(), None | Some("regular" | "compact")),
+		&tr!("mint_builder.layout_error"),
+	)?;
 	require(
 		def.version == 1
 			&& short(&def.title)
@@ -124,6 +169,10 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	)?;
 	let mut names = BTreeSet::new();
 	for field in &def.fields {
+		require(
+			field.group.is_empty() || (short(&field.group) && field.group.chars().count() <= 48),
+			&tr!("mint_builder.group_error"),
+		)?;
 		require(
 			short(&field.label)
 				&& short(&field.id)
@@ -142,6 +191,9 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	let mut hash = Sha256::new();
 	hash.update(Sha256::digest(raw));
 	let mut actions = Vec::new();
+	// The run grant applies to the entire tool. Never expose another
+	// action (including Python or a command) through a reviewed suggestion.
+	let single_luau = matches!(&def.actions[..], [a] if a.luau.is_some());
 	for action in def.actions {
 		require(
 			short(&action.label)
@@ -191,8 +243,20 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 				.to_string(),
 		));
 	}
+	let groups = def
+		.fields
+		.chunk_by(|a, b| a.group == b.group)
+		.filter(|fields| !fields[0].group.is_empty())
+		.count();
+	let form = (def.layout.is_some() || def.density.is_some() || groups > 0).then_some(Form {
+		paired: def.layout.as_deref() == Some("pairs"),
+		compact: def.density.as_deref() == Some("compact"),
+		groups,
+	});
 	Ok(Inspection {
 		title: def.title,
+		single_luau,
+		form,
 		actions,
 		stamp: stencil_encoding::hex::encode(&hash.finalize()),
 	})
@@ -228,6 +292,15 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+	/// An opaque suggestion, not an execution grant. Scope, local path,
+	/// display identity, definition and script stamp all affect the digest.
+	fn agent_id(&self) -> Option<String> {
+		let mut hash = Sha256::new();
+		hash.update(b"mint.tool.review.v1\0");
+		hash.update(serde_json::to_vec(self).ok()?);
+		Some(stencil_encoding::hex::encode(&hash.finalize()))
+	}
+
 	pub(crate) fn new(file: PathBuf, info: &Inspection, scope: Option<Scope>) -> Self {
 		Self {
 			file,
@@ -326,6 +399,37 @@ pub(crate) struct Library {
 }
 
 impl Library {
+	pub(crate) fn reference(&self, entry: &Entry, review: &Inspection) -> Option<String> {
+		if !review.single_luau
+			|| entry.stamp != review.stamp
+			|| entry.scope != self.current
+			|| !self.catalog.entries.contains(entry)
+		{
+			return None;
+		}
+		Some(serde_json::json!({"v":1, "tool":entry.agent_id()?}).to_string())
+	}
+
+	/// Only inspect a matching local entry. The untrusted response supplies
+	/// no path, action index, parameters, destination or permissions.
+	pub(crate) fn suggested(&self, raw: &str) -> Option<&Entry> {
+		#[derive(Deserialize)]
+		#[serde(deny_unknown_fields)]
+		struct Suggestion {
+			v:    u8,
+			tool: String,
+		}
+		let request: Suggestion = serde_json::from_str(raw).ok()?;
+		if request.v != 1 || request.tool.len() != 64 {
+			return None;
+		}
+		let mut matches = self.catalog.entries.iter().filter(|entry| {
+			entry.scope == self.current && entry.agent_id().as_ref() == Some(&request.tool)
+		});
+		let entry = matches.next()?;
+		matches.next().is_none().then_some(entry)
+	}
+
 	pub(crate) fn load(identity: Option<&Identity>) -> Result<Self, String> {
 		let p = identity.map(Identity::resolve).transpose()?.flatten();
 		Self::for_project(p.as_ref())

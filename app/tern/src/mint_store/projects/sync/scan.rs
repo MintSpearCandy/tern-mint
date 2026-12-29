@@ -284,15 +284,18 @@ impl Tree {
 }
 
 struct Work<'a> {
-	plan:   &'a mut Preview,
-	budget: Budget,
+	comparison: Option<&'a mut compare::Snapshot>,
+	plan:       &'a mut Preview,
+	budget:     Budget,
 }
 
-pub(super) fn collect(plan: &mut Preview) -> Result<(), String> {
+pub(super) fn collect<'a>(
+	plan: &'a mut Preview,
+	comparison: Option<&'a mut compare::Snapshot>,
+) -> Result<(), String> {
 	let root = plan.project.root.clone();
-	let mut work = Work { plan, budget: Budget::default() };
+	let mut work = Work { plan, comparison, budget: Budget::default() };
 	work.discover(&root, "")?;
-	require(!plan.repos.is_empty(), &tr!("mint_sync.none"))?;
 	plan
 		.changes
 		.sort_by(|a, b| (a.repo, &a.path).cmp(&(b.repo, &b.path)));
@@ -364,6 +367,10 @@ impl Work<'_> {
 			None
 		};
 		let seq = self.plan.repos.len();
+		if let Some(snapshot) = self.comparison.as_deref_mut() {
+			let ordinary = history::ordinary(&repo, &mut Budget::default()).is_ok();
+			snapshot.repository(&repo, head.as_deref(), ordinary);
+		}
 		self.plan.repos.push(Repository {
 			path: if prefix.is_empty() {
 				".".into()
@@ -495,6 +502,9 @@ impl Work<'_> {
 			if sensitive(&data) {
 				self.skip(&path, &tr!("mint_sync.unsafe"));
 				continue;
+			}
+			if let Some(snapshot) = self.comparison.as_deref_mut() {
+				snapshot.file(state.seq, &path, &data)?;
 			}
 			let staged = t.head != t.index;
 			let blob = gix::objs::compute_hash(state.hash, gix::objs::Kind::Blob, &data)

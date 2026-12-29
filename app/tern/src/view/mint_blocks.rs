@@ -116,9 +116,11 @@ fn disk(path: &Path) -> bool {
 		&& matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
 }
 
-pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<String>, String> {
-	let missing =
-		"需要包含 Surface 的 Mint 安装包 / Install the Mint desktop kit with Surface support";
+const MISSING: &str =
+	"需要包含 Surface 的 Mint 安装包 / Install the Mint desktop kit with Surface support";
+
+pub(super) fn bundled(script: &'static str) -> Result<std::path::PathBuf, String> {
+	let missing = MISSING;
 	let exe = env::current_exe().map_err(|_| missing)?;
 	let root = dunce::simplified(&exe)
 		.parent()
@@ -130,6 +132,12 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 	if !panel.is_file() || !root.join("sdk/python/src/tern_sdk/__init__.py").is_file() {
 		return Err(missing.into());
 	}
+	Ok(panel)
+}
+
+pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<String>, String> {
+	let panel = bundled(script)?;
+	let missing = MISSING;
 	let path = env::var_os("PATH").unwrap_or_default();
 	let uv = env::split_paths(&path)
 		.filter(|dir| disk(dir))

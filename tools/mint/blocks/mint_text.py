@@ -16,6 +16,18 @@ _MESSAGES = {
         ("本机", "本機"),
     "Global":
         ("全局", "全域"),
+    "Source":
+        ("来源", "來源"),
+    "Interactive Luau · Sandbox":
+        ("交互式 Luau · 沙箱", "互動式 Luau · 沙箱"),
+    "Interactive Python · No sandbox":
+        ("交互式 Python · 无沙箱", "互動式 Python · 無沙箱"),
+    "Runs as you without a sandbox. Only run trusted programs.":
+        ("以当前用户权限运行，无沙箱。仅运行可信程序。", "以目前使用者權限執行，無沙箱。僅執行可信程式。"),
+    "Luau script and arguments":
+        ("Luau 脚本和参数", "Luau 指令碼與參數"),
+    "Run details":
+        ("运行详情", "執行詳情"),
     "Action":
         ("动作", "動作"),
     "Cancel":
@@ -90,6 +102,10 @@ _MESSAGES = {
         ("列表需包含 {minimum} 至 {limit} 项", "清單需包含 {minimum} 至 {limit} 項"),
     "Expected fields {fields}":
         ("需要字段 {fields}", "需要欄位 {fields}"),
+    "Choose stack or pairs and regular or compact spacing.":
+        ("布局请选择 stack 或 pairs，间距请选择 regular 或 compact。", "版面請選用 stack 或 pairs，間距請選用 regular 或 compact。"),
+    "Group names can have up to 48 characters.":
+        ("分组名最多 48 个字符。", "群組名稱最多 48 個字元。"),
     "Choose a local Python file under the definition directory":
         ("请选择工具定义目录内的本机 Python 文件", "請選擇工具定義目錄內的本機 Python 檔案"),
     "Choose a fixed program name on PATH":

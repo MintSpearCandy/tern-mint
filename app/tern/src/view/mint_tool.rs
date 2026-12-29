@@ -1,5 +1,6 @@
 //! Global and project tools share the native block chooser. A file is just
 //! a reference. Every new Surface instance gets its own reviewed run gate.
+mod agent;
 mod builder;
 mod dialogs;
 pub(super) mod panels;
@@ -145,10 +146,34 @@ impl Menu {
 				None,
 			),
 			1 => builder::open(app, self, None),
-			2 => self.choose(app, false),
-			3 => self.choose(app, true),
+			2 => self.report(app),
+			3 => agent::choose(app, self),
+			4 => self.choose(app, false),
+			5 => self.choose(app, true),
 			_ => {},
 		}
+	}
+
+	fn report(self: Rc<Self>, app: &mut Tern) {
+		let ctx = self.context.clone();
+		work(
+			app,
+			&ctx,
+			move || {
+				let file = mint_blocks::bundled("report.json")?;
+				let info = tools::inspect_report(&file)?;
+				Ok((file, info))
+			},
+			move |app, result| {
+				if picker::is_open(app) {
+					return;
+				}
+				match result {
+					Ok((file, info)) => dialogs::report(app, self, file, info),
+					Err(e) => mint_blocks::error(app, &e),
+				}
+			},
+		);
 	}
 
 	fn choose(self: Rc<Self>, app: &mut Tern, import: bool) {
@@ -284,16 +309,22 @@ fn launch(
 	entry: Entry,
 	read_only: bool,
 	placement: panels::Placement,
+	approval: Option<agent::Approval>,
 ) {
 	let ctx = menu.context.clone();
 	let lib = menu.lib.clone();
 	let binding = ctx.project.clone();
+	let suggested = approval.is_some();
 	work(
 		app,
 		&ctx.clone(),
 		move || {
 			lib.check(binding.as_ref())?;
-			if !lib.visible(&entry) || tools::inspect(&entry.file)?.stamp != entry.stamp {
+			if !lib.visible(&entry) {
+				return Err(tr!("mint_library.changed").into_owned());
+			}
+			let review = tools::inspect(&entry.file)?;
+			if review.stamp != entry.stamp || (suggested && lib.reference(&entry, &review).is_none()) {
 				return Err(tr!("mint_library.changed").into_owned());
 			}
 			// Resolve the same canonical scope used by the snippet library on
@@ -306,26 +337,33 @@ fn launch(
 				.unwrap_or_default();
 			Ok((entry, scope))
 		},
-		move |app, result| match result {
-			Ok((entry, scope)) => {
-				let Some(path) = local_json(&entry.file) else {
-					return mint_blocks::error(app, &tr!("mint_tool.local"));
-				};
-				let mut args = vec![
-					"--local".into(),
-					path.to_string(),
-					"--source-stamp".into(),
-					entry.stamp.clone(),
-				];
-				if read_only {
-					args.push("--read-only".into())
-				}
-				if entry.scope.is_some() {
-					args.push("--project".into());
-				}
-				preview(app, ctx.target, args, entry.title, placement, Some((&scope, entry.stamp)))
-			},
-			Err(e) => mint_blocks::error(app, &e),
+		move |app, result| {
+			if let Some(approval) = approval
+				&& !approval.finish(app, result.is_ok())
+			{
+				return;
+			}
+			match result {
+				Ok((entry, scope)) => {
+					let Some(path) = local_json(&entry.file) else {
+						return mint_blocks::error(app, &tr!("mint_tool.local"));
+					};
+					let mut args = vec![
+						"--local".into(),
+						path.to_string(),
+						"--source-stamp".into(),
+						entry.stamp.clone(),
+					];
+					if read_only {
+						args.push("--read-only".into())
+					}
+					if entry.scope.is_some() {
+						args.push("--project".into());
+					}
+					preview(app, ctx.target, args, entry.title, placement, Some((&scope, entry.stamp)))
+				},
+				Err(e) => mint_blocks::error(app, &e),
+			}
 		},
 	)
 }

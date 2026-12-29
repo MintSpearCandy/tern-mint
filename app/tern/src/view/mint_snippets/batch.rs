@@ -1,18 +1,14 @@
 //! Session-local selection, exact preview and one-shot execution.
-use std::{
-	cell::RefCell,
-	rc::Rc,
-	sync::{
-		Arc,
-		atomic::{AtomicBool, Ordering},
-	},
-};
+use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 
 use super::{
-	dispatch::{Event, Front, Gate, Request, stopped},
+	dispatch::{Cancellation, Event, Front, Gate, Request, stopped},
 	*,
 };
-use crate::mint_store::snippets::plan::{Action, Location, Plan};
+use crate::{
+	mint_actions::timeline::health::Cause,
+	mint_store::snippets::plan::{Action, Location, Plan},
+};
 
 fn background<T: Send + 'static>(
 	doc: &mut Document,
@@ -368,13 +364,14 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>) {
 	});
 }
 
-struct Stop(Arc<AtomicBool>);
+struct Stop(Arc<Cancellation>, NodeId);
 
 // Keep the result receiver alive for an in-flight command on focus loss.
 // Removing the confirmation itself is sufficient before dispatch begins.
 pub(super) fn revoke(doc: &mut Document, owner: NodeId) {
 	if let Some(stop) = doc.state::<Stop>(owner) {
-		stop.0.store(true, Ordering::Release);
+		stop.0.request(Cause::Context);
+		doc.set_text(stop.1, &tr!("run_health.stopping"));
 		doc.set_attr(doc.children(owner)[0], "disabled", true);
 	} else {
 		doc.remove(owner);
@@ -382,7 +379,7 @@ pub(super) fn revoke(doc: &mut Document, owner: NodeId) {
 }
 impl Drop for Stop {
 	fn drop(&mut self) {
-		self.0.store(true, Ordering::Release);
+		self.0.request(Cause::Closed);
 	}
 }
 
@@ -447,22 +444,23 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 		.timeline
 		.mark(crate::mint_actions::timeline::Phase::Admitted);
 	let run_id = receipt.id();
-	let cancel = Arc::new(AtomicBool::new(false));
+	let cancel = Arc::new(Cancellation::new());
 	// At most 32 steps × 16 terminals × (check + receipt), then a final report.
 	let (tx, rx) = flume::bounded(2 * 32 * 16 + 1);
 	let req = Arc::new(req);
 	let mut signal = None;
 	dialog.set_body(doc, |doc, body| {
 		let row = part(doc, body, "ms-row");
+		let status = part(doc, body, "ms-title");
+		let current = doc.append_text(status, &tr!("snips.progress"));
 		let stop = cancel.clone();
 		button(doc, row, body, "ms-stop", &tr!("snips.stop"), move |doc, _| {
-			stop.store(true, Ordering::Release);
+			stop.request(Cause::User);
+			doc.set_text(current, &tr!("run_health.stopping"));
 			doc.set_attr(doc.children(row)[0], "disabled", true);
 			Ok(())
 		});
 		text(doc, row, "ms-meta", &run_id.to_string());
-		let status = part(doc, body, "ms-title");
-		let current = doc.append_text(status, &tr!("snips.progress"));
 		let log = part(doc, body, "ms-results");
 		let total = req
 			.steps
@@ -480,7 +478,8 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 		let reviewed = front.clone();
 		doc.set_state(doc.root(), VisibleApproval { owner: row, dialog });
 		reactive::install::<Approval>(doc, row, (dialog, req.origin.focus));
-		doc.set_state(row, Stop(cancel.clone()));
+		doc.set_state(row, Stop(cancel.clone(), current));
+		let pending = cancel.clone();
 		let live = req.clone();
 		signal = Some(doc.receive(row, rx, move |doc, event| {
 			if !dialog.is_open(doc) {
@@ -493,14 +492,19 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 						waiting = false;
 					}
 					let live = live.clone();
+					let pending = pending.clone();
 					defer(doc, move |app| {
+						if pending.requested().is_some() || reply.is_disconnected() {
+							return;
+						}
+						let began = Instant::now();
 						app.stage.reclaim_terms(&mut app.session);
 						let verdict = if dialog.is_open(&app.ui) && app.ui.contains(row) {
 							gate(app, &live, i, n)
 						} else {
 							Gate::WindowChanged
 						};
-						let _ = reply.try_send(verdict);
+						let _ = reply.try_send((verdict, began, Instant::now()));
 					});
 				},
 				Event::Waiting(i, ms) => {
@@ -509,7 +513,8 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 				},
 				Event::Done(i, n, captured) => rows[n].record(doc, i, Ok(captured)),
 				Event::Failed(i, n, fault) => rows[n].record(doc, i, Err(fault)),
-				Event::Final(result) => {
+				Event::Final(result, ticket) => {
+					ticket.arrived();
 					doc.remove(row);
 					doc.remove(wait);
 					let can_restart =
@@ -566,22 +571,28 @@ fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>
 			}
 		};
 		let mut step = None;
-		let result = req.execute(&front, cancel.clone(), &report, &mut step, &mut receipt.timeline);
+		let result = req.execute(&front, &cancel, &report, &mut step, &mut receipt.timeline);
+		let returned = Instant::now();
+		receipt
+			.timeline
+			.health
+			.returned(cancel.requested(), returned);
 		receipt.timeline.worker_returned();
 		let place = step.filter(|_| result.is_err()).map(Location::Step);
 		let outcome = if result.is_ok() {
 			history::Outcome::Dispatched
-		} else if cancel.load(Ordering::Acquire) {
+		} else if receipt.timeline.health.stop.is_some() {
 			history::Outcome::Stopped
 		} else {
 			history::Outcome::Failed
 		};
+		let ticket = receipt.timeline.health.ticket();
 		receipt.finish(outcome, place, tally.get());
 		let result = match (place, result) {
 			(Some(location), Err(reason)) => Err(format!("{} · {reason}", location.label())),
 			(_, result) => result,
 		};
-		report(Event::Final(result));
+		report(Event::Final(result, ticket));
 	})
 	.map_err(|_| stopped())
 }

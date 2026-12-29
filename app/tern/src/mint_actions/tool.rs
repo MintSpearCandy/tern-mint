@@ -1,12 +1,18 @@
 //! Self-reports from the reviewed tool actor, not execution authority.
 //! Only the native launcher assigns this observer to a pane. Ordinary
 //! surfaces, restored panes and restarted programs have no observer.
+use std::time::Duration;
+
+use sha2::{Digest as _, Sha256};
 use stencil_term::{
 	Surfaces,
 	surface::{EpochId, SurfaceMode},
 };
 
-use super::{Action, Journal, Outcome, Run, RunId, Source, Tally, timeline::Phase};
+use super::{
+	Action, Journal, Outcome, Run, RunId, Source, Tally,
+	timeline::{Phase, health::Progress},
+};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Notice {
@@ -62,6 +68,9 @@ impl Notice {
 			},
 			("cancel", 0) => Some(Outcome::Cancelled),
 			("timeout", 0) => Some(Outcome::TimedOut),
+			("protocol", 0) if matches!(source, Source::PythonTool | Source::LuauTool) => {
+				Some(Outcome::Protocol)
+			},
 			("denied", 0) => Some(Outcome::NotStarted),
 			_ => return None,
 		};
@@ -70,6 +79,20 @@ impl Notice {
 		}
 		Some(Self { sequence, id, action: Action::Program { revision, slot }, source, result })
 	}
+}
+
+// A companion is data supplied by this same tool, never a host observation.
+// Reject accidental cross-run reuse, including an old cancellation paired
+// with a later success. Neither the digest nor these counts grant authority.
+fn progress(role: &str, report: &str) -> Option<Progress> {
+	if report.len() > 100 {
+		return None;
+	}
+	let (tag, fields) = report.strip_prefix("mint.q1.")?.split_once('.')?;
+	if tag != stencil_encoding::hex::encode(&Sha256::digest(role.as_bytes())) {
+		return None;
+	}
+	Progress::parse(fields)
 }
 
 pub(crate) struct Observer {
@@ -110,7 +133,7 @@ impl Observer {
 		}
 	}
 
-	pub fn observe(&mut self, instance: u64, surfaces: &Surfaces) {
+	pub fn observe(&mut self, instance: u64, surfaces: &Surfaces, sample: (Duration, bool)) {
 		if self.retired {
 			return;
 		}
@@ -135,16 +158,13 @@ impl Observer {
 		}
 		self.epoch = Some(epoch);
 		self.instance = Some(instance);
-		// Only one row in the dock. Never traverse the main region, which
-		// contains arguments, labels and child output.
-		if let Some(role) = doc
-			.get("dock")
-			.and_then(|dock| doc.children(dock).next())
-			.and_then(|row| row.prop("role"))
-			.and_then(serde_json::Value::as_str)
+		// Only typed roles in the dock. Never traverse the main region,
+		// which contains arguments, labels and child output.
+		if let Some(row) = doc.get("dock").and_then(|dock| doc.children(dock).next())
+			&& let Some(role) = row.prop("role").and_then(serde_json::Value::as_str)
 			&& let Some(notice) = Notice::parse(role, self.expected.as_deref())
 		{
-			self.receive(notice);
+			self.accept(notice, sample, || progress(role, doc.children(row).nth(1)?.role()?));
 		}
 	}
 
@@ -186,7 +206,17 @@ impl Observer {
 		(payload.len() <= 4096).then(|| (id, payload.to_owned()))
 	}
 
+	#[cfg(test)]
 	fn receive(&mut self, notice: Notice) {
+		self.accept(notice, (Duration::ZERO, false), || None);
+	}
+
+	fn accept(
+		&mut self,
+		notice: Notice,
+		sample: (Duration, bool),
+		companion: impl FnOnce() -> Option<Progress>,
+	) {
 		if self.retired || notice.sequence < self.sequence {
 			return;
 		}
@@ -206,18 +236,27 @@ impl Observer {
 			self.completed = None;
 			let mut run = self.journal.run(notice.id, notice.source, notice.action, 0);
 			run.timeline.skipped = skipped;
-			if notice.result.is_none() {
-				run.timeline.mark(Phase::Running);
-			}
 			self.pending = Some(run);
 		}
-		if let Some(result) = notice.result
-			&& let Some(run) = self.pending.as_ref()
-			&& run.id() == notice.id
-			&& run.report.action == notice.action
-			&& run.report.source == notice.source
-			&& let Some(run) = self.pending.take()
+		let Some(pending) = self.pending.as_mut().filter(|run| {
+			run.id() == notice.id
+				&& run.report.action == notice.action
+				&& run.report.source == notice.source
+		}) else {
+			return;
+		};
+		pending.timeline.health.pump.sample(sample.0, sample.1);
+		let Some(result) = notice.result else {
+			pending.timeline.mark(Phase::Running);
+			return;
+		};
+		if matches!(notice.source, Source::PythonTool | Source::LuauTool)
+			&& result != Outcome::NotStarted
 		{
+			pending.timeline.health.progress =
+				companion().filter(|q| !matches!(result, Outcome::Exited(_)) || q.waited);
+		}
+		if let Some(run) = self.pending.take() {
 			if matches!(notice.source, Source::PythonTool | Source::LuauTool)
 				&& result == Outcome::Exited(0)
 			{
@@ -238,6 +277,30 @@ mod tests {
 	}
 
 	#[test]
+	fn counters_are_bound_to_one_matched_terminal_receipt() {
+		use sha2::Digest as _;
+		let role = format!("mint.r1.{}.1.123456abcdef.1.p.cancel.0", "a".repeat(64));
+		let digest = stencil_encoding::hex::encode(&Sha256::digest(role.as_bytes()));
+		let companion = format!("mint.q1.{digest}.6.4.1.0.0");
+		assert!(progress(&role.replace("cancel", "exit"), &companion).is_none());
+		assert!(progress(&role.replace("abcdef", "abcdee"), &companion).is_none());
+		let journal = Journal::new(Window::default(), "");
+		let mut observer = Observer::new(journal.clone(), None);
+		let sample = (Duration::from_millis(7), true);
+		observer.accept(notice("1.123456abcdef.1.p.running.0"), sample, || panic!());
+		observer.accept(notice("1.123456abcdef.2.p.cancel.0"), sample, || panic!());
+		observer.accept(Notice::parse(&role, None).unwrap(), sample, || progress(&role, &companion));
+		observer.accept(notice("1.123456abcdef.1.p.exit.0"), sample, || panic!());
+		let rows = journal.list();
+		assert_eq!(rows[0].summary.result, Outcome::Cancelled);
+		let health = &rows[0].timeline.health;
+		assert_eq!(health.pump.samples, 2);
+		assert_eq!(health.pump.backlogged, 2);
+		assert_eq!(health.progress.unwrap().overwritten, 4);
+		assert!(observer.completed.is_none());
+	}
+
+	#[test]
 	fn missing_tool_reports_do_not_create_fake_timing_or_exit() {
 		let journal = Journal::new(Window::default(), "");
 		let mut observer = Observer::new(journal.clone(), None);
@@ -253,6 +316,24 @@ mod tests {
 		observer.receive(notice("5.123456abcdef.1.l.running.0"));
 		observer.retire();
 		assert_eq!(journal.list()[0].timeline.points().last().unwrap().phase, Phase::Detached);
+	}
+
+	#[test]
+	fn protocol_failure_cannot_authorize_a_later_success_for_the_same_run() {
+		let journal = Journal::new(Window::default(), "");
+		let mut owner = Observer::new(journal.clone(), None);
+		owner.receive(notice("1.123456abcdef.1.p.running.0"));
+		owner.receive(notice("1.123456abcdef.2.p.running.0"));
+		owner.receive(notice("1.123456abcdef.1.l.running.0"));
+		owner.receive(notice("1.123456abcdef.1.p.running.0"));
+		owner.receive(notice("1.123456abcdef.1.p.protocol.0"));
+		owner.receive(notice("1.123456abcdef.1.p.exit.0"));
+		assert_eq!(journal.list().len(), 1);
+		assert_eq!(journal.list()[0].summary.result, Outcome::Protocol);
+		assert_eq!(journal.list()[0].timeline.health.frames, 2);
+		assert!(owner.completed.is_none());
+		owner.receive(notice("2.123456abcdff.1.l.protocol.0"));
+		assert_eq!(journal.list()[0].summary.result, Outcome::Protocol);
 	}
 
 	#[test]
@@ -286,12 +367,46 @@ mod tests {
 	}
 
 	#[test]
+	fn queue_data_needs_the_same_tool_surface_and_cannot_override_the_outcome() {
+		use serde_json::json;
+		use sha2::Digest as _;
+		let stamp = "a".repeat(64);
+		let role = format!("mint.r1.{stamp}.2.123456abcdef.1.p.exit.0");
+		let digest = stencil_encoding::hex::encode(&Sha256::digest(role.as_bytes()));
+		for (extra, valid) in [
+			(format!("mint.q1.{digest}.5.4.0.8.1"), true),
+			(format!("mint.q1.{digest}.5.4.0.8.0"), false),
+			(format!("mint.q1.{digest}.5.6.0.8.1"), false),
+			("mint.close".into(), false),
+		] {
+			let mut surface = screen("mint-tools", &role);
+			let body = json!({"sf":"tool","s":2,"ops":[
+				["add","run","controls",null,{"id":"run","k":"button"}],
+				["add","end","controls",null,{"id":"end","k":"row","p":{"role":extra}}]
+			]});
+			surface.feed(format!("\x1b_tsp;f;{body}\x1b\\").as_bytes());
+			let journal = Journal::new(Window::default(), "");
+			let mut observer = Observer::new(journal.clone(), Some(stamp.clone()));
+			observer.observe(1, surface.surfaces(), (Duration::ZERO, false));
+			observer.observe(1, surface.surfaces(), (Duration::from_secs(1), true));
+			let rows = journal.list();
+			assert_eq!(rows.len(), 1);
+			assert_eq!(rows[0].summary.result, Outcome::Exited(0));
+			let health = &rows[0].timeline.health;
+			assert_eq!((health.pump.samples, health.pump.backlogged), (1, 0));
+			assert_eq!(health.progress.is_some(), valid);
+		}
+	}
+
+	#[test]
 	fn proposals_are_available_only_from_a_successful_live_reviewed_run() {
 		let stamp = "b".repeat(64);
 		for (report, valid) in [
 			("p.exit.0", true),
 			("l.exit.0", true),
 			("l.cancel.0", false),
+			("p.protocol.0", false),
+			("l.protocol.0", false),
 			("c.exit.0", false),
 			("p.exit.1", false),
 			("p.cancel.0", false),
@@ -301,7 +416,7 @@ mod tests {
 			let test = screen("mint-tools", &role);
 			let mut observer = Observer::new(Journal::new(Window::default(), ""), Some(stamp.clone()));
 			assert!(observer.proposal(1, test.surfaces()).is_none());
-			observer.observe(1, test.surfaces());
+			observer.observe(1, test.surfaces(), (Duration::ZERO, false));
 			assert_eq!(
 				observer.proposal(1, test.surfaces()).map(|p| p.1),
 				valid.then(|| "selected".to_owned())
@@ -320,20 +435,20 @@ mod tests {
 		let unrelated = screen("other", &role);
 		let correct = screen("mint-tools", &role);
 		let mut observer = Observer::new(journal.clone(), Some(stamp.clone()));
-		observer.observe(1, unrelated.surfaces());
-		observer.observe(1, correct.surfaces());
+		observer.observe(1, unrelated.surfaces(), (Duration::ZERO, false));
+		observer.observe(1, correct.surfaces(), (Duration::ZERO, false));
 		assert!(journal.list().is_empty());
 		let mut observer = Observer::new(journal.clone(), Some(stamp.clone()));
-		observer.observe(1, correct.surfaces());
-		observer.observe(1, correct.surfaces());
+		observer.observe(1, correct.surfaces(), (Duration::ZERO, false));
+		observer.observe(1, correct.surfaces(), (Duration::ZERO, false));
 		let rows = journal.list();
 		assert_eq!(rows.len(), 1);
 		assert_eq!(rows[0].summary.source, Source::PythonTool);
 		assert_eq!(rows[0].summary.result, Outcome::Exited(0));
 		let mut observer = Observer::new(journal.clone(), Some(stamp));
 		let started = screen("mint-tools", &role.replace("exit", "running"));
-		observer.observe(1, started.surfaces());
-		observer.observe(2, correct.surfaces());
+		observer.observe(1, started.surfaces(), (Duration::ZERO, false));
+		observer.observe(2, correct.surfaces(), (Duration::ZERO, false));
 		assert_eq!(journal.list()[0].summary.result, Outcome::Fault(Fault::Unknown));
 	}
 	#[test]
@@ -346,6 +461,8 @@ mod tests {
 			"1.0123456789ab.1.p.exit.1.private",
 			"1.0123456789ab.1.p.exit.+0",
 			"1.0123456789ab.1.p.cancel.1",
+			"1.0123456789ab.1.c.protocol.0",
+			"1.0123456789ab.1.l.protocol.1",
 			"1.0123456789ab.1.p.dispatched.0",
 			"1.0123456789ab.1.s.exit.0",
 			"1.0123456789ab.1.p.exit.4294967296",

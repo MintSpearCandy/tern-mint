@@ -1,5 +1,11 @@
 # Local tools in a Tern pane
 
+To send a short test summary from a running Python session, select
+**Receive a Python test report** in the native tool chooser. Review
+the receiver and allow execution for this block. Select **Run** and
+[connect your test program](report.md). Verify its process ID before
+accepting. Closing the receiver leaves the external program running.
+
 From a Tern terminal, change to `tools/mint/blocks`. Use an installed uv,
 Python 3.11+ and Git. The host uses the checkout's Python SDK. No plugin
 installation or device is required.
@@ -11,7 +17,8 @@ Simplified Chinese and Traditional Chinese, with English as the fallback.
 The tool author controls field labels, questions, output and log text.
 For standalone previews, use `--ui-language en`, `--ui-language zh-Hans`
 or `--ui-language zh-Hant` on the host command. The host never passes
-this option to the tool script.
+this option as a script argument. Interactive Python scripts can read
+`mint_run.ui_language` to choose their own translations.
 
 ```powershell
 uv run --offline --no-project python -B -X utf8 ./mint_block.py --project example.json
@@ -28,6 +35,13 @@ Choose a file and an action to see the resolved argument list. Click **Run**
 to calculate the Git object ID without writing an object, or count lines in a
 separate Python process. Changing a choice clears the previous result. **Cancel**
 ends the current child. **Close**, Escape or Q exits the tool.
+
+In a block opened from the native tool chooser, check permissions under
+the title and review the source and complete command below the options.
+For Luau, check both the host command and the script with its arguments.
+While the tool runs, expand **Run details** to see that information and the
+run reference without answering a pending question. After completion,
+the source and command are visible again below the options.
 
 On Windows, Tern needs the matching `conpty.dll` and `OpenConsole.exe` beside
 `tern.exe` to pass Surface messages. The inbox console host can drop them.
@@ -57,6 +71,61 @@ The JSON file's parent folder is the working directory.
   actions only. Cancellation and the 15-second timeout cover the direct child.
   Combined output goes to a temporary file. The view shows the first 8 KiB
   decoded as UTF-8. Avoid programs with unbounded output or background jobs.
+
+## Arrange the form
+
+The native editor offers layout and spacing on the first tab. Under
+Parameters, give adjacent fields the same group name to share a heading.
+Leave the name empty for no heading. Groups preserve the field order and
+do not change parameter IDs, arguments, or the permissions of an action.
+
+The following version 1 example uses a sample file from this folder.
+
+```json
+{
+  "version": 1,
+  "title": "Compare files",
+  "layout": "pairs",
+  "density": "compact",
+  "fields": [
+    {"group": "Files", "id": "left", "label": "First", "choices": ["example.json", "demo.json"]},
+    {"group": "Files", "id": "right", "label": "Second", "choices": ["demo.json", "example.json"]}
+  ],
+  "actions": [
+    {"label": "Object IDs", "command": "git", "args": ["hash-object", "--no-filters", "--", "$form.left", "$form.right"]}
+  ]
+}
+```
+
+All three additions are optional. `layout` defaults to `stack`. With
+`pairs`, up to two fields share a row, wrapping as the pane narrows.
+`density` defaults to `regular`. Choosing `compact` reduces spacing and
+uses quieter group headings. The host supplies light and dark colors.
+Each `group` is plain text up to 48 printable characters. Styles,
+control identifiers and event handlers cannot be supplied by the file.
+Older hosts require removing these optional keys before opening a copy.
+
+## Review a tool suggested by an Agent
+
+From a local terminal, open the Mint tool chooser and select a saved tool
+with exactly one Luau action. Choose **Show Agent reference**. The one-line
+JSON identifies that saved entry and its version without including its
+path, code or arguments. You can copy it and share it manually with a chat.
+Ask the Agent to return the reference unchanged, with nothing else.
+
+In the same session, return to the local terminal, choose **Review Agent
+tool suggestion** in the tool chooser and select a chat. Only its latest
+completed reply is read. In a project, only tools saved to that project
+qualify. Outside a project, only global tools qualify. A changed reply,
+definition or script requires another review. After editing a tool,
+review and save it again before sharing the new reference.
+
+Verify the source, version, action and permissions. Opening a block is
+read-only by default. **Enable Run for this instance** grants permission
+only to that block. Review the inputs and click **Run** yourself. Use
+**Cancel** to stop the action. This flow never submits inputs to the
+terminal or sends results back to the Agent. It accepts no arguments,
+permissions, Python actions, commands or tools with multiple actions.
 
 ## Interactive Luau in a Mint tool block
 

@@ -15,6 +15,18 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Receive a local Python test report.** Open a read-only preview in the tool chooser, enable Run for this block and approve one local process. The report carries progress and test counts for up to 60 seconds. Cancelling leaves the external program running.
+- **Review a suggested Luau tool.** Match a reference in the latest completed Agent reply to a saved, single-action tool in the same scope. Inspect the source and permissions. Opening stays read-only unless you enable Run for that block.
+- **Check delays in a single run.** Run details distinguish host queue samples from tool-reported progress updates, wait times and child exit status. Counters never include command text or raw output.
+- **Compare tracking status and file contents.** Compare two registered checkouts against their locally stored upstream refs. Inspect matching paths for different local edits without fetching or changing either checkout.
+- **Only open requested web pages.** On Windows, a web page needs a user action before it can open another page. A click still opens an independent page with shared storage for the same site.
+- **Save selected forwarding changes.** Compare live SSH listeners with the original saved profile. Choose which changes to use on later logins without saving a temporary SOCKS5 password or interrupting this connection.
+- **Keep live tool results and questions in view.** Review the source, permissions and complete launch arguments before starting. Once a tool starts, expand Run details to inspect the command and receipt without losing the current question.
+- **Adjust SOCKS5 forwarding during a session.** Move, add or stop loopback listeners from the running terminal using its existing temporary SOCKS5 authorization. When no password is available, the panel explains how to reconnect and enable forwarding.
+- **Compare two registered local checkouts.** Match repositories by their project-relative paths and inspect commit IDs, working changes, untracked files and possible overlap without switching sessions or writing to either checkout.
+- **Inspect timing and cancellation in recent runs.** See how long the UI and approval steps took and whether the final notification arrived. A broken tool protocol has a separate outcome. Cancel waiting batches promptly without interpreting a late approval as permission.
+- **Arrange native tool forms.** Group adjacent parameters, opt into compact spacing or paired fields and collapse pairs in narrow tool blocks. New layout properties require a compatible host. Older plain forms keep their layout.
+- **Manage remote port forwards in a live SSH terminal.** Review each loopback listener and its local destination. Stopping cuts off active streams. Changing a remote listener requires a fresh port and a second confirmation. Late requests never turn into active listeners.
 - **Review an Agent suggestion.** Select a live chat in your session from the snippet library. Check the latest reply against a saved reference, inspect the expanded text and choose the receiving terminals. Changing the reply invalidates approval.
 - **Open restored pages when you view them.** In Mint on Windows, restoring a session leaves background web tabs unloaded until first shown. You can turn this off in General settings. Pages paused by an interruption still need explicit recovery.
 - **Use interactive tools in the window language.** New tool blocks use English, Simplified Chinese or Traditional Chinese for built-in prompts, confirmations and results. Script output and argument values stay as written.

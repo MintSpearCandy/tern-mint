@@ -11,8 +11,13 @@ use zeroize::Zeroizing;
 
 use super::{Direction, LOOPBACK, Rule, route};
 
-pub(super) fn unavailable(port: u16) {
-	eprintln!("SOCKS5 · {LOOPBACK}:{port} 不可用。请在连接设置 → 转发中更换端口后重新连接。");
+pub(super) fn unavailable(port: u16, managed: bool) {
+	let remedy = if managed {
+		"请在当前 SSH 标签的「转发」中添加其他 SOCKS5 端口。"
+	} else {
+		"请在连接设置 → 转发中更换端口后重新连接。"
+	};
+	eprintln!("SOCKS5 · {LOOPBACK}:{port} 不可用。{remedy}");
 }
 
 pub(super) fn authorize(rules: &[Rule]) -> Option<Zeroizing<String>> {

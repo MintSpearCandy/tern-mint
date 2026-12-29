@@ -1,5 +1,6 @@
 """Run only synthetic, local scripts using the real reviewed tool host."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -52,10 +53,17 @@ class Sandboxed(unittest.TestCase):
         panel = open_tool(HERE / "sandbox.json")
         self.assertIn("Luau", panel.preview())
         self.assertIn("2,5,8", panel.preview())
-        panel.on_action("pick-0-1")
+        panel.on_action(panel.action("pick-0-1"))
         self.run_panel(panel)
         first = self.wait(panel, True)
-        panel.view()
+        tree = panel.view()
+        main = {n.props["key"]: n for n in tree["main"]}
+        self.assertNotIn("preview", main)
+        self.assertTrue(main["running"].props["collapsed"])
+        details = {n.props["key"]: n for n in main["running"].children}
+        self.assertIn("rpc-v1", details["preview"].props["text"])
+        self.assertIn("12,15,30", details["script"].props["text"])
+        self.assertIn("sandbox.luau", details["script"].props["text"])
         self.assertEqual(panel.frame.progress, 50)
         panel.on_action(panel.action("cancel"))
         self.assertIn(".l.cancel.", panel.receipt)
@@ -119,7 +127,7 @@ class Sandboxed(unittest.TestCase):
             self.assertIn(".l.exit.0", panel.receipt)
             self.assertTrue(panel.output.startswith("mint-action:"))
             self.assertEqual(json.loads(panel.output.split(":", 1)[1])["args"], [["port", "COM7"]])
-            panel.on_action("pick-0-1")
+            panel.on_action(panel.action("pick-0-1"))
             self.assertEqual(panel.output, "")
             self.assertIsNone(panel.result_label)
 
@@ -256,6 +264,53 @@ class Interactive(unittest.TestCase):
             time.sleep(0.02)
         self.fail("Run did not settle")
 
+    def test_progress_slot_reports_only_unsampled_updates_of_this_invocation(self):
+        panel = self.panel("for i in range(12): run.progress(i)\nrun.result('PRIVATE_RESULT')")
+        child = self.start(panel)
+        # The host did not poll. Eleven writes replaced an unread value, and
+        # the last write never reached a running snapshot.
+        self.assertTrue(child._done.wait(5))
+        panel.poll()
+        dock = panel.view()["dock"][0]
+        tag = hashlib.sha256(panel.receipt.encode("ascii")).hexdigest()
+        self.assertEqual(dock.props["role"], panel.receipt)
+        self.assertEqual(dock.children[1].props["role"], f"mint.q1.{tag}.12.11.1.-.1")
+        self.assertEqual(dock.children[1].children[0].props["role"], "mint.close")
+        next_child = self.start(panel)
+        self.assertIsNone(panel.progress_role)
+        self.assertTrue(next_child._done.wait(5))
+        panel.poll()
+        self.assertNotIn(tag, panel.progress_role)
+
+    def test_progress_subscription_distinguishes_absent_reads_from_zero(self):
+        quiet = self.panel("run.result('OK')")
+        self.start(quiet)
+        self.wait(quiet)
+        self.assertTrue(quiet.progress_role.endswith(".0.0.0.-.1"))
+        panel = self.panel("run.progress(11)\nrun.ask('PRIVATE_QUESTION')\nrun.result('OK')")
+        child = self.start(panel)
+        self.wait(panel, True)
+        panel.on_action(panel.action("cancel"))
+        self.assertRegex(panel.progress_role, r"^mint\.q1\.[0-9a-f]{64}\.1\.0\.0\.[0-9]+\.[01]$")
+        previous = panel.progress_role
+        self.assertTrue(child._done.wait(5))
+        self.assertEqual(panel.progress_role, previous)
+        self.assertTrue(panel.receipt.endswith(".p.cancel.0"))
+
+    def test_language_is_a_launch_snapshot_and_not_an_argument(self):
+        for current, resolved in (("zh-Hans", "zh-Hans"), ("zh-Hant", "zh-Hant"),
+                                  ("en", "en"), ("unexpected", "en")):
+            with self.subTest(language=current):
+                token = language.set(current)
+                try:
+                    panel = self.panel("import sys\nassert sys.argv[1:] == ['two words', '&']\n"
+                                       "run.result(run.ui_language)")
+                    self.start(panel)
+                finally:
+                    language.reset(token)
+                self.wait(panel)
+                self.assertEqual(panel.output, resolved)
+
     def test_translated_question_preserves_script_data_and_receipt(self):
         token = language.set("zh-Hant")
         self.addCleanup(language.reset, token)
@@ -274,11 +329,22 @@ class Interactive(unittest.TestCase):
         self.assertEqual(yes["text"], "是")
         self.assertEqual(yes["actions"]["click"], "yes-" + question)
         self.assertIn("進度", panel.status)
+        self.assertNotIn(panel.run_id, str(main["status"].props))
+        self.assertNotIn("source", main)
+        details = {n.props["key"]: n for n in main["running"].children}
+        self.assertIn(panel.run_id, details["reference"].props["text"])
+        self.assertEqual(panel.preview(), details["preview"].props["text"])
+        self.assertIn("60", details["scope"].props["text"])
         panel.on_action(yes["actions"]["click"])
         self.wait(panel)
         tree = panel.view()
         main = {node.props["key"]: node for node in tree["main"]}
         self.assertEqual(panel.output, "Yes")
+        self.assertIn("source", main)
+        self.assertEqual(panel.preview(), main["preview"].props["text"])
+        self.assertIn("60", main["scope"].props["text"])
+        self.assertTrue(main["receipt"].props["collapsed"])
+        self.assertNotIn("running", main)
         self.assertIn("Cancelled", main["trend-title"].props["text"])
         self.assertIn("最高 5", main["trend-title"].props["text"])
         self.assertIn("省略前 2 行", main["log-title"].props["text"])
@@ -383,6 +449,8 @@ run.result(f"{run.run_id} {a} {b}")
             self.start(panel)
         first = self.wait(panel, True)
         self.assertIn("37%", panel.status)
+        progress = next(n for n in panel.view()["main"] if n.props.get("role") == "mint.progress")
+        self.assertEqual(progress.props["value"], 0.37)
         self.assertEqual(panel.view()["main"][2].props["role"], "mint.rpc")
         panel.on_action("yes-" + first)
         second = self.wait(panel, True)
@@ -410,7 +478,7 @@ run.result(f"{run.run_id} {a} {b}")
         self.assertNotIn("only-here", panel.receipt)
         roles = {n.props.get("role") for n in panel.view()["main"]}
         self.assertTrue({"mint.trend", "mint.table", "mint.log"} <= roles)
-        panel.on_action("action-0")
+        panel.on_action(panel.action("action-0"))
         self.assertIsNone(panel.completed_display)
         panel = self.panel("run.log('sensitive')\nrun.table(['A'], [['x','y']])")
         self.start(panel)
@@ -494,6 +562,7 @@ os._exit(0)
                 self.start(panel)
                 self.wait(panel)
                 self.assertEqual(panel.status, "Protocol error")
+                self.assertTrue(panel.receipt.endswith(".p.protocol.0"))
                 self.assertFalse(panel.output)
                 self.assertNotIn("PRIVATE_RAW", str(panel.view()))
 

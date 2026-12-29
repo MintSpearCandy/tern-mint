@@ -11,7 +11,7 @@ from pathlib import Path
 
 import mint_rpc
 from mint_text import failure, tr
-from mint_block import Panel, entries, keys, text, ui, unique
+from mint_block import Panel, definition_keys, entries, keys, text, ui, unique
 
 
 def local_file(path, limit):
@@ -60,7 +60,7 @@ class ReviewedPanel(Panel):
         local_file(path, 65536)
         raw = path.read_bytes()
         spec = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique)
-        keys(spec, ("version", "title", "fields", "actions"))
+        definition_keys(spec)
         for action in entries(spec["actions"], 6):
             if not isinstance(action, dict):
                 raise ValueError(tr("Each action must be a JSON object."))
@@ -91,9 +91,8 @@ class ReviewedPanel(Panel):
         self.frame = None
         self.sequence = 0
         self.completed_display = None
-        self.review_token = secrets.token_hex(6)
         self.run_id = None
-        self.receipt = None
+        self.receipt = self.progress_role = None
         self.result_label = None
 
     def preview(self):
@@ -111,11 +110,9 @@ class ReviewedPanel(Panel):
         return argv
 
     def action(self, event):
-        if event == "run":
-            return f"run-{self.review_token}"
         if event == "cancel":
             return f"cancel-{self.run_id}"
-        return event
+        return super().action(event)
 
     def on_action(self, event):
         # Compare the identity shown in the frame that supplied the click.
@@ -126,16 +123,7 @@ class ReviewedPanel(Panel):
                 self.process.answer(token, event == f"yes-{token}")
                 self.frame = self.process.snapshot()
                 return
-        if event in ("run", "cancel"):
-            return
-        if event == self.action("run"):
-            self.review_token = secrets.token_hex(6)
-            self.dispatch("run")
-        elif event == self.action("cancel") and self.process:
-            self.dispatch("cancel")
-        elif event.startswith(("pick-", "action-")) and not self.process:
-            self.review_token = secrets.token_hex(6)
-            self.dispatch(event)
+        if super().on_action(event):
             self.completed_display = None
             self.frame = None
             self.result_label = None
@@ -148,57 +136,95 @@ class ReviewedPanel(Panel):
                         f"{slot}.{kind}.{state}.{code}")
         self.result_label = f"A{slot}/{self.source_stamp[:8]} · #{self.run_id}"
 
+    def permissions(self):
+        if self.index in self.luau:
+            return tr("Interactive Luau · {seconds} s · Sandbox blocks files, network, commands "
+                      "and terminal access.", seconds=mint_rpc.TIMEOUT)
+        if self.index in self.interactive:
+            return tr("Interactive Python · {seconds} s · Runs as you without a sandbox. "
+                      "Mint grants no terminal access. Trust the script before running.",
+                      seconds=mint_rpc.TIMEOUT)
+        return tr("Runs as you without a sandbox. Only run trusted programs.")
+
+    def review(self):
+        # The launch command and source must be visible again before any
+        # rerun, regardless of how the last disclosure was left.
+        if not self.process:
+            yield from self.launch_details()
+
+    def launch_details(self):
+        yield ui.text([ui.span(tr("Source") + " · ", "muted"), ui.span(str(self.path))],
+                      key="source", role="mint.source")
+        yield ui.code(self.command_line(self.argv()), wrap=True, key="preview", role="mint.command")
+        if self.index in self.luau:
+            # The helper receives script bytes and arguments over a private
+            # pipe. Its process command alone is not the complete review.
+            yield ui.text(tr("Luau script and arguments"), key="script-title")
+            yield ui.code(self.command_line(super().argv()[2:]), wrap=True,
+                          key="script", role="mint.script")
+
+    def activity(self):
+        interactive = self.index in self.interactive
+        permissions = ui.text(self.permissions(), key="scope",
+                              role="mint.rpc" if interactive else "mint.permissions")
+        if not self.process:
+            yield permissions
+        if not interactive:
+            yield from super().activity()
+        else:
+            yield from self.interaction()
+        if self.result_label:
+            receipt = ui.text(self.result_label, key="reference", role="mint.reference")
+            if self.process:
+                yield ui.section(permissions, *self.launch_details(), receipt, head=tr("Run details"),
+                                 key="running", collapsible=True, collapsed=True, role="mint.details")
+            else:
+                yield ui.section(receipt, head=tr("Run details"), key="receipt",
+                                 collapsible=True, collapsed=True, role="mint.details")
+
+    def interaction(self):
+        if self.status:
+            yield ui.text(self.status, key="status", role="mint.status")
+        if self.process:
+            scope = (tr("Interactive Luau · Sandbox") if self.index in self.luau
+                     else tr("Interactive Python · No sandbox"))
+            yield ui.text(scope, key="scope", role="mint.rpc")
+        if self.frame and self.frame.progress is not None:
+            yield ui.progress(self.frame.progress / 100, key="progress", role="mint.progress")
+        if self.frame and self.frame.prompt:
+            token, question = self.frame.prompt
+            yield ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
+                          key="origin", role="mint.origin")
+            yield ui.code(question, wrap=True, key="question", role="mint.question")
+            yield ui.row(
+                ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+                key=f"reply-{token}", gap="sm", wrap=True)
+        if self.output and self.output.startswith("mint-action:"):
+            yield ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
+                          key="result-origin")
+            yield ui.section(
+                ui.code(self.output.removeprefix("mint-action:"), wrap=True,
+                        key="envelope", role="mint.envelope"),
+                head=tr("Snippet suggestion"), collapsible=True, collapsed=True,
+                key="output", role="mint.proposal")
+        elif self.output:
+            yield ui.text(tr("Tool result"), key="result-origin")
+            yield ui.code(self.output, wrap=True, key="output", role="mint.result")
+        display = self.frame.display if self.frame else self.completed_display
+        if display:
+            yield from display.nodes(ui)
+
     def view(self):
         tree = super().view()
         if self.receipt:
             # Keep the last typed receipt even while editing the next invocation.
-            tree["dock"][0].props["role"] = self.receipt
-        if self.result_label:
-            # Keep the run ID with its status. Both wrap as a single line of text.
-            for i, node in enumerate(tree["main"]):
-                if node.props.get("key") == "status":
-                    tree["main"][i] = ui.text(
-                        [ui.span(self.status), ui.span(" · " + self.result_label, "muted")],
-                        key="status", role="mint.status")
-                    break
-        if self.index in self.interactive:
-            main = tree["main"]
-            if self.index in self.luau:
-                scope = tr("Interactive Luau · {seconds} s · Sandbox blocks files, network, commands "
-                           "and terminal access.", seconds=mint_rpc.TIMEOUT)
-            else:
-                scope = tr("Interactive Python · {seconds} s · Runs as you without a sandbox. "
-                           "Mint grants no terminal access. Trust the script before running.",
-                           seconds=mint_rpc.TIMEOUT)
-            main.insert(2, ui.text(scope, key="scope", role="mint.rpc"))
-            # Keep decisions visible even above a long program and argument preview.
-            live = [node for node in main if node.props.get("key") == "status"]
-            main[:] = [node for node in main if node.props.get("key") not in
-                       {"status", "output"}]
-            if self.frame and self.frame.prompt:
-                token, question = self.frame.prompt
-                live.append(ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
-                                    key="origin", role="mint.origin"))
-                live.append(ui.code(question, wrap=True, key="question", role="mint.question"))
-                live.append(ui.row(
-                    ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
-                    ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
-                    key=f"reply-{token}", gap="sm", wrap=True))
-            if self.output and self.output.startswith("mint-action:"):
-                live.append(ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
-                                    key="result-origin"))
-                live.append(ui.section(
-                    ui.code(self.output.removeprefix("mint-action:"), wrap=True,
-                            key="envelope", role="mint.envelope"),
-                    head=tr("Snippet suggestion"), collapsible=True, collapsed=True,
-                    key="output", role="mint.proposal"))
-            elif self.output:
-                live.append(ui.text(tr("Tool result"), key="result-origin"))
-                live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
-            display = self.frame.display if self.frame else self.completed_display
-            if display:
-                live.extend(display.nodes(ui))
-            main[3:3] = live
+            controls = tree["dock"][0]
+            controls.props["role"] = self.receipt
+            if self.progress_role:
+                # An optional companion on the close-button group. Old observers
+                # still read the unchanged receipt from the controls row.
+                controls.children[1] = ui.row(controls.children[1], key="end", role=self.progress_role)
         return tree
 
     def verify(self, expected):
@@ -211,6 +237,7 @@ class ReviewedPanel(Panel):
     def _start(self):
         self.completed_display = None
         self.frame = None
+        self.progress_role = None
         self.sequence += 1
         self.run_id = secrets.token_hex(6)
         try:
@@ -263,15 +290,22 @@ class ReviewedPanel(Panel):
             frame = self.process.snapshot()
             if frame.code is None and not frame.stopped:
                 return
+            progress = self.process.progress_report()
             self.completed_display = frame.display if frame.code == 0 and not frame.stopped else None
             self.frame = self.process = None
             if frame.stopped:
                 self.status = tr(frame.stopped)
-                self._report("timeout" if frame.stopped == "Timed out" else "cancel")
+                # A broken RPC stream is neither a user stop nor a clean exit.
+                # Do not include the exception or any protocol content.
+                self._report({"Timed out": "timeout", "Cancelled": "cancel"}.get(frame.stopped, "protocol"))
             else:
                 self.status = tr("Completed") if frame.code == 0 else tr("Exited with code {code}", code=frame.code)
                 self.output = frame.result if frame.code == 0 else ""
                 self._report("exit", frame.code)
+            # Correlate with the complete terminal receipt. The digest only
+            # prevents mismatches. It is not proof that the report is true.
+            tag = hashlib.sha256(self.receipt.encode("ascii")).hexdigest()
+            self.progress_role = f"mint.q1.{tag}.{progress}"
             return frame.code, frame.stopped
         result = super().finish(stop)
         if result is not None:
