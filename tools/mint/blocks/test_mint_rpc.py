@@ -84,6 +84,31 @@ class Sandboxed(unittest.TestCase):
             self.wait(panel)
             self.assertIn(".l.timeout.", panel.receipt)
 
+    def test_sandbox_named_choice_and_boolean_do_not_share_answers(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "sandbox.json"
+            definition.write_bytes((HERE / "sandbox.json").read_bytes())
+            source = definition.with_suffix(".luau")
+            source.write_text("""
+local mode = mint.choose("Mode?", {"Slow", "快速", "Full"})
+local more = mint.ask("Detail?")
+return mode .. (more and "+" or "-")
+""", encoding="utf-8")
+            panel = open_tool(definition)
+            self.run_panel(panel)
+            first = self.wait(panel, True)
+            panel.on_action("yes-" + first)
+            self.assertEqual(panel.process.snapshot().prompt[0], first)
+            panel.on_action("choose-1-" + first)
+            second = self.wait(panel, True)
+            self.assertNotEqual(first, second)
+            panel.on_action("choose-1-" + second)
+            panel.on_action("no-" + second)
+            self.wait(panel)
+            self.assertEqual(panel.output, "快速-")
+            self.assertNotIn("快速", panel.receipt)
+            self.assertTrue(panel.receipt.endswith(".l.exit.0"))
+
     def test_sandbox_only_reviewed_bytes_cross_the_pipe(self):
         with tempfile.TemporaryDirectory() as d:
             definition = Path(d) / "ui.json"
@@ -191,6 +216,36 @@ class Display(unittest.TestCase):
 
 
 class Protocol(unittest.TestCase):
+    def test_choose_is_plain_bounded_text_not_an_action(self):
+        labels = ["Left", "右侧", "A" * 16, "One", "Two", "3"]
+        self.assertEqual(rpc.request(frame(2, "run.choose", question="Test?", labels=labels), 2),
+                         ("run.choose", rpc.Choice("Test?", tuple(labels))))
+        for bad in ([], ["one"], labels + ["extra"], "AB", {"a": 1, "b": 2},
+                    ["a", 2], ["a", {"label": "b", "value": "cmd"}], ["a", True],
+                    ["a", " "], ["a", "a "], ["A B", "A  B"], ["a", "a"], ["A", "ａ"], ["a", "b\n"],
+                    ["a", "b\u202e"], ["a", "x" * 17]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                rpc.request(frame(2, "run.choose", question="Test?", labels=bad), 2)
+        for packet in (
+                frame(2, "run.ask", question="?", labels=labels),
+                frame(2, "run.choose", question="?", labels=labels, default=1),
+                frame(2, "run.choose", question="?", labels=labels, action="run"),
+                frame(2, "run.choose", question="x" * 161, labels=labels)):
+            with self.assertRaises(ValueError):
+                rpc.request(packet, 2)
+        with self.assertRaises(ValueError):
+            rpc.request(frame(2, "run.choose", question="?", labels=labels), 3)
+
+    def test_choose_requires_an_explicit_grant_and_a_known_answer(self):
+        import mint_run
+        with patch.object(mint_run, "_call", return_value="unknown") as call:
+            for version in (None, True, 2):
+                with patch.object(mint_run, "_choose_version", version), self.assertRaises(RuntimeError):
+                    mint_run.choose("Mode?", ["A", "B"])
+            call.assert_not_called()
+            with patch.object(mint_run, "_choose_version", 1), self.assertRaises(ValueError):
+                mint_run.choose("Mode?", ["A", "B"])
+
     def test_only_explicit_version_and_exact_capabilities(self):
         hello = frame(1, "run.hello", version=1, capabilities=rpc.METHODS)
         self.assertEqual(rpc.request(hello, 1), ("run.hello", None))
@@ -431,6 +486,87 @@ class Interactive(unittest.TestCase):
             self.wait(panel)
         self.assertFalse((self.directory / "replacement").exists())
         self.assertNotEqual(panel.status, "Completed")
+
+    def test_choose_cancel_replay_wrong_type_and_one_shot(self):
+        panel = self.panel("""
+a = run.choose("Mode?", ["Quick", "Full"])
+b = run.choose("Mode?", ["Quick", "Full"])
+run.result(a + " / " + b)
+""")
+        old = self.start(panel)
+        stale = self.wait(panel, True)
+        panel.on_action(panel.action("cancel"))
+        self.assertTrue(old._done.wait(3))
+        self.assertIsNone(panel.frame)
+        self.assertFalse(panel.output)
+        child = self.start(panel)
+        token = self.wait(panel, True)
+        buttons = next(row for row in panel.view()["main"] if row.props["key"] == "reply-" + token)
+        self.assertEqual([b.props["text"] for b in buttons.children], ["Quick", "Full"])
+        self.assertEqual([b.props["role"] for b in buttons.children], ["mint.option-0", "mint.option-1"])
+        panel.on_action("choose-0-" + stale)
+        panel.on_action("yes-" + token)
+        panel.on_action("choose-9-" + token)
+        for wrong in (True, False, "Full", -1, 2, None):
+            child.answer(token, wrong)
+        self.assertEqual(child.snapshot().prompt[0], token)
+        panel.on_action("choose-1-" + token)
+        second = self.wait(panel, True)
+        panel.on_action("choose-0-" + token)
+        self.assertEqual(child.snapshot().prompt[0], second)
+        panel.on_action("choose-0-" + second)
+        self.wait(panel)
+        self.assertEqual(panel.output, "Full / Quick")
+        self.assertNotIn("Full", panel.receipt)
+
+    def test_choice_localizes_the_host_without_changing_labels_or_event_data(self):
+        for locale, expected in (("en", "permissions"), ("zh-Hans", "权限"), ("zh-Hant", "權限")):
+            with self.subTest(locale=locale):
+                token = language.set(locale)
+                try:
+                    panel = self.panel("run.result(run.choose('Test mode?', ['Slow','快速','Full']))")
+                    self.start(panel)
+                    key = self.wait(panel, True)
+                    main = {n.props["key"]: n for n in panel.view()["main"]}
+                    self.assertIn(expected, main["origin"].props["text"])
+                    self.assertEqual(main["question"].props["text"], "Test mode?")
+                    choice = main["reply-" + key].children[1].props
+                    self.assertEqual(choice["text"], "快速")
+                    self.assertEqual(choice["actions"]["click"], "choose-1-" + key)
+                    panel.on_action(choice["actions"]["click"])
+                    self.wait(panel)
+                    self.assertEqual(panel.output, "快速")
+                    self.assertNotIn("快速", panel.receipt)
+                finally:
+                    language.reset(token)
+
+    def test_choose_shares_the_question_limit_and_deadline(self):
+        panel = self.panel("""
+for i in range(2):
+    run.ask("Ready?")
+    run.choose("Mode?", ["A","B"])
+run.choose("Too many?", ["A","B"])
+""")
+        self.start(panel)
+        for _ in range(2):
+            panel.on_action("yes-" + self.wait(panel, True))
+            panel.on_action("choose-0-" + self.wait(panel, True))
+        self.wait(panel)
+        self.assertEqual(panel.status, "Protocol error")
+
+    def test_late_click_before_next_poll_still_finishes_the_expired_run(self):
+        for script, click in (("run.choose('Mode?', ['A', 'B'])", "choose-1-"),
+                              ("run.ask('Continue?')", "yes-")):
+            with self.subTest(script=script), patch.object(rpc, "TIMEOUT", 1):
+                panel = self.panel(script)
+                child = self.start(panel)
+                token = self.wait(panel, True)
+                self.assertTrue(child._done.wait(4))
+                panel.on_action(click + token)
+                panel.poll()
+                self.assertFalse(panel.output)
+                self.assertIsNone(child.snapshot().prompt)
+                self.assertIn(".timeout.", panel.receipt)
 
     def test_decisions_belong_to_one_run_and_one_question(self):
         panel = self.panel("""
