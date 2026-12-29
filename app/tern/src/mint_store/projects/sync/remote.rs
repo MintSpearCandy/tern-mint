@@ -2,6 +2,8 @@
 //! terminal helper connects. No executable command is stored in a session.
 use super::*;
 
+pub(crate) mod environments;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Target {
 	pub(crate) endpoint: Connection,
@@ -46,7 +48,8 @@ impl Target {
 	}
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Options {
 	pub(crate) base:      String,
 	pub(crate) argv:      Vec<String>,
@@ -79,7 +82,7 @@ fn clean_path(path: &str, absolute: bool) -> bool {
 }
 
 impl Options {
-	fn validate(&self) -> Result<(), String> {
+	pub(crate) fn validate(&self) -> Result<(), String> {
 		require(
 			self.base.len() <= 1024 && clean_path(&self.base, true),
 			&tr!("mint_build.bad_base"),
@@ -106,12 +109,13 @@ impl Options {
 // inputs from UI controls after the user has reviewed them.
 #[derive(Clone)]
 pub(crate) struct Review {
-	pub(crate) target:   Target,
-	pub(crate) options:  Options,
-	pub(crate) run_id:   String,
-	pub(crate) manifest: String,
-	plan:                Vec<u8>,
-	package:             Package,
+	pub(crate) target:      Target,
+	pub(crate) options:     Options,
+	pub(crate) run_id:      String,
+	pub(crate) manifest:    String,
+	pub(crate) environment: Option<environments::Snapshot>,
+	plan:                   Vec<u8>,
+	package:                Package,
 }
 
 impl Review {
@@ -132,13 +136,24 @@ impl Review {
 		}))
 		.map_err(|_| err())?;
 		require(plan.len() <= 64 * 1024, &tr!("mint_build.bad_args"))?;
-		Ok(Self { target: target.clone(), options, run_id, manifest, plan, package: package.clone() })
+		Ok(Self {
+			target: target.clone(),
+			options,
+			run_id,
+			manifest,
+			environment: None,
+			plan,
+			package: package.clone(),
+		})
 	}
 
 	/// Blocking worker. Check the endpoint both sides of a potentially long
 	/// local export and use the regular fingerprint-bound catalog location
 	/// for Windows Credential Manager. The helper checks both SHA-256 digests.
 	pub(crate) fn prepare(self, book: &Book, session: &Identity) -> Result<Vec<String>, String> {
+		if let Some(snapshot) = &self.environment {
+			snapshot.verify(book, session)?;
+		}
 		let exe = client(&env::current_exe().map_err(|_| io())?)?;
 		let host = self.target.resolve(&Store::open(profile()?)?)?;
 		self.package.save(book, session)?;
@@ -151,6 +166,9 @@ impl Review {
 		put(&path, &self.plan)?;
 		book.verify()?;
 		book.verify_root(&p.project)?;
+		if let Some(snapshot) = &self.environment {
+			snapshot.verify(book, session)?;
+		}
 		let store = Store::open(profile()?)?;
 		require(self.target.resolve(&store)? == host, &stale())?;
 		let e = &self.target.endpoint;

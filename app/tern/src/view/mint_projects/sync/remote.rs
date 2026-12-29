@@ -1,9 +1,10 @@
 //! The local package and remote build use the exact same selection.
 //! Selecting a host only opens the form. Run is a separate, final action.
-use projects::sync::remote::{Options, Review, Target};
+use projects::sync::remote::{Options, Review, Target, environments::Library};
 use stencil_ui::ScrollBlock;
 
 use super::*;
+mod environments;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Section {
@@ -41,17 +42,18 @@ fn endpoint(doc: &mut Document, body: NodeId, target: &Target, full: bool) {
 
 #[derive(Clone)]
 struct Builder {
-	browser: Browser,
-	package: Package,
-	targets: Rc<Vec<Target>>,
+	ui:       Picker,
+	flow:     Option<Rc<(Browser, Package)>>,
+	targets:  Rc<Vec<Target>>,
+	library:  Option<Rc<Library>>,
+	selected: Option<usize>,
 }
 
 impl Browser {
 	pub(super) fn remote(&self, doc: &mut Document, package: Package) {
-		let browser = self.clone();
-		job(doc, self.ui.h, Target::available, move |doc, targets| {
-			Builder { browser, package, targets: Rc::new(targets) }.choose(doc, Options::default());
-		});
+		self
+			.ui
+			.load_environments(doc, Some(Rc::new((self.clone(), package))));
 	}
 }
 
@@ -125,41 +127,55 @@ impl Entries {
 }
 
 impl Builder {
-	fn choose(&self, doc: &mut Document, draft: Options) {
-		let ui = &self.browser.ui;
-		ui.sync_page(doc, &tr!("mint_build.host"), |doc, body| {
+	fn choose(&self, doc: &mut Document, draft: Option<(Option<usize>, Options)>) {
+		let ui = &self.ui;
+		let title = if draft.is_some() {
+			tr!("mint_build.host")
+		} else {
+			tr!("mint_env.title")
+		};
+		ui.sync_page(doc, &title, |doc, body| {
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			let back = self.clone();
+			let restore = draft.clone();
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
-				back.browser.review(doc, back.package.clone())
+				back.back(doc, restore.as_ref())
 			});
-			let label = tr!("mint_build.search");
+			let label = if draft.is_some() {
+				tr!("mint_build.search")
+			} else {
+				tr!("mint_env.search")
+			};
 			let search = field(doc, bar, "pj-search pj-find-host", &label, "");
 			doc.set_attr(search, "placeholder", label.into_owned());
 			text(doc, body, "pj-note", &tr!("mint_build.requires"));
 			let list = node(doc, body, Tag::Div, "pj-list pj-scroll");
 			let mut rows = Vec::new();
+			if draft.is_none() {
+				self.environment_rows(doc, list, &mut rows);
+			}
 			if self.targets.is_empty() {
 				text(doc, list, "pj-note", &tr!("mint_build.no_hosts"));
-				return;
+			} else if !rows.is_empty() {
+				text(doc, list, "pj-note", &tr!("mint_build.host"));
 			}
-			let draft = Rc::new(draft);
+			let draft = Rc::new(draft.map(|(_, options)| options).unwrap_or_default());
 			for (index, t) in self.targets.iter().enumerate() {
 				let row = node(doc, list, Tag::Button, "pj-project pj-build-host");
 				let info = node(doc, row, Tag::Div, "pj-info");
 				endpoint(doc, info, t, false);
 				let e = &t.endpoint;
 				let key = format!("{} {} {}", e.name, e.group, e.summary()).to_lowercase();
-				rows.push((row, key));
+				rows.push((row, row, key));
 				let (ui, values) = (self.clone(), draft.clone());
-				doc.on_event(row, EventKind::Click, move |doc, _| ui.form(doc, index, &values));
+				doc.on_event(row, EventKind::Click, move |doc, _| ui.form(doc, Some(index), &values));
 			}
 			let empty = text(doc, list, "pj-note pj-hidden", &tr!("projects.no_match"));
 			let enter = rows.clone();
 			doc.on_event(search, EventKind::Input, move |doc, _| {
 				let q = doc.input_value(search).trim().to_lowercase();
 				let mut any = false;
-				for (row, key) in &rows {
+				for (row, _, key) in &rows {
 					let ok = key.contains(&q);
 					doc.toggle_class(*row, "pj-hidden", !ok);
 					any |= ok;
@@ -171,7 +187,7 @@ impl Builder {
 					ev.prevent();
 					ev.stop();
 					let q = doc.input_value(search).trim().to_lowercase();
-					if let Some((id, _)) = enter.iter().find(|(_, k)| k.contains(&q)) {
+					if let Some((_, id, _)) = enter.iter().find(|(_, _, k)| k.contains(&q)) {
 						doc.click(*id);
 					}
 				}
@@ -180,13 +196,20 @@ impl Builder {
 		});
 	}
 
-	fn form(&self, doc: &mut Document, index: usize, options: &Options) {
-		let ui = &self.browser.ui;
+	fn form(&self, doc: &mut Document, index: Option<usize>, options: &Options) {
+		let ui = &self.ui;
 		ui.sync_page(doc, &tr!("mint_build.title"), |doc, body| {
 			let h = ui.h;
 			let bar = node(doc, body, Tag::Div, "pj-bar");
 			let info = node(doc, bar, Tag::Div, "pj-info");
-			endpoint(doc, info, &self.targets[index], false);
+			if let Some(name) = self.environment_name() {
+				text(doc, info, "pj-label", name);
+			}
+			if let Some(i) = index {
+				endpoint(doc, info, &self.targets[i], false);
+			} else {
+				text(doc, info, "pj-note", &tr!("mint_env.unbound"));
+			}
 			let fields = node(doc, body, Tag::Div, "pj-list pj-scroll pj-form-fields");
 			let base = edit::labeled(doc, fields, "pj-base", &tr!("mint_build.base"), &options.base);
 			doc.set_attr(base, "placeholder", "/srv/projects/firmware");
@@ -206,32 +229,64 @@ impl Builder {
 			};
 			let (other, restore) = (self.clone(), read.clone());
 			button(doc, bar, "pj-other-host ghost", &tr!("mint_build.choose"), move |doc| {
-				other.choose(doc, restore(doc));
+				let mut next = other.clone();
+				let values = restore(doc);
+				job(doc, h, Target::available, move |doc, targets| {
+					// Back must never inherit a different host at the old row index.
+					let index =
+						index.and_then(|old| targets.iter().position(|host| host == &next.targets[old]));
+					next.targets = Rc::new(targets);
+					next.choose(doc, Some((index, values)));
+				});
 			});
 			let foot = node(doc, body, Tag::Div, "pj-bar pj-commit");
 			let back = self.clone();
 			button(doc, foot, "pj-back ghost", &tr!("projects.back"), move |doc| {
-				back.browser.review(doc, back.package.clone());
+				back.back(doc, None);
 			});
-			let builder = self.clone();
-			button(doc, foot, "pj-build-review accent", &tr!("mint_build.review"), move |doc| {
-				match Review::new(&builder.package, &builder.targets[index], read(doc)) {
-					Ok(review) => builder.confirm(doc, index, review, Section::Command),
-					Err(message) => h.set_error(doc, Some(&message)),
+			if let Some(index) = index {
+				if self.library.is_some() {
+					let (save, values) = (self.clone(), read.clone());
+					button(doc, foot, "pj-save-env", &tr!("mint_env.save"), move |doc| {
+						let o = values(doc);
+						match o.validate() {
+							Ok(()) => save.change_page(doc, Some(index), &o),
+							Err(e) => h.set_error(doc, Some(&e)),
+						}
+					});
 				}
-			});
+				if let Some(flow) = self.flow.clone() {
+					let builder = self.clone();
+					button(doc, foot, "pj-build-review accent", &tr!("mint_build.review"), move |doc| {
+						match Review::new(&flow.1, &builder.targets[index], read(doc)) {
+							Ok(mut review) => {
+								if builder.selected.is_some() {
+									review.environment =
+										builder.library.as_ref().map(|l| l.snapshot.clone());
+								}
+								builder.confirm(doc, index, review, Section::Command)
+							},
+							Err(message) => h.set_error(doc, Some(&message)),
+						}
+					});
+				}
+			}
 			doc.focus(base);
 		});
 	}
 
 	fn confirm(&self, doc: &mut Document, index: usize, review: Review, section: Section) {
-		let ui = &self.browser.ui;
-		let p = &self.browser.preview;
+		let ui = &self.ui;
+		let Some(flow) = &self.flow else {
+			return;
+		};
+		let (browser, package) = flow.as_ref();
+		let p = &browser.preview;
 		ui.sync_page(doc, &tr!("mint_build.review"), |doc, body| {
 			let exec = node(doc, body, Tag::Div, "pj-control");
 			endpoint(doc, exec, &review.target, true);
 			let tabs = node(doc, body, Tag::Div, "pj-bar");
-			let count = self.browser.chosen.borrow().len();
+			let count = browser.chosen.borrow().len();
 			for (page, class, label) in [
 				(Section::Command, "pj-show-command", tr!("mint_build.command").into_owned()),
 				(
@@ -259,6 +314,9 @@ impl Builder {
 			};
 			match section {
 				Section::Command => {
+					if let Some(name) = self.environment_name() {
+						pair(doc, &tr!("mint_env.source"), name);
+					}
 					let src = format!("~/mint-build-{}/src", review.run_id);
 					pair(doc, &tr!("mint_build.base"), &o.base);
 					pair(doc, &tr!("mint_build.work"), &src);
@@ -284,19 +342,14 @@ impl Builder {
 					}
 				},
 				Section::Changes => {
-					for &i in self.browser.chosen.borrow().iter() {
+					for &i in browser.chosen.borrow().iter() {
 						let line = node(doc, list, Tag::Div, "pj-row");
 						row(doc, line, &p.changes[i], true);
 					}
 				},
 			}
 			let status = node(doc, body, Tag::Div, "pj-bar");
-			text(
-				doc,
-				status,
-				"pj-label",
-				&tr!("mint_sync.size", n = count, bytes = self.package.size),
-			);
+			text(doc, status, "pj-label", &tr!("mint_sync.size", n = count, bytes = package.size));
 			if !p.skipped.is_empty() {
 				text(doc, status, "pj-note", &tr!("mint_build.skip", n = p.skipped.len()));
 			}
@@ -304,7 +357,7 @@ impl Builder {
 			let bar = node(doc, body, Tag::Div, "pj-bar pj-commit");
 			let (back, values) = (self.clone(), o.clone());
 			button(doc, bar, "pj-back ghost", &tr!("projects.back"), move |doc| {
-				back.form(doc, index, &values)
+				back.form(doc, Some(index), &values)
 			});
 			let next = ui.clone();
 			button(doc, bar, "pj-run-build accent", &tr!("mint_build.run"), move |doc| {
