@@ -11,13 +11,12 @@ use std::{
 use mlua::{ChunkMode, Error, Lua, LuaOptions, Result, StdLib, Value, VmState};
 use serde_json::{Value as Json, json};
 
+mod tool;
+
 const MAX_SCRIPT: u64 = 65536;
 const MAX_STEPS: usize = 32;
 
-fn compile(source: &str) -> Result<Vec<Json>> {
-	if source.len() > MAX_SCRIPT as usize {
-		return Err(Error::runtime("Script exceeds 64 KiB"));
-	}
+fn sandbox(elapsed: Rc<RefCell<Duration>>) -> Result<Lua> {
 	let lua = Lua::new_with(
 		StdLib::STRING | StdLib::MATH | StdLib::TABLE | StdLib::UTF8,
 		LuaOptions::default(),
@@ -25,11 +24,36 @@ fn compile(source: &str) -> Result<Vec<Json>> {
 	lua.set_memory_limit(8 * 1024 * 1024)?;
 	let deadline = Instant::now() + Duration::from_millis(500);
 	lua.set_interrupt(move |_| {
-		if Instant::now() >= deadline {
+		if Instant::now() >= deadline + *elapsed.borrow() {
 			return Err(Error::runtime("Script time limit reached"));
 		}
 		Ok(VmState::Continue)
 	});
+	let globals = lua.globals();
+	for key in [
+		"os",
+		"io",
+		"debug",
+		"print",
+		"require",
+		"load",
+		"loadstring",
+		"getfenv",
+		"setfenv",
+		"pcall",
+		"xpcall",
+		"collectgarbage",
+	] {
+		globals.set(key, Value::Nil)?;
+	}
+	Ok(lua)
+}
+
+fn compile(source: &str) -> Result<Vec<Json>> {
+	if source.len() > MAX_SCRIPT as usize {
+		return Err(Error::runtime("Script exceeds 64 KiB"));
+	}
+	let lua = sandbox(Rc::default())?;
 	let steps = Rc::new(RefCell::new(Vec::new()));
 	let api = lua.create_table()?;
 	for op in ["send", "snippet", "capture"] {
@@ -70,14 +94,8 @@ fn compile(source: &str) -> Result<Vec<Json>> {
 			})?,
 		)?;
 	}
-	let globals = lua.globals();
-	for key in
-		["print", "require", "loadstring", "getfenv", "setfenv", "pcall", "xpcall", "collectgarbage"]
-	{
-		globals.set(key, Value::Nil)?;
-	}
 	api.set_readonly(true);
-	globals.set("mint", api)?;
+	lua.globals().set("mint", api)?;
 	lua.sandbox(true)?;
 	lua.load(source)
 		.set_name("steps")
@@ -125,6 +143,16 @@ fn source_line(error: &Error) -> Option<u32> {
 }
 
 fn main() -> ExitCode {
+	if std::env::args_os()
+		.skip(1)
+		.eq(["--tool", "rpc-v1"].map(std::ffi::OsString::from))
+	{
+		return if tool::run().is_ok() {
+			ExitCode::SUCCESS
+		} else {
+			ExitCode::FAILURE
+		};
+	}
 	match run() {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(e) => {

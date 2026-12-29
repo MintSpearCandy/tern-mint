@@ -69,6 +69,7 @@ impl Record {
 			Source::Preview => tr!("snips.review_kind"),
 			Source::Tool => tr!("action_run.tool"),
 			Source::PythonTool => tr!("action_run.python"),
+			Source::LuauTool => tr!("action_run.luau_tool"),
 		};
 		let result = match s.result {
 			Outcome::Requested => tr!("snips.requested"),

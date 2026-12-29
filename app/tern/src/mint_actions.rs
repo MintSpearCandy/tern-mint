@@ -29,6 +29,7 @@ pub(crate) enum Source {
 	Preview,
 	Tool,
 	PythonTool,
+	LuauTool,
 }
 
 /// Slots are one-based within a reviewed revision. The short revision and

@@ -49,6 +49,7 @@ impl Notice {
 		let id = RunId(u64::from_str_radix(token, 16).ok()?);
 		let source = match fields.next()? {
 			"p" => Source::PythonTool,
+			"l" => Source::LuauTool,
 			"c" => Source::Tool,
 			_ => return None,
 		};
@@ -166,7 +167,7 @@ impl Observer {
 		if report.sequence != self.sequence
 			|| report.id != id
 			|| report.action != action
-			|| report.source != Source::PythonTool
+			|| !matches!(report.source, Source::PythonTool | Source::LuauTool)
 			|| report.result != Some(Outcome::Exited(0))
 		{
 			return None;
@@ -207,7 +208,9 @@ impl Observer {
 			&& run.report.source == notice.source
 			&& let Some(run) = self.pending.take()
 		{
-			if notice.source == Source::PythonTool && result == Outcome::Exited(0) {
+			if matches!(notice.source, Source::PythonTool | Source::LuauTool)
+				&& result == Outcome::Exited(0)
+			{
 				self.completed = Some((notice.id, notice.action));
 			}
 			run.finish(result, None, Tally::default());
@@ -222,6 +225,11 @@ mod tests {
 
 	fn notice(s: &str) -> Notice {
 		Notice::parse(&format!("mint.r1.{}.{}", "a".repeat(64), s), None).unwrap()
+	}
+
+	#[test]
+	fn mint_tool_luau_source() {
+		assert_eq!(notice("1.123456abcdef.1.l.exit.0").source, Source::LuauTool);
 	}
 
 	fn screen(app: &str, role: &str) -> stencil_term::Screen {
@@ -254,6 +262,8 @@ mod tests {
 		let stamp = "b".repeat(64);
 		for (report, valid) in [
 			("p.exit.0", true),
+			("l.exit.0", true),
+			("l.cancel.0", false),
 			("c.exit.0", false),
 			("p.exit.1", false),
 			("p.cancel.0", false),

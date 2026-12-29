@@ -49307,15 +49307,20 @@ en = "Name on PATH"
 zh-Hans = "PATH 中的程序名"
 zh-Hant = "PATH 中的程式名稱"
 
+[mint_builder.luau]
+en = "Relative .luau path · sandboxed"
+zh-Hans = "相对 .luau 路径 · 沙箱运行"
+zh-Hant = "相對 .luau 路徑 · 沙箱執行"
+
 [mint_builder.script]
 en = "Relative .py path"
 zh-Hans = "相对 .py 路径"
 zh-Hant = "相對 .py 路徑"
 
 [mint_builder.script_hint]
-en = "Choose a Python file in the destination folder or a subfolder."
-zh-Hans = "请选择目标文件夹或其子文件夹中的 Python 文件。"
-zh-Hant = "請選擇目標資料夾或其子資料夾中的 Python 檔案。"
+en = "Choose a Python or Luau file in the destination folder or a subfolder."
+zh-Hans = "请选择目标文件夹或其子文件夹中的 Python 或 Luau 文件。"
+zh-Hant = "請選擇目標資料夾或其子資料夾中的 Python 或 Luau 檔案。"
 
 [mint_builder.arg]
 en = "Argument"
@@ -49388,9 +49393,9 @@ zh-Hans = "请检查动作名称、空白命令参数和 $form 引用。"
 zh-Hant = "請檢查動作名稱、空白命令參數和 $form 引用。"
 
 [mint_builder.command_error]
-en = "Use a program name without a path, or a local Python script."
-zh-Hans = "请填写不含路径的程序名，或指定本机 Python 脚本。"
-zh-Hant = "請填寫不含路徑的程式名稱，或指定本機 Python 指令碼。"
+en = "Use a program name without a path, or a local Python or Luau script."
+zh-Hans = "请填写不含路径的程序名，或指定本机 Python 或 Luau 脚本。"
+zh-Hant = "請填寫不含路徑的程式名稱，或指定本機 Python 或 Luau 指令碼。"
 
 [mint_library.title]
 en = "Tool library"
@@ -50506,6 +50511,11 @@ zh-Hant = "清空"
 en = "Tool report"
 zh-Hans = "工具自报"
 zh-Hant = "工具回報"
+
+[action_run.luau_tool]
+en = "Luau tool report"
+zh-Hans = "Luau 工具自报"
+zh-Hant = "Luau 工具回報"
 
 [action_run.python]
 en = "Python tool report"
