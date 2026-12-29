@@ -176,10 +176,20 @@ fn native_tool(program: &str, args: &[String]) -> bool {
 	{
 		return false;
 	}
+	// Only the current stamped form and bundled example carry a locale.
+	// Prior launch shapes retain the exact same expiry behavior.
+	let (tail, localized) = match tail {
+		[base @ .., flag, tag]
+			if flag == "--ui-language" && matches!(tag.as_str(), "en" | "zh-Hans" | "zh-Hant") =>
+		{
+			(base, true)
+		},
+		_ => (tail, false),
+	};
 	match tail {
 		[example] => example == "--example",
 		// The original native chooser accepted a local file without a stamp.
-		[local, file] => local == "--local" && json(file),
+		[local, file] => !localized && local == "--local" && json(file),
 		[local, file, key, digest, rest @ ..] => {
 			local == "--local"
 				&& json(file)
@@ -387,14 +397,27 @@ mod tests {
 		let socket = Path::new(PIPE);
 		let mut p = pane(UV, TOOL, &[r"C:\新 kit\tools\mint\blocks\mint_tool.py", "--example"]);
 		let message = notice(socket, &p).unwrap();
+		let localized = |source: &super::super::PaneState, tag: &str| {
+			let mut copy = source.clone();
+			copy.args.extend(["--ui-language".into(), tag.into()]);
+			copy
+		};
+		assert_eq!(notice(socket, &localized(&p, "zh-Hant")).unwrap(), message);
 		p.args.pop();
 		p.args.extend(["--local".into(), JSON.into()]);
 		assert_eq!(notice(socket, &p).unwrap(), message);
+		assert!(notice(socket, &localized(&p, "en")).is_none());
 		p.args.extend(["--source-stamp".into(), HASH.into()]);
 		for flags in [&[][..], &["--read-only"], &["--project"], &["--read-only", "--project"]] {
 			let mut valid = p.clone();
 			valid.args.extend(flags.iter().map(|s| (*s).to_owned()));
 			assert_eq!(notice(socket, &valid).unwrap(), message);
+			for tag in ["en", "zh-Hans", "zh-Hant"] {
+				let launch = localized(&valid, tag);
+				assert_eq!(notice(socket, &launch).unwrap(), message);
+				assert!(notice(socket, &localized(&launch, tag)).is_none());
+			}
+			assert!(notice(socket, &localized(&valid, "zh-Hant --project")).is_none());
 		}
 		for (at, value) in [
 			(4, "--no-config"),
@@ -409,6 +432,7 @@ mod tests {
 		}
 		p.args.extend(["--project".into(), "--read-only".into()]);
 		assert!(notice(socket, &p).is_none());
+		assert!(notice(socket, &localized(&p, "zh-Hans")).is_none());
 	}
 
 	#[test]

@@ -62,6 +62,12 @@ pub(super) struct Directory {
 }
 
 impl Directory {
+	/// Local helper identity for a single reviewed build, never a path or an
+	/// authorization.
+	pub(super) fn build_stamp(self) -> String {
+		format!("{:08x}{:016x}{:016x}", self.volume, self.index, self.created)
+	}
+
 	pub(super) fn capture(root: &Path) -> Result<Self, String> {
 		check_root(root)?;
 		let dir = File::options()

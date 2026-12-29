@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import mint_display as display
 import mint_rpc as rpc
+from mint_text import language
 from mint_block import Panel
 from mint_tool import HERE, open_tool
 
@@ -254,6 +255,51 @@ class Interactive(unittest.TestCase):
                 return panel.frame.prompt[0]
             time.sleep(0.02)
         self.fail("Run did not settle")
+
+    def test_translated_question_preserves_script_data_and_receipt(self):
+        token = language.set("zh-Hant")
+        self.addCleanup(language.reset, token)
+        panel = self.panel("run.progress(40)\nanswer = run.ask('Run')\n"
+                           "run.trend('Cancelled', [1, 5])\n"
+                           "for i in range(10): run.log('Completed')\n"
+                           "run.result('Yes' if answer else 'No')")
+        self.start(panel)
+        question = self.wait(panel, True)
+        tree = panel.view()
+        main = {node.props["key"]: node for node in tree["main"]}
+        self.assertIn("互動式 Python", main["scope"].props["text"])
+        self.assertIn("權限", main["origin"].props["text"])
+        self.assertEqual(main["question"].props["text"], "Run")
+        yes = main["reply-" + question].children[1].props
+        self.assertEqual(yes["text"], "是")
+        self.assertEqual(yes["actions"]["click"], "yes-" + question)
+        self.assertIn("進度", panel.status)
+        panel.on_action(yes["actions"]["click"])
+        self.wait(panel)
+        tree = panel.view()
+        main = {node.props["key"]: node for node in tree["main"]}
+        self.assertEqual(panel.output, "Yes")
+        self.assertIn("Cancelled", main["trend-title"].props["text"])
+        self.assertIn("最高 5", main["trend-title"].props["text"])
+        self.assertIn("省略前 2 行", main["log-title"].props["text"])
+        self.assertIn("Completed", main["log-tail"].props["text"])
+        self.assertEqual(tree["dock"][0].props["role"], panel.receipt)
+        self.assertTrue(panel.receipt.endswith(".p.exit.0"))
+
+    def test_localized_stop_reasons_keep_machine_receipts(self):
+        token = language.set("zh-Hans")
+        self.addCleanup(language.reset, token)
+        panel = self.panel("run.ask('Wait?')")
+        self.start(panel)
+        self.wait(panel, True)
+        panel.on_action(panel.action("cancel"))
+        self.assertEqual(panel.status, "已取消")
+        self.assertTrue(panel.receipt.endswith(".p.cancel.0"))
+        with patch.object(rpc, "TIMEOUT", 0.5):
+            self.start(panel)
+            self.wait(panel)
+        self.assertEqual(panel.status, "已超时")
+        self.assertTrue(panel.receipt.endswith(".p.timeout.0"))
 
     def test_no_implicit_launch_or_downgrade(self):
         ready = self.directory / "ready"

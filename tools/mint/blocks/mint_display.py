@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, replace
 
+from mint_text import tr
+
 INTERVAL = 0.2
 MAX_LOG = 8
 
@@ -57,7 +59,8 @@ class Output:
     def nodes(self, ui):
         if self.trend:
             label, points = self.trend
-            summary = f"{label} · {points[-1]}  (min {min(points)}, max {max(points)})"
+            bounds = tr("min {low} · max {high}", low=min(points), high=max(points))
+            summary = f"{label} · {points[-1]}  ({bounds})"
             yield ui.text(summary, key="trend-title", role="mint.trend-title")
             yield ui.chart("line", series=list(points), size="sm", last=False,
                            key="trend", role="mint.trend")
@@ -69,9 +72,9 @@ class Output:
             yield ui.table(cols, items, selectable=False, key="report", role="mint.table")
         if self.lines:
             offset = self.total - len(self.lines)
-            label = "Tool log · 1 line" if self.total == 1 else f"Tool log · {self.total} lines"
+            label = tr("Tool log · 1 line") if self.total == 1 else tr("Tool log · {count} lines", count=self.total)
             if offset:
-                label += f" · {offset} earlier omitted"
+                label += " · " + tr("{count} earlier omitted", count=offset)
             yield ui.text(label, key="log-title", role="mint.log-title")
             body = "\n".join(f"{i:>3}  {s}" for i, s in enumerate(self.lines, offset + 1))
             yield ui.code(body, wrap=True, key="log-tail", role="mint.log")

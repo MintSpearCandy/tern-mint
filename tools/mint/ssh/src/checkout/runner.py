@@ -180,7 +180,7 @@ def save(path, data):
         out.write(data)
 
 
-def digest(path, limit):
+def digest(path, limit, blocks=None):
     # Build products are untrusted, including their directory components.
     flags = os.O_RDONLY | os.O_NOFOLLOW
     fd = os.open("/", flags | os.O_DIRECTORY)
@@ -202,6 +202,8 @@ def digest(path, limit):
             count += len(block)
             check(count <= limit, LIMIT)
             sha.update(block)
+            if blocks is not None:
+                blocks.append(block)
         after = os.fstat(raw)
         check(before.st_size == count == after.st_size and before.st_mtime_ns == after.st_mtime_ns
               and before.st_ctime_ns == after.st_ctime_ns, HASH)
@@ -513,27 +515,47 @@ def main():
     for repo in repos:
         repo.check_head()
     send(b"G")
-    check(take(4) == b"RUN\n", "Launch cancelled")
+    decision = take(4)
+    check(decision in (b"RUN\n", b"GET\n"), "Launch cancelled")
+    receive = decision == b"GET\n"
+    check(not receive or plan["artifacts"])
     inputs = ws.verify()
     note("Input SHA256 " + inputs)
     for repo in repos:
         repo.check_head()
     check(not select.select([sys.stdin.buffer], [], [], 0)[0], "Launch cancelled")
     note(f"Launching once in {src}")
+    if receive:
+        identity = dict(directory=str(run), input_sha256=inputs)
+        send(b"H", json.dumps(identity, ensure_ascii=False).encode("utf8"))
     code = build(plan["argv"], src, env)
     note(f"Build exit {code}")
     products = []
+    # Buffer the same bounded bytes we hash. Never reopen a product after
+    # verification or stream unverified file names to the client.
+    blocks = [] if receive else None
+    remaining = 64 * MiB
     if code == 0:
         for path in plan["artifacts"]:
             try:
-                size, sha = digest(src / path, 512 * MiB)
+                size, sha = digest(src / path, remaining if receive else 512 * MiB, blocks)
+                if receive:
+                    remaining -= size
             except (Stop, OSError):
-                raise Stop(f"Cannot verify artifact {path}") from None
+                suffix = " (64 MiB combined return limit)" if receive else ""
+                raise Stop(f"Cannot verify artifact {path}{suffix}") from None
             products.append(dict(path=path, bytes=size, sha256=sha))
             note(f"Artifact {path} · {size} bytes · SHA256 {sha}")
     receipt = dict(run_id=plan["run_id"], plan_sha256=expected, manifest_sha256=plan["manifest_sha256"],
                    input_sha256=inputs, repositories=manifest["repositories"], exit_code=code, artifacts=products)
     save(run / "result.json", json.dumps(receipt, sort_keys=True, indent=2).encode())
+    if receive and code == 0:
+        report = dict(receipt, directory=str(run))
+        del report["repositories"]
+        send(b"R", json.dumps(report, ensure_ascii=False).encode("utf8"))
+        for block in blocks:
+            for i in range(0, len(block), 65536):
+                send(b"A", block[i:i + 65536])
     return code
 
 
