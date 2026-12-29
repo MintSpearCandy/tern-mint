@@ -168,6 +168,7 @@ mod tests {
 			kind:          "files",
 			id:            "first".into(),
 			quick_address: Some("private".into()),
+			rejoin:        None,
 		});
 		let live = Plan::capture(&app, &[target]);
 		assert_ne!(before, live);

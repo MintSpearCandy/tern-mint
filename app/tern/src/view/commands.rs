@@ -174,6 +174,9 @@ pub enum Command {
 	/// Pick a saved SSH connection and open a new terminal for it.
 	#[key(label = "core.commands.new_mint_ssh_block", icon = Icon::Link)]
 	NewMintSshBlock,
+	/// Review a new connection for an exited saved SSH shell.
+	#[key(label = "mint_rejoin.title", icon = Icon::Link)]
+	MintReconnect,
 	/// SFTP files in a dedicated Mint pane.
 	#[key(label = "core.commands.new_mint_sftp_block", keywords = "core.command_keywords.new_mint_sftp_block", icon = Icon::FolderGo)]
 	NewMintSftpBlock,
@@ -1703,6 +1706,16 @@ impl Command {
 					false
 				}
 			},
+			Self::MintReconnect => {
+				#[cfg(windows)]
+				{
+					super::mint_rejoin::available(app)
+				}
+				#[cfg(not(windows))]
+				{
+					false
+				}
+			},
 			Self::NewMintSshBlock
 			| Self::NewMintSftpBlock
 			| Self::NewMintSerialBlock
@@ -2547,9 +2560,20 @@ impl Command {
 					app.session.clear(id);
 				}
 			},
+			Self::MintReconnect => {
+				#[cfg(windows)]
+				if let Some(id) = s.focus_id() {
+					super::mint_rejoin::intercept(app, id);
+				}
+				return;
+			},
 			Self::Restart => {
 				if let Some(id) = s.focus_id() {
-					s.restart(id);
+					#[cfg(windows)]
+					if super::mint_rejoin::intercept(app, id) {
+						return;
+					}
+					app.session.restart(id);
 				}
 			},
 			Self::FontUp => super::zoom::step_font(app, Some(1)),

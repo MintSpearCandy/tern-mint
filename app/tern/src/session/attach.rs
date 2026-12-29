@@ -3299,7 +3299,7 @@ impl Session {
 							.hibernate_meta
 							.as_ref()
 							.is_some_and(|held| held.rebuilt && held.shows_as(&meta));
-					p.instance = instance;
+					observe_instance(p, instance);
 					p.cold_search = None;
 					p.hibernated = true;
 					p.waking = false;
@@ -3341,7 +3341,7 @@ impl Session {
 				},
 				Update::Waking { pane, instance } => {
 					if let Some(p) = self.pane_mut(tag(pane)) {
-						p.instance = instance;
+						observe_instance(p, instance);
 						p.waking = true;
 						p.wake_error = None;
 					}
@@ -3496,7 +3496,7 @@ impl Session {
 		for pane in self.panes.iter_mut().filter(|p| host_of(p.id) == host) {
 			pane.cancel_restart();
 			// The next daemon counts screens from 1 again.
-			pane.instance = 0;
+			observe_instance(pane, 0);
 			// Its sleep went with the daemon that kept it; a reattach says
 			// again whether it sleeps.
 			if std::mem::take(&mut pane.hibernated) {
@@ -4474,6 +4474,18 @@ impl stencil_term::Link for Asleep {
 	}
 }
 
+// An exited card must never offer the previous program's SSH identity
+// after a replacement in another window or the loss of its daemon.
+fn observe_instance(pane: &mut Pane, instance: u64) {
+	#[cfg(windows)]
+	if (instance == 0 || (pane.instance != 0 && pane.instance != instance))
+		&& let Some(channel) = &mut pane.mint_channel
+	{
+		channel.rejoin = None;
+	}
+	pane.instance = instance;
+}
+
 /// Installs a live mirror taken from a daemon onto `pane`, clearing any
 /// hibernated/waking state and resolving an atomic restart only when its
 /// request id matches.
@@ -4490,7 +4502,7 @@ fn install_taken_terminal(
 	} else {
 		pane.wake_error = None;
 	}
-	pane.instance = taken.instance;
+	observe_instance(pane, taken.instance);
 	if let Some(histories) = histories {
 		histories.retain(|(id, inst, _)| *id != pane.id || *inst == taken.instance);
 	}

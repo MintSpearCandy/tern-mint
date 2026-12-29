@@ -433,6 +433,27 @@ async def check(binary, root, stack):
         assert not shell_errors
     print("PASS: only fresh native opens send login steps, restored catalogs stay interactive")
 
+    host_id = secrets.token_hex(16)
+    reviewed = root / f"shell-{host_id}.json"
+    reviewed.write_text(json.dumps([dict(host, id=host_id, group="manager",
+                                        login=[dict(expect="build$ ", send="initialize")])]),
+                        encoding="utf8")
+    before = target.connections
+    for action, checked, channel in [("files", True, secrets.token_hex(16)),
+                                     ("shell", False, secrets.token_hex(16)),
+                                     ("shell", True, None), ("shell", True, "invalid")]:
+        await console(binary, reviewed, [], False, checked=checked, files_channel=channel,
+                      rejoin="--run-login", host_id=host_id, action=action)
+    assert target.connections == before
+    for scenario in ("resume", "open", "resume"):
+        run = scenario == "open"
+        await console(binary, reviewed, [], True, checked=True, files_channel=secrets.token_hex(16),
+                      rejoin="--run-login" if run else "--skip-login", host_id=host_id,
+                      visible=("Login 1/1", "sent") if run else (), absent=("initialize",))
+        assert not shell_errors
+    assert target.connections == before + 3
+    print("PASS: GUI retry needs a fresh channel, saved shell and digest; login opt-in lasts once")
+
 
 async def main(binary):
     with tempfile.TemporaryDirectory(prefix="mint routes ") as tmp:

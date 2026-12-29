@@ -2024,10 +2024,40 @@ impl Session {
 	#[cfg(windows)]
 	pub(crate) fn open_mint_terminal(
 		&mut self,
+		argv: Vec<String>,
+		landing: Landing,
+		title: String,
+		quick_address: Option<String>,
+	) -> bool {
+		self.open_mint_process(argv, landing, title, quick_address, None)
+	}
+
+	#[cfg(windows)]
+	pub(crate) fn open_mint_ssh(
+		&mut self,
+		argv: Vec<String>,
+		landing: Landing,
+		title: String,
+		ticket: crate::mint_store::rejoin::Ticket,
+	) -> bool {
+		if self.nav.choosing.is_some()
+			&& argv
+				.get(1)
+				.is_some_and(|arg| matches!(arg.as_str(), "--skip-login" | "--run-login"))
+		{
+			return false;
+		}
+		self.open_mint_process(argv, landing, title, None, Some(ticket))
+	}
+
+	#[cfg(windows)]
+	fn open_mint_process(
+		&mut self,
 		mut argv: Vec<String>,
 		landing: Landing,
 		title: String,
 		quick_address: Option<String>,
+		ticket: Option<crate::mint_store::rejoin::Ticket>,
 	) -> bool {
 		if argv.is_empty()
 			|| self.current_host() != hosts::LOCAL
@@ -2053,6 +2083,9 @@ impl Session {
 		let mut mint_channel = crate::mint_channel::Launch::attach(&mut argv);
 		if let Some(channel) = &mut mint_channel {
 			channel.quick_address = quick_address;
+			channel.rejoin = ticket;
+		} else if ticket.is_some() {
+			return false;
 		}
 		self.push_pane(Pane { title, mint_channel, ..Pane::new(id, cwd, None) });
 		let program = argv.remove(0);

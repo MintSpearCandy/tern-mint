@@ -158,11 +158,8 @@ pub(super) fn surface(script: &'static str, args: Vec<String>) -> Result<Vec<Str
 	Ok(argv)
 }
 
-fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
+fn files_connection(entry: &Connection) -> Result<Vec<String>, String> {
 	let (mut argv, _) = mint_store::prepare(entry)?;
-	if !files {
-		return Ok(argv);
-	}
 	if argv.pop().as_deref() != Some("shell") {
 		return Err("Invalid SSH launch arguments".into());
 	}
@@ -173,6 +170,7 @@ fn connection(entry: &Connection, files: bool) -> Result<Vec<String>, String> {
 }
 
 enum Prepared {
+	Saved(Vec<String>, String, mint_store::rejoin::Ticket),
 	Terminal(Box<(Connection, mint_store::projects::Launch)>),
 	Verify(Connection, String),
 	First(Box<mint_store::FirstRoute>),
@@ -258,13 +256,14 @@ fn prepare(
 				let pin = fingerprint(&entry)?;
 				return Ok(Prepared::Verify(entry, pin));
 			}
-			let argv = connection(&entry, files)?;
+			if !files {
+				let (argv, ticket) = mint_store::rejoin::Ticket::start(&entry)?;
+				mint_store::remember(&entry);
+				return Ok(Prepared::Saved(argv, entry.name, ticket));
+			}
+			let argv = files_connection(&entry)?;
 			mint_store::remember(&entry);
-			let title = if files {
-				format!("SFTP · {}", entry.name)
-			} else {
-				entry.name
-			};
+			let title = format!("SFTP · {}", entry.name);
 			Ok(Prepared::Launch(argv, title, None))
 		},
 		Kind::Rdp => {
@@ -335,6 +334,18 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 		Prepared::Terminal(pair) => {
 			let (entry, plan) = *pair;
 			preview_terminal(app, target, entry, plan, None);
+		},
+		Prepared::Saved(argv, title, ticket) => {
+			let landing = if target.landing == Landing::Beside {
+				Landing::Tab
+			} else {
+				target.landing
+			};
+			if app.session.open_mint_ssh(argv, landing, title, ticket) {
+				app.render();
+			} else {
+				error(app, &tr!("core.commands.mint_target_changed"));
+			}
 		},
 		Prepared::Launch(argv, title, address) => {
 			target.launch_with_address(app, argv, title, address)

@@ -1,0 +1,95 @@
+use super::*;
+
+fn endpoint(id: &str) -> Connection {
+	Connection {
+		id: id.repeat(32),
+		name: "Test".into(),
+		user: "dev".into(),
+		host: "127.0.0.1".into(),
+		port: 22,
+		kind: Kind::Ssh,
+		fingerprint: format!("SHA256:{}", "A".repeat(43)),
+		password: true,
+		..Connection::default()
+	}
+}
+
+#[test]
+fn mint_rejoin_requires_a_saved_pinned_shell_and_an_unchanged_transport() {
+	let root = tempfile::tempdir().unwrap();
+	let mut store = Store::open(root.path().to_owned()).unwrap();
+	let mut entry = endpoint("a");
+	entry
+		.login
+		.push(LoginStep { send: "hello".into(), ..Default::default() });
+	store.rows.push(entry.clone());
+	let (review, _) = Ticket::capture(&store, &entry).unwrap();
+	assert!(review.ticket.resolve(&store).is_ok());
+	assert!(
+		!root
+			.path()
+			.join(format!("shell-{}.json", entry.id))
+			.exists()
+	);
+	for edit in [
+		(|e: &mut Connection| e.id.clear()) as fn(&mut Connection),
+		|e| e.id = "c".repeat(32),
+		|e| e.kind = Kind::Sftp,
+		|e| e.fingerprint.clear(),
+		|e| e.fingerprint = format!("SHA256:{}", "B".repeat(42) + "A"),
+		|e| e.host = "localhost".into(),
+		|e| e.user = "someone".into(),
+		|e| e.port = 23,
+		|e| e.interactive = true,
+		|e| e.remember = true,
+		|e| e.login.clear(),
+		|e| e.login[0].send = "other".into(),
+		|e| {
+			e.forwards.push(Forward {
+				direction: "local".into(),
+				listen:    2211,
+				host:      "127.0.0.1".into(),
+				port:      22,
+			})
+		},
+		|e| {
+			e.route = "http".into();
+			e.proxy_host = "127.0.0.1".into();
+			e.proxy_port = 8080;
+		},
+	] {
+		store.rows[0] = entry.clone();
+		edit(&mut store.rows[0]);
+		assert!(review.ticket.resolve(&store).is_err());
+	}
+	store.rows.clear();
+	assert!(review.ticket.resolve(&store).is_err());
+}
+
+#[test]
+fn mint_rejoin_binds_both_public_keys_even_when_paths_stay_put() {
+	let root = tempfile::tempdir().unwrap();
+	let mut store = Store::open(root.path().to_owned()).unwrap();
+	let mut target = endpoint("a");
+	let mut gateway = endpoint("b");
+	let key =
+		|file: &str| fs::write(file, PrivateKey::ed25519("fixture").unwrap().to_openssh()).unwrap();
+	for entry in [&mut target, &mut gateway] {
+		entry.password = false;
+		entry.identity = root.path().join(&entry.id).to_str().unwrap().into();
+		key(&entry.identity);
+	}
+	target.route = "jump".into();
+	target.jump = gateway.id.clone();
+	store.rows = vec![target.clone(), gateway.clone()];
+	let (original, _) = Ticket::capture(&store, &target).unwrap();
+	assert!(original.ticket.resolve(&store).is_ok());
+	store.rows[1].user = "other".into();
+	assert!(original.ticket.resolve(&store).is_err());
+	store.rows[1] = gateway.clone();
+	key(&gateway.identity);
+	assert!(original.ticket.resolve(&store).is_err());
+	let (changed, _) = Ticket::capture(&store, &target).unwrap();
+	key(&target.identity);
+	assert!(changed.ticket.resolve(&store).is_err());
+}
