@@ -121,6 +121,7 @@ versions (`src/changelog.rs`).
 
 - Suspending or rebuilding a browser view now drops its pending and saved previews. A new view cannot supply a thumbnail for the old address.
 - On Windows, cancelling a page load no longer finishes the loading indicator for the page opened next.
+- A batch waiting between steps now releases terminal input when its approved Agent reply changes or closes. Review the new reply to continue.
 - Switching tabs inside a browser block cancels unfinished shortcuts. A late focus notification from a page can no longer select the block behind the command palette.
 
 ## 1.0.6

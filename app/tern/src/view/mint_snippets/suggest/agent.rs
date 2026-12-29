@@ -38,7 +38,7 @@ impl Agent {
 		app.session
 			.panes
 			.iter()
-			.filter_map(|pane| Self::read(app, pane.id).map(|v| v.0))
+			.filter_map(|pane| Self::read(app, pane.id, None).map(|v| v.0))
 			.collect()
 	}
 
@@ -46,7 +46,7 @@ impl Agent {
 		reply(self.current_doc(app)?)
 	}
 
-	fn read(app: &Tern, id: u64) -> Option<(Self, &Transcript)> {
+	fn read(app: &Tern, id: u64, layout: Option<Position>) -> Option<(Self, &Transcript)> {
 		let s = &app.session;
 		let p = s.pane(id)?;
 		if !s.window_focused
@@ -73,7 +73,7 @@ impl Agent {
 			return None;
 		}
 		let agent = Self {
-			position: Position::at(s, id)?,
+			position: layout.or_else(|| Position::at(s, id))?,
 			revision: Revision {
 				pane:       id,
 				instance:   p.snippet_instance()?,
@@ -85,13 +85,17 @@ impl Agent {
 	}
 
 	fn current_doc(self, app: &Tern) -> Option<&Transcript> {
-		let (now, doc) = Self::read(app, self.revision.pane)?;
+		let (now, doc) = Self::read(app, self.revision.pane, None)?;
 		(now == self).then_some(doc)
 	}
 
 	// Screen-only deliveries can occur while the grid holds a pane's
 	// terminal. Never treat that temporary loan as a closed chat.
-	pub(in crate::view::mint_snippets) fn current_screen(self, app: &mut Tern) -> bool {
+	pub(in crate::view::mint_snippets) fn current_screen(
+		self,
+		app: &mut Tern,
+		change: reactive::Change,
+	) -> bool {
 		if app
 			.session
 			.pane(self.revision.pane)
@@ -99,7 +103,11 @@ impl Agent {
 		{
 			app.stage.reclaim_terms(&mut app.session);
 		}
-		self.current(app)
+		// Output-only presentations never move a pane. Avoid allocating a
+		// tab list for every output frame from an unrelated terminal. Full
+		// renders and every write gate still recompute the actual position.
+		let layout = (change == reactive::Change::Screens).then_some(self.position);
+		Self::read(app, self.revision.pane, layout).is_some_and(|(now, _)| now == self)
 	}
 
 	pub(in crate::view) fn current(self, app: &Tern) -> bool {

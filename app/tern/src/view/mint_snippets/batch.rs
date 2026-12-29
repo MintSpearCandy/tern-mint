@@ -375,7 +375,7 @@ impl reactive::Reaction for AgentApproval {
 			return;
 		}
 		<Approval as reactive::Reaction>::react(app, owner, &(dialog, focus), change);
-		if !source.current_screen(app) {
+		if !source.current_screen(app, change) {
 			expire(&mut app.ui, owner, dialog);
 		}
 	}
