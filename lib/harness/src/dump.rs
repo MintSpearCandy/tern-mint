@@ -880,13 +880,28 @@ mod tests {
 			} else {
 				doc.set_attr(input, "type", kind);
 			}
-			doc.set_input_value(input, if kind == "text" { "visible" } else { "private-value" });
+			doc.set_input_value(
+				input,
+				if kind == "text" {
+					"visible"
+				} else {
+					"private-value"
+				},
+			);
 		}
 		doc.update(doc.now);
 		for selector in [None, Some("input")] {
 			let tree = tree_json(&mut doc, selector).unwrap();
-			let rows = tree[if selector.is_some() { "nodes" } else { "tree" }].as_array().unwrap();
-			assert_eq!(rows.iter().filter_map(|n| n["value"].as_str()).collect::<Vec<_>>(), ["visible"]);
+			let rows = tree[if selector.is_some() { "nodes" } else { "tree" }]
+				.as_array()
+				.unwrap();
+			assert_eq!(
+				rows
+					.iter()
+					.filter_map(|n| n["value"].as_str())
+					.collect::<Vec<_>>(),
+				["visible"]
+			);
 			assert!(!tree.to_string().contains("private-value"));
 		}
 	}

@@ -1484,6 +1484,9 @@ impl Document {
 		let input = &mut self.node_mut(node).input;
 		if input.secret != on {
 			input.secret = on;
+			if on && let Some(field) = input.field.as_mut() {
+				field.history = None;
+			}
 			self.mark_layout(node);
 		}
 	}

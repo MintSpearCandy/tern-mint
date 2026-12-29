@@ -1695,6 +1695,34 @@ fn field_select_all_copy_cut_and_paste() {
 	assert!(!command(&mut app, EditCommand::Paste), "the host answers Paste with InputEvent::Paste");
 }
 
+#[test]
+fn secret_fields_do_not_keep_or_restore_undo_history() {
+	for password in [true, false] {
+		let (mut app, input) = field_app();
+		send(&mut app, InputEvent::Text("ordinary".into()), None);
+		if password {
+			app.ui.set_attr(input, "type", "password");
+		} else {
+			app.ui.set_secret(input, true);
+		}
+		command(&mut app, EditCommand::Undo);
+		assert_eq!(app.ui.input_value(input), "ordinary");
+		command(&mut app, EditCommand::SelectAll);
+		send(&mut app, InputEvent::Paste("temporary".into()), None);
+		command(&mut app, EditCommand::SelectAll);
+		command(&mut app, EditCommand::DeleteBackward);
+		app.ui.set_input_value(input, "");
+		command(&mut app, EditCommand::Undo);
+		assert_eq!(app.ui.input_value(input), "");
+		assert!(app.ui.node(input).input.field().history.is_none());
+		app.ui.remove_attr(input, "type");
+		app.ui.set_secret(input, false);
+		command(&mut app, EditCommand::Undo);
+		command(&mut app, EditCommand::Redo);
+		assert_eq!(app.ui.input_value(input), "");
+	}
+}
+
 /// Copy and Cut leave a password field's selection, and a field marked
 /// secret, off the clipboard and in place; Paste and deleting still edit
 /// it. A text field copies and cuts.
