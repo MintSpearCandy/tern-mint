@@ -17,6 +17,8 @@ struct Plan {
 	format:          String,
 	#[serde(default, deserialize_with = "present")]
 	upload_bytes:    Option<u64>,
+	#[serde(default, deserialize_with = "present")]
+	compare_disk:    Option<bool>,
 	manifest_sha256: String,
 	base:            String,
 	run_id:          String,
@@ -229,6 +231,7 @@ pub(in crate::checkout) fn load(
 	let bytes = read(&root, "build.json", 65536)?;
 	require(digest(&bytes) == hash, "Build plan changed. Review the snapshot again")?;
 	let plan: Plan = serde_json::from_slice(&bytes).map_err(|_| Error::Message(BAD))?;
+	require(plan.compare_disk != Some(false), BAD)?;
 	let verified = plan.verified()?;
 	let mut unique = BTreeSet::new();
 	require(
@@ -397,6 +400,17 @@ fn checkout_verified_upload_is_bound_to_ordered_disk_edits() {
 	let plain = read(&cfg).unwrap();
 	assert!(!plain.verified);
 	assert_eq!(plain.files, [b"abc".to_vec(), b"xy".to_vec(), b"d".to_vec()]);
+	for mut checked in [plan.clone(), cfg] {
+		for bad in [json!(null), json!(false), json!(1), json!("true")] {
+			checked["compare_disk"] = bad;
+			assert!(read(&checked).is_err());
+		}
+		checked["compare_disk"] = true.into();
+		let batch = read(&checked).unwrap();
+		let raw = serde_json::to_vec(&checked).unwrap();
+		assert_eq!(&batch.metadata[72..72 + raw.len()], raw);
+		assert_eq!(&batch.metadata[..64], digest(&raw).as_bytes());
+	}
 	fs::write(root.join("files/b"), "zz").unwrap();
 	assert!(read(&plan).is_err());
 }

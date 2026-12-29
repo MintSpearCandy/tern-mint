@@ -383,6 +383,24 @@ impl Builder {
 				};
 				text(doc, list, "pj-note pj-verify-note", &note);
 			}
+			let compare = review.compares_disk();
+			let (builder, plan) = (self.clone(), review.clone());
+			let bar = node(doc, list, Tag::Div, "pj-bar");
+			let toggle = button(
+				doc,
+				bar,
+				"pj-compare-disk pj-target",
+				&tr!("mint_build.compare_disk"),
+				move |doc| match plan.clone().compare_disk(!compare) {
+					Ok(next) => builder.confirm(doc, index, next, section),
+					Err(message) => builder.ui.h.set_error(doc, Some(&message)),
+				},
+			);
+			doc.toggle_class(toggle, "on", compare);
+			doc.set_attr(toggle, "aria-pressed", compare.to_string());
+			if compare {
+				text(doc, list, "pj-note", &tr!("mint_build.compare_scope"));
+			}
 			let o = &review.options;
 			let pair = |doc: &mut Document, key: &str, value: &str| {
 				let line = node(doc, list, Tag::Div, "pj-pair");
