@@ -853,6 +853,16 @@ vi = "Tải lại"
 zh-Hans = "重新加载"
 zh-Hant = "重新載入"
 
+[browser.interrupted]
+en = "Page stopped unexpectedly"
+zh-Hans = "网页意外停止"
+zh-Hant = "網頁意外停止"
+
+[browser.unknown_result]
+en = "The last action may have completed. Check its status before trying again. Reloading requests the page again."
+zh-Hans = "上一次操作的结果未知，请先核实再重试。重新加载会再次请求网页。"
+zh-Hant = "上一次操作的結果未知，請先確認再重試。重新載入會再次請求網頁。"
+
 [browser.reloading]
 en = "{error} Reloading…"
 ar = "{error} جارٍ إعادة التحميل…"

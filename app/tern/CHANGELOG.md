@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Resume interrupted web tabs on your terms.** On Windows, Mint pauses a tab after its web process exits unexpectedly. Choose Reload to visit the address again, type another address, or close the tab. The tab stays paused across a layout restore. In-memory sign-in state may be lost.
 - **Named remote build environments.** Save local build settings for one checkout with a pinned SSH transport. Selecting an environment fills a draft, never starts work. A changed checkout or target requires a new review. Arguments are stored as plain text, so keep secrets out.
 - **Review active transfers before closing.** An SFTP copy can keep going after you hide its file view. Closing the owning SSH terminal asks first, even with ordinary close prompts disabled. A changed transfer, task or terminal invalidates the old confirmation.
 - **Find failed script steps.** Preview errors point to a declarative step or Luau source line when available. Open the snippet library to check recent results in the current window. The list is scoped to the selected library, kept in memory and excludes code, values and terminal output.

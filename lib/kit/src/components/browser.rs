@@ -200,6 +200,9 @@ const SLIDE_MS: f64 = 200.0;
 /// last reported and the zoom the user gave it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
+	/// Recovery requires an explicit decision. A suspended page has no live
+	/// controller.
+	pub paused:       bool,
 	/// The address shown: what the page reports, else what was asked for
 	/// (empty: a blank page).
 	pub url:          String,
@@ -247,6 +250,7 @@ pub struct Page {
 impl Default for Page {
 	fn default() -> Self {
 		Self {
+			paused:       false,
 			url:          String::new(),
 			title:        String::new(),
 			loading:      None,
@@ -264,6 +268,19 @@ impl Default for Page {
 }
 
 impl Page {
+	/// Keep the address and browser identity, not content from a lost
+	/// controller.
+	pub fn pause(&mut self) {
+		*self = Self {
+			paused: true,
+			url: std::mem::take(&mut self.url),
+			profile: std::mem::take(&mut self.profile),
+			sent: self.sent,
+			zoom: self.zoom,
+			..Self::default()
+		};
+	}
+
 	/// A page about to load `url` (blank while empty).
 	pub fn new(url: String) -> Self {
 		Self { loading: (!url.is_empty()).then_some(0.0), url, ..Self::default() }
@@ -299,6 +316,9 @@ impl Page {
 
 	/// The page's site: its host without `www.`, or "New page" while blank.
 	pub fn site(&self) -> String {
+		if self.paused {
+			return stencil_i18n::tr!("browser.interrupted").into_owned();
+		}
 		let rest = self
 			.url
 			.split_once("://")
@@ -317,6 +337,9 @@ impl Page {
 	/// A blank page's `about:blank` keeps the address empty (a page that
 	/// went there shows it); a navigation starting clears the last failure.
 	pub fn apply(&mut self, event: &WebEvent) -> bool {
+		if self.paused {
+			return false;
+		}
 		let before = self.clone();
 		let blank = self.url.is_empty();
 		match event {
@@ -437,6 +460,22 @@ pub struct BrowserPolicy {
 	/// `OpenSearch` suggestions format ([`predictions`]); `None`: nothing is
 	/// predicted.
 	pub suggest_url: Option<&'static str>,
+}
+
+/// Provide this at a browser root to pause after process loss. The host
+/// mirrors the pause in its page model and handles RecoveryRequest.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ManualRecovery;
+
+/// A deliberate recovery action, scoped to the tab and navigation shown.
+#[derive(Clone, Copy)]
+pub struct RecoveryRequest {
+	/// The selected tab.
+	pub tab:   u64,
+	/// Navigation generation.
+	pub sent:  u64,
+	/// Close instead of requesting a fresh load.
+	pub close: bool,
 }
 
 impl BrowserPolicy {
@@ -1362,6 +1401,14 @@ impl BrowserView {
 	/// Loads the shown page again (the toolbar's reload, the app's ⌘R),
 	/// dropping a reload [`TabView::schedule_retry`] still has pending.
 	pub fn reload(&mut self, ui: &mut Document) {
+		if self.tabs.shown().paused {
+			ui.emit(self.root, RecoveryRequest {
+				tab:   self.tabs.shown_key(),
+				sent:  self.tabs.shown().sent,
+				close: false,
+			});
+			return;
+		}
 		let shown = self.shown_tab_mut();
 		if let Some(timer) = shown.retry.take() {
 			ui.cancel_timer_for(shown.el, timer);
@@ -1386,7 +1433,9 @@ impl BrowserView {
 		let Some(mut page) = self.tabs.get(tab).cloned() else {
 			return;
 		};
-		if !page.apply(event) {
+		if matches!(event, WebEvent::Gone(_)) && ui.context::<ManualRecovery>(self.root).is_some() {
+			page.pause();
+		} else if !page.apply(event) {
 			return;
 		}
 		let old = self.tabs.clone();
@@ -1520,7 +1569,7 @@ impl BrowserView {
 	/// with the shown tab.
 	fn render_bar(&mut self, ui: &mut Document) {
 		let (page, tab) = (self.tabs.shown(), self.shown_tab());
-		ui.sync_input_value(self.field, tab.key, &page.url);
+		ui.sync_input_value(self.field, tab.key, if page.paused { "" } else { &page.url });
 		ui.set_attr(self.back, "disabled", !page.back);
 		ui.set_attr(self.forward, "disabled", !page.forward);
 		let reload = if page.loading.is_some() {
@@ -1693,6 +1742,8 @@ impl TabView {
 		let mut p_title = NodeId::default();
 		let mut p_address = NodeId::default();
 		let mut p_note = NodeId::default();
+		let mut resume = NodeId::default();
+		let mut dismiss = NodeId::default();
 		let mut p_snap = NodeId::default();
 		ui!(patch ui, p_root =>
 			<div class="kit-web-page" hidden>
@@ -1701,12 +1752,29 @@ impl TabView {
 					<div ref={&mut p_title} class="kit-web-t"/>
 					<div ref={&mut p_address} class="kit-web-u"/>
 					<div ref={&mut p_note} class="kit-web-note"/>
+					<div class="kit-web-recovery">
+						<button ref={&mut resume} class="btn kit-web-resume">{stencil_i18n::tr!("browser.reload")}</button>
+						<button ref={&mut dismiss} class="btn ghost kit-web-dismiss">{close.clone()}</button>
+					</div>
 				</div>
 				<div ref={&mut p_snap} class="kit-web-snap" aria-hidden="true"/>
 			</div>
 		);
 		IconHandle::mount(Icon::Globe, ui, p_icon);
 		ui.set_state(p_root, TabOwner(root, key));
+		for (button, close) in [(resume, false), (dismiss, true)] {
+			ui.on_event(button, EventKind::Click, move |doc, ev| {
+				ev.stop();
+				let TabOwner(root, key) = owner(doc, p_root);
+				let Some(view) = view_ref(doc, root) else {
+					return;
+				};
+				let page = view.tabs.shown();
+				if view.tabs.shown_key() == key && page.paused {
+					doc.emit(root, RecoveryRequest { tab: key, sent: page.sent, close });
+				}
+			});
+		}
 		ui.on_event(p_root, EventKind::Native, move |doc, ev| {
 			let TabOwner(root, key) = owner(doc, p_root);
 			reported(doc, root, key, ev);
@@ -1816,6 +1884,23 @@ impl TabView {
 		}
 		// The store is chosen as the web view is made: set before the address.
 		ui.set_web_profile(self.el, &page.profile);
+		ui.suspend_web(self.el, page.paused);
+		ui.toggle_class(self.el, "interrupted", page.paused);
+		if page.paused {
+			let title = stencil_i18n::tr!("browser.interrupted");
+			self.end_preview(ui, frozen);
+			self.unshoot(ui);
+			set_text(ui, self.title, &title);
+			set_text(ui, self.label, &title);
+			set_text(ui, self.tile_t, &title);
+			set_text(ui, self.tile_u, "");
+			set_text(ui, self.address, "");
+			set_text(ui, self.note, &stencil_i18n::tr!("browser.unknown_result"));
+			ui.set_attr(self.head, "title", title.clone());
+			ui.set_attr(self.tile, "aria-label", title);
+			ui.toggle_class(self.head, "loading", false);
+			return;
+		}
 		ui.embed_web(self.el, &page.url);
 		let title = heading(page);
 		set_text(ui, self.title, &title);
@@ -1932,7 +2017,8 @@ impl TabView {
 	/// stills.
 	fn keepable(&self, ui: &Document, page: &Page) -> bool {
 		let shown = ui.rect_now(self.el).raw();
-		page.profile != WebProfile::Private
+		!page.paused
+			&& page.profile != WebProfile::Private
 			&& page.loading.is_none()
 			&& page.error.is_none()
 			&& self.scroll_y < 1.0
@@ -2024,7 +2110,7 @@ impl TabView {
 	/// Has the tile draw the still kept of `page` ([`PageStills`]), if any.
 	fn shoot(&self, ui: &mut Document, page: &Page) {
 		self.unshoot(ui);
-		if page.url.is_empty() || page.profile == WebProfile::Private {
+		if page.paused || page.url.is_empty() || page.profile == WebProfile::Private {
 			return;
 		}
 		let Some(image) = stills(ui).and_then(|s| s.recall(&page.url, &page.profile)) else {
@@ -2487,6 +2573,7 @@ fn shut_media(doc: &mut Document, root: NodeId) {
 /// reaches ([`BrowserAction::OpenOutside`]).
 fn open_outside(doc: &mut Document, root: NodeId) {
 	let Some(url) = view_ref(doc, root)
+		.filter(|view| !view.tabs.shown().paused)
 		.map(|view| view.tabs.shown().url.clone())
 		.filter(|url| !url.is_empty())
 	else {
@@ -2697,9 +2784,17 @@ fn choose(doc: &mut Document, root: NodeId, row: usize) {
 /// else putting the page's address back.
 fn leave(doc: &mut Document, root: NodeId, load: bool) {
 	unlist(doc, root);
-	let Some((field, node, url)) =
-		view_ref(doc, root).map(|view| (view.field, view.page(), view.tabs.shown().url.clone()))
-	else {
+	let Some((field, node, url)) = view_ref(doc, root).map(|view| {
+		(
+			view.field,
+			view.page(),
+			if view.tabs.shown().paused {
+				String::new()
+			} else {
+				view.tabs.shown().url.clone()
+			},
+		)
+	}) else {
 		return;
 	};
 	let load = if load {
@@ -2791,7 +2886,9 @@ fn reported(doc: &mut Document, root: NodeId, key: u64, ev: &Event) {
 		WebEvent::Gone(_) => {
 			with_tab(doc, root, key, |ui, tab, _, frozen| {
 				tab.end_preview(ui, frozen);
-				tab.schedule_retry(ui);
+				if ui.context::<ManualRecovery>(root).is_none() {
+					tab.schedule_retry(ui);
+				}
 			});
 			page_event(doc, root, key, event);
 		},

@@ -339,7 +339,8 @@ impl Views {
 		self.live.retain(|live| {
 			let slot = slots.web_slot(live.node);
 			let kept = slot.is_some_and(|s| {
-				!(live.lost && s.restart_requested())
+				!s.suspended
+					&& !(live.lost && s.restart_requested())
 					&& s.profile == live.profile
 					&& s.proxy == live.proxy
 					&& s.addresses == live.addresses
@@ -375,7 +376,7 @@ impl Views {
 				continue;
 			}
 			let requests = doc.take_web_requests(node);
-			let Some(slot) = doc.web_slot(node) else {
+			let Some(slot) = doc.web_slot(node).filter(|s| !s.suspended) else {
 				continue;
 			};
 			match self.live.iter_mut().find(|l| l.node == node) {

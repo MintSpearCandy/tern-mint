@@ -850,27 +850,31 @@ pub struct SavedWebTabs {
 /// One tab of a browser block, as saved.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedWebTab {
+	/// Process loss requires explicit recovery even after restoring the layout.
+	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
+	pub(crate) paused: bool,
 	/// Its key ([`Tabs`]), the same in every window.
-	pub(crate) key:  u64,
+	pub(crate) key:    u64,
 	/// Its address.
-	pub(crate) url:  String,
+	pub(crate) url:    String,
 	/// Its page zoom over the font size's (`None`: 1).
 	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub(crate) zoom: Option<f32>,
+	pub(crate) zoom:   Option<f32>,
 	/// How many times it was sent somewhere ([`Page::sent`]).
 	#[serde(default, skip_serializing_if = "is_zero")]
-	pub(crate) sent: u64,
+	pub(crate) sent:   u64,
 }
 
 impl SavedWebTabs {
 	/// What `tabs` keep: `None` for the one tab keyed 0 every block starts
 	/// with, which the shown tab's fields say all of.
 	fn of(tabs: &Tabs) -> Option<Self> {
-		(tabs.len() > 1 || tabs.shown_key() != 0).then(|| Self {
+		(tabs.len() > 1 || tabs.shown_key() != 0 || tabs.shown().paused).then(|| Self {
 			shown: tabs.shown_key(),
 			list:  tabs
 				.iter()
 				.map(|(key, page)| SavedWebTab {
+					paused: page.paused,
 					key,
 					url: page.url.clone(),
 					zoom: Some(page.zoom).filter(|&zoom| zoom != 1.0),
@@ -894,7 +898,15 @@ impl SavedPane {
 			id,
 			cwd: p.dir.path.clone(),
 			command: p.agent.command.clone(),
-			browser: p.page().map(|w| w.url.clone()),
+			// A paused address appears only once, in the keyed tab. Never
+			// duplicate it in the single-page fallback or in restore notices.
+			browser: p.page().map(|w| {
+				if w.paused {
+					String::new()
+				} else {
+					w.url.clone()
+				}
+			}),
 			profile: p.page().and_then(|w| match &w.profile {
 				WebProfile::Named(name) => Some(name.clone()),
 				WebProfile::Default | WebProfile::Private => None,
@@ -1015,7 +1027,13 @@ impl SavedPane {
 				let list = tabs
 					.list
 					.iter()
-					.map(|tab| (tab.key, page(&tab.url, tab.zoom, tab.sent)))
+					.map(|tab| {
+						let mut p = page(&tab.url, tab.zoom, tab.sent);
+						if tab.paused {
+							p.pause();
+						}
+						(tab.key, p)
+					})
 					.collect();
 				Tabs::from_list(list, tabs.shown)
 			})
