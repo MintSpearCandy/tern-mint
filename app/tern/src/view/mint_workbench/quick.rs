@@ -59,7 +59,7 @@ pub(super) fn draw(d: &mut Document, body: NodeId, w: &Workbench, c: &Catalog) -
 			let button = tap(d, grid, "mw-key", move |app, n| {
 				if !app.ui.has_class(n, "dragged") {
 					match opts.mode {
-						Mode::Copy => actions::copy_entry(app, i),
+						Mode::Copy => actions::copy_button(app, i),
 						mode => actions::run(app, Some(i), mode == Mode::Send),
 					}
 				}

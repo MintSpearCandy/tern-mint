@@ -10,6 +10,7 @@ mod snapshot;
 
 use std::collections::BTreeMap;
 
+pub(super) use controls::copy_text;
 use controls::*;
 pub(super) use dock::{install, sync, toggle};
 use stencil_i18n::tr;

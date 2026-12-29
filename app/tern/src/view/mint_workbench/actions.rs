@@ -324,7 +324,16 @@ pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32,
 	}
 }
 
-pub(super) fn copy_entry(app: &mut Tern, i: usize) {
+pub(super) fn copy_button(app: &mut Tern, i: usize) {
+	let Some(c) = &app.workbench.catalog else {
+		return;
+	};
+	if let Err(e) = mint_snippets::quick_input::copy(app, c.library.clone(), c.settings.clone(), i) {
+		error(app, &e);
+	}
+}
+
+fn copy_entry(app: &mut Tern, i: usize) {
 	let Some(c) = app.workbench.catalog.as_ref() else {
 		return;
 	};

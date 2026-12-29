@@ -15,7 +15,7 @@ enum Event {
 
 pub(super) fn dispatch(
 	app: &mut Tern,
-	action: &Input,
+	action: &Input<'_>,
 	value: &str,
 	journal: history::Journal,
 	tag: Option<u32>,
@@ -55,8 +55,8 @@ pub(super) fn dispatch(
 				}
 			},
 		});
-	let library = action.entry.as_ref().map(|_| action.library.clone());
-	let settings = action.snapshot.clone();
+	let library = action.library.cloned();
+	let settings = action.snapshot.cloned();
 	let line = value.to_owned();
 	let start = Instant::now();
 	stencil_thread::blocking::run(stencil_thread::Qos::User, move || {

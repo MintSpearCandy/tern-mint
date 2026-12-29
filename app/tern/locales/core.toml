@@ -49597,6 +49597,11 @@ en = "Select a single command up to 4096 bytes to create a shortcut."
 zh-Hans = "请选择单行命令作为快捷按钮，最多 4096 字节。"
 zh-Hant = "請選取單行命令作為快速按鈕，最多 4096 位元組。"
 
+[workbench.to_clipboard]
+en = "Copy to clipboard only"
+zh-Hans = "仅复制到剪贴板"
+zh-Hant = "僅複製到剪貼簿"
+
 [workbench.copy_text]
 en = "Copy as written"
 zh-Hans = "复制原文"

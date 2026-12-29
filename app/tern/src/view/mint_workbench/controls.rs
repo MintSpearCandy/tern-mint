@@ -118,7 +118,7 @@ pub(super) fn copy_field(app: &mut Tern, field: NodeId) {
 	}
 }
 
-pub(super) fn copy_text(app: &mut Tern, value: String) {
+pub(in crate::view) fn copy_text(app: &mut Tern, value: String) {
 	if !value.is_empty() && app.ui.window_focused() && !app.session.is_locked(app.session.space) {
 		app.system.set_clipboard(stencil_window::ClipboardData {
 			text: Some(value),

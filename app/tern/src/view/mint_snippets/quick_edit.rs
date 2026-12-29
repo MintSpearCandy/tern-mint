@@ -95,7 +95,7 @@ impl Editor {
 			.class("mode-seg ms-mode")
 			.option("fill", tr!("snips.fill"))
 			.option("send", tr!("snips.send"))
-			.option("copy", tr!("workbench.copy_text"))
+			.option("copy", tr!("core.commands.copy"))
 			.value(match mode {
 				Mode::Fill => "fill",
 				Mode::Send => "send",

@@ -1,5 +1,5 @@
-//! A rail button is always addressed to the foreground terminal. It never
-//! inherits a previous batch selection or a pinned target in the library.
+//! A rail action targets the foreground terminal or the clipboard. A clipboard
+//! operation never acquires a terminal or touches its input journal.
 mod helper;
 
 use std::rc::Rc;
@@ -9,12 +9,23 @@ use snippets::quick::Settings;
 use super::*;
 use crate::view::stage;
 
-struct Input {
-	target:   Target,
+enum Destination {
+	Terminal { target: Target, send: bool },
+	Clipboard,
+}
+
+struct Request {
+	destination: Destination,
+	library:     Library,
+	snapshot:    Option<Settings>,
+	entry:       Option<Entry>,
+}
+
+struct Input<'a> {
+	library:  Option<&'a Library>,
+	snapshot: Option<&'a Settings>,
+	target:   &'a Target,
 	epoch:    u64,
-	library:  Library,
-	snapshot: Option<Settings>,
-	entry:    Option<Entry>,
 	send:     bool,
 }
 
@@ -41,7 +52,13 @@ pub(super) fn confirmed(
 	send: bool,
 	value: &str,
 ) -> Result {
-	Input { target, epoch, library, entry: Some(entry), snapshot: None, send }.submit(app, value)
+	Request {
+		destination: Destination::Terminal { target, send },
+		library,
+		entry: Some(entry),
+		snapshot: None,
+	}
+	.submit(app, value, epoch)
 }
 
 fn unresolved(s: &str) -> bool {
@@ -92,14 +109,8 @@ pub(in crate::view) fn review(s: &str, send: bool) -> bool {
 		})
 }
 
-impl Input {
-	fn matches(&self, app: &Tern) -> bool {
-		self.epoch == focus_epoch(&app.ui)
-			&& !app.session.is_locked(app.session.space)
-			&& ready(app).as_ref() == Some(&self.target)
-	}
-
-	fn submit(&self, app: &mut Tern, value: &str) -> Result {
+impl Request {
+	fn submit(&self, app: &mut Tern, value: &str, epoch: u64) -> Result {
 		if self.entry.is_some() {
 			self.library.current()?;
 		}
@@ -109,25 +120,43 @@ impl Input {
 		if !checked_text(value) {
 			return Err(tr!("snips.invalid").into_owned());
 		}
+		if app.session.is_locked(app.session.space)
+			|| !app.ui.window_focused()
+			|| epoch != focus_epoch(&app.ui)
+		{
+			return Err(tr!("snips.blocked").into_owned());
+		}
+		let Destination::Terminal { target, send } = &self.destination else {
+			crate::view::mint_workbench::copy_text(app, value.to_owned());
+			return Ok(());
+		};
+		let send = *send;
 		app.stage.reclaim_terms(&mut app.session);
 		let journal = history::Journal::for_library(&mut app.ui, &self.library);
 		let tag = self.entry.as_ref().and_then(|e| self.library.action_tag(e));
-		if !self.matches(app) {
-			journal.single(self.send, false, tag);
+		if ready(app).as_ref() != Some(target) {
+			journal.single(send, false, tag);
 			return Err(tr!("snips.blocked").into_owned());
 		}
-		let helper = self.target.channel.is_some();
+		let helper = target.channel.is_some();
 		// Never queue a second line: the first could open an authentication
 		// prompt before the rest of a single PTY write is consumed.
-		if one_line_required(value, self.send, helper) {
+		if one_line_required(value, send, helper) {
 			return Err(tr!("workbench.select_line").into_owned());
 		}
 		if helper {
-			return helper::dispatch(app, self, value, journal, tag);
+			let input = Input {
+				target,
+				epoch,
+				send,
+				library: self.entry.as_ref().map(|_| &self.library),
+				snapshot: self.snapshot.as_ref(),
+			};
+			return helper::dispatch(app, &input, value, journal, tag);
 		}
 		let Some(term) = app
 			.session
-			.pane_mut(self.target.pane)
+			.pane_mut(target.pane)
 			.and_then(|p| p.term.as_mut())
 		else {
 			return Err(tr!("snips.blocked").into_owned());
@@ -140,12 +169,12 @@ impl Input {
 			term.paste(value, Vec::new());
 		} else {
 			let mut bytes = value.as_bytes().to_vec();
-			if self.send {
+			if send {
 				bytes.push(b'\r')
 			}
 			term.write(&bytes);
 		}
-		journal.single(self.send, true, tag);
+		journal.single(send, true, tag);
 		Ok(())
 	}
 }
@@ -190,22 +219,52 @@ pub(in crate::view) fn invoke(
 		(None, None, text, Vec::new())
 	};
 	let action =
-		Rc::new(Input { target, epoch: focus_epoch(&app.ui), library, snapshot, entry, send });
+		Request { destination: Destination::Terminal { target, send }, library, snapshot, entry };
 	if params.is_empty()
 		&& !review(&value, send)
 		&& !app.session.focused().is_some_and(|p| p.is_agent())
 	{
-		action.submit(app, &value)?;
+		action.submit(app, &value, focus_epoch(&app.ui))?;
 		finish(app);
 		return Ok(());
 	}
+	open_review(app, action, value, params);
+	Ok(())
+}
+
+pub(in crate::view) fn copy(
+	app: &mut Tern,
+	library: Library,
+	snapshot: Settings,
+	index: usize,
+) -> Result {
+	let entry = library.rows.get(index).ok_or(tr!("snips.changed"))?.clone();
+	let params = entry.params()?;
+	let value = entry.text.clone();
+	let action = Request {
+		destination: Destination::Clipboard,
+		library,
+		entry: Some(entry),
+		snapshot: Some(snapshot),
+	};
+	if params.is_empty() {
+		return action.submit(app, &value, focus_epoch(&app.ui));
+	}
+	open_review(app, action, value, params);
+	Ok(())
+}
+
+fn open_review(app: &mut Tern, action: Request, value: String, params: Vec<String>) {
 	let title = action
 		.entry
 		.as_ref()
 		.map(|e| e.name.clone())
 		.unwrap_or_else(|| tr!("workbench.draft").into_owned());
 	let dialog = Dialog::new(title)
-		.subtitle(action.target.label())
+		.subtitle(match &action.destination {
+			Destination::Terminal { target, .. } => target.label(),
+			Destination::Clipboard => tr!("workbench.to_clipboard").into_owned(),
+		})
 		.dismiss_on_backdrop()
 		.no_cancel()
 		.open(&mut app.ui, app.regions.panel);
@@ -214,8 +273,7 @@ pub(in crate::view) fn invoke(
 	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
 	let editing = !params.is_empty();
 	let params = params.into_iter().map(|key| (key, String::new())).collect();
-	present(doc, dialog, action, value, params, editing);
-	Ok(())
+	present(doc, dialog, Rc::new(action), value, params, editing);
 }
 
 // Preserve the values for Back, but never send while any parameter is
@@ -223,7 +281,7 @@ pub(in crate::view) fn invoke(
 fn present(
 	doc: &mut Document,
 	dialog: DialogHandle,
-	action: Rc<Input>,
+	action: Rc<Request>,
 	value: String,
 	params: Vec<(String, String)>,
 	editing: bool,
@@ -238,14 +296,17 @@ fn present(
 			}
 			for (key, prior) in &params {
 				text(doc, body, "ms-meta", key);
-				fields.push((key.clone(), field(doc, body, "ms-param", key, prior)));
+				let input = argument_field(doc, dialog, body, key, prior);
+				fields.push((key.clone(), input));
 			}
 			if let Some((_, n)) = fields.first() {
 				doc.focus(*n)
 			}
 		} else {
 			text(doc, body, "ms-code", &value);
-			text(doc, body, "ms-meta", &tr!("snips.check"));
+			if matches!(action.destination, Destination::Terminal { .. }) {
+				text(doc, body, "ms-meta", &tr!("snips.check"));
+			}
 			if action.entry.is_none() && unresolved(&value) {
 				text(doc, body, "ms-meta", &tr!("workbench.literal"));
 			}
@@ -260,7 +321,10 @@ fn present(
 			e.stop();
 			dialog.close(doc);
 		});
-		if !editing && one_line_required(&value, action.send, action.target.channel.is_some()) {
+		if !editing
+			&& let Destination::Terminal { target, send } = &action.destination
+			&& one_line_required(&value, *send, target.channel.is_some())
+		{
 			dialog.set_error(doc, Some(&tr!("workbench.select_line")));
 			return;
 		}
@@ -278,10 +342,12 @@ fn present(
 		}
 		let label = if editing {
 			tr!("snips.preview")
-		} else if action.send {
-			tr!("workbench.send")
 		} else {
-			tr!("workbench.fill")
+			match &action.destination {
+				Destination::Terminal { send: true, .. } => tr!("workbench.send"),
+				Destination::Terminal { send: false, .. } => tr!("workbench.fill"),
+				Destination::Clipboard => tr!("core.commands.copy"),
+			}
 		};
 		let confirm = doc.create(Tag::Button);
 		doc.add_classes(
@@ -294,8 +360,14 @@ fn present(
 		);
 		doc.append_text(confirm, &label);
 		doc.append(bar, confirm);
-		doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
-		reactive::install::<Approval>(doc, bar, (dialog, action.target.pane));
+		// A native file chooser can take focus while editing. Only the
+		// immutable preview grants consent. Keep the original target and
+		// reject any later blur or change of process, pane or prompt.
+		let epoch = focus_epoch(doc);
+		if !editing && let Destination::Terminal { target, .. } = &action.destination {
+			doc.set_state(doc.root(), VisibleApproval { owner: bar, dialog });
+			reactive::install::<Approval>(doc, bar, (dialog, target.pane));
+		}
 		doc.on_event(confirm, EventKind::Click, move |doc, e| {
 			e.stop();
 			if editing {
@@ -327,11 +399,13 @@ fn present(
 				if !app.ui.contains(confirm) || !dialog.is_open(&app.ui) {
 					return;
 				}
-				match action.submit(app, &value) {
+				match action.submit(app, &value, epoch) {
 					Err(e) => dialog.set_error(&mut app.ui, Some(&e)),
 					Ok(()) => {
 						dialog.close(&mut app.ui);
-						finish(app)
+						if matches!(action.destination, Destination::Terminal { .. }) {
+							finish(app)
+						}
 					},
 				}
 			})

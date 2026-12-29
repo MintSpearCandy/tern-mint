@@ -329,30 +329,61 @@ fn button(
 
 fn browse(doc: &mut Document, row: NodeId, body: NodeId, input: NodeId, directory: bool) {
 	button(doc, row, body, "ms-browse", &tr!("mint_settings.browse"), move |doc, p| {
-		let dialog = p.dialog;
-		defer(doc, move |app| {
-			let request = OpenDialog {
-				pick: if directory {
-					Pick::Directories
-				} else {
-					Pick::Files
-				},
-				..Default::default()
-			};
-			app.system
-				.open_dialog_then(request, move |app: &mut Tern, result| {
-					if let DialogResult::Open { files, .. } = result
-						&& let Some(path) = files.first().and_then(|p| p.to_str())
-						&& dialog.is_open(&app.ui)
-						&& app.ui.contains(input)
-					{
-						app.ui.set_input_value(input, path);
-						app.render();
-					}
-				});
-		});
+		pick_path(doc, p.dialog, input, directory);
 		Ok(())
 	});
+}
+
+fn pick_path(doc: &mut Document, dialog: DialogHandle, input: NodeId, directory: bool) {
+	defer(doc, move |app| {
+		if !dialog.is_open(&app.ui) || !app.ui.contains(input) {
+			return;
+		}
+		let request = OpenDialog {
+			pick: if directory {
+				Pick::Directories
+			} else {
+				Pick::Files
+			},
+			..Default::default()
+		};
+		app.system
+			.open_dialog_then(request, move |app: &mut Tern, result| {
+				if let DialogResult::Open { files, .. } = result
+					&& let Some(path) = files.first().and_then(|p| p.to_str())
+					&& dialog.is_open(&app.ui)
+					&& app.ui.contains(input)
+				{
+					app.ui.set_input_value(input, path);
+					app.render();
+				}
+			});
+	});
+}
+
+fn argument_field(
+	doc: &mut Document,
+	dialog: DialogHandle,
+	body: NodeId,
+	key: &str,
+	prior: &str,
+) -> NodeId {
+	// Older snippets use {{file}} as a plain variable. Offer a picker
+	// without forcing such values to be existing local paths.
+	if key != "file" && !key.starts_with("file:") {
+		return field(doc, body, "ms-param", key, prior);
+	}
+	let row = part(doc, body, "ms-row");
+	let input = field(doc, row, "ms-param", key, prior);
+	let pick = doc.create(Tag::Button);
+	doc.add_classes(pick, "btn sm ghost ms-browse");
+	doc.append_text(pick, &tr!("mint_settings.browse"));
+	doc.append(row, pick);
+	doc.on_event(pick, EventKind::Click, move |doc, ev| {
+		ev.stop();
+		pick_path(doc, dialog, input, false);
+	});
+	input
 }
 
 impl Panel {
@@ -833,14 +864,7 @@ impl Panel {
 			let mut fields = Vec::new();
 			for key in keys {
 				text(doc, body, "ms-title", &key);
-				let id = if key.starts_with("file:") {
-					let row = part(doc, body, "ms-row");
-					let id = field(doc, row, "ms-param", &key, "");
-					browse(doc, row, body, id, false);
-					id
-				} else {
-					field(doc, body, "ms-param", &key, "")
-				};
+				let id = argument_field(doc, self.dialog, body, &key, "");
 				fields.push((key, id));
 			}
 			let row = part(doc, body, "ms-row");
