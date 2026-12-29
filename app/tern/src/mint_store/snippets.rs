@@ -2,6 +2,7 @@
 //! snapshot is checked under a file lock before an atomic replacement.
 pub(crate) mod action;
 pub(crate) mod plan;
+pub(crate) mod quick;
 
 use std::collections::BTreeSet;
 
@@ -138,13 +139,16 @@ impl Library {
 			.position(|e| e.name.is_empty() && e.group.to_lowercase() == key)
 	}
 
-	fn path(&self, dir: &Path) -> PathBuf {
-		let key = if self.root.is_empty() {
+	fn key(&self) -> String {
+		if self.root.is_empty() {
 			"global".to_string()
 		} else {
 			digest(self.root.as_bytes())
-		};
-		dir.join(format!("snippets-v1-{key}.json"))
+		}
+	}
+
+	fn path(&self, dir: &Path) -> PathBuf {
+		dir.join(format!("snippets-v1-{}.json", self.key()))
 	}
 
 	fn check(&self) -> Result<()> {
@@ -175,30 +179,63 @@ impl Library {
 		Self::load(&profile()?, root)
 	}
 
-	pub fn current(&self) -> Result<()> {
+	fn check_scope(&self) -> Result<()> {
 		if !self.root.is_empty() {
 			require(project(Path::new(&self.root))? == self.root, LOCAL)?;
 		}
+		Ok(())
+	}
+
+	pub fn current(&self) -> Result<()> {
+		self.check_scope()?;
 		require(*self == Self::open(self.root.clone())?, &tr!("snips.changed"))
 	}
 
 	pub fn update(&mut self, at: Option<usize>, row: Option<Entry>) -> Result<()> {
-		if !self.root.is_empty() {
-			require(project(Path::new(&self.root))? == self.root, LOCAL)?;
-		}
+		self.check_scope()?;
 		self.commit(&profile()?, at, row)
 	}
 
 	fn commit(&mut self, dir: &Path, at: Option<usize>, row: Option<Entry>) -> Result<()> {
+		self.edit(dir, at, row, None)
+	}
+
+	fn edit(
+		&mut self,
+		dir: &Path,
+		at: Option<usize>,
+		row: Option<Entry>,
+		options: Option<(&quick::Settings, quick::Options)>,
+	) -> Result<()> {
 		let mut next = self.clone();
-		if let Some(i) = at {
+		let old = if let Some(i) = at {
 			require(i < next.rows.len(), &tr!("snips.changed"))?;
-			next.rows.remove(i);
-		}
-		if let Some(entry) = row {
-			next.rows.insert(at.unwrap_or(next.rows.len()), entry);
+			Some(next.rows.remove(i))
+		} else {
+			None
+		};
+		if let Some(entry) = &row {
+			next
+				.rows
+				.insert(at.unwrap_or(next.rows.len()), entry.clone());
 		}
 		next.check()?;
+		let _guard = Self::lock(dir)?;
+		require(*self == Self::load(dir, self.root.clone())?, &tr!("snips.changed"))?;
+		let bytes = serde_json::to_vec_pretty(&next).map_err(|_| IO)?;
+		require(bytes.len() <= LIMIT, &tr!("snips.limit"))?;
+		quick::edit(dir, &next, old.as_ref(), row.as_ref(), options, || {
+			if next == *self {
+				Ok(())
+			} else {
+				write(&self.path(dir), &bytes)
+			}
+		})?;
+		*self = next;
+		Ok(())
+	}
+
+	fn lock(dir: &Path) -> Result<File> {
 		let lock = dir.join("snippets.lock");
 		local(&lock)?;
 		fs::create_dir_all(dir).map_err(|_| IO)?;
@@ -211,12 +248,7 @@ impl Library {
 			.open(lock)
 			.map_err(|_| IO)?;
 		guard.try_lock().map_err(|_| tr!("snips.changed"))?;
-		require(*self == Self::load(dir, self.root.clone())?, &tr!("snips.changed"))?;
-		let bytes = serde_json::to_vec_pretty(&next).map_err(|_| IO)?;
-		require(bytes.len() <= LIMIT, &tr!("snips.limit"))?;
-		write(&self.path(dir), &bytes)?;
-		*self = next;
-		Ok(())
+		Ok(guard)
 	}
 }
 
