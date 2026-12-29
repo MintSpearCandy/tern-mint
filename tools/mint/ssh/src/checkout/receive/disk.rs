@@ -3,7 +3,6 @@
 use std::{
 	collections::BTreeSet,
 	fs::{self, File},
-	io::{Read, Seek, Write},
 	os::windows::{
 		ffi::OsStrExt,
 		fs::{MetadataExt, OpenOptionsExt},
@@ -12,6 +11,7 @@ use std::{
 	path::{Path, PathBuf},
 };
 
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use windows_sys::Win32::Storage::FileSystem::{
 	BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
 	FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_READ,
@@ -110,8 +110,8 @@ impl Ready {
 	}
 }
 
-fn write(path: &Path, data: &[u8]) -> Result<File> {
-	let mut f = File::options()
+async fn write(path: &Path, data: &[u8]) -> Result<File> {
+	let f = File::options()
 		.create_new(true)
 		.read(true)
 		.write(true)
@@ -119,20 +119,23 @@ fn write(path: &Path, data: &[u8]) -> Result<File> {
 		.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
 		.open(path)?;
 	require(info(&f)?.nNumberOfLinks == 1 && f.metadata()?.is_file(), LOCAL)?;
-	f.write_all(data)?;
-	f.sync_all()?;
-	f.rewind()?;
+	let mut writer = tokio::fs::File::from_std(f);
+	writer.write_all(data).await?;
+	writer.flush().await?;
+	writer.sync_all().await?;
+	writer.rewind().await?;
 	let mut buf = vec![0; 65536];
 	for chunk in data.chunks(buf.len()) {
-		f.read_exact(&mut buf[..chunk.len()])?;
+		writer.read_exact(&mut buf[..chunk.len()]).await?;
 		require(&buf[..chunk.len()] == chunk, LOCAL)?;
 	}
+	let f = writer.into_std().await;
 	require(f.metadata()?.len() == data.len() as u64 && info(&f)?.nNumberOfLinks == 1, LOCAL)?;
 	Ok(f)
 }
 
-pub(super) fn stage(d: &Download) -> Result<Ready> {
-	let receipt = d.verified()?;
+pub(super) async fn stage(d: &Download) -> Result<Ready> {
+	let receipt = d.verified().await?;
 	let ancestors = check(d)?;
 	let tmp = temporary(d);
 	fs::create_dir(&tmp)?;
@@ -156,12 +159,12 @@ pub(super) fn stage(d: &Download) -> Result<Ready> {
 			}
 		}
 		let (data, rest) = tail.split_at(item.bytes);
-		pinned.push(write(&path, data)?);
+		pinned.push(write(&path, data).await?);
 		expected.insert(path);
 		tail = rest;
 	}
 	let path = tmp.join("receipt.json");
-	pinned.push(write(&path, receipt)?);
+	pinned.push(write(&path, receipt).await?);
 	expected.insert(path);
 	dirs.insert(tmp);
 	for folder in dirs {

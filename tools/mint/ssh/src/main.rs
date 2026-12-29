@@ -475,8 +475,12 @@ fn quick_host(args: &[String]) -> Result<Host> {
 }
 
 fn inventory_digest(bytes: &[u8]) -> String {
+	sha256_hex(Sha256::digest(bytes))
+}
+
+fn sha256_hex(bytes: sha2::digest::Output<Sha256>) -> String {
 	let mut actual = String::with_capacity(64);
-	for byte in Sha256::digest(bytes) {
+	for byte in bytes {
 		write!(actual, "{byte:02x}").expect("writing to a string");
 	}
 	actual

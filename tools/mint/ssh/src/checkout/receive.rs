@@ -3,9 +3,9 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use super::{Error, Result, plan, require};
-use crate::inventory_digest;
 
 #[cfg(windows)]
 mod disk;
@@ -172,13 +172,18 @@ impl Download {
 		Ok(())
 	}
 
-	fn verified(&self) -> Result<&[u8]> {
+	async fn verified(&self) -> Result<&[u8]> {
 		let (receipt, raw) = self.header.as_ref().ok_or(Error::Message(BAD))?;
 		require(self.size == self.data.len(), BAD)?;
 		let mut tail = self.data.as_slice();
 		for item in &receipt.artifacts {
 			let (data, rest) = tail.split_at(item.bytes);
-			require(inventory_digest(data) == item.sha256, BAD)?;
+			let mut hash = Sha256::new();
+			for chunk in data.chunks(256 * 1024) {
+				hash.update(chunk);
+				tokio::task::yield_now().await;
+			}
+			require(crate::sha256_hex(hash.finalize()) == item.sha256, BAD)?;
 			tail = rest;
 		}
 		Ok(raw)
@@ -187,11 +192,9 @@ impl Download {
 	pub(super) async fn publish(self) -> Result<()> {
 		#[cfg(windows)]
 		{
-			// Cancellation can leave only a clearly marked partial directory.
-			// A detached worker never has permission to publish the final name.
-			let ready = tokio::task::spawn_blocking(move || disk::stage(&self))
-				.await
-				.map_err(|_| Error::Message(LOCAL))??;
+			// Only this cancellable task can publish. Any outstanding filesystem
+			// operation on cancellation is confined to the partial directory.
+			let ready = disk::stage(&self).await?;
 			tokio::task::yield_now().await;
 			ready.publish()
 		}
