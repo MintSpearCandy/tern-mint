@@ -12,7 +12,7 @@
 //! it. Each terminal it reaches wears the `.tn-bcast` chip (stage.css).
 
 #[cfg(windows)]
-mod selection;
+pub(super) mod selection;
 #[cfg(windows)]
 pub(super) use selection::{check, paste, toggle};
 use stencil_termview::Sending;

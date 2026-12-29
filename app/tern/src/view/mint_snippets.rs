@@ -5,6 +5,7 @@ mod binding;
 mod dispatch;
 mod handoff;
 mod history;
+pub(super) mod quick_input;
 pub(super) use history::tool_history;
 mod quick_edit;
 mod receipts;

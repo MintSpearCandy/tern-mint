@@ -48977,6 +48977,261 @@ en = "Destination file name"
 zh-Hans = "目标文件名"
 zh-Hant = "目標檔名"
 
+[workbench.title]
+en = "Terminal Workbench"
+zh-Hans = "终端工作栏"
+zh-Hant = "終端工作欄"
+
+[workbench.quick]
+en = "Quick"
+zh-Hans = "快捷"
+zh-Hant = "快捷"
+
+[workbench.snippets]
+en = "Snippets"
+zh-Hans = "片段"
+zh-Hant = "片段"
+
+[workbench.sync]
+en = "Sync"
+zh-Hans = "同步"
+zh-Hant = "同步"
+
+[workbench.log]
+en = "Logs"
+zh-Hans = "日志"
+zh-Hant = "記錄"
+
+[workbench.tools]
+en = "Tools"
+zh-Hans = "工具"
+zh-Hant = "工具"
+
+[workbench.target]
+en = "Target"
+zh-Hans = "目标"
+zh-Hant = "目標"
+
+[workbench.none]
+en = "Select a terminal"
+zh-Hans = "选择终端"
+zh-Hant = "選擇終端"
+
+[workbench.close]
+en = "Hide Terminal Workbench"
+zh-Hans = "收起终端工作栏"
+zh-Hant = "收起終端工作欄"
+
+[workbench.loading]
+en = "Loading snippets…"
+zh-Hans = "正在读取片段…"
+zh-Hant = "正在讀取片段…"
+
+[workbench.reload]
+en = "Refresh"
+zh-Hans = "刷新"
+zh-Hant = "重新整理"
+
+[workbench.single_line]
+en = "This terminal could run a line break. Select one line to fill."
+zh-Hans = "此终端可能将换行当作回车执行。请选择一行填充。"
+zh-Hant = "此終端可能將換行當作 Enter 執行。請選取一行填入。"
+
+[workbench.send]
+en = "Send"
+zh-Hans = "发送"
+zh-Hant = "傳送"
+
+[workbench.fill]
+en = "Fill"
+zh-Hans = "填充"
+zh-Hant = "填入"
+
+[workbench.draft]
+en = "Scratchpad"
+zh-Hans = "草稿区"
+zh-Hant = "草稿區"
+
+[workbench.manage]
+en = "Manage snippets"
+zh-Hans = "管理片段"
+zh-Hant = "管理片段"
+
+[workbench.scenes]
+en = "Scenes"
+zh-Hans = "切换场景"
+zh-Hant = "切換情境"
+
+[workbench.add]
+en = "New quick button"
+zh-Hans = "新建快捷按钮"
+zh-Hant = "新增快捷按鈕"
+
+[workbench.layout]
+en = "Button layout for this scene"
+zh-Hans = "当前场景的按钮布局"
+zh-Hant = "目前情境的按鈕配置"
+
+[workbench.auto]
+en = "Automatic"
+zh-Hans = "自动"
+zh-Hant = "自動"
+
+[workbench.list]
+en = "List"
+zh-Hans = "列表"
+zh-Hant = "清單"
+
+[workbench.two]
+en = "Two columns"
+zh-Hans = "双列"
+zh-Hant = "兩欄"
+
+[workbench.three]
+en = "Three columns"
+zh-Hans = "三列"
+zh-Hant = "三欄"
+
+[workbench.four]
+en = "Four columns"
+zh-Hans = "四列"
+zh-Hant = "四欄"
+
+[workbench.edit]
+en = "Edit"
+zh-Hans = "编辑"
+zh-Hant = "編輯"
+
+[workbench.to_draft]
+en = "Append to scratchpad"
+zh-Hans = "插入草稿区"
+zh-Hant = "插入草稿區"
+
+[workbench.earlier]
+en = "Move earlier"
+zh-Hans = "前移"
+zh-Hant = "向前移動"
+
+[workbench.later]
+en = "Move later"
+zh-Hans = "后移"
+zh-Hant = "向後移動"
+
+[workbench.unpin]
+en = "Remove from quick buttons"
+zh-Hans = "从快捷区移除"
+zh-Hant = "從快捷區移除"
+
+[workbench.pin]
+en = "Add to quick buttons"
+zh-Hans = "加入快捷区"
+zh-Hant = "加入快捷區"
+
+[workbench.select_all]
+en = "Select all"
+zh-Hans = "全选"
+zh-Hant = "全選"
+
+[workbench.clear]
+en = "Clear scratchpad"
+zh-Hans = "清空草稿"
+zh-Hant = "清空草稿"
+
+[workbench.buttons]
+en = "Quick buttons"
+zh-Hans = "快捷按钮"
+zh-Hant = "快捷按鈕"
+
+[workbench.drag]
+en = "Drag to reorder"
+zh-Hans = "拖动排序 · 右键管理"
+zh-Hant = "拖曳排序 · 右鍵管理"
+
+[workbench.first]
+en = "Create a button"
+zh-Hans = "新建快捷按钮"
+zh-Hant = "新增快捷按鈕"
+
+[workbench.library]
+en = "From snippets"
+zh-Hans = "从片段库选择"
+zh-Hant = "從片段庫選取"
+
+[workbench.draft_tip]
+en = "Kept per scene in this window"
+zh-Hans = "本窗口按场景保留"
+zh-Hant = "本視窗按情境保留"
+
+[workbench.draft_menu]
+en = "Scratchpad actions"
+zh-Hans = "草稿操作"
+zh-Hant = "草稿操作"
+
+[workbench.placeholder]
+en = "Write commands or notes. Select text to fill or send only that part."
+zh-Hans = "输入命令或临时文本，选中一段可单独填充或发送。"
+zh-Hant = "輸入指令或暫存文字，可選取部分內容單獨填入或傳送。"
+
+[workbench.selection]
+en = "Selected"
+zh-Hans = "已选"
+zh-Hant = "已選"
+
+[workbench.lines]
+en = "lines"
+zh-Hans = "行"
+zh-Hant = "行"
+
+[workbench.wait]
+en = "Waiting for terminals"
+zh-Hans = "正在等待终端就绪"
+zh-Hant = "正在等候終端就緒"
+
+[workbench.live]
+en = "Synchronized terminals"
+zh-Hans = "正在同步输入"
+zh-Hant = "正在同步輸入"
+
+[workbench.stop]
+en = "Stop sync"
+zh-Hans = "停止同步"
+zh-Hant = "停止同步"
+
+[workbench.split]
+en = "Split the terminal in this tab, then refresh to choose recipients."
+zh-Hans = "在当前标签页分屏打开其他终端，刷新后选择接收端。"
+zh-Hant = "在目前分頁分割畫面開啟其他終端，重新整理後選擇接收端。"
+
+[workbench.recording]
+en = "Leaving this view ends capture."
+zh-Hans = "离开此页将停止记录。"
+zh-Hant = "離開此頁將停止記錄。"
+
+[workbench.snapshot]
+en = "Current screen only. Refresh for new output."
+zh-Hans = "当前屏幕快照，刷新可查看最新输出。"
+zh-Hant = "目前畫面的快照，重新整理可查看最新輸出。"
+
+[workbench.tool_picker]
+en = "Open or create a tool block"
+zh-Hans = "打开或创建工具块"
+zh-Hant = "開啟或建立工具區塊"
+
+[workbench.agent]
+en = "Share context with an agent"
+zh-Hans = "向 Agent 交接上下文"
+zh-Hant = "向 Agent 交接脈絡"
+
+[workbench.saved]
+en = "Saved tools"
+zh-Hans = "已保存的工具"
+zh-Hant = "已儲存的工具"
+
+[workbench.no_tools]
+en = "Add Luau or Python tools from the tool picker."
+zh-Hans = "可从工具选择器添加 Luau 或 Python 工具。"
+zh-Hant = "可從工具選擇器新增 Luau 或 Python 工具。"
+
 [snips.title]
 en = "Terminal snippets"
 zh-Hans = "终端片段"

@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Terminal Workbench.** Open the right sidebar for scene-specific quick buttons, a scratchpad, snippets, synchronized input, logs, and tools.
 - **Verify commits before a remote build.** Choose **Require commits on host** to check each selected range and upload only the disk edits you chose.
 - **Give a snippet a quick button.** Pick its color and whether a click fills the line or sends it. Editing the command resets it to fill only.
 - **Identify terminals by tab and block.** Batch confirmations and live receipts pair each position with the same target number you see in run history.

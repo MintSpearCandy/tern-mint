@@ -1,0 +1,297 @@
+use stencil_window::system::{DialogResult, OpenDialog, Pick};
+
+use super::*;
+
+pub(super) fn targets(app: &mut Tern, anchor: NodeId) {
+	let mut choices = Vec::new();
+	for (tab, ix) in app.session.numbered_tabs().iter().enumerate() {
+		for (block, id) in app.session.tabs[*ix].blocks().iter().copied().enumerate() {
+			let Some(expected) = Address::at(app, id) else {
+				continue;
+			};
+			let item = menu(
+				format!("{} · {}   {}", tab + 1, block + 1, name(app, id)),
+				Icon::Terminal,
+				anchor,
+				move |app| {
+					if Address::at(app, id) != Some(expected) || app.session.tab_of(id).is_none() {
+						return error(app, &tr!("snips.blocked"));
+					}
+					app.session.focus(id);
+					focus_term(app);
+					refresh(app)
+				},
+			)
+			.checked(Some(id) == app.session.focus_id());
+			choices.push(item);
+		}
+	}
+	if choices.is_empty() {
+		return error(app, &tr!("workbench.none"));
+	}
+	menus::toggle_below(app, anchor, choices);
+}
+
+fn choose_root(app: &mut Tern) {
+	let host = app.workbench.host;
+	let space = app.session.space;
+	let request = OpenDialog { pick: Pick::Directories, ..Default::default() };
+	app.system
+		.open_dialog_then(request, move |app: &mut Tern, result| {
+			if app.workbench.open
+				&& app.ui.contains(host)
+				&& app.session.space == space
+				&& let DialogResult::Open { files, .. } = result
+				&& let Some(path) = files.first()
+			{
+				match snippets::project(path) {
+					Err(e) => error(app, &e),
+					Ok(root) => reload(app, root),
+				}
+			}
+		});
+}
+
+pub(super) fn scopes(app: &mut Tern, anchor: NodeId) {
+	let items = vec![
+		menu(tr!("snips.global"), Icon::Layers, anchor, |app| reload(app, String::new()))
+			.checked(app.workbench.root.is_empty()),
+		menu(tr!("snips.project"), Icon::FolderOpen, anchor, choose_root)
+			.checked(!app.workbench.root.is_empty()),
+		MenuItem::separator(),
+		menu(tr!("workbench.manage"), Icon::Clipboard, anchor, manager),
+		menu(tr!("workbench.reload"), Icon::Refresh, anchor, |app| {
+			reload(app, app.workbench.root.clone())
+		}),
+	];
+	menus::toggle_below(app, anchor, items);
+}
+
+pub(super) fn edit(app: &mut Tern, at: Option<usize>) {
+	let w = &app.workbench;
+	let Some(c) = &w.catalog else { return };
+	let group = w.group.clone();
+	let library = c.library.clone();
+	app.workbench.editor = mint_snippets::edit_quick(app, library, at, &group);
+}
+pub(super) fn manager(app: &mut Tern) {
+	let Some(c) = &app.workbench.catalog else {
+		return;
+	};
+	app.workbench.editor = mint_snippets::open_for_dock(app, c.library.clone());
+}
+
+pub(super) fn scenes(app: &mut Tern, anchor: NodeId) {
+	let w = &app.workbench;
+	let Some(c) = &w.catalog else { return };
+	let mut items = vec![MenuItem::section(tr!("workbench.scenes"))];
+	for group in c.groups.iter() {
+		let label = scene_label(group);
+		let value = group.clone();
+		items.push(
+			menu(label, Icon::Folder, anchor, move |app| scene(app, &value))
+				.checked(w.group == *group),
+		);
+	}
+	items.push(MenuItem::separator());
+	items.push(menu(tr!("workbench.add"), Icon::Plus, anchor, |app| edit(app, None)));
+	items.push(menu(tr!("workbench.manage"), Icon::Clipboard, anchor, manager));
+	menus::toggle_below(app, anchor, items);
+}
+pub(super) fn scene_label(group: &str) -> String {
+	if group.is_empty() {
+		tr!("snips.general").into_owned()
+	} else {
+		group.to_owned()
+	}
+}
+pub(super) fn scene(app: &mut Tern, group: &str) {
+	if app.workbench.group != group {
+		app.workbench.select(&app.ui, group.to_owned());
+		refresh(app);
+	}
+}
+
+fn mutate(app: &mut Tern, change: impl FnOnce(&mut Settings, &Library) -> Result<(), String>) {
+	let Some(c) = &mut app.workbench.catalog else {
+		return;
+	};
+	if let Err(e) = change(&mut c.settings, &c.library) {
+		error(app, &e);
+		reload(app, app.workbench.root.clone())
+	} else {
+		refresh(app)
+	}
+}
+
+pub(super) fn layouts(app: &mut Tern, anchor: NodeId) {
+	let w = &app.workbench;
+	let Some(c) = &w.catalog else { return };
+	let mut items = vec![MenuItem::section(tr!("workbench.layout"))];
+	for (layout, label) in [
+		(Layout::Auto, tr!("workbench.auto")),
+		(Layout::List, tr!("workbench.list")),
+		(Layout::Two, tr!("workbench.two")),
+		(Layout::Three, tr!("workbench.three")),
+		(Layout::Four, tr!("workbench.four")),
+	] {
+		let group = w.group.clone();
+		let icon = if layout == Layout::List {
+			Icon::List
+		} else {
+			Icon::Grid
+		};
+		items.push(
+			menu(label, icon, anchor, move |app| mutate(app, |s, _| s.set_layout(&group, layout)))
+				.checked(c.settings.layout(&w.group) == layout),
+		);
+	}
+	menus::toggle_below(app, anchor, items);
+}
+
+pub(super) fn reorder(app: &mut Tern, from: usize, to: usize) {
+	if from != to {
+		mutate(app, |s, l| s.reorder(l, from, to))
+	}
+}
+
+pub(super) fn visibility(app: &mut Tern, at: usize) {
+	mutate(app, |s, l| {
+		let Some(entry) = l.rows.get(at) else {
+			return Err(tr!("snips.changed").into_owned());
+		};
+		let mut opts = s.options(entry);
+		opts.visible = !opts.visible;
+		s.set_options(l, at, opts)
+	})
+}
+
+pub(super) fn context(app: &mut Tern, anchor: NodeId, i: usize, at: Option<(f32, f32)>) {
+	let Some(c) = &app.workbench.catalog else {
+		return;
+	};
+	let Some(e) = c.library.rows.get(i) else {
+		return;
+	};
+	let opts = c.settings.options(e);
+	let mut items = vec![
+		menu(tr!("workbench.edit"), Icon::Pen, anchor, move |app| edit(app, Some(i))),
+		menu(tr!("workbench.to_draft"), Icon::Clipboard, anchor, move |app| insert(app, i)),
+	];
+	if !e.reference {
+		items.push(menu(tr!("workbench.fill"), Icon::CornerDownRight, anchor, move |app| {
+			run(app, Some(i), false)
+		}));
+		items
+			.push(menu(tr!("workbench.send"), Icon::Send, anchor, move |app| run(app, Some(i), true)));
+		items.push(MenuItem::separator());
+		if opts.visible {
+			let order = c.settings.order(&c.library, &e.group);
+			if let Some(rank) = order.iter().position(|p| *p == i) {
+				if rank > 0 {
+					let prev = order[rank - 1];
+					items.push(menu(tr!("workbench.earlier"), Icon::ArrowUp, anchor, move |app| {
+						reorder(app, i, prev)
+					}));
+				}
+				if let Some(&next) = order.get(rank + 1) {
+					items.push(menu(tr!("workbench.later"), Icon::ArrowDown, anchor, move |app| {
+						reorder(app, i, next)
+					}));
+				}
+			}
+		}
+		let label = if opts.visible {
+			tr!("workbench.unpin")
+		} else {
+			tr!("workbench.pin")
+		};
+		items.push(menu(label, Icon::Pin, anchor, move |app| visibility(app, i)));
+	}
+	if let Some((x, y)) = at {
+		menus::open_at(app, x, y, items);
+	} else {
+		menus::toggle_below(app, anchor, items);
+	}
+}
+
+pub(super) fn insert(app: &mut Tern, i: usize) {
+	let w = &mut app.workbench;
+	let Some(entry) = w
+		.catalog
+		.as_ref()
+		.and_then(|c| c.library.rows.get(i))
+		.cloned()
+	else {
+		return;
+	};
+	if entry.reference {
+		return error(app, &tr!("snips.readonly"));
+	}
+	w.remember(&app.ui);
+	w.group = entry.group;
+	let mut draft = w.scratch().to_owned();
+	if !draft.is_empty() && !draft.ends_with('\n') {
+		draft.push('\n')
+	}
+	draft.push_str(&entry.text);
+	w.drafts.insert((w.root.clone(), w.group.clone()), draft);
+	change(app, Section::Quick)
+}
+
+pub(super) fn run(app: &mut Tern, index: Option<usize>, send: bool) {
+	let w = &app.workbench;
+	if w.last.is_none() || w.last != Address::focused(app) || w.loading {
+		return error(app, &tr!("snips.blocked"));
+	}
+	let Some(c) = &w.catalog else { return };
+	let mut draft = String::new();
+	if index.is_none() {
+		let Some(node) = w.draft.filter(|&n| app.ui.contains(n)) else {
+			return;
+		};
+		let field = app.ui.node(node).input();
+		if field.preedit().is_some() {
+			return;
+		}
+		let (a, b) = (field.anchor(), field.caret());
+		let content = field.value();
+		draft = if a == b {
+			content
+		} else {
+			&content[a.min(b)..a.max(b)]
+		}
+		.to_owned();
+	}
+	let saved = index.map(|i| (c.settings.clone(), i));
+	let library = c.library.clone();
+	if let Err(e) = mint_snippets::quick_input::invoke(app, library, saved, draft, send) {
+		error(app, &e)
+	}
+}
+
+pub(super) fn draft_menu(app: &mut Tern, anchor: NodeId) {
+	let mut items = vec![
+		menu(tr!("workbench.select_all"), Icon::Copy, anchor, |app| {
+			if let Some(n) = app.workbench.draft {
+				app.ui.focus(n);
+				app.ui.select_input(n)
+			}
+		}),
+		menu(tr!("workbench.snippets"), Icon::Clipboard, anchor, |app| {
+			change(app, Section::Snippets)
+		}),
+		menu(tr!("workbench.manage"), Icon::Layers, anchor, manager),
+	];
+	if let Some(draft) = app.workbench.draft {
+		let empty = app.ui.input_value(draft).is_empty();
+		if !empty {
+			items.push(menu(tr!("workbench.clear"), Icon::Trash, anchor, move |app| {
+				app.ui.focus(draft);
+				app.ui.select_input(draft);
+				app.ui.insert_input_text(draft, "");
+			}));
+		}
+	}
+	menus::toggle_below(app, anchor, items);
+}

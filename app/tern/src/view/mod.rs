@@ -158,6 +158,8 @@ pub(crate) mod mint_snippets;
 mod mint_tool;
 #[cfg(windows)]
 mod mint_trust;
+#[cfg(windows)]
+mod mint_workbench;
 pub mod monochrome;
 #[cfg(native)]
 pub mod navworld;
@@ -452,6 +454,8 @@ pub struct Tern {
 	pub(crate) replica_feel:  std::rc::Rc<std::cell::Cell<bool>>,
 	#[cfg(windows)]
 	mint_files:               mint_files::Sessions,
+	#[cfg(windows)]
+	workbench:                mint_workbench::Workbench,
 	/// Tab bar refs.
 	pub tabbar:               tabbar::Tabbar,
 	/// The card of the tab under the pointer.
@@ -923,6 +927,8 @@ impl Tern {
 			replica_feel: Default::default(),
 			#[cfg(windows)]
 			mint_files: mint_files::Sessions::default(),
+			#[cfg(windows)]
+			workbench: Default::default(),
 			tabbar: tabbar::Tabbar::default(),
 			tabcard: tabcard::TabCard::default(),
 			widgets: widgets::Widgets::default(),
@@ -1099,6 +1105,8 @@ impl Tern {
 		summon::install(&mut app);
 		stage::install(&mut app);
 		inspector_dock::install(&mut app);
+		#[cfg(windows)]
+		mint_workbench::install(&mut app);
 		secure::install(&mut app);
 		csd::install(&mut app);
 		tabbar::install(&mut app);
