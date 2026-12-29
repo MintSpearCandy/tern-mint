@@ -111,6 +111,15 @@
 		gap: 6px;
 		max-height: 30%;
 	}
+	.ms-target-fields {
+		display: flex;
+		flex-direction: column;
+		flex-shrink: 0;
+		gap: 8px;
+	}
+	.ms-target-fields.ms-hidden { display: none; }
+	.ms-target { align-self: flex-start; flex-shrink: 0; }
+	.ms-config.ms-linux-config { max-height: none; flex-shrink: 0; }
 	.ms-detail { overflow-y: auto; scrollbar-width: thin; }
 	.ms-detail .ms-logs { min-height: 64px; }
 	.ms-dock, .ms-compose, .ms-dock .ms-preview {

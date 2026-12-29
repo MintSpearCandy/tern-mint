@@ -27,6 +27,8 @@ const FILE_LIMIT: usize = 128 * 1024;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Spec {
 	pub name:    String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub distro:  Option<String>,
 	pub program: PathBuf,
 	pub args:    Vec<String>,
 	pub cwd:     PathBuf,
@@ -97,14 +99,30 @@ fn safe_arg(word: &str) -> bool {
 }
 
 impl Spec {
+	/// Use exactly the local-terminal validation and argv envelope. Neither
+	/// Linux path is ever resolved against the Windows filesystem.
+	fn wsl_task(&self) -> Result<super::projects::Task, String> {
+		let distro = self.distro.as_ref().ok_or_else(invalid)?;
+		if self.port.is_some() || !safe_arg(distro) {
+			return Err(invalid());
+		}
+		let connection = super::Connection {
+			kind: super::Kind::Wsl,
+			distro: distro.clone(),
+			host: self.program.to_str().ok_or_else(invalid)?.into(),
+			cwd: self.cwd.to_str().ok_or_else(invalid)?.into(),
+			args: self.args.clone(),
+			..Default::default()
+		};
+		connection
+			.terminal_task()
+			.map_err(|_| tr!("mint_services.wsl_invalid").into_owned())
+	}
+
 	fn check(&self) -> Result<(), String> {
 		if !ident(&self.name)
 			|| !ident(&self.log)
 			|| self.port == Some(0)
-			|| !self
-				.program
-				.extension()
-				.is_some_and(|s| s.eq_ignore_ascii_case("exe"))
 			|| self.args.len() > 128
 			|| self.args.iter().map(String::len).sum::<usize>() > 8192
 			|| [&self.program, &self.cwd]
@@ -116,12 +134,36 @@ impl Spec {
 		if !self.args.iter().all(|s| safe_arg(s)) {
 			return Err(tr!("mint_services.unsafe_args").into_owned());
 		}
+		if self.distro.is_some() {
+			return self.wsl_task().map(|_| ());
+		}
+		if !self
+			.program
+			.extension()
+			.is_some_and(|s| s.eq_ignore_ascii_case("exe"))
+		{
+			return Err(invalid());
+		}
 		super::disk_letter(&self.program)?;
 		super::disk_letter(&self.cwd)?;
 		Ok(())
 	}
 
 	fn resolve(mut self, base: Option<&Path>) -> Result<Self, String> {
+		if self.distro.is_some() {
+			self.check()?;
+			return Ok(self);
+		}
+		// Keep legacy definitions readable (including an already running
+		// worker's Stop). Do not treat wsl.exe as a Windows PID to manage
+		// for a new launch, save or import.
+		if self
+			.program
+			.file_name()
+			.is_some_and(|name| name.eq_ignore_ascii_case("wsl.exe"))
+		{
+			return Err(tr!("mint_services.wsl_legacy").into_owned());
+		}
 		if self.cwd.is_relative()
 			&& let Some(base) = base
 		{
@@ -159,11 +201,31 @@ fn definition(dir: &Path, name: &str) -> PathBuf {
 		.join(format!("svc-{}.json", name.to_ascii_lowercase()))
 }
 
+// Keep foreground-only definitions separate so older Windows workers
+// and older application builds never consume Linux paths.
+fn catalogue(dir: &Path, wsl: bool) -> PathBuf {
+	dir.join(if wsl {
+		"wsl-v1.json"
+	} else {
+		"definitions-v1.json"
+	})
+}
+
 fn library(dir: &Path) -> Result<Vec<Entry>, String> {
-	let Some(bytes) = read(&dir.join("definitions-v1.json"), LIMIT)? else {
-		return Ok(vec![]);
-	};
-	let entries: Vec<Entry> = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+	let mut entries = Vec::new();
+	for wsl in [false, true] {
+		let Some(bytes) = read(&catalogue(dir, wsl), LIMIT)? else {
+			continue;
+		};
+		let rows: Vec<Entry> = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+		if rows
+			.iter()
+			.any(|e| e.spec.distro.is_some() != wsl || (wsl && e.source.is_some()))
+		{
+			return Err(invalid());
+		}
+		entries.extend(rows);
+	}
 	let mut seen = std::collections::BTreeSet::new();
 	if entries.len() > MAX {
 		return Err(invalid());
@@ -207,6 +269,9 @@ fn check_available(dir: &Path, items: &[Entry], spec: &Spec) -> Result<(), Strin
 	}
 	let path = current(dir, &spec.name);
 	if let Some(data) = read(&path, FILE_LIMIT)? {
+		if spec.distro.is_some() {
+			return Err(conflict());
+		}
 		let record = runtime::record(dir, &spec.name, &data)?;
 		if !runtime::inactive(dir, &record)? {
 			return Err(conflict());
@@ -226,6 +291,18 @@ pub(crate) fn save(old: Option<Entry>, spec: Option<Spec>) -> Result<Vec<Entry>,
 }
 
 fn update(dir: &Path, old: Option<&Entry>, new: Option<Entry>) -> Result<Vec<Entry>, String> {
+	let wsl = old
+		.or(new.as_ref())
+		.ok_or_else(invalid)?
+		.spec
+		.distro
+		.is_some();
+	if let Some(item) = &new {
+		item.spec.check()?;
+		if item.spec.distro.is_some() != wsl || (wsl && item.source.is_some()) {
+			return Err(invalid());
+		}
+	}
 	let mut rows = library(dir)?;
 	if let Some(old) = old {
 		let i = rows.iter().position(|s| s == old).ok_or_else(stale)?;
@@ -237,7 +314,7 @@ fn update(dir: &Path, old: Option<&Entry>, new: Option<Entry>) -> Result<Vec<Ent
 			return Err(tr!("mint_services.stop_first").into_owned());
 		}
 		if let Some(new) = new {
-			if new.spec.name != old.spec.name {
+			if new.spec.name != old.spec.name || new.spec.distro != old.spec.distro {
 				return Err(stale());
 			}
 			rows[i] = new;
@@ -249,7 +326,15 @@ fn update(dir: &Path, old: Option<&Entry>, new: Option<Entry>) -> Result<Vec<Ent
 		check_available(dir, &rows, &entry.spec)?;
 		rows.push(entry);
 	}
-	write(&dir.join("definitions-v1.json"), &serde_json::to_vec(&rows).map_err(|_| io())?)?;
+	let changed = rows
+		.iter()
+		.filter(|e| e.spec.distro.is_some() == wsl)
+		.collect::<Vec<_>>();
+	let data = serde_json::to_vec(&changed).map_err(|_| io())?;
+	if data.len() > LIMIT {
+		return Err(invalid());
+	}
+	write(&catalogue(dir, wsl), &data)?;
 	Ok(rows)
 }
 
@@ -291,6 +376,9 @@ fn preview_at(dir: &Path, path: PathBuf) -> Result<Preview, String> {
 			let data = bytes(&source)?;
 			hash = digest(&data);
 			let spec: Spec = serde_json::from_slice(json(&data)).map_err(|_| invalid())?;
+			if spec.distro.is_some() {
+				return Err(invalid());
+			}
 			let spec = spec.resolve(source.parent())?;
 			check_available(dir, &items, &spec)?;
 			Ok(Entry { spec, source: Some(source.clone()) })
