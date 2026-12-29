@@ -99,6 +99,47 @@ fn milliseconds(ms: u64) -> String {
 }
 
 impl crate::mint_actions::timeline::health::Health {
+	fn tool_samples(&self, lines: &mut Vec<String>, script: bool) {
+		let pump = &self.pump;
+		if pump.samples != 0 {
+			lines.push(
+				tr!(
+					"run_queue.host",
+					peak = milliseconds(pump.longest.as_millis() as u64),
+					backlog = pump.backlogged,
+					samples = pump.samples
+				)
+				.into_owned(),
+			);
+		}
+		let Some(q) = self.progress else {
+			if script {
+				lines.push(tr!("run_queue.absent").into_owned());
+			}
+			return;
+		};
+		lines.push(
+			tr!(
+				"run_queue.slot",
+				writes = q.writes,
+				replaced = q.overwritten,
+				unread = u8::from(q.pending)
+			)
+			.into_owned(),
+		);
+		if let Some(ms) = q.peak_ms {
+			lines.push(tr!("run_queue.wait", peak = milliseconds(u64::from(ms))).into_owned());
+		}
+		lines.push(
+			if q.waited {
+				tr!("run_queue.waited")
+			} else {
+				tr!("run_queue.unconfirmed")
+			}
+			.into_owned(),
+		);
+	}
+
 	fn explain(&self, lines: &mut Vec<String>) {
 		use crate::mint_actions::timeline::health::{Cause, Delivery};
 		let duration = |time: std::time::Duration| milliseconds(time.as_millis() as u64);
@@ -229,6 +270,9 @@ impl Record {
 					milliseconds(gap.as_millis() as u64)
 				));
 			}
+			trace
+				.health
+				.tool_samples(&mut lines, matches!(s.source, Source::PythonTool | Source::LuauTool));
 			match s.result {
 				Outcome::Fault(Fault::Unknown) => lines.push(tr!("run_health.missing").into_owned()),
 				Outcome::Protocol => lines.push(tr!("run_health.invalid").into_owned()),

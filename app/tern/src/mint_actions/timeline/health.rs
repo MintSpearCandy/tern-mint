@@ -56,8 +56,71 @@ impl Drop for Ticket {
 	}
 }
 
+/// One local UI pump per newly observed, matching tool report. Background
+/// parsing and the render pass are outside this interval.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Pump {
+	pub samples:    u32,
+	pub backlogged: u32,
+	pub longest:    Duration,
+}
+
+impl Pump {
+	pub fn sample(&mut self, elapsed: Duration, backlogged: bool) {
+		self.samples = self.samples.saturating_add(1);
+		self.backlogged = self.backlogged.saturating_add(u32::from(backlogged));
+		self.longest = self.longest.max(elapsed);
+	}
+}
+
+/// Untrusted, optional final counters for the RPC progress slot only.
+/// No setter connects these to the run outcome, cancellation or permissions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Progress {
+	pub writes:      u8,
+	pub overwritten: u8,
+	pub pending:     bool,
+	pub peak_ms:     Option<u32>,
+	pub waited:      bool,
+}
+
+impl Progress {
+	pub fn parse(fields: &str) -> Option<Self> {
+		let number = |s: &str| s.parse::<u8>().ok().filter(|n| n.to_string() == s);
+		let bit = |s: &str| match s {
+			"0" => Some(false),
+			"1" => Some(true),
+			_ => None,
+		};
+		let mut parts = fields.split('.');
+		let writes = number(parts.next()?)?;
+		let overwritten = number(parts.next()?)?;
+		let pending = bit(parts.next()?)?;
+		let peak_ms = match parts.next()? {
+			"-" => None,
+			n => Some(n.parse::<u32>().ok().filter(|v| v.to_string() == n)?),
+		};
+		let waited = bit(parts.next()?)?;
+		// At most 128 requests including hello. Every write was sampled,
+		// overwritten before sampling or still unread at termination.
+		let read = writes
+			.checked_sub(overwritten)?
+			.checked_sub(u8::from(pending))?;
+		if parts.next().is_some()
+			|| writes >= 128
+			|| (read > 0) != peak_ms.is_some()
+			|| (writes > 0 && read == 0 && !pending)
+		{
+			return None;
+		}
+		Some(Self { writes, overwritten, pending, peak_ms, waited })
+	}
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Health {
+	pub pump:       Pump,
+	pub progress:   Option<Progress>,
 	final_event:    Option<Arc<OnceLock<Delivery>>>,
 	pub frames:     u32,
 	pub report_gap: Option<Duration>,
@@ -108,6 +171,39 @@ impl Health {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn queue_reports_separate_zero_unknown_and_unread() {
+		assert_eq!(Progress::parse("0.0.0.-.1").unwrap().peak_ms, None);
+		assert_eq!(Progress::parse("1.0.0.0.1").unwrap().peak_ms, Some(0));
+		let stopped = Progress::parse("127.126.1.-.0").unwrap();
+		assert!(stopped.pending && !stopped.waited);
+		for bad in [
+			"",
+			"128.0.0.1.1",
+			"0.1.0.-.0",
+			"1.1.0.-.0",
+			"1.0.1.0.1",
+			"1.0.0.-.1",
+			"1.0.0.3.1.extra",
+			"0.0.0.-.2",
+			"1.0.0.+2.0",
+		] {
+			assert_eq!(Progress::parse(bad), None);
+		}
+	}
+
+	#[test]
+	fn pump_peak_only_counts_matched_reports() {
+		let mut h = Health::default();
+		assert_eq!(h.pump.samples, 0);
+		assert_eq!(h.progress, None);
+		h.pump.sample(Duration::ZERO, false);
+		h.pump.sample(Duration::from_millis(2), true);
+		h.pump.sample(Duration::from_millis(1), false);
+		assert_eq!((h.pump.samples, h.pump.backlogged), (3, 1));
+		assert_eq!(h.pump.longest, Duration::from_millis(2));
+	}
 
 	#[test]
 	fn terminal_notification_only_claims_what_the_ui_observed() {

@@ -1,7 +1,102 @@
 //! Local, read-only snapshots. No session binding or selected export is needed.
-//! Only relative repository keys, commits, counts and a sample overlap leave
-//! the worker.
+//! Raw file data and digests stay on the worker.
 use super::*;
+
+mod graph;
+mod tracking;
+pub(crate) use tracking::{Status, Tracking};
+
+type Files = BTreeMap<String, [u8; 32]>;
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+	budget: tracking::Budget,
+	names:  usize,
+	repos:  Vec<(Tracking, Files)>,
+}
+
+impl Snapshot {
+	pub(super) fn repository(&mut self, repo: &gix::Repository, head: Option<&str>, ordinary: bool) {
+		let tracking = if ordinary {
+			self.budget.read(repo, head)
+		} else {
+			Tracking::default()
+		};
+		self.repos.push((tracking, Files::new()));
+	}
+
+	pub(super) fn file(&mut self, seq: usize, path: &str, data: &[u8]) -> Result<(), String> {
+		self.names += path.len();
+		require(self.names <= 8 * LIMIT, &limit())?;
+		self.repos[seq]
+			.1
+			.insert(path.into(), Sha256::digest(data).into());
+		Ok(())
+	}
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(crate) enum Difference {
+	OnlyA,
+	OnlyB,
+	Bytes,
+}
+
+pub(crate) struct FileDifference {
+	pub(crate) repo: String,
+	pub(crate) path: String,
+	pub(crate) kind: Difference,
+}
+
+const MAX_DETAILS: usize = 1024;
+
+#[derive(Default)]
+pub(crate) struct Changes {
+	pub(crate) total: usize,
+	pub(crate) files: Vec<FileDifference>,
+}
+
+impl Changes {
+	fn add(&mut self, repo: &str, path: String, kind: Difference) {
+		self.total += 1;
+		if self.files.len() < MAX_DETAILS {
+			self
+				.files
+				.push(FileDifference { repo: repo.into(), path, kind });
+		}
+	}
+
+	fn compare(&mut self, repo: &str, [a, mut b]: [Files; 2]) {
+		for (path, hash) in a {
+			match b.remove(&path) {
+				Some(other) if hash == other => {},
+				Some(_) => self.add(repo, path, Difference::Bytes),
+				None => self.add(repo, path, Difference::OnlyA),
+			}
+		}
+		for path in b.into_keys() {
+			self.add(repo, path, Difference::OnlyB);
+		}
+	}
+}
+
+#[cfg(test)]
+#[test]
+fn mint_sync_disk_report_bounds_names_without_truncating_counts() {
+	let mut report = Changes::default();
+	let entries = (0..=MAX_DETAILS)
+		.map(|n| (format!("file{n}"), [0; 32]))
+		.collect();
+	report.compare(".", [entries, Files::default()]);
+	assert_eq!(report.total, MAX_DETAILS + 1);
+	assert_eq!(report.files.len(), MAX_DETAILS);
+	assert!(
+		report
+			.files
+			.iter()
+			.all(|file| file.kind == Difference::OnlyA)
+	);
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Baseline {
@@ -14,6 +109,7 @@ pub(crate) enum Baseline {
 
 #[derive(Default)]
 pub(crate) struct Side {
+	pub(crate) tracking:  Tracking,
 	pub(crate) head:      Option<String>,
 	pub(crate) tracked:   usize,
 	pub(crate) untracked: usize,
@@ -41,20 +137,23 @@ impl Row {
 }
 
 pub(crate) struct Report {
+	pub(crate) changes: Changes,
 	pub(crate) rows:    BTreeMap<String, Row>,
 	pub(crate) skipped: [usize; 2],
 }
 
-fn summarize(pair: [Preview; 2]) -> Report {
+fn summarize(pair: [(Preview, Snapshot); 2]) -> Report {
+	let mut disks = BTreeMap::<String, [Files; 2]>::new();
 	let mut rows = BTreeMap::<String, Row>::new();
 	let mut changed = BTreeSet::new();
-	let skipped = pair.each_ref().map(|p| p.skipped.len());
-	for (i, p) in pair.into_iter().enumerate() {
+	let skipped = pair.each_ref().map(|(p, _)| p.skipped.len());
+	for (i, (p, snapshot)) in pair.into_iter().enumerate() {
 		// Match exact project-relative names. Components/core and Libs/core
 		// are unrelated even if they share a commit. Do not fold case.
-		for repo in &p.repos {
+		for (repo, (tracking, files)) in p.repos.iter().zip(snapshot.repos) {
+			disks.entry(repo.path.clone()).or_default()[i] = files;
 			rows.entry(repo.path.clone()).or_default().sides[i] =
-				Some(Side { head: repo.head.clone(), ..Side::default() });
+				Some(Side { tracking, head: repo.head.clone(), ..Side::default() });
 		}
 		for file in p.changes {
 			let path = &p.repos[file.repo].path;
@@ -71,7 +170,11 @@ fn summarize(pair: [Preview; 2]) -> Report {
 			}
 		}
 	}
-	Report { rows, skipped }
+	let mut changes = Changes::default();
+	for (repo, files) in disks {
+		changes.compare(&repo, files);
+	}
+	Report { rows, skipped, changes }
 }
 
 pub(crate) fn open(book: &Book, pair: [&Project; 2]) -> Result<Report, String> {
@@ -110,7 +213,9 @@ pub(super) fn inspect(book: &Book, pair: [&Project; 2], home: &Path) -> Result<R
 	let scan = |i: usize| {
 		let p = pair[i];
 		verify(i)?;
-		Preview::inspect(p, &owner.id, home, "comparison")
+		let mut snapshot = Snapshot::default();
+		Preview::inspect(p, &owner.id, home, "comparison", Some(&mut snapshot))
+			.map(|preview| (preview, snapshot))
 			.map_err(|e| format!("{} · {e}", ["A", "B"][i]))
 	};
 	let result = summarize([scan(0)?, scan(1)?]);

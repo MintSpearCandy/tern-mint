@@ -101,10 +101,16 @@ impl Session {
 			screen.set_clipboard_policy(clipboard_policy);
 			screen.set_allow_hyperlinks(hyperlinks);
 			let listened = term.screen().surfaces().listening();
+			#[cfg(windows)]
+			let measuring = pane
+				.mint_reports
+				.as_ref()
+				.map(|_| std::time::Instant::now());
 			screens |= term.pump();
 			#[cfg(windows)]
-			if let Some(reports) = &mut pane.mint_reports {
-				reports.observe(pane.instance, term.screen().surfaces());
+			if let (Some(reports), Some(start)) = (&mut pane.mint_reports, measuring) {
+				let sample = (start.elapsed(), term.backlogged());
+				reports.observe(pane.instance, term.screen().surfaces(), sample);
 			}
 			let events = term.events();
 			let seen = focus == Some(pane.id);

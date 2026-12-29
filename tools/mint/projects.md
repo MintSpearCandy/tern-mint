@@ -44,6 +44,23 @@ package limits below. A repository found on only one side might have
 been skipped on the other. Scans run in sequence. Choose **Rescan**
 after editing or switching branches.
 
+**Repositories** shows each local branch beside its configured upstream,
+using only local refs. Ahead and behind count commits reachable from
+just one tip, including merged branches. Ahead may indicate unpushed
+work. The server may have changed, the push destination may differ and
+a fetch exclusion can leave the local tracking ref stale. A detached
+HEAD, a missing ref and a branch with no upstream have separate labels.
+Ambiguous settings, unsupported mappings or an incomplete history walk
+show an unknown status. The walk reads at most 8,192 commits per
+repository and 16,384 commits or 64 MiB per checkout.
+
+**File differences** compares saved bytes at the same repository and
+file path, even for files with no pending edits. It also counts paths
+seen on only one side. Skipped files, metadata, permissions and unsaved
+buffers are outside this comparison. The list shows up to 1,024 paths
+in pages of 24. The total includes later differences. Both views share
+one scan and leave the upstream refs untouched.
+
 ## Prepare a local change package
 
 In **Projects and tasks**, bind the current session to the intended checkout
