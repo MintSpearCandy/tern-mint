@@ -12,6 +12,7 @@ use super::{Tern, defer};
 use crate::mint_store::projects::{self, Book, Identity, Launch, Project, Task, legacy};
 
 mod checkouts;
+mod compare;
 mod edit;
 mod import;
 mod sync;

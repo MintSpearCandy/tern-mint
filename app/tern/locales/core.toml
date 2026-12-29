@@ -49862,6 +49862,81 @@ en = "Local package created"
 zh-Hans = "本地变更包已生成"
 zh-Hant = "本機變更套件已產生"
 
+[checkout.compare]
+en = "Compare checkouts"
+zh-Hans = "比较副本"
+zh-Hant = "比較副本"
+
+[checkout.choose_a]
+en = "Choose checkout A"
+zh-Hans = "选择副本 A"
+zh-Hant = "選擇副本 A"
+
+[checkout.choose_b]
+en = "Choose checkout B to compare"
+zh-Hans = "选择副本 B 开始比较"
+zh-Hant = "選擇副本 B 開始比較"
+
+[checkout.local_scan]
+en = "Read-only local Git scan. Matches exact relative paths. No sync or session changes."
+zh-Hans = "只读扫描本地 Git 仓库，按相对路径精确匹配。不会同步或切换会话。"
+zh-Hant = "唯讀掃描本機 Git 儲存庫，按相對路徑精確比對。不會同步或切換工作階段。"
+
+[checkout.reselect]
+en = "Change pair"
+zh-Hans = "重新选择"
+zh-Hant = "重新選擇"
+
+[checkout.snapshot]
+en = "Local scan. Matching HEADs can still have different files. Rescan after edits."
+zh-Hans = "本地扫描结果。HEAD 相同也可能有文件差异，编辑后请重新扫描。"
+zh-Hant = "本機掃描結果。HEAD 相同仍可能有檔案差異，編輯後請重新掃描。"
+
+[checkout.excluded]
+en = "Skipped entries  A {left} · B {right}  (ignored, excluded or outside Git). Counts cover scanned files only."
+zh-Hans = "跳过条目 A {left} · B {right}（忽略、排除或仓库外）。仅统计已扫描文件。"
+zh-Hant = "略過項目 A {left} · B {right}（忽略、排除或儲存庫外）。僅統計已掃描檔案。"
+
+[checkout.only_a]
+en = "Found only in A"
+zh-Hans = "仅 A 扫描到"
+zh-Hant = "僅 A 掃描到"
+
+[checkout.only_b]
+en = "Found only in B"
+zh-Hans = "仅 B 扫描到"
+zh-Hant = "僅 B 掃描到"
+
+[checkout.same]
+en = "Same HEAD"
+zh-Hans = "HEAD 相同"
+zh-Hant = "HEAD 相同"
+
+[checkout.different]
+en = "Different HEADs"
+zh-Hans = "HEAD 不同"
+zh-Hant = "HEAD 不同"
+
+[checkout.no_base]
+en = "Missing HEAD"
+zh-Hans = "缺少提交基线"
+zh-Hant = "缺少提交基準"
+
+[checkout.edits]
+en = "Uncommitted {tracked} · Untracked {new}"
+zh-Hans = "未提交 {tracked} · 未跟踪 {new}"
+zh-Hant = "未提交 {tracked} · 未追蹤 {new}"
+
+[checkout.both]
+en = "Changed on both sides · {n}  (first path: {path})"
+zh-Hans = "两端均有变动 · {n} 个路径（首项 {path}）"
+zh-Hant = "兩端均有變動 · {n} 個路徑（首項 {path}）"
+
+[checkout.overlap]
+en = "Choose separate folders. These checkouts are identical or nested."
+zh-Hans = "两个副本指向相同或嵌套目录，请选择互相独立的目录。"
+zh-Hant = "兩個副本指向相同或巢狀目錄，請選擇互相獨立的目錄。"
+
 [checkout.title]
 en = "Code checkouts"
 zh-Hans = "代码副本"
@@ -51823,9 +51898,49 @@ zh-Hans = "SSH 会话转发"
 zh-Hant = "SSH 工作階段轉送"
 
 [mint_forward.scope]
-en = "Changes last for this SSH session only. Saved settings stay unchanged. SOCKS5 rules are read-only."
-zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。SOCKS5 规则只读。"
-zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。SOCKS5 規則唯讀。"
+en = "Changes last for this SSH session only. Saved settings stay unchanged."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。"
+
+[mint_forward.add_socks]
+en = "Add SOCKS5"
+zh-Hans = "添加 SOCKS5"
+zh-Hant = "新增 SOCKS5"
+
+[mint_forward.legacy]
+en = "Read-only in this session"
+zh-Hans = "当前会话只读"
+zh-Hant = "目前工作階段唯讀"
+
+[mint_forward.socks_help]
+en = "How to enable SOCKS5"
+zh-Hans = "如何启用 SOCKS5"
+zh-Hant = "如何啟用 SOCKS5"
+
+[mint_forward.socks_setup]
+en = "No SOCKS5 password was set for this session. In connection settings, check Forwarding for a Local SOCKS5 rule and add one if needed. Reconnect and set a separate temporary password at the terminal prompt. Never reuse your SSH password."
+zh-Hans = "本次会话未设置 SOCKS5 密码。请编辑连接，在「转发」中确认已有或添加一条「本机 SOCKS5」规则。重新连接，在终端提示时设置独立临时密码。请勿复用 SSH 密码。"
+zh-Hant = "本次工作階段未設定 SOCKS5 密碼。請編輯連線，在「轉送」中確認已有或新增一條「本機 SOCKS5」規則。重新連線，依終端機提示設定獨立臨時密碼。請勿重複使用 SSH 密碼。"
+
+[mint_forward.socks_hint]
+en = "SOCKS5 · TCP only. All SOCKS5 ports in this session use username mint and the temporary password set at login."
+zh-Hans = "SOCKS5 仅支持 TCP。本次会话的所有 SOCKS5 端口共用用户名 mint 和连接时设置的独立临时密码。"
+zh-Hant = "SOCKS5 僅支援 TCP。本次工作階段的所有 SOCKS5 連接埠共用使用者名稱 mint 和連線時設定的獨立臨時密碼。"
+
+[mint_forward.socks_trust]
+en = "Any local client with username mint and this session’s temporary password can open TCP connections via SSH. SOCKS5 sends these credentials in cleartext over loopback. Use trusted clients only."
+zh-Hans = "知道用户名 mint 和本次临时密码的本机程序均可通过 SSH 建立 TCP 连接。SOCKS5 在回环上以明文传输认证信息，请仅使用可信客户端。"
+zh-Hant = "知道使用者名稱 mint 和本次臨時密碼的本機程式均可透過 SSH 建立 TCP 連線。SOCKS5 在迴路上以明文傳輸驗證資訊，請僅使用可信用戶端。"
+
+[mint_forward.socks_retained]
+en = "The temporary password remains valid for other or new SOCKS5 ports until this shell closes."
+zh-Hans = "在此终端关闭前，其他和新建的 SOCKS5 端口仍使用本次临时密码。"
+zh-Hant = "在此終端機關閉前，其他及新建的 SOCKS5 連接埠仍使用本次臨時密碼。"
+
+[mint_forward.socks_invalid]
+en = "Enter a listening port from 1 to 65535."
+zh-Hans = "请输入 1 到 65535 之间的监听端口。"
+zh-Hant = "請輸入 1 到 65535 之間的監聽連接埠。"
 
 [mint_forward.pending]
 en = "Another server request is pending. Refresh before changing remote rules."

@@ -176,6 +176,8 @@ pub async fn shell(
 		return action.await;
 	}
 	let password = socks::authorize(rules);
+	#[cfg(windows)]
+	let dynamic_ready = password.is_some();
 	let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
 	let mut listeners = Vec::new();
 	let remotes = || rules.iter().filter(|r| r.direction == Direction::Remote);
@@ -185,7 +187,7 @@ pub async fn shell(
 		let listener = match TcpListener::bind((LOOPBACK, rule.listen)).await {
 			Ok(listener) => listener,
 			Err(_) if rule.direction == Direction::Dynamic => {
-				socks::unavailable(rule.listen);
+				socks::unavailable(rule.listen, enabled);
 				continue;
 			},
 			Err(_) => return Err(Error::Message("无法监听本地转发端口，请检查端口是否被占用")),
@@ -243,7 +245,7 @@ pub async fn shell(
 				revision = revision.saturating_add(1);
 				#[cfg(windows)]
 				if let Some(tx) = reply.take() {
-					let mut snapshot = live::Change::List.apply(&mut listeners, &server, &mut revision);
+					let mut snapshot = live::Change::List.apply(&mut listeners, &server, &mut revision, dynamic_ready);
 					snapshot["error"] = serde_json::json!(_error);
 					let _ = tx.send(snapshot);
 				}
@@ -262,7 +264,7 @@ pub async fn shell(
 				#[cfg(windows)]
 				match _update {
 					Some(input) => {
-						if let Some(tx) = live::submit(input, session, &mut listeners, &mut server, &mut revision) {
+						if let Some(tx) = live::submit(input, session, &mut listeners, &mut server, &mut revision, dynamic_ready) {
 							ingress.publish(&server);
 							reply = Some(tx);
 						}
@@ -283,7 +285,7 @@ pub async fn shell(
 						let failed = listeners.remove(index);
 						revision = revision.saturating_add(1);
 						if failed.rule.direction == Direction::Dynamic {
-							socks::unavailable(failed.rule.listen);
+							socks::unavailable(failed.rule.listen, enabled);
 						} else {
 							eprintln!("本机转发 127.0.0.1:{} 已停止，请检查监听端口。", failed.rule.listen);
 						}

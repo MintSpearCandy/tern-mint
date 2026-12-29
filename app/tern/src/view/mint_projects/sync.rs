@@ -62,7 +62,12 @@ fn row(doc: &mut Document, parent: NodeId, item: &Change, full: bool) {
 }
 
 impl Picker {
-	fn sync_page(&self, doc: &mut Document, title: &str, body: impl FnOnce(&mut Document, NodeId)) {
+	pub(super) fn sync_page(
+		&self,
+		doc: &mut Document,
+		title: &str,
+		body: impl FnOnce(&mut Document, NodeId),
+	) {
 		self.page(doc, title, body);
 		doc.add_class(self.h.card, "pj-sync");
 	}

@@ -14,6 +14,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use super::{checkouts::Directory, *};
 
+pub(crate) mod compare;
 pub(crate) mod remote;
 mod scan;
 pub(crate) use scan::history::{Delta, Ranges};
@@ -181,6 +182,13 @@ impl Preview {
 	}
 
 	fn scan(p: &Project, owner: &str, home: &Path, id: &str) -> Result<Self, String> {
+		let preview = Self::inspect(p, owner, home, id)?;
+		require(!preview.repos.is_empty(), &tr!("mint_sync.none"))?;
+		Ok(preview)
+	}
+
+	// A comparison can still show repositories found only on the other side.
+	fn inspect(p: &Project, owner: &str, home: &Path, id: &str) -> Result<Self, String> {
 		separate(&p.root, home)?;
 		let mut preview = Self {
 			project:     p.clone(),
