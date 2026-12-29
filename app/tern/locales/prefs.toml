@@ -66300,3 +66300,53 @@ en = "Relayout on close"
 
 [prefs.pages.relayout_on_close_hint]
 en = "Arrange remaining blocks into an even layout when closing one leaves fewer than this many."
+
+[prefs.keyboard.review]
+en = "Check a shortcut"
+zh-Hans = "检查快捷键"
+zh-Hant = "檢查快速鍵"
+
+[prefs.keyboard.review_hint]
+en = "Look up commands and prefixes without running anything or changing shortcuts."
+zh-Hans = "查看候选命令和前缀，不执行命令，也不更改快捷键。"
+zh-Hant = "查看候選命令和前綴，不執行命令，也不變更快速鍵。"
+
+[prefs.keyboard.check]
+en = "Check"
+zh-Hans = "检查"
+zh-Hant = "檢查"
+
+[prefs.keyboard.review_example]
+en = "Type a key name, e.g. ctrl+k or ctrl+k>c"
+zh-Hans = "输入键名，例如 ctrl+k 或 ctrl+k>c"
+zh-Hant = "輸入鍵名，例如 ctrl+k 或 ctrl+k>c"
+
+[prefs.keyboard.review_scope]
+en = "Exact names in the active Tern keymap, in priority order. Focus and keyboard layout affect which command runs. System shortcuts are outside this check."
+zh-Hans = "按当前 Tern 键位表精确查找键名，按优先级列出候选命令。实际生效的命令取决于焦点和键盘布局。此处不检查系统快捷键。"
+zh-Hant = "依目前 Tern 鍵位表精確查找鍵名，按優先順序列出候選命令。實際生效的命令取決於焦點和鍵盤配置。此處不檢查系統快速鍵。"
+
+[prefs.keyboard.review_invalid]
+en = "Unrecognized key name. Use + for modifiers and > between steps, as in ctrl+k>c."
+zh-Hans = "无法识别键名。用 + 连接修饰键，用 > 分隔按键步骤，例如 ctrl+k>c。"
+zh-Hant = "無法辨識鍵名。用 + 連接修飾鍵，用 > 分隔按鍵步驟，例如 ctrl+k>c。"
+
+[prefs.keyboard.review_none]
+en = "No exact match in this keymap. Physical key names such as digit_1 are separate from characters such as 1."
+zh-Hans = "当前键位表没有精确匹配。物理键名和字符分别查询，例如 digit_1 和 1。"
+zh-Hant = "目前鍵位表沒有精確相符的項目。實體鍵名和字元分別查詢，例如 digit_1 和 1。"
+
+[prefs.keyboard.review_unbound]
+en = "Explicitly unbound in this keymap."
+zh-Hans = "当前键位表已明确取消此绑定。"
+zh-Hant = "目前鍵位表已明確取消此綁定。"
+
+[prefs.keyboard.review_prefix]
+en = "Sequence prefix. Check a full sequence for its commands. Examples"
+zh-Hans = "这是按键序列的前缀。输入完整序列可查看命令。以下为示例。"
+zh-Hant = "這是按鍵序列的前綴。輸入完整序列可查看命令。以下為範例。"
+
+[prefs.keyboard.review_plugin]
+en = "Plugin command"
+zh-Hans = "插件命令"
+zh-Hant = "外掛程式命令"
