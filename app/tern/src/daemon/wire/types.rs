@@ -198,12 +198,21 @@ impl Broadcast {
 	// Unmarked shells are common over SSH. Reject recognisable partially
 	// typed command lines without requiring a prompt from a device console.
 	fn unfinished(line: &str) -> bool {
+		// Firmware monitors and serial consoles often identify the device
+		// with a short name, e.g. "board-2>reset" (no separating space).
+		let compact = |name: &str| {
+			name.chars().any(char::is_alphabetic)
+				&& name
+					.chars()
+					.all(|ch| ch.is_alphanumeric() || "-._:/~@[]()".contains(ch))
+		};
 		let line = line.trim_start();
-		if (line.starts_with("PS ")
-			|| line.starts_with('>')
-			|| line.starts_with("=>")
-			|| line.as_bytes().get(1) == Some(&b':'))
-			&& let Some((_, rest)) = line.split_once('>')
+		if let Some((prompt, rest)) = line.split_once('>')
+			&& (line.starts_with("PS ")
+				|| prompt.is_empty()
+				|| prompt.ends_with('=')
+				|| line.as_bytes().get(1) == Some(&b':')
+				|| compact(prompt))
 		{
 			return !rest.trim().is_empty();
 		}
@@ -211,6 +220,7 @@ impl Broadcast {
 			line.split_once(mark).is_some_and(|(prompt, rest)| {
 				!rest.trim().is_empty()
 					&& (prompt.is_empty()
+						|| compact(prompt)
 						|| prompt.contains('@')
 						|| prompt.ends_with(']')
 						|| prompt.ends_with(' ')
@@ -1346,12 +1356,32 @@ mod broadcast_tests {
 
 	#[test]
 	fn stale_input_blocks_new_operations_but_unmarked_consoles_work() {
-		for line in
-			["$ echo ", "root@host:~# whoami", "PS C:\\> ls", "C:\\tmp>dir", "[user@host ~]$ pending"]
-		{
+		for line in [
+			"$ echo ",
+			"root@host:~# whoami",
+			"PS C:\\> ls",
+			"C:\\tmp>dir",
+			"[user@host ~]$ pending",
+			"board-2>reset",
+			"board> echo pending",
+			"root:/tmp# ls",
+			"U-Boot => printenv",
+			">>> print(1)",
+			"PS C:\\tmp>>",
+		] {
 			assert!(Broadcast::unfinished(line), "{line}");
 		}
-		for line in ["", "$ ", "PS C:\\> ", "C:\\tmp>", "test@vm:~$ ", "UART RX: 1", "device> "] {
+		for line in [
+			"",
+			"$ ",
+			"PS C:\\> ",
+			"C:\\tmp>",
+			"test@vm:~$ ",
+			"UART RX: 1",
+			"device> ",
+			"U-Boot => ",
+			"100% ready",
+		] {
 			assert!(!Broadcast::unfinished(line), "{line}");
 		}
 		let mut screen = stencil_term::Screen::new(60, 5);
