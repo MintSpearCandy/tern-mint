@@ -79,18 +79,50 @@ fn read(limit: u64) -> Result<Json> {
 	serde_json::from_slice(&line).map_err(|_| invalid())
 }
 
-#[derive(Default)]
+fn exchange(msg: &str) -> Result<Json> {
+	let mut out = std::io::stdout().lock();
+	writeln!(out, "{msg}")?;
+	out.flush()?;
+	read(4096)
+}
+
+type Exchange = dyn FnMut(&str) -> Result<Json>;
+
 struct Channel {
 	display:   bool,
 	choose:    bool,
+	form:      bool,
+	finished:  bool,
 	id:        u32,
 	questions: u8,
 	wait:      Rc<RefCell<Duration>>,
+	exchange:  Box<Exchange>,
+}
+
+impl Default for Channel {
+	fn default() -> Self {
+		Self {
+			display:   false,
+			choose:    false,
+			form:      false,
+			finished:  false,
+			id:        0,
+			questions: 0,
+			wait:      Rc::default(),
+			exchange:  Box::new(exchange),
+		}
+	}
 }
 
 impl Channel {
+	fn grant(&mut self, grant: &Json) {
+		self.display = grant["display_version"] == 1;
+		self.choose = grant["choose_version"] == 1;
+		self.form = grant["form_version"].as_u64() == Some(1);
+	}
+
 	fn question(&mut self, method: &str, params: Json) -> Result<Json> {
-		if self.questions >= 4 {
+		if self.finished || self.questions >= 4 {
 			return Err(invalid());
 		}
 		self.questions += 1;
@@ -104,12 +136,13 @@ impl Channel {
 			return Err(invalid());
 		}
 		let start = Instant::now();
-		let mut out = std::io::stdout().lock();
-		writeln!(out, "{msg}")?;
-		out.flush()?;
-		let mut reply = read(4096)?;
+		let mut reply = (self.exchange)(&msg)?;
 		*self.wait.borrow_mut() += start.elapsed();
-		if reply["jsonrpc"] != "2.0" || reply["id"] != self.id || reply.get("result").is_none() {
+		if (method == "run.form" && reply.as_object().is_none_or(|o| o.len() != 3))
+			|| reply["jsonrpc"] != "2.0"
+			|| reply["id"] != self.id
+			|| reply.get("result").is_none()
+		{
 			return Err(invalid());
 		}
 		Ok(reply["result"].take())
@@ -132,20 +165,126 @@ fn text(v: Value, n: usize) -> Result<String> {
 
 // Read dense arrays without indexing through script metatables. Bound each
 // dimension before allocating a host vector. Sparse and mixed keys fail.
+fn dense<T>(
+	table: mlua::Table,
+	lo: usize,
+	hi: usize,
+	f: impl Fn(Value) -> Result<T>,
+) -> Result<Vec<T>> {
+	let n = table.raw_len();
+	if !(lo..=hi).contains(&n) || table.pairs::<Value, Value>().take(n + 1).count() != n {
+		return Err(invalid());
+	}
+	(1..=n).map(|i| f(table.raw_get(i)?)).collect()
+}
+
 fn array(
 	table: mlua::Table,
 	lo: usize,
 	hi: usize,
 	f: impl Fn(Value) -> Result<Json>,
 ) -> Result<Json> {
-	let n = table.raw_len();
-	if !(lo..=hi).contains(&n) || table.pairs::<Value, Value>().take(n + 1).count() != n {
+	dense(table, lo, hi, f).map(Json::Array)
+}
+
+#[derive(Serialize)]
+struct Field {
+	id:      String,
+	label:   String,
+	choices: Vec<String>,
+	value:   String,
+}
+
+// Reject metatables even when their hooks would not be consulted. Only
+// raw, bounded reads of the declared field keys enter the private RPC.
+fn plain_table(v: Value) -> Result<mlua::Table> {
+	match v {
+		Value::Table(t) if t.metatable().is_none() => Ok(t),
+		_ => Err(invalid()),
+	}
+}
+
+fn label(v: Value) -> Result<String> {
+	let s = text(v, 16)?;
+	if s.trim() != s || !s.chars().any(char::is_alphanumeric) {
 		return Err(invalid());
 	}
-	(1..=n)
-		.map(|i| f(table.raw_get(i)?))
-		.collect::<Result<Vec<_>>>()
-		.map(Json::Array)
+	Ok(s)
+}
+
+fn field(v: Value) -> Result<Field> {
+	let t = plain_table(v)?;
+	if t.pairs::<Value, Value>().take(5).count() != 4 {
+		return Err(invalid());
+	}
+	let id = text(t.raw_get("id")?, 24)?;
+	if !id.starts_with(|c: char| c.is_ascii_lowercase())
+		|| !id
+			.bytes()
+			.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+	{
+		return Err(invalid());
+	}
+	let name = label(t.raw_get("label")?)?;
+	let choices = dense(plain_table(t.raw_get("choices")?)?, 2, 4, label)?;
+	let value = label(t.raw_get("value")?)?;
+	// The host also rejects Unicode-equivalent labels after normalization.
+	if !choices.contains(&value)
+		|| choices
+			.iter()
+			.enumerate()
+			.any(|(i, s)| choices[..i].contains(s))
+	{
+		return Err(invalid());
+	}
+	Ok(Field { id, label: name, choices, value })
+}
+
+fn form(lua: &Lua, ch: &RefCell<Channel>, mut args: mlua::MultiValue) -> Result<mlua::Table> {
+	if args.len() != 2 {
+		return Err(invalid());
+	}
+	let title = text(args.pop_front().ok_or_else(invalid)?, 80)?;
+	let fields = dense(plain_table(args.pop_front().ok_or_else(invalid)?)?, 1, 3, field)?;
+	if fields
+		.iter()
+		.enumerate()
+		.any(|(i, f)| fields[..i].iter().any(|prior| prior.id == f.id))
+	{
+		return Err(invalid());
+	}
+	let response = ch
+		.borrow_mut()
+		.question("run.form", json!({"title":title, "fields":fields}))?;
+	let answer = response.as_object().ok_or_else(invalid)?;
+	let event = lua.create_table()?;
+	match (response["event"].as_str(), answer.len()) {
+		(Some("finish"), 1) => {
+			ch.borrow_mut().finished = true;
+			event.raw_set("event", "finish")?;
+		},
+		(Some("apply"), 2) => {
+			let values = response["values"]
+				.as_object()
+				.filter(|v| v.len() == fields.len())
+				.ok_or_else(invalid)?;
+			let selected = lua.create_table()?;
+			for f in fields {
+				let value = values
+					.get(&f.id)
+					.and_then(Json::as_str)
+					.ok_or_else(invalid)?;
+				if !f.choices.iter().any(|v| v == value) {
+					return Err(invalid());
+				}
+				selected.raw_set(f.id, value)?;
+			}
+			event.raw_set("event", "apply")?;
+			event.raw_set("values", selected)?;
+		},
+		_ => return Err(invalid()),
+	}
+	Ok(event)
 }
 
 fn displays(lua: &Lua, api: &mlua::Table, ch: &Rc<RefCell<Channel>>) -> Result<()> {
@@ -220,6 +359,10 @@ fn invoke(source: &str, args: &[Json], ch: Rc<RefCell<Channel>>) -> Result<Strin
 		displays(&lua, &api, &ch)?;
 	}
 	api.set("propose", lua.create_function(propose)?)?;
+	if ch.borrow().form {
+		let forms = ch.clone();
+		api.set("form", lua.create_function(move |lua, args| form(lua, &forms, args))?)?;
+	}
 	if ch.borrow().choose {
 		let choices = ch.clone();
 		api.set(
@@ -295,8 +438,7 @@ pub(super) fn run() -> Result<()> {
 	{
 		return Err(invalid());
 	}
-	ch.borrow_mut().display = grant["display_version"] == 1;
-	ch.borrow_mut().choose = grant["choose_version"] == 1;
+	ch.borrow_mut().grant(&grant);
 	let result = invoke(source, args, ch.clone())?;
 	if ch.borrow_mut().call("run.result", json!({"text":result}))? != true {
 		return Err(invalid());
@@ -307,6 +449,207 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	const FORM: &str = r#"
+		local f = {id="window", label="窗口", choices={"Last 4","All"}, value="All"}
+		local g = {id="threshold", label="Threshold", choices={"10","20","30"}, value="20"}
+		local function show() return mint.form("Sample filter", {f,g}) end
+	"#;
+
+	fn forms(exchange: impl FnMut(&str) -> Result<Json> + 'static) -> Rc<RefCell<Channel>> {
+		let mut ch = Channel { exchange: Box::new(exchange), ..Channel::default() };
+		ch.grant(&json!({"form_version":1, "choose_version":1, "display_version":1}));
+		Rc::new(RefCell::new(ch))
+	}
+
+	#[test]
+	fn form_example_uses_only_applied_values() {
+		let sample = include_str!("../README.md")
+			.split_once("~~~lua")
+			.unwrap()
+			.1
+			.split_once("~~~")
+			.unwrap()
+			.0;
+		let ch = forms(|msg| {
+			let request: Json = serde_json::from_str(msg).unwrap();
+			let id = request["id"].as_u64().unwrap();
+			let result = match id {
+				1 | 3 => {
+					let row = if id == 1 {
+						["All", "20", "2"]
+					} else {
+						["Last 4", "10", "3"]
+					};
+					assert_eq!(request["params"]["rows"], json!([row]));
+					json!(true)
+				},
+				2 => json!({"event":"apply","values":{"window":"Last 4","threshold":"10"}}),
+				4 => json!({"event":"finish"}),
+				_ => panic!(),
+			};
+			Ok(json!({"jsonrpc":"2.0","id":id,"result":result}))
+		});
+		assert_eq!(invoke(sample, &[], ch.clone()).unwrap(), "Last 4 above 10");
+		assert_eq!(ch.borrow().id, 4);
+	}
+
+	#[test]
+	fn form_needs_its_own_capability() {
+		for grant in [
+			json!({}),
+			json!({"choose_version":1}),
+			json!({"form_version":true}),
+			json!({"form_version":2}),
+			json!({"form_version":"1"}),
+			json!({"form_version":1.0}),
+		] {
+			let mut ch = Channel::default();
+			ch.grant(&grant);
+			assert_eq!(
+				invoke("return type(mint.form)", &[], Rc::new(RefCell::new(ch))).unwrap(),
+				"nil"
+			);
+		}
+	}
+
+	#[test]
+	fn form_apply_refresh_and_finish_with_no_draft_and_no_more_questions() {
+		fn exchange(msg: &str) -> Result<Json> {
+			let call: Json = serde_json::from_str(msg).unwrap();
+			let id = call["id"].as_u64().unwrap();
+			let result = match id {
+				1 | 3 => {
+					assert_eq!(call["method"], "run.form");
+					let fields = &call["params"]["fields"];
+					assert_eq!(fields[0]["label"], "窗口");
+					assert_eq!(fields[0]["value"], if id == 1 { "All" } else { "Last 4" });
+					assert_eq!(fields[1]["choices"], json!(["10", "20", "30"]));
+					if id == 1 {
+						json!({"event":"apply","values":{"window":"Last 4","threshold":"10"}})
+					} else {
+						json!({"event":"finish"})
+					}
+				},
+				2 => {
+					assert_eq!(call["method"], "run.display");
+					assert_eq!(call["params"]["rows"], json!([["Last 4", "10"]]));
+					json!(true)
+				},
+				_ => panic!("no further questions after finish"),
+			};
+			Ok(json!({"jsonrpc":"2.0", "id":id, "result":result}))
+		}
+		let script = FORM.to_owned()
+			+ r#"
+			local applied = show()
+			assert(applied.event == "apply")
+			f.value, g.value = applied.values.window, applied.values.threshold
+			mint.table({"Window","Threshold"}, {{f.value,g.value}})
+			local done = show()
+			assert(done.event == "finish" and done.values == nil)
+		"#;
+		assert_eq!(
+			invoke(&(script.clone() + "return f.value"), &[], forms(exchange)).unwrap(),
+			"Last 4"
+		);
+		for again in ["show()", "mint.ask('More?')", "mint.choose('Q', {'A','B'})"] {
+			assert!(invoke(&format!("{script}{again}; return 'bad'"), &[], forms(exchange)).is_err());
+		}
+	}
+
+	#[test]
+	fn form_rejects_bad_fields_before_rpc_and_never_invokes_metamethods() {
+		for bad in [
+			"mint.form('Q',{})",
+			"mint.form('Q',{f,f})",
+			"mint.form('Q',{f,g,[4]=f})",
+			"mint.form('Q',{f,extra=1})",
+			"mint.form('Q',{f},'extra')",
+			"mint.form(1,{f})",
+			"mint.form(string.rep('a',81),{f})",
+			"mint.form('Q',{1})",
+			"f.id='Bad'; show()",
+			"f.id='1st'; show()",
+			"f.id=string.rep('a',25); show()",
+			"f.id='a.b'; show()",
+			"f.value='unknown'; show()",
+			"f.value=nil; show()",
+			"f.label=' x'; show()",
+			"f.label='...'; show()",
+			"f.command='extra'; show()",
+			"f.choices={'All'}; show()",
+			"f.choices={'All','All'}; show()",
+			"f.choices={'All',true}; show()",
+			"f.choices={'All','X','Y','Z','W'}; show()",
+			"f.choices={'All', [3]='B'}; show()",
+			"f.choices={'All',action='B'}; show()",
+			"f.choices={'All','B '}; show()",
+			"f.choices={'All',string.rep('b',17)}; show()",
+			"mint.form('Q',setmetatable({f}, mt))",
+			"setmetatable(f, mt); show()",
+			"setmetatable(g.choices, mt); show()",
+		] {
+			let prefix = "local function trap() mint.progress(1) end; local \
+			              mt={__index=trap,__len=trap,__iter=trap}; ";
+			let ch = forms(|_| panic!("invalid field or metamethod reached RPC"));
+			assert!(invoke(&format!("{FORM}{prefix}{bad}; return 'bad'"), &[], ch).is_err(), "{bad}");
+		}
+	}
+
+	#[test]
+	fn form_rejects_invalid_events_or_disconnection() {
+		let script = FORM.to_owned() + "show(); return 'bad'";
+		for result in [
+			json!(true),
+			json!({}),
+			json!({"event":"cancel"}),
+			json!({"event":"finish","values":{}}),
+			json!({"event":"apply"}),
+			json!({"event":"apply","values":{"window":"All"}}),
+			json!({"event":"apply","values":{"window":"All","threshold":10}}),
+			json!({"event":"apply","values":{"window":"All","threshold":"40"}}),
+			json!({"event":"apply","values":{"window":"All","threshold":"20","extra":"X"}}),
+			json!({"event":"apply","values":{"window":"All","threshold":"20"},"action":"X"}),
+		] {
+			let ch = forms(move |_| Ok(json!({"jsonrpc":"2.0","id":1,"result":result})));
+			assert!(invoke(&script, &[], ch).is_err());
+		}
+		for reply in [
+			json!({"jsonrpc":"2.0","id":2,"result":{"event":"finish"}}),
+			json!({"jsonrpc":"2.0","id":1,"result":{"event":"finish"},"error":"closed"}),
+		] {
+			assert!(invoke(&script, &[], forms(move |_| Ok(reply.clone()))).is_err());
+		}
+		let closed = forms(|_| Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into()));
+		assert!(invoke(&script, &[], closed.clone()).is_err());
+		assert_eq!(closed.borrow().id, 1);
+	}
+
+	#[test]
+	fn form_shares_question_budget_and_excludes_operator_wait_from_vm_time() {
+		let ch = forms(|msg| {
+			let call: Json = serde_json::from_str(msg).unwrap();
+			let id = call["id"].as_u64().unwrap();
+			let result = match call["method"].as_str().unwrap() {
+				"run.ask" => json!(true),
+				"run.choose" => json!("A"),
+				"run.form" => {
+					if id == 3 {
+						std::thread::sleep(Duration::from_millis(550));
+					}
+					json!({"event":"apply","values":{"window":"All","threshold":"10"}})
+				},
+				_ => panic!(),
+			};
+			Ok(json!({"jsonrpc":"2.0","id":id,"result":result}))
+		});
+		let script =
+			FORM.to_owned() + "mint.ask('Q'); mint.choose('Q',{'A','B'}); show(); return show().event";
+		assert_eq!(invoke(&script, &[], ch.clone()).unwrap(), "apply");
+		assert!(ch.borrow_mut().question("run.form", json!({})).is_err());
+		assert_eq!(ch.borrow().id, 4);
+	}
 	#[test]
 	fn propose_is_a_bounded_result_without_side_effects() {
 		let reference = json!({"action":"a".repeat(64),"args":[["x",""],["y",""]],"v":1});
