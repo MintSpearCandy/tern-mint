@@ -552,18 +552,16 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 }
 
 fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
-	let Some((handle, mut target, quick)) = with_model(doc, prefs, |m| {
+	let Some((handle, mut target, quick, vault)) = with_model(doc, prefs, |m| {
 		let Screen::Edit(draft) = &m.mint.screen else {
 			return None;
 		};
-		Some((m.mint.dialog?, draft.current.clone(), draft.quick))
+		Some((m.mint.dialog?, draft.current.clone(), draft.quick, draft.vault))
 	}) else {
 		return;
 	};
 	handle.set_error(doc, None);
-	if let Some(save) = handle.primary {
-		doc.remove_attr(save, "disabled");
-	}
+	handle.set_primary_enabled(doc, vault != password::Status::Checking);
 	let field = password::take(doc, handle, &target);
 	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body, quick));
 	password::restore(doc, prefs, handle, field, &target);
@@ -613,7 +611,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 				}
 			});
 			rebuild(doc, prefs, "tn-mint-secret");
-			handle.set_error(doc, Some(&issue));
+			password::invalid(doc, handle, &issue);
 			return;
 		},
 	};
@@ -2464,6 +2462,14 @@ fn editor(doc: &mut Document, prefs: Prefs, target: &mut Target, body: NodeId, q
 	form.field("tn-mint-note", &tr!("mint_settings.note"), "", |d| &mut d.value.note);
 	form.toggle("tn-mint-favorite", &tr!("mint_settings.favorite"), "", |d| &mut d.favorite);
 	let kind = form.target.value.kind;
+	if !form.target.value.can_remember()
+		&& with_model(
+			form.doc,
+			prefs,
+			|m| matches!(&m.mint.screen, Screen::Edit(draft) if draft.vault == password::Status::Saved),
+		) {
+		caption(form.doc, meta, "tn-mint-help", &tr!("mint_settings.forgetting"));
+	}
 	let detail = part(form.doc, sec, "tn-mint-detail");
 	form.sec = detail;
 	if matches!(kind, Kind::Ssh | Kind::Sftp) {

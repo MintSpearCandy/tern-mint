@@ -20,8 +20,23 @@ fn field(doc: &Document, h: DialogHandle) -> Option<NodeId> {
 	find(doc, h, ".tn-mint-secret")
 }
 
+pub(super) fn invalid(doc: &mut Document, h: DialogHandle, message: &str) {
+	if let Some(input) = field(doc, h) {
+		doc.set_attr(input, "data-invalid-secret", true);
+	}
+	h.set_error(doc, Some(message));
+}
+
+fn edited(doc: &mut Document, h: DialogHandle, input: NodeId) {
+	if doc.attr(input, "data-invalid-secret").is_some() {
+		doc.remove_attr(input, "data-invalid-secret");
+		h.set_error(doc, None);
+	}
+}
+
 pub(super) fn clear(doc: &mut Document, h: DialogHandle) {
 	if let Some(input) = field(doc, h) {
+		edited(doc, h, input);
 		doc.set_input_value(input, "");
 		doc.remove_attr(input, "data-reenter");
 	}
@@ -55,6 +70,9 @@ pub(super) fn check(doc: &mut Document, prefs: Prefs, h: DialogHandle) {
 	};
 	// Only one status request per dialog. Rebuilding the basic tab while a
 	// helper is reading the previous account must not schedule a second job.
+	// The status request holds the profile lock. Keep the rest of the form
+	// editable, but never race an immediate save against our own request.
+	h.set_primary_enabled(doc, false);
 	let probe = part(doc, h.card, "tn-mint-secret-hidden");
 	refresh(doc, prefs, h);
 	background(
@@ -74,6 +92,7 @@ pub(super) fn check(doc: &mut Document, prefs: Prefs, h: DialogHandle) {
 					};
 				}
 			});
+			h.set_primary_enabled(doc, true);
 			refresh(doc, prefs, h);
 		},
 	);
@@ -136,6 +155,7 @@ pub(super) fn restore(
 		doc.set_secret(input, true);
 		doc.toggle_class(input, "tn-mint-account-password", password);
 		doc.on_event(input, EventKind::Input, move |doc, _| {
+			edited(doc, h, input);
 			let filled = !doc.input_value(input).is_empty();
 			if filled {
 				doc.remove_attr(input, "data-reenter");
