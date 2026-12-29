@@ -8,6 +8,7 @@ import secrets
 import sys
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +53,26 @@ def _text(value, size):
     return value
 
 
+@dataclass(frozen=True)
+class Choice:
+    question: str
+    labels: tuple[str, ...]
+
+
+def _choice(question, labels):
+    if not isinstance(labels, list) or not 2 <= len(labels) <= 6:
+        raise ValueError
+    seen = set()
+    for label in labels:
+        name = _text(label, 16)
+        canonical = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+        if (name != name.strip() or not any(c.isalnum() for c in name)
+                or canonical in seen):
+            raise ValueError
+        seen.add(canonical)
+    return Choice(_text(question, 160), tuple(labels))
+
+
 def request(line, serial):
     if not line.endswith(b"\n") or len(line) > FRAME or serial > MESSAGES:
         raise ValueError
@@ -74,6 +95,8 @@ def request(line, serial):
             return method, n
     elif method == "run.ask" and set(params) == {"question"}:
         return method, _text(params["question"], 160)
+    elif method == "run.choose" and set(params) == {"question", "labels"}:
+        return method, _choice(params["question"], params["labels"])
     elif method == "run.result" and set(params) == {"text"}:
         return method, _text(params["text"], 512)
     raise ValueError
@@ -82,7 +105,7 @@ def request(line, serial):
 @dataclass(frozen=True)
 class State:
     progress: int | None
-    prompt: tuple[str, str] | None
+    prompt: tuple[str, str | Choice] | None
     result: str | None
     stopped: str | None
     code: int | None
@@ -99,12 +122,12 @@ class Invocation:
     def __init__(self, argv, directory, run_id, digest, *, bootstrap=None):
         self._bootstrap = bootstrap
         self._grant = {
-            "display_version": 1,
+            "display_version": 1, "choose_version": 1,
             "version": 1, "run_id": run_id, "sha256": digest.hex(),
             "capabilities": METHODS, "max_frame": FRAME, "max_messages": MESSAGES,
             "max_questions": QUESTIONS, "timeout_seconds": TIMEOUT, "concurrency": 1,
         }
-        if bootstrap is None:  # Python SDK only. Keep the sandbox handshake unchanged.
+        if bootstrap is None:  # UI language is for the Python SDK only.
             self._grant["ui_language"] = language.get()
         self._display = mint_display.Stream()
         self._changed = threading.Condition()
@@ -147,11 +170,20 @@ class Invocation:
 
     def answer(self, key, value):
         with self._changed:
-            if (self._prompt and self._prompt[0] == key and type(value) is bool
-                    and not self._stopped and time.monotonic() < self._deadline):
-                self._answer = value
-                self._prompt = None
-                self._changed.notify_all()
+            if (not self._prompt or self._prompt[0] != key or self._stopped
+                    or time.monotonic() >= self._deadline):
+                return
+            prompt = self._prompt[1]
+            if isinstance(prompt, Choice):
+                # Never accept an event-supplied label or treat a bool as an index.
+                if type(value) is not int or not 0 <= value < len(prompt.labels):
+                    return
+                value = prompt.labels[value]
+            elif type(value) is not bool:
+                return
+            self._answer = value
+            self._prompt = None
+            self._changed.notify_all()
 
     def revoke(self, reason="Cancelled"):
         with self._changed:
@@ -194,12 +226,14 @@ class Invocation:
                     self._overwritten += 1
                 self._pending_since = now
                 self._progress = value
-            elif method == "run.ask":
+            elif method in ("run.ask", "run.choose"):
                 self._prompt = secrets.token_hex(12), value
                 while self._answer is None:
                     if self._stopped or self._job.child.poll() is not None:
                         raise ValueError
                     self._changed.wait()
+                if time.monotonic() >= self._deadline:
+                    raise TimeoutError
                 answer, self._answer = self._answer, None
                 return answer
             else:
@@ -219,7 +253,7 @@ class Invocation:
             while line := child.stdout.readline(FRAME + 1):
                 serial += 1
                 method, value = request(line, serial)
-                if method == "run.ask":
+                if method in ("run.ask", "run.choose"):
                     questions += 1
                     if questions > QUESTIONS:
                         raise ValueError

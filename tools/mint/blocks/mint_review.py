@@ -118,10 +118,18 @@ class ReviewedPanel(Panel):
         # Compare the identity shown in the frame that supplied the click.
         # A delayed cancel must not stop the next invocation.
         if isinstance(self.process, mint_rpc.Invocation) and self.frame and self.frame.prompt:
-            token, _ = self.frame.prompt
-            if event in (f"yes-{token}", f"no-{token}"):
+            token, prompt = self.frame.prompt
+            if isinstance(prompt, mint_rpc.Choice):
+                for i in range(len(prompt.labels)):
+                    if event == f"choose-{i}-{token}":
+                        self.process.answer(token, i)
+                        break
+            elif event in (f"yes-{token}", f"no-{token}"):
                 self.process.answer(token, event == f"yes-{token}")
-                self.frame = self.process.snapshot()
+            # An answer can race the watchdog. Only poll may adopt a terminal
+            # snapshot, or the next refresh will skip the final receipt.
+            if event.startswith(("choose-", "yes-", "no-")):
+                self.poll()
                 return
         if super().on_action(event):
             self.completed_display = None
@@ -192,14 +200,23 @@ class ReviewedPanel(Panel):
         if self.frame and self.frame.progress is not None:
             yield ui.progress(self.frame.progress / 100, key="progress", role="mint.progress")
         if self.frame and self.frame.prompt:
-            token, question = self.frame.prompt
-            yield ui.text(tr("Only this script sees your answer. It grants no Mint permissions."),
-                          key="origin", role="mint.origin")
+            token, prompt = self.frame.prompt
+            if isinstance(prompt, mint_rpc.Choice):
+                note = tr("Choose once to reply to the script. This grants no Mint permissions.")
+                question = prompt.question
+                buttons = [ui.button(label, key=f"option-{i}", role=f"mint.option-{i}",
+                                     actions={"click": f"choose-{i}-{token}"})
+                           for i, label in enumerate(prompt.labels)]
+            else:
+                note = tr("Only this script sees your answer. It grants no Mint permissions.")
+                question = prompt
+                buttons = [
+                    ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
+                    ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
+                ]
+            yield ui.text(note, key="origin", role="mint.origin")
             yield ui.code(question, wrap=True, key="question", role="mint.question")
-            yield ui.row(
-                ui.button(tr("No"), key="no", role="mint.no", actions={"click": f"no-{token}"}),
-                ui.button(tr("Yes"), key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
-                key=f"reply-{token}", gap="sm", wrap=True)
+            yield ui.row(*buttons, key=f"reply-{token}", gap="sm", wrap=True)
         if self.output and self.output.startswith("mint-action:"):
             yield ui.text(tr("Review in Snippets. Nothing was sent to a terminal."),
                           key="result-origin")

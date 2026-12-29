@@ -155,7 +155,9 @@ pipe. Each update counts as a request.
 The VM receives the exact reviewed UTF-8 script (up to 64 KiB) and the
 expanded arguments in a read-only, one-based `mint.args` table. Call
 `mint.progress(integer)` with 0–100 or `mint.ask(question)` for a Boolean
-response (four printable questions of up to 160 characters). Return one
+response. Use [`mint.choose(question, labels)`](interactive.md#named-choices)
+to offer up to six named options. Both share a limit of four printable
+questions of up to 160 characters each. Return one
 printable string of up to 512 characters. The script has no file, shell,
 network or terminal API. No snippets or action plans run from its output.
 Reopen after edits. Limits include 8 MiB VM memory, a 500 ms execution
