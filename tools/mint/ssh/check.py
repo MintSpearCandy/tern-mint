@@ -3,6 +3,7 @@
 # dependencies = ["asyncssh==2.25.0"]
 # ///
 """Offline loopback integration after uv has provisioned dependencies."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack
 import argparse
 import asyncio
@@ -10,6 +11,7 @@ import hashlib
 import json
 import secrets
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -111,8 +113,12 @@ async def check(binary, count, desktop):
                 return asyncssh.SFTPAttrs(permissions=stat.S_IFIFO | 0o600)
             return super().lstat(path)
 
-        def read(self, file_obj, offset, size):
+        async def read(self, file_obj, offset, size):
             if file_obj is self.download:
+                if self.mode in {b"broken", b"short", b"growing"} and offset > 0:
+                    # Let the server process a client's close between pipelined
+                    # reads after we deliberately interrupt or corrupt a reply.
+                    await asyncio.sleep(0)
                 if self.mode == b"broken" and offset > 0:
                     raise asyncssh.SFTPFailure("Interrupted download")
                 if self.mode == b"short" and offset > 0:
@@ -213,14 +219,9 @@ async def check(binary, count, desktop):
             async def call(*args, expected=0, data=b"", inventory_sha=None, probe=False, quick=False):
                 flags = ["--expected-sha256", inventory_sha] if inventory_sha else []
                 flags += ["--fingerprint"] if probe else ["--quick-shell"] if quick else [catalog]
-                p = await asyncio.create_subprocess_exec(
-                    binary, *flags, *args, stdin=-1, stdout=-1, stderr=-1)
-                try:
-                    out, err = await asyncio.wait_for(p.communicate(data), 45)
-                finally:
-                    if p.returncode is None:
-                        p.kill()
-                        await p.wait()
+                p = await asyncio.to_thread(
+                    subprocess.run, [binary, *flags, *args], input=data, capture_output=True, timeout=45)
+                out, err = p.stdout, p.stderr
                 assert p.returncode == expected, (args, p.returncode, out[:150], err[:500])
                 return out, err
 
@@ -228,7 +229,7 @@ async def check(binary, count, desktop):
             assert b"duplicate" in (await call(expected=1))[1]
             catalog.write_text(json.dumps([dict(item, fingerprint=identity.get_fingerprint())]))
             # Rejecting a bad pin deliberately drops the transport during the handshake.
-            # Windows Proactor can report that reset a second time while closing.
+            # The loopback listener can observe a reset when closing the socket.
             loop = asyncio.get_running_loop()
             unexpected = []
 
@@ -524,11 +525,11 @@ async def check(binary, count, desktop):
                     ready.clear()
                     catalog.write_text(json.dumps([item, *fleet]))
                     test = Path(__file__).with_name("test-project.ps1")
-                    ps = await asyncio.create_subprocess_exec(
-                        "powershell.exe", "-NoProfile", "-NonInteractive", "-File", test,
-                        "-Binary", binary, "-Catalog", catalog, "-Desktop", desktop.resolve(strict=True),
-                        "-Count", str(count))
-                    assert await ps.wait() == 0, "Desktop project integration failed"
+                    command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-File", test,
+                               "-Binary", binary, "-Catalog", catalog, "-Desktop", desktop.resolve(strict=True),
+                               "-Count", str(count)]
+                    ps = await asyncio.to_thread(subprocess.run, command)
+                    assert ps.returncode == 0, "Desktop project integration failed"
             frames = b"".join(f"frame-{i:04}\n".encode() for i in range(512))
             assert all(out == frames and not err for out, err in results)
             assert peak == count and active == 0
@@ -541,4 +542,10 @@ if __name__ == "__main__":
     parser.add_argument("--count", type=int, choices=range(1, 33), default=16)
     parser.add_argument("--desktop", type=Path, help="checkout or extracted Mint package root")
     opts = parser.parse_args()
-    asyncio.run(check(opts.binary.resolve(strict=True), opts.count, opts.desktop))
+    # On Windows a Proactor shutdown racing the SSH disconnect can raise
+    # WSAECONNRESET before asyncio detaches the client, hanging wait_closed().
+    # Use the same selector as check_channel.py and run child processes on
+    # workers. The fleet waits for every client before producing output.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        runner.get_loop().set_default_executor(ThreadPoolExecutor(max_workers=opts.count + 4))
+        runner.run(check(opts.binary.resolve(strict=True), opts.count, opts.desktop))
