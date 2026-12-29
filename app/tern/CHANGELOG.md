@@ -125,6 +125,7 @@ versions (`src/changelog.rs`).
 - On Windows, cancelling a page load no longer finishes the loading indicator for the page opened next.
 - On Windows, a failed or delayed WebView2 preview no longer replaces the next screenshot or leaves the page waiting for an answer.
 - The SFTP file browser asks you to reselect a local file if it was replaced after upload review or before a retry, even when the new file has the same size.
+- SSH errors identify which jump failed during connection, host key verification, authentication or forwarding. The hop is reported without including the server address or retrying the password.
 - A batch waiting between steps now releases terminal input when its approved Agent reply changes or closes. Review the new reply to continue.
 - Switching tabs inside a browser block cancels unfinished shortcuts. A late focus notification from a page can no longer select the block behind the command palette.
 
