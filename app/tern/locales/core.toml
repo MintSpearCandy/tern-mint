@@ -48278,9 +48278,9 @@ zh-Hans = "请输入 DNS 主机名或 IPv4 地址，端口为 1–65535。"
 zh-Hant = "請輸入 DNS 主機名稱或 IPv4 位址，連接埠為 1–65535。"
 
 [mint_settings.rdp_hint]
-en = "DNS name or IPv4. The block controls a separate Windows window. Select Connect there to sign in."
-zh-Hans = "使用 DNS 主机名或 IPv4。此块控制独立窗口，须在窗口内点击“连接”才会联网。"
-zh-Hant = "使用 DNS 主機名稱或 IPv4。此區塊控制獨立視窗，須在視窗內按下「連線」才會連網。"
+en = "DNS name or IPv4. Select Connect in the separate window to sign in. Read-only block preview is optional after login."
+zh-Hans = "使用 DNS 主机名或 IPv4。在独立窗口点击“连接”才会联网，登录后可选“块内只读预览”。"
+zh-Hant = "使用 DNS 主機名稱或 IPv4。在獨立視窗按下「連線」才會連網，登入後可選「區塊唯讀預覽」。"
 
 [mint_settings.rdp_missing]
 en = "The RDP host requires Windows PowerShell 5.1 and the bundled Start-MintRdp.ps1."
@@ -51196,3 +51196,13 @@ zh-Hant = "已停用直接輸入。請先核對目標與前景程序。"
 en = "Terminal snippets from"
 zh-Hans = "来自此终端的片段"
 zh-Hant = "來自此終端的片段"
+
+[core.mint.rdp_preview]
+en = "Read-only preview · F to interact in the separate window · Q to end"
+zh-Hans = "只读预览　按 F 在独立窗口操作　按 Q 结束"
+zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
+
+[core.mint.rdp_unavailable]
+en = "Preview unavailable · F to open the separate window"
+zh-Hans = "预览不可用　按 F 打开独立窗口"
+zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"
