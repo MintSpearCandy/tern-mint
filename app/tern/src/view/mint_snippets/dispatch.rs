@@ -10,14 +10,14 @@ mod cancel;
 pub(super) use cancel::Cancellation;
 use cancel::Interrupted;
 use windows_sys::Win32::{
-	Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_TIMEOUT},
+	Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT},
 	System::Threading::{CreateEventW, WaitForSingleObject},
 };
 
 use super::{Result, Target, receipts::Fault, tr};
 use crate::{
 	daemon::script::Script,
-	mint_actions::timeline::{Phase, Timeline},
+	mint_actions::timeline::{Phase, Timeline, health::Cause},
 	mint_store::snippets::{
 		Library,
 		plan::{Action, Plan},
@@ -53,9 +53,13 @@ impl Lease {
 		Ok(Self(handle))
 	}
 
-	fn revoked(&self) -> bool {
+	fn revoked(&self) -> Result<bool> {
 		// SAFETY: self holds an open event handle for the duration of this poll.
-		unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) != WAIT_TIMEOUT }
+		match unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) } {
+			WAIT_OBJECT_0 => Ok(true),
+			WAIT_TIMEOUT => Ok(false),
+			_ => Err(stopped()),
+		}
 	}
 }
 
@@ -92,6 +96,20 @@ pub(super) enum Event {
 	Done(usize, usize, Option<usize>),
 	Failed(usize, usize, Fault),
 	Final(Result, crate::mint_actions::timeline::health::Ticket),
+}
+
+// Both the cooperative writer event and a daemon notification stop the
+// batch. Neither proves who took control. Keep the first observed cause,
+// including a concurrent user stop, and timestamp it before releasing input.
+fn revoked(trace: &mut Timeline, cancel: &Cancellation, step: usize) -> Result {
+	cancel.request(Cause::Revoked);
+	if matches!(cancel.requested(), Some((Cause::Revoked, _))) {
+		trace.at(Phase::Revoked, step, 0);
+		Err(tr!("snips.interrupted").into_owned())
+	} else {
+		trace.at(Phase::Cancel, step, 0);
+		Err(stopped())
+	}
 }
 
 fn wait_for(ms: u32, cancel: &Cancellation, mut check: impl FnMut() -> Result) -> Result {
@@ -196,25 +214,32 @@ impl Request {
 			.any(|op| matches!(op, Action::Input(..)))
 			.then(|| Lease::acquire(&socket))
 			.transpose()?;
-		let check = |trace: &mut Timeline| {
-			let reason = if cancel.requested().is_some() {
-				Phase::Cancel
-			} else if start.elapsed() >= Duration::from_secs(120) {
-				Phase::Deadline
-			} else if lease.as_ref().is_some_and(Lease::revoked) {
-				Phase::Revoked
-			} else {
-				return Ok(());
-			};
-			trace.mark(reason);
-			Err(stopped())
+		let check = |trace: &mut Timeline, step: usize, daemon_revoked: bool| {
+			if cancel.requested().is_some() {
+				trace.at(Phase::Cancel, step, 0);
+				return Err(stopped());
+			}
+			if start.elapsed() >= Duration::from_secs(120) {
+				trace.at(Phase::Deadline, step, 0);
+				return Err(stopped());
+			}
+			if daemon_revoked
+				|| lease
+					.as_ref()
+					.map(Lease::revoked)
+					.transpose()?
+					.unwrap_or(false)
+			{
+				return revoked(trace, cancel, step);
+			}
+			Ok(())
 		};
 		// Reject a changed later target before sending to the first one.
 		if approved.len() != self.targets.len() {
 			return Err(stopped());
 		}
 		for (n, target) in self.targets.iter().enumerate() {
-			check(trace)?;
+			check(trace, 0, false)?;
 			if self.inspect(&client, target).as_ref().ok() != Some(&approved[n]) {
 				report(Event::Failed(0, n, Fault::Blocked));
 				return Err(stopped());
@@ -223,7 +248,7 @@ impl Request {
 		// Keep the named event for older Python writers. Only the daemon can
 		// order manual, remote and script input against the same PTYs.
 		let mut reserved = if lease.is_some() {
-			check(trace)?;
+			check(trace, 0, false)?;
 			let targets = self
 				.targets
 				.iter()
@@ -251,11 +276,7 @@ impl Request {
 		for (i, step) in self.steps.iter().enumerate() {
 			*step_number = Some(i + 1);
 			for (n, target) in self.targets.iter().enumerate() {
-				check(trace)?;
-				if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
-					trace.at(Phase::Revoked, i + 1, 0);
-					return Err(tr!("snips.interrupted").into_owned());
-				}
+				check(trace, i + 1, reserved.as_ref().is_some_and(|r| r.is_revoked()))?;
 				let blocked = || {
 					report(Event::Failed(i, n, Fault::Blocked));
 					stopped()
@@ -297,7 +318,7 @@ impl Request {
 					Gate::Allow => trace.at(Phase::Allowed, i + 1, n + 1),
 					Gate::TargetChanged(index) => {
 						trace.at(Phase::GateClosed, i + 1, index + 1);
-						check(trace)?;
+						check(trace, i + 1, reserved.as_ref().is_some_and(|r| r.is_revoked()))?;
 						report(Event::Failed(i, index, Fault::Blocked));
 						return Err(stopped());
 					},
@@ -306,7 +327,7 @@ impl Request {
 						return Err(stopped());
 					},
 				}
-				check(trace)?;
+				check(trace, i + 1, reserved.as_ref().is_some_and(|r| r.is_revoked()))?;
 				let pane = target.pane;
 				let captured = match step {
 					Action::Input(text, enter) => {
@@ -362,12 +383,7 @@ impl Request {
 				trace.at(Phase::Wait, i + 1, 0);
 				report(Event::Waiting(i, *ms));
 				wait_for(*ms, cancel, || {
-					check(trace)?;
-					if reserved.as_ref().is_some_and(|r| r.is_revoked()) {
-						trace.at(Phase::Revoked, i + 1, 0);
-						return Err(tr!("snips.interrupted").into_owned());
-					}
-					Ok(())
+					check(trace, i + 1, reserved.as_ref().is_some_and(|r| r.is_revoked()))
 				})?;
 				trace.at(Phase::WaitDone, i + 1, 0);
 			}
@@ -400,14 +416,41 @@ mod tests {
 	}
 
 	#[test]
+	fn takeover_preserves_the_first_stop_cause_and_step() {
+		for (first, expected, phase) in [
+			(None, Cause::Revoked, Phase::Revoked),
+			(Some(Cause::User), Cause::User, Phase::Cancel),
+			(Some(Cause::Context), Cause::Context, Phase::Cancel),
+		] {
+			let mut trace = Timeline::default();
+			let cancel = Cancellation::new();
+			if let Some(cause) = first {
+				cancel.request(cause);
+			}
+			assert!(wait_for(5000, &cancel, || revoked(&mut trace, &cancel, 2)).is_err());
+			let returned = Instant::now();
+			cancel.request(Cause::Closed);
+			trace.health.returned(cancel.requested(), returned);
+			assert_eq!(trace.health.stop.unwrap().0, expected);
+			assert_eq!(
+				trace
+					.points()
+					.map(|p| (p.phase, p.step))
+					.collect::<Vec<_>>(),
+				[(phase, 2)]
+			);
+		}
+	}
+
+	#[test]
 	fn writer_is_exclusive_until_it_releases_the_event() {
 		let key = format!("test-{}", std::process::id());
 		let one = Lease::acquire(&key).unwrap();
-		assert!(!one.revoked() && Lease::acquire(&key).is_err());
+		assert!(!one.revoked().unwrap() && Lease::acquire(&key).is_err());
 		// SAFETY: one retains ownership of this test event.
 		assert_ne!(unsafe { SetEvent(one.0.as_raw_handle()) }, 0);
-		assert!(one.revoked());
+		assert!(one.revoked().unwrap());
 		drop(one);
-		assert!(!Lease::acquire(&key).unwrap().revoked());
+		assert!(!Lease::acquire(&key).unwrap().revoked().unwrap());
 	}
 }

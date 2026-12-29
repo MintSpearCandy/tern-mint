@@ -142,6 +142,7 @@ impl crate::mint_actions::timeline::health::Health {
 				Cause::User => tr!("run_health.manual"),
 				Cause::Context => tr!("run_health.context"),
 				Cause::Closed => tr!("run_health.closed"),
+				Cause::Revoked => tr!("run_health.revoked"),
 			};
 			lines.push(format!("{label} · {}", duration(wait)));
 		}
@@ -208,6 +209,7 @@ impl Record {
 			Outcome::Dispatched => tr!("snips.dispatched"),
 			Outcome::Failed => tr!("snips.failed"),
 			Outcome::Stopped => tr!("snips.halted"),
+			Outcome::Revoked => tr!("run_inspect.revoked"),
 			Outcome::Fault(Fault::Blocked) => tr!("snips.check_failed"),
 			Outcome::Fault(Fault::Rejected) => tr!("snips.declined"),
 			Outcome::Fault(Fault::Unknown) => tr!("snips.unknown"),

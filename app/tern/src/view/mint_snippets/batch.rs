@@ -607,13 +607,8 @@ fn run(
 			.returned(cancel.requested(), returned);
 		receipt.timeline.worker_returned();
 		let place = step.filter(|_| result.is_err()).map(Location::Step);
-		let outcome = if result.is_ok() {
-			history::Outcome::Dispatched
-		} else if receipt.timeline.health.stop.is_some() {
-			history::Outcome::Stopped
-		} else {
-			history::Outcome::Failed
-		};
+		let outcome =
+			history::Outcome::batch(result.is_ok(), receipt.timeline.health.stop.map(|s| s.0));
 		let ticket = receipt.timeline.health.ticket();
 		receipt.finish(outcome, place, tally.get());
 		let result = match (place, result) {
