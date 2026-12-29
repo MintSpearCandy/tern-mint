@@ -85,6 +85,23 @@ def audit(base):
                            for p in sorted(base.rglob("*")) if p.is_file()]).encode())
 
 
+def ahead(project):
+    """Build the same two deterministic histories on either test machine."""
+    (project / "remove.txt").unlink(missing_ok=True)
+    (project / "extra.bin").write_bytes(CHANGES["extra.bin"])
+    (project / "root.txt").write_bytes(b"intermediate-only\n")
+    git(project, "add", "--", "root.txt", "extra.bin", "remove.txt")
+    git(project, "commit", "-qm", "private subject")
+    (project / "root.txt").write_bytes(b"overridden by selected disk bytes\n")
+    git(project, "add", "--", "root.txt")
+    part = project / REPOS[1]
+    (part / "value.py").write_bytes(CHANGES["Components/core/value.py"])
+    git(part, "add", "--", "value.py")
+    for repo in (project, part):
+        git(repo, "commit", "-qm", "fixture source")
+    return [git(repo, "rev-parse", "HEAD") for repo in (project, part)]
+
+
 def remote(root, operation, run_id):
     if not re.fullmatch("/tmp/mint-checkout-[a-f0-9]{32}", str(root)):
         raise ValueError("Invalid test path")
@@ -103,6 +120,20 @@ def remote(root, operation, run_id):
         return dict(heads=heads, baseline=audit(base))
     if root.is_symlink() or marker.read_text() != root.name:
         raise ValueError("Expected a test workspace")
+    if operation == "existing":
+        # Seed only a disposable fixture, preserving its dirty worktree,
+        # staged file and original HEAD. Do not use a remote or alternates.
+        other = root / "existing"
+        checkout(other)
+        tips = ahead(other)
+        for repo in REPOS[:2]:
+            for obj in (other / repo / ".git/objects").glob("??/*"):
+                dest = base / repo / ".git/objects" / obj.parent.name / obj.name
+                if not dest.exists():
+                    dest.parent.mkdir(exist_ok=True)
+                    with dest.open("xb") as file:
+                        file.write(obj.read_bytes())
+        return dict(tips=tips, baseline=audit(base))
     if operation in ("conflict", "symlink", "include"):
         other = root / operation
         heads = checkout(other)

@@ -51617,6 +51617,26 @@ en = "One argument per line. Spaces are literal. Artifact paths are relative to 
 zh-Hans = "每行一个参数，空格原样保留。产物路径相对于编译目录。计划在本地以明文保存，请勿填写密钥或密码。"
 zh-Hant = "每行一個參數，空格原樣保留。產物路徑相對於編譯目錄。計畫在本機以明文儲存，請勿填寫金鑰或密碼。"
 
+[mint_build.verify_commits]
+en = "Require commits on host"
+zh-Hans = "要求远端已有提交"
+zh-Hant = "要求遠端已有提交"
+
+[mint_build.verified]
+en = "On for this run. Stop if any commit or version fails verification. Upload selected disk edits only ({bytes} bytes)."
+zh-Hans = "本次开启。逐仓核对所选提交链和版本，缺失或不符则停止。只上传勾选的磁盘变更（{bytes} 字节）。"
+zh-Hant = "本次開啟。逐庫核對所選提交鏈和版本，缺少或不符則停止。僅上傳勾選的磁碟變更（{bytes} 位元組）。"
+
+[mint_build.verify_run]
+en = "Verify and build"
+zh-Hans = "核对并编译"
+zh-Hant = "核對並建置"
+
+[mint_build.net_files]
+en = "Off. Upload net changes and selected disk edits. Only the base commit is required on the host."
+zh-Hans = "未开启。上传提交净变更和勾选的磁盘变更，远端只需具备基线提交。"
+zh-Hant = "未開啟。上傳提交淨變更和勾選的磁碟變更，遠端只需具備基準提交。"
+
 [mint_build.review]
 en = "Review remote build"
 zh-Hans = "核对远程编译"

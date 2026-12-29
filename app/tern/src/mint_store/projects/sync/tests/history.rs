@@ -223,6 +223,54 @@ fn mint_sync_compare_registered_checkouts_without_writes() {
 }
 
 #[test]
+fn mint_sync_strict_verification_is_explicit_per_review_and_requires_an_ordinary_range() {
+	use remote::{Options, Review, Target};
+	let (_tmp, p, home) = checkout();
+	let target = Target { endpoint: Connection::default(), jump: None, outer: None };
+	let draft = |package: &Package| {
+		Review::new(package, &target, Options {
+			base:      "/srv/base".into(),
+			argv:      vec!["make".into()],
+			artifacts: vec![],
+		})
+		.unwrap()
+	};
+	let base = git(&p.root, &["rev-parse", "HEAD"]);
+	change(&p.root, "file.txt", b"committed");
+	fs::write(p.root.join("file.txt"), b"disk").unwrap();
+	let scan = || Arc::new(Preview::scan(&p, "fixture", &home, "test").unwrap());
+	let view = scan();
+	let selected = BTreeSet::from([0]);
+	let ordinary = view.plan(&selected).unwrap();
+	assert!(draft(&ordinary).verification(true).is_err());
+	let with_range = |v: &Arc<Preview>| {
+		let ranges = Ranges::from([(0, Arc::new(v.delta(0, 1, &base).unwrap()))]);
+		v.plan_with(&selected, &ranges).unwrap()
+	};
+	let package = with_range(&view);
+	let first = draft(&package);
+	assert_eq!(first.verified_upload(), None);
+	let strict = first.clone().verification(true).unwrap();
+	assert_eq!(strict.verified_upload(), Some(4));
+	let committed = view.plan_with(&BTreeSet::new(), &package.ranges).unwrap();
+	assert_eq!(
+		draft(&committed)
+			.verification(true)
+			.unwrap()
+			.verified_upload(),
+		Some(0)
+	);
+	assert_eq!(first.manifest, strict.manifest);
+	assert_eq!(first.run_id, strict.run_id);
+	assert_eq!(strict.verification(false).unwrap().verified_upload(), None);
+	assert_eq!(draft(&package).verified_upload(), None);
+	git(&p.root, &["config", "remote.fixture.promisor", "true"]);
+	assert!(package.export(&home, || Ok(())).is_err());
+	assert!(draft(&with_range(&scan())).verification(true).is_err());
+	assert!(!view.destination.exists());
+}
+
+#[test]
 fn mint_sync_commit_only_and_disk_overlay_revalidate_and_preserve_all_sources() {
 	let (_tmp, p, home) = checkout();
 	let part = p.root.join("Components/core");

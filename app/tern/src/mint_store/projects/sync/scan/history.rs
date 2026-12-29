@@ -12,10 +12,11 @@ type Bodies = BTreeMap<String, Vec<u8>>;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Delta {
-	pub(crate) base:    String,
-	pub(crate) head:    String,
+	pub(crate) base: String,
+	pub(crate) head: String,
 	pub(crate) commits: usize,
-	pub(crate) files:   Vec<Change>,
+	pub(crate) files: Vec<Change>,
+	pub(in crate::mint_store::projects::sync) promisor: bool,
 }
 
 fn refuse() -> String {
@@ -302,6 +303,10 @@ impl Preview {
 			files.push(change);
 		}
 		require(!files.is_empty(), &tr!("mint_sync.no_delta"))?;
-		Ok((Delta { base: base.into(), head: reader.head.to_string(), commits, files }, bodies))
+		let promisor = reader.budget.promisor;
+		Ok((
+			Delta { base: base.into(), head: reader.head.to_string(), commits, files, promisor },
+			bodies,
+		))
 	}
 }

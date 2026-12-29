@@ -113,6 +113,7 @@ pub(crate) struct Review {
 	pub(crate) manifest:    String,
 	pub(crate) environment: Option<environments::Snapshot>,
 	receive:                Option<(PathBuf, Directory)>,
+	verified_upload:        Option<usize>,
 	plan:                   Vec<u8>,
 	package:                Package,
 }
@@ -129,22 +130,53 @@ impl Review {
 		)?;
 		let run_id = format!("{:032x}", crate::random().ok_or_else(err)?);
 		let manifest = digest(&package.manifest);
-		let plan = serde_json::to_vec(&serde_json::json!({
-			"format":"mint-remote-build-v1", "run_id":run_id, "manifest_sha256":manifest,
-			"base":options.base,"argv":options.argv,"artifacts":options.artifacts,
-		}))
-		.map_err(|_| err())?;
-		require(plan.len() <= 64 * 1024, &tr!("mint_build.bad_args"))?;
-		Ok(Self {
+		Self {
 			target: target.clone(),
 			options,
 			run_id,
 			manifest,
 			environment: None,
 			receive: None,
-			plan,
+			verified_upload: None,
+			plan: Vec::new(),
 			package: package.clone(),
-		})
+		}
+		.verification(false)
+	}
+
+	pub(crate) fn verified_upload(&self) -> Option<usize> {
+		self.verified_upload
+	}
+
+	// A per-review decision, never a saved build preference. Bind the
+	// transport subset and the full local package to the same plan digest.
+	pub(crate) fn verification(mut self, enabled: bool) -> Result<Self, String> {
+		let mut plan = serde_json::json!({
+			"format":"mint-remote-build-v1", "run_id":self.run_id, "manifest_sha256":self.manifest,
+			"base":self.options.base,"argv":self.options.argv,"artifacts":self.options.artifacts,
+		});
+		self.verified_upload = if enabled {
+			require(!self.package.ranges.is_empty(), &tr!("mint_build.bad_repos"))?;
+			require(
+				self.package.ranges.values().all(|d| !d.promisor),
+				&tr!("mint_sync.range_blocked"),
+			)?;
+			let upload = self
+				.package
+				.files
+				.iter()
+				.filter(|f| matches!(f.origin, Some(Origin::Disk | Origin::Overlay)))
+				.map(|f| f.bytes)
+				.sum::<usize>();
+			plan["format"] = "mint-remote-build-verified-v1".into();
+			plan["upload_bytes"] = upload.into();
+			Some(upload)
+		} else {
+			None
+		};
+		self.plan = serde_json::to_vec(&plan).map_err(|_| err())?;
+		require(self.plan.len() <= 64 * 1024, &tr!("mint_build.bad_args"))?;
+		Ok(self)
 	}
 
 	// The chosen directory is local-only: it is never part of Options, the

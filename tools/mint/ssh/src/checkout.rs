@@ -22,6 +22,7 @@ pub(super) struct Batch {
 	metadata: Vec<u8>,
 	files:    Vec<Vec<u8>>,
 	run_id:   String,
+	verified: bool,
 	receive:  Option<receive::Download>,
 }
 
@@ -188,9 +189,18 @@ impl Batch {
 								failed = true;
 								display(kind, payload).await?;
 							},
-							b'B' if len == 0 && !sent && !failed => {
+							b'B' | b'V' if len == 0 && !sent && !failed => {
+								require(
+									(kind == b'V') == self.verified,
+									"Unexpected verification mode. No files sent",
+								)?;
 								sent = true;
-								display(b'M', b"Baseline verified. Sending selected bytes.").await?;
+								if self.verified {
+									display(b'M', b"All ranges verified. Sending selected disk edits only.")
+										.await?;
+								} else {
+									display(b'M', b"Baseline verified. Sending selected bytes.").await?;
+								}
 								timeout(Duration::from_secs(600), async {
 									for data in &self.files {
 										for chunk in data.chunks(65536) {
