@@ -1,0 +1,51 @@
+@scope (.tn-rejoin) {
+	:scope {
+		position: fixed;
+		align-items: center;
+		padding: 16px;
+	}
+	.mdl {
+		width: 100%;
+		max-width: 540px;
+		max-height: 100%;
+	}
+	.mdl-foot, .rj-list:empty {
+		display: none;
+	}
+	.mdl-body, .rj-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		font-size: 13px;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.mdl-body > *, .rj-list > * {
+		flex-shrink: 0;
+	}
+	.mdl-body .rj-list {
+		max-height: 220px;
+		flex-shrink: 1;
+		min-height: 68px;
+	}
+	.rj-detail {
+		color: var(--t2);
+	}
+	.rj-name {
+		font-weight: 600;
+	}
+	.rj-step {
+		white-space: pre-wrap;
+	}
+	.rj-row {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 8px;
+		justify-content: flex-end;
+		padding-top: 8px;
+	}
+}

@@ -485,10 +485,8 @@ fn inventory_digest(bytes: &[u8]) -> String {
 // The desktop gives each newly opened shell a fresh local channel. The
 // daemon removes that channel from restart and restore records. A restored
 // native catalog is still good for authentication, never for replay.
-fn resumed_catalog(path: &str, host: &Host, checked: bool, channel: Option<&str>) -> bool {
-	checked
-		&& channel.is_none()
-		&& host.group == "manager"
+fn manager_catalog(path: &str, host: &Host) -> bool {
+	host.group == "manager"
 		&& std::path::Path::new(path)
 			.file_name()
 			.is_some_and(|name| name.eq_ignore_ascii_case(format!("shell-{}.json", host.id).as_str()))
@@ -501,13 +499,32 @@ async fn start() -> Result<ExitCode> {
 		let endpoint = args.next().ok_or(Error::Message(USAGE))?;
 		first = args.next().ok_or(Error::Message(USAGE))?;
 		require(
-			matches!(first.as_str(), "--expected-sha256" | "--quick-shell" | "--first-route"),
+			matches!(
+				first.as_str(),
+				"--expected-sha256"
+					| "--quick-shell"
+					| "--first-route"
+					| "--skip-login"
+					| "--run-login"
+			),
 			USAGE,
 		)?;
 		Some(endpoint)
 	} else {
 		None
 	};
+	// A reviewed retry is never an ordinary CLI action. Reject these options
+	// in restored arguments (the per-launch desktop channel was stripped).
+	let retry = match first.as_str() {
+		"--skip-login" => Some(false),
+		"--run-login" => Some(true),
+		_ => None,
+	};
+	if retry.is_some() {
+		require(cfg!(windows) && files_channel.is_some(), USAGE)?;
+		first = args.next().ok_or(Error::Message(USAGE))?;
+		require(first == "--expected-sha256", USAGE)?;
+	}
 	let first_route = first == "--first-route";
 	if first_route {
 		require(cfg!(windows) && files_channel.is_some(), USAGE)?;
@@ -578,9 +595,31 @@ async fn start() -> Result<ExitCode> {
 		.iter_mut()
 		.find(|h| h.id == id)
 		.ok_or(Error::Message("Unknown host"))?;
+	if let Some(run) = retry {
+		require(
+			single
+				&& valid_pin(&h.fingerprint)
+				&& h.id.len() == 32
+				&& h
+					.id
+					.bytes()
+					.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+				&& expected.is_some()
+				&& manager_catalog(&path, h)
+				&& matches!(args.as_slice(), [op] if op == "shell")
+				&& std::io::stdin().is_terminal()
+				&& std::io::stdout().is_terminal(),
+			USAGE,
+		)?;
+		if !run {
+			h.login.clear();
+		}
+	}
 	if !h.login.is_empty()
 		&& matches!(args.as_slice(), [op] if op == "shell")
-		&& resumed_catalog(&path, h, expected.is_some(), files_channel.as_deref())
+		&& expected.is_some()
+		&& files_channel.is_none()
+		&& manager_catalog(&path, h)
 	{
 		h.login.clear();
 		eprintln!("[Mint] Login steps skipped on resume. Open the profile again to run them.");
@@ -630,6 +669,12 @@ async fn start() -> Result<ExitCode> {
 		}
 		return Ok(ExitCode::SUCCESS);
 	}
+	// Keep the process object pinned through authentication. Normal launches
+	// can tolerate an unavailable optional files channel. A retry cannot.
+	#[cfg(windows)]
+	let _peer = retry
+		.map(|_| channel::Launch::prepare(files_channel.as_deref().ok_or(Error::Message(USAGE))?))
+		.transpose()?;
 	dispatch(h, args, binding.as_ref(), files_channel.as_deref(), None).await
 }
 

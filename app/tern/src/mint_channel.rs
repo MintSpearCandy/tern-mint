@@ -24,6 +24,9 @@ const INVALID: &str = "无法识别此连接 / Invalid connection";
 const BUSY: &str = "操作队列已满，请稍后重试 / Request queue full";
 
 pub(crate) struct Launch {
+	/// Only saved SSH shells opened in this window. No command or session
+	/// credentials.
+	pub(crate) rejoin:        Option<crate::mint_store::rejoin::Ticket>,
 	/// Sanitized quick address only, scoped to this launch and never restored.
 	pub(crate) quick_address: Option<String>,
 	pub(crate) kind:          &'static str,
@@ -70,7 +73,7 @@ impl Launch {
 		} else {
 			argv.extend(["--debug-channel".to_owned(), endpoint]);
 		}
-		Some(Self { kind, id, quick_address: None })
+		Some(Self { kind, id, quick_address: None, rejoin: None })
 	}
 }
 
@@ -89,6 +92,14 @@ pub(crate) fn forget(program: &str, mut args: Vec<String>) -> Vec<String> {
 			[flag, _, rest @ ..] if flag == "--files-channel" => rest,
 			other => other,
 		};
+		// The decision to skip or run login steps belongs to this new
+		// process only. Do not persist it or leave a replayable catalog.
+		if matches!(launch,[choice,flag,_,_,_,op]
+			if matches!(choice.as_str(),"--skip-login"|"--run-login")
+			&& flag=="--expected-sha256" && op=="shell")
+		{
+			return vec!["--mint-expired-rejoin".into()];
+		}
 		if matches!(launch, [first, flag, _, _, _, command]
 			if first == "--first-route" && flag == "--expected-sha256"
 			&& matches!(command.as_str(), "shell" | "files"))

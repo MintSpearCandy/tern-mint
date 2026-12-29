@@ -2175,6 +2175,61 @@ en = "Choose a trusted local JSON file"
 zh-Hans = "请选择可信的本地 JSON 文件"
 zh-Hant = "請選擇可信任的本機 JSON 檔案"
 
+[mint_rejoin.title]
+en = "Reconnect SSH…"
+zh-Hans = "重新连接 SSH…"
+zh-Hant = "重新連線 SSH…"
+
+[mint_rejoin.exited]
+en = "SSH exited with code {status}"
+zh-Hans = "SSH 已结束，退出码 {status}"
+zh-Hant = "SSH 已結束，結束碼 {status}"
+
+[mint_rejoin.failed]
+en = "SSH could not start"
+zh-Hans = "SSH 未能启动"
+zh-Hant = "SSH 無法啟動"
+
+[mint_rejoin.changed]
+en = "The saved host, route or authentication changed or is unavailable. Check the connection and host key in Connection manager."
+zh-Hans = "已保存的主机、路由或认证已变更或不可用。请在连接管理中核对配置和主机指纹。"
+zh-Hant = "已儲存的主機、路由或驗證已變更或無法使用。請在連線管理中核對設定和主機指紋。"
+
+[mint_rejoin.saved]
+en = "Windows saved password"
+zh-Hans = "Windows 保存的密码"
+zh-Hant = "Windows 儲存的密碼"
+
+[mint_rejoin.fresh]
+en = "Open a new tab. Keep this terminal and skip previous input and login steps."
+zh-Hans = "在新标签页连接。保留原终端，不发送旧输入，跳过登录步骤。"
+zh-Hant = "在新分頁連線。保留原終端機，不傳送舊輸入，略過登入步驟。"
+
+[mint_rejoin.once]
+en = "Run these login steps once in a new tab. Previous input stays in this terminal."
+zh-Hans = "在新标签页连接，上述登录步骤仅执行一次。不会重发旧输入。"
+zh-Hant = "在新分頁連線，上述登入步驟僅執行一次。不會重送舊輸入。"
+
+[mint_rejoin.steps]
+en = "Review {n} steps…"
+zh-Hans = "查看 {n} 个步骤…"
+zh-Hant = "查看 {n} 個步驟…"
+
+[mint_rejoin.run]
+en = "Connect and run steps"
+zh-Hans = "连接并执行步骤"
+zh-Hant = "連線並執行步驟"
+
+[mint_rejoin.connect]
+en = "Connect in new tab"
+zh-Hans = "在新标签页连接"
+zh-Hant = "在新分頁連線"
+
+[mint_rejoin.skip]
+en = "Connect without steps"
+zh-Hans = "跳过步骤并连接"
+zh-Hant = "略過步驟並連線"
+
 [core.commands.new_mint_ssh_block]
 en = "New SSH terminal"
 zh-Hans = "新建 SSH 终端"
