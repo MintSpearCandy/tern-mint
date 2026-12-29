@@ -240,7 +240,7 @@ pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option
 	let mut preview = json!({"id":host.id,"host":host.host,"port":host.port,"user":host.user,
 		"fingerprint":host.fingerprint,"root":root,"directory":directory,"task":task,"files":manifest});
 	let mut binding = vec![preview.clone(), json!(command), json!(host.identity)];
-	if let Some(jump) = &host.jump {
+	for jump in super::route::jumps(host) {
 		binding.push(json!([
 			"jump",
 			jump.host,
@@ -249,7 +249,8 @@ pub(super) fn prepare(host: &Host, path: &str, args: &[String]) -> Result<Option
 			jump.identity,
 			jump.fingerprint
 		]));
-	} else if let Some(proxy) = &host.proxy {
+	}
+	if let Some(proxy) = &host.proxy {
 		binding.push(json!(proxy));
 	}
 	let digest = sha256(&serde_json::to_vec(&binding).expect("JSON values serialize"));

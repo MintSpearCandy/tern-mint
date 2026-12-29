@@ -133,7 +133,7 @@ impl Pending {
 			|route, _| route.current(),
 			move |pending, app, ()| {
 				let weak = Rc::downgrade(pending);
-				let msg = question(&pending.route.entry, &pin, true);
+				let msg = question(&pending.route.entry, &pin, true, &pending.route.proof);
 				let dialog = ask::drawn_handle(app, msg, move |app, answer| {
 					let Some(pending) = weak.upgrade() else {
 						return;

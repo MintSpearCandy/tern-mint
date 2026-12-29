@@ -67,21 +67,27 @@ fn mint_rejoin_requires_a_saved_pinned_shell_and_an_unchanged_transport() {
 }
 
 #[test]
-fn mint_rejoin_binds_both_public_keys_even_when_paths_stay_put() {
+fn mint_rejoin_binds_three_public_keys_even_when_paths_stay_put() {
 	let root = tempfile::tempdir().unwrap();
 	let mut store = Store::open(root.path().to_owned()).unwrap();
 	let mut target = endpoint("a");
 	let mut gateway = endpoint("b");
 	let key =
 		|file: &str| fs::write(file, PrivateKey::ed25519("fixture").unwrap().to_openssh()).unwrap();
-	for entry in [&mut target, &mut gateway] {
+	let mut outer = endpoint("c");
+	for entry in [&mut target, &mut gateway, &mut outer] {
 		entry.password = false;
 		entry.identity = root.path().join(&entry.id).to_str().unwrap().into();
 		key(&entry.identity);
 	}
 	target.route = "jump".into();
 	target.jump = gateway.id.clone();
-	store.rows = vec![target.clone(), gateway.clone()];
+	gateway.route = "jump".into();
+	gateway.jump = outer.id.clone();
+	store.rows = vec![target.clone(), gateway.clone(), outer.clone()];
+	let (first, _) = Ticket::capture(&store, &target).unwrap();
+	key(&outer.identity);
+	assert!(first.ticket.resolve(&store).is_err());
 	let (original, _) = Ticket::capture(&store, &target).unwrap();
 	assert!(original.ticket.resolve(&store).is_ok());
 	store.rows[1].user = "other".into();

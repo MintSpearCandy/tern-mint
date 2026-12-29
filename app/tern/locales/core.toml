@@ -47593,9 +47593,14 @@ zh-Hans = "跳板机不可用，请重新选择。"
 zh-Hant = "跳板主機無法使用，請重新選擇。"
 
 [mint_settings.jump_hint]
-en = "Choose a verified direct SSH profile. Use an unencrypted key or enter the jump password each time."
-zh-Hans = "选择已核对指纹的直连 SSH。可用无口令私钥，或每次单独输入跳板密码。"
-zh-Hant = "選擇已核對指紋的直連 SSH。可用無密碼私鑰，或每次單獨輸入跳板密碼。"
+en = "Up to two verified SSH hops. Use a password per hop or an unencrypted Ed25519 key. No proxies, interactive challenges, saved passwords, login steps or forwarding rules on hops."
+zh-Hans = "最多两台已核对指纹的 SSH 跳板。每台单独输入密码或使用无口令 Ed25519 私钥。不可混用代理或交互验证，不继承已存密码、登录步骤和转发。"
+zh-Hant = "最多兩台已核對指紋的 SSH 跳板。每台分別輸入密碼或使用無密碼 Ed25519 私鑰。不可混用代理或互動驗證，不繼承已存密碼、登入步驟和轉送。"
+
+[mint_settings.jump_limit]
+en = "Choose at most two jump hosts. A route cannot refer back to itself."
+zh-Hans = "最多使用两台跳板机，路由不可循环引用。"
+zh-Hant = "最多使用兩台跳板主機，路由不可循環參照。"
 
 [mint_settings.no_jump]
 en = "No eligible SSH connections"

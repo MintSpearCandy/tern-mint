@@ -41,7 +41,18 @@ impl Binding {
 			])
 		};
 		let e = &t.endpoint;
-		let bytes = serde_json::json!([stamp(e), t.jump.as_ref().map(stamp)]).to_string();
+		// Keep existing direct and single-jump bindings byte-for-byte stable.
+		let mut stamps = vec![
+			stamp(e),
+			t.jump
+				.as_ref()
+				.map(stamp)
+				.unwrap_or(serde_json::Value::Null),
+		];
+		if let Some(outer) = &t.outer {
+			stamps.push(stamp(outer));
+		}
+		let bytes = serde_json::Value::Array(stamps).to_string();
 		Self {
 			id:          e.id.clone(),
 			fingerprint: e.fingerprint.clone(),

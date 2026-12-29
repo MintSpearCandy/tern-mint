@@ -91,6 +91,8 @@ async def check(binary, root, stack):
                     reply = None
                 else:
                     result = dict(entry, fingerprint=pin)
+                    if outcome == "changed-hop":
+                        result["jump"] = dict(entry["jump"], jump=dict(jump, user="different"))
                     if outcome == "changed":
                         result["login"] = [{"send": "unapproved"}]
                     if outcome == "wrong-pin":
@@ -140,6 +142,16 @@ async def check(binary, root, stack):
         assert (len(gateway.attempts), target.connections) == (prior[0] + 1, prior[1] + 1)
     assert all(gateway.attempts) and target.attempts == [True]
     print("PASS: one bastion login and one target connection across desktop approval, shell and files")
+    inner = PasswordEndpoint("inner", root)
+    inner.allowed = target.port
+    second = dict(await inner.start(stack), jump=jump)
+    gateway.allowed = inner.port
+    via = dict(base, jump=second)
+    await run(via, gateway.secret, "changed-hop")
+    before = gateway.logins, inner.logins, target.connections
+    await run(via, gateway.secret, "saved")
+    assert (gateway.logins, inner.logins, target.connections) == tuple(n + 1 for n in before)
+    print("PASS: outer password, inner key, changed outer identity rejected, single first-route tunnel")
     for kind in ["http", "socks5"]:
         secret = "试" + secrets.token_hex(16)
         proxy = Proxy(kind, target.port, ("operator", secret))

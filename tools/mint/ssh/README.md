@@ -66,15 +66,16 @@ Use **Settings → Connections → SSH**. Older native profiles start with
 direct access, no forwarding and no login steps. An independent SFTP
 profile can also select a route.
 
-- **Jump host** selects one direct SSH profile by ID. First verify its
+- **Jump host** selects a saved SSH profile by ID. It may itself use one
+  direct jump (two hops maximum, no proxy or cycles). For each hop, verify its
   fingerprint and configure password authentication or an unencrypted
   OpenSSH Ed25519 identity. The jump client checks the fingerprint before
   requesting a password. A saved password for the standalone jump profile
   is never read by a routed connection.
   Unlink dependents before changing its transport or deleting it.
   The target still uses its own fingerprint and authentication method.
-  Only the target receives login steps. The jump host must allow TCP
-  forwarding to the target.
+  Only the target receives login steps and forwarding rules. Each jump
+  host must allow TCP forwarding to the next endpoint.
 - **SOCKS5** and **HTTP CONNECT** default to anonymous access. Entering a
   proxy username requires SOCKS5 username/password or HTTP Basic. There
   is no downgrade to anonymous access. Only use a trusted network as
@@ -122,12 +123,13 @@ profile can also select a route.
   can leave a partial remote file. Opening a separate `files` terminal
   authenticates again and starts no shell, login steps or forwards.
 
-The native picker resolves jump IDs into a single-host snapshot. A manual
-inventory can use a nested `jump` host object with its own pin and key or password mode, or
+The native picker resolves jump IDs into a snapshot of the chain. A manual
+inventory can use up to two nested `jump` hosts, each with its own ID, pin and key or password mode, or
 `"proxy":{"kind":"socks5","host":"localhost","port":1080}` (also `http`).
 For an authenticated proxy, add `"user":"operator"` to the proxy object.
 Never add a password to the file. Run `uv run --python 3.14 check_jump_password.py target/debug/mint-ssh.exe`
-to test password routes against temporary loopback servers.
+to test password routes against temporary loopback servers. Run
+`uv run --python 3.14 check_hops.py target/debug/mint-ssh.exe` for two hops.
 
 Shell options are arrays such as
 `"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
