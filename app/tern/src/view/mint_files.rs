@@ -1039,7 +1039,20 @@ pub(in crate::view) static FACTORY: super::block::Factory = super::block::Factor
 	},
 	sync:    Some(sync),
 	detach:  None,
-	focus:   None,
+	focus:   Some(|app, id| {
+		super::block::take_keys::<Panel>(
+			app,
+			id,
+			|p, doc| doc.focused_within(p.0).is_some(),
+			|p, doc| {
+				if let Some(&root) = doc.children(p.0).first()
+					&& doc.has_class(root, "tn-sftp")
+				{
+					doc.focus(root);
+				}
+			},
+		)
+	}),
 	fit:     None,
 	head:    None,
 	phone:   None,

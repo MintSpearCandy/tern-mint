@@ -179,6 +179,9 @@ impl Pane {
 /// Remote addresses are absolute or relative to the login folder. Never
 /// let a pasted Windows path or dot segment silently select another host.
 pub(super) fn remote_path(value: &str) -> Option<String> {
+	if value.contains("//") {
+		return None;
+	}
 	if value == "." || value == "/" {
 		return Some(value.to_string());
 	}
@@ -295,6 +298,8 @@ mod tests {
 			"a/../b",
 			"c:/abc",
 			"//nas/share",
+			".//srv",
+			"/srv//",
 			"a\u{202e}b",
 			"a\\b",
 			"dir//a",
@@ -305,6 +310,25 @@ mod tests {
 		assert_eq!(remote_path("./工程/out/").as_deref(), Some("工程/out"));
 		assert_eq!(remote_path("/").as_deref(), Some("/"));
 	}
+	#[test]
+	fn rejected_names_are_inert_and_shown_without_direction_controls() {
+		for c in [
+			'\u{061c}', '\u{200b}', '\u{200e}', '\u{200f}', '\u{2028}', '\u{2029}', '\u{202e}',
+			'\u{2066}', '\u{feff}',
+		] {
+			let file = Entry {
+				kind: "file".into(),
+				size: Some(1),
+				name: format!("ab{c}cd"),
+				..Default::default()
+			};
+			assert!(!file.enabled());
+			assert_eq!(file.label(), "ab\u{fffd}cd");
+			assert!(remote_path(&file.name).is_none());
+		}
+		assert!(safe("क्\u{200d}ष"));
+	}
+
 	#[test]
 	fn metadata_optional_for_older_helpers_and_special_bits_unambiguous() {
 		let entry: Entry = serde_json::from_str(r#"{"name":"test","kind":"file","size":5}"#).unwrap();

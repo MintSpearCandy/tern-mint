@@ -34,6 +34,16 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+	pub fn label(&self) -> std::borrow::Cow<'_, str> {
+		if safe_path(&self.name) {
+			(&self.name[..]).into()
+		} else {
+			// Preserve the wire name for listing offsets and never put directional
+			// overrides or invisible path separators into visible or spoken text.
+			self.name.replace(hidden_path_char, "\u{fffd}").into()
+		}
+	}
+
 	pub fn enabled(&self) -> bool {
 		safe(&self.name) && (self.kind == "dir" || (self.kind == "file" && self.size.is_some()))
 	}
@@ -70,9 +80,17 @@ pub(super) fn safe(name: &str) -> bool {
 }
 
 pub(super) fn safe_path(name: &str) -> bool {
-	!name
-		.chars()
-		.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+	!name.chars().any(hidden_path_char)
+}
+
+pub(super) fn directional_control(c: char) -> bool {
+	matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn hidden_path_char(c: char) -> bool {
+	c.is_control()
+		|| directional_control(c)
+		|| matches!(c, '\u{200b}' | '\u{2028}' | '\u{2029}' | '\u{feff}')
 }
 
 pub(super) fn child(dir: &str, name: &str) -> Option<String> {

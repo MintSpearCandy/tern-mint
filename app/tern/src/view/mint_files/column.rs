@@ -411,15 +411,16 @@ impl Column {
 		}
 		for idx in indices {
 			let e = &page.entries[idx];
+			let name = e.label();
 			let row = node(doc, self.list, "mf-row", Tag::Button);
 			doc.set_attr(row, "role", "option");
 			doc.set_attr(
 				row,
 				"aria-label",
 				if e.enabled() {
-					e.name.clone()
+					name.to_string()
 				} else {
-					format!("{} · {}", e.name, tr!("mint_files.unsupported"))
+					format!("{} · {}", name, tr!("mint_files.unsupported"))
 				},
 			);
 			doc.add_class(row, if e.dir() { "mf-directory" } else { "mf-file" });
@@ -448,7 +449,7 @@ impl Column {
 					_ => {},
 				}
 			}
-			words(doc, row, "mf-name", &e.name);
+			words(doc, row, "mf-name", &name);
 			let size = if e.dir() {
 				String::new()
 			} else {

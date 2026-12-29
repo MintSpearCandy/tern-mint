@@ -39,8 +39,7 @@ pub(super) fn text_ok(s: &str, size: u64) -> bool {
 	s.len() as u64 == size
 		&& size <= TEXT_LIMIT
 		&& !s.chars().any(|c| {
-			c.is_control() && !matches!(c, '\n' | '\r' | '\t')
-				|| matches!(c, '\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+			c.is_control() && !matches!(c, '\n' | '\r' | '\t') || model::directional_control(c)
 		})
 }
 
