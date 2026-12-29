@@ -186,6 +186,7 @@ impl Conn {
 			window:   String::new(),
 			fresh:    false,
 			every:    self.every,
+			native:   false,
 		};
 		Socket(self.socket.clone()).send(&hello);
 	}
@@ -221,6 +222,7 @@ impl Conn {
 					plugins,
 					window,
 					room,
+					..
 				}),
 			) => {
 				let mut shared = Shared::new(Socket(self.socket.clone()));

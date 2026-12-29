@@ -215,7 +215,21 @@ use super::*;
 /// ([`Request::HistoryPage`]'s and [`Reply::History`]'s `request`).
 /// 98: why omp gave no usage report comes typed, for the window to word
 /// ([`super::super::omp::OmpFailure`], [`OMP_FAILURE_LEVEL`]).
+/// Upstream 99–103 and Mint 99–104 diverged after level 98.
+/// 99: the web server's scripts say whom they act for
+/// ([`Request::ActFor`]).
+/// 100: direct native local clients mark their hello (`Hello.native`) and on
+/// Linux report their allowlisted graphical-session environment for panes they
+/// start ([`Request::SessionEnv`], [`SESSION_ENV_LEVEL`]).
+/// 101: the file hub takes back a note's text a window still held when the
+/// hub before went away without writing it
+/// (`crate::files::wire::Request::Recover`, [`RECOVER_LEVEL`]).
+/// 102: windows tell the file hub what they renamed, and its buffers follow
+/// (`crate::files::wire::Request::Moved`, [`MOVED_LEVEL`]).
+/// 103: a live screen carries the chunked message its program is in the
+/// middle of ([`SURFACE_CHUNKS_LEVEL`]).
 ///
+/// On the earlier Mint line:
 /// 99: local PTY output observation ([`OBSERVE_LEVEL`]).
 /// 100: local script input leases ([`INPUT_LEASE_LEVEL`]).
 /// 101: an explicit set of live keyboard recipients ([`BROADCAST_LEVEL`]).
@@ -224,30 +238,57 @@ use super::*;
 /// 103: read-only live byte subscriptions on online helpers ([`RAW_LEVEL`]).
 /// 104: focus handoff between local Mint views ([`VIEW_FOCUS_LEVEL`]).
 ///
+/// 105: first common level after the histories above. Mint operations
+/// additionally require the explicit Mint capability in the welcome.
+///
 /// Bumped when a message, a field or a value is added, or a peer starts
 /// relying on new behavior, never a gate: peers of different levels serve
 /// each other, skipping what they do not know (the compatibility notes in
 /// `proto/daemon.proto`), and a window compares the daemon's to tell the
 /// user it is behind.
-pub const VERSION: u32 = 104;
+pub const VERSION: u32 = 105;
+
+/// A web script must not rely on a level shared with an older Mint daemon
+/// to attribute its actions to a delegated identity.
+pub const ACT_FOR_LEVEL: u32 = 105;
 
 /// A local Mint window announces focus separately from its resize activity.
-pub const VIEW_FOCUS_LEVEL: u32 = 104;
+pub const VIEW_FOCUS_LEVEL: u32 = 105;
 
 /// Local raw RX subscriptions on a bundled, online Windows helper.
-pub const RAW_LEVEL: u32 = 103;
+pub const RAW_LEVEL: u32 = 105;
 
 /// Windows scripts require the online-only helper write gate.
-pub const LIVE_SCRIPT_LEVEL: u32 = 102;
+pub const LIVE_SCRIPT_LEVEL: u32 = 105;
 
 /// Local windows can pin a fixed set of live input recipients.
-pub const BROADCAST_LEVEL: u32 = 101;
+pub const BROADCAST_LEVEL: u32 = 105;
 
 /// Atomic, connection-bound local script input leases.
-pub const INPUT_LEASE_LEVEL: u32 = 100;
+pub const INPUT_LEASE_LEVEL: u32 = 105;
 
 /// Local CLI observers can pull bounded PTY batches.
-pub const OBSERVE_LEVEL: u32 = 99;
+pub const OBSERVE_LEVEL: u32 = 105;
+
+/// The first level whose daemons send a live screen with the chunked surface
+/// message it half received.
+///
+/// A phone asks for whole screens over and over, as its chats show, only of
+/// these: an older one's, taken between two chunks, would lose that frame.
+pub const SURFACE_CHUNKS_LEVEL: u32 = 105;
+
+/// The first level whose daemons have open files follow a rename
+/// (`crate::files::wire::Request::Moved`). An older one is told nothing.
+pub const MOVED_LEVEL: u32 = 105;
+
+/// The first level whose daemons weigh a note's text a window gives back
+/// against the note's file (`crate::files::wire::Request::Recover`).
+pub const RECOVER_LEVEL: u32 = 105;
+
+/// The first level whose daemons take a local Linux client's allowlisted
+/// graphical-session environment for panes it starts
+/// ([`Request::SessionEnv`]).
+pub const SESSION_ENV_LEVEL: u32 = 105;
 
 /// The first level whose windows read
 /// [`OmpFailure::Failed`](super::super::omp::OmpFailure::Failed) and

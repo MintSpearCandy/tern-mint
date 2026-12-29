@@ -132,7 +132,7 @@ impl Request {
 		self.current()?;
 		let socket = std::env::var(crate::daemon::SOCKET_ENV).map_err(|_| stopped())?;
 		let client =
-			Script::connect_in(&PathBuf::from(&socket), &self.window).map_err(|_| stopped())?;
+			Script::connect_cli_in(&PathBuf::from(&socket), &self.window).map_err(|_| stopped())?;
 		client.check_window(&self.window).map_err(|_| stopped())?;
 		Ok((client, socket))
 	}

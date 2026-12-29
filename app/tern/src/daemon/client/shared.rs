@@ -14,6 +14,8 @@ use super::*;
 pub(super) struct Pending {
 	/// [`Screen::save`] bytes.
 	pub(super) screen:     Bytes,
+	/// The window needed only its outline as it came ([`Screen::outline`]).
+	pub(super) outline:    bool,
 	/// The screen's size.
 	pub(super) size:       (u16, u16),
 	/// Where its output queues meanwhile.
@@ -107,7 +109,7 @@ impl<T> Registry<T> {
 /// Every session registry of a connection.
 pub(super) struct Subsystems {
 	/// Listings in flight.
-	pub(super) listings:    Registry<Arc<Mutex<Listed>>>,
+	pub(super) listings:    Registry<Arc<Listed>>,
 	/// Where the answers to questions in flight go, by request id (also
 	/// the ids of requests whose answers come among the updates).
 	pub(super) answers:     Registry<Sender<Reply>>,
@@ -453,6 +455,8 @@ pub(in crate::daemon) struct Shared {
 	/// Its hellos ask to show every window's sessions at once
 	/// ([`Client::shows_every`]): a phone's link to its host.
 	pub(in crate::daemon) every: bool,
+	/// Negotiated only for a direct native socket. Relays do not inherit it.
+	pub(super) mint_input:       bool,
 }
 
 impl std::fmt::Debug for Shared {
@@ -490,6 +494,7 @@ impl Shared {
 			session: Mutex::default(),
 			subsystems: Mutex::default(),
 			every: false,
+			mint_input: false,
 		}
 	}
 
@@ -877,7 +882,7 @@ impl Shared {
 				state.pending_restart = None;
 			}
 			let inbox = self.pane_inbox(&mut panes, pane);
-			panes.pull.snapshot(pane);
+			let outline = panes.pull.snapshot(pane);
 			let state = panes.map.entry(pane).or_default();
 			let known = state.inbox.replace(inbox.clone()).is_some() || state.resync;
 			state.cold_inbox = None;
@@ -887,12 +892,12 @@ impl Shared {
 			// The screen carries what the engine sent before it.
 			state.prompt = None;
 			state.child_pid = None;
-			if let Some(status) = exited {
-				state.exit = Some(status);
-			}
+			// One without a status runs: its last program's is no more.
+			state.exit = exited;
 			state.kept = keep_open;
 			let pending = Pending {
 				screen,
+				outline,
 				size: (cols, rows),
 				inbox,
 				instance,
@@ -1062,7 +1067,7 @@ impl Shared {
 			Reply::Dir { id, root, entries, done, error } => {
 				let listing = self.subsystems().listings.get(id).cloned();
 				if let Some(listing) = listing {
-					listing.lock().receive(entries, root, done, error);
+					listing.receive(entries, root, done, error);
 					if done {
 						self.subsystems().listings.remove(id);
 					}
@@ -1269,7 +1274,16 @@ impl Shared {
 			// first order ([`Client::prioritize`]): this comes before it
 			// adopted the layout the welcome carried.
 			Reply::Panes { epoch, panes } => {
-				self.schedule(|state, out| state.pull.listed(epoch, panes, out));
+				self.schedule(|state, out| {
+					// A successor takes over the same pane ids but counts their
+					// instances from one. Only fence stale screens within a run.
+					if state.pull.epoch().is_some_and(|last| last != epoch) {
+						for pane in state.map.values_mut() {
+							pane.last_instance = 0;
+						}
+					}
+					state.pull.listed(epoch, panes, out);
+				});
 				self.notify(Capability::Session);
 			},
 			Reply::Synced { pane, seq, lines, replayed, gone, generation, child_pid } => {
@@ -1496,7 +1510,7 @@ impl Shared {
 			(listings, Arc::clone(&subsystems.git))
 		};
 		for listing in listings {
-			listing.lock().fail(error);
+			listing.fail(error);
 		}
 		// Edits queue until the link is back.
 		self.link_news(crate::files::client::Inbound::Down, crate::canvas::client::Inbound::Down);

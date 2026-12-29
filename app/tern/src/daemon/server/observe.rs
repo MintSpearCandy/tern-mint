@@ -227,7 +227,8 @@ impl Daemon {
 	fn raw_ticket(&self, from: u64, pane: u64) -> Option<(u32, String)> {
 		let c = self.clients.get(&from)?;
 		let reader = c.conn.pid.filter(|&p| p != 0)?;
-		if !c.conn.ready
+		if !self.is_native_local(from)
+			|| !c.conn.ready
 			|| c.conn.kind != ClientKind::Cli
 			|| c.conn.version < wire::RAW_LEVEL
 			|| c.key.every
@@ -283,7 +284,8 @@ impl Daemon {
 			.clients
 			.get(&from)
 			.filter(|c| {
-				c.conn.ready
+				c.native_local()
+					&& c.conn.ready
 					&& c.conn.kind == ClientKind::Cli
 					&& c.conn.version >= wire::OBSERVE_LEVEL
 					&& !c.key.every
@@ -458,6 +460,7 @@ mod tests {
 				window: String::new(),
 				fresh: false,
 				every: false,
+				native: !remote,
 			});
 			heard(&rx);
 			rx
@@ -465,10 +468,27 @@ mod tests {
 		let client = connect(1, false, wire::VERSION);
 		let remote = connect(2, true, wire::VERSION);
 		let old = connect(3, false, wire::OBSERVE_LEVEL - 1);
+		let relay = join(&mut daemon, 4);
+		daemon.request(4, Request::Hello {
+			version:  wire::VERSION,
+			identity: None,
+			kind:     ClientKind::Cli,
+			window:   String::new(),
+			fresh:    false,
+			every:    false,
+			native:   false,
+		});
+		assert!(
+			heard(&relay)
+				.iter()
+				.any(|r| matches!(r, Reply::Welcome { mint_input: false, .. }))
+		);
 		let request = |daemon: &mut Daemon, id, pane, start| {
 			daemon.request(id, Request::Observe { id: 27, pane, start, replay: true, sink: 0 });
 		};
-		for (id, pane, rx) in [(2, 7, &remote), (3, 7, &old), (1, 8, &client), (1, 42, &client)] {
+		for (id, pane, rx) in
+			[(2, 7, &remote), (3, 7, &old), (4, 7, &relay), (1, 8, &client), (1, 42, &client)]
+		{
 			request(&mut daemon, id, pane, true);
 			assert!(
 				heard(rx)

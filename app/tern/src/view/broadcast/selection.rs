@@ -107,7 +107,7 @@ fn confirm(app: &mut Tern, dialog: DialogHandle, choice: &Selection) {
 	let Some(client) = app
 		.session
 		.client_of(source)
-		.filter(|c| c.level() >= wire::BROADCAST_LEVEL)
+		.filter(|c| c.supports_mint(wire::BROADCAST_LEVEL))
 		.cloned()
 	else {
 		dialog.set_error(&mut app.ui, Some(&tr!("sync_input.update")));
@@ -149,7 +149,7 @@ pub(in crate::view) fn toggle(app: &mut Tern) {
 	let supported = source.is_some_and(|(id, _)| {
 		app.session
 			.client_of(id)
-			.is_some_and(|c| c.level() >= wire::BROADCAST_LEVEL)
+			.is_some_and(|c| c.supports_mint(wire::BROADCAST_LEVEL))
 	});
 	let tab = app.session.tab().map_or(0, |t| t.id);
 	let choice =

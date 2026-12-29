@@ -138,6 +138,6 @@ mod window;
 pub mod wpe;
 
 pub use host::{Host, Proxy, Window};
-pub use system::idle_seconds;
+pub use system::{double_click_time, idle_seconds};
 pub(crate) use window::QueuedCommand;
 pub use window::run;
