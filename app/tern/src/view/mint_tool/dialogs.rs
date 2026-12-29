@@ -289,7 +289,7 @@ pub(super) fn inspect(
 				h.close(doc);
 				let menu = menu.clone();
 				let placement = (*placement).clone();
-				defer(doc, move |app| launch(app, menu, selected, read_only, placement));
+				defer(doc, move |app| launch(app, menu, selected, read_only, placement, None));
 			}
 		});
 	}
@@ -325,6 +325,7 @@ pub(super) fn inspect(
 		};
 		let edit_menu = menu.clone();
 		let edit_saved = saved.clone();
+		let reference = saved.as_ref().and_then(|e| menu.lib.reference(e, review));
 		let edit = state.clone();
 		button(doc, form, "mt-add", &register, move |doc| {
 			let (Some(name), Some(group)) = (edit.name.get(), edit.group.get()) else {
@@ -367,6 +368,9 @@ pub(super) fn inspect(
 				}
 			}
 		});
+		if let Some(raw) = reference {
+			agent::reference(doc, body, h, raw);
+		}
 		form_note(doc, body, review);
 		for (action, cmd) in &review.actions {
 			let row = node(doc, body, Tag::Div, "mt-action", "");
@@ -374,18 +378,22 @@ pub(super) fn inspect(
 			line(doc, row, "mt-command", cmd);
 		}
 		placement.options(doc, body);
-		let permission = Checkbox::<()>::default()
-			.label(tr!("mint_library.allow"))
-			.checked(false)
-			.render(doc, body);
-		doc.add_class(permission.root, "mt-allow");
-		doc.on_action::<CheckAction>(permission.root, move |_, a| {
-			let CheckAction::Changed(value) = *a;
-			state.allow.set(value);
-			true
-		});
-		line(doc, body, "mt-note", &tr!("mint_library.permission"));
+		run_option(doc, body, move |value| state.allow.set(value));
 	});
+}
+
+pub(super) fn run_option(doc: &mut Document, body: NodeId, set: impl Fn(bool) + 'static) {
+	let permission = Checkbox::<()>::default()
+		.label(tr!("mint_library.allow"))
+		.checked(false)
+		.render(doc, body);
+	doc.add_class(permission.root, "mt-allow");
+	doc.on_action::<CheckAction>(permission.root, move |_, a| {
+		let CheckAction::Changed(value) = *a;
+		set(value);
+		true
+	});
+	line(doc, body, "mt-note", &tr!("mint_library.permission"));
 }
 
 pub(super) fn import(app: &mut Tern, menu: Rc<Menu>, plan: Import) {

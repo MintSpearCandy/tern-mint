@@ -14,7 +14,7 @@ use super::*;
 /// Keep a revision stamp in the approval, never the transcript or a live
 /// handle. Composer changes outside the transcript don't change the answer.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Agent {
+pub(in crate::view) struct Agent {
 	pub pane:   u64,
 	instance:   u64,
 	surface:    SurfaceId,
@@ -22,6 +22,18 @@ pub(super) struct Agent {
 }
 
 impl Agent {
+	pub(in crate::view) fn available(app: &Tern) -> Vec<Self> {
+		app.session
+			.panes
+			.iter()
+			.filter_map(|pane| Self::read(app, pane.id).map(|v| v.0))
+			.collect()
+	}
+
+	pub(in crate::view) fn selected_reply(self, app: &Tern) -> Option<&str> {
+		reply(self.current_doc(app)?)
+	}
+
 	fn read(app: &Tern, id: u64) -> Option<(Self, &Transcript)> {
 		let s = &app.session;
 		let p = s.pane(id)?;
@@ -63,7 +75,7 @@ impl Agent {
 		(now == self).then_some(doc)
 	}
 
-	pub(super) fn current(self, app: &Tern) -> bool {
+	pub(in crate::view) fn current(self, app: &Tern) -> bool {
 		self.current_doc(app).is_some()
 	}
 }
@@ -145,12 +157,7 @@ pub(super) fn choices(doc: &mut Document, p: &Panel, anchor: NodeId) {
 		if !origin.current(app) {
 			return;
 		}
-		let agents: Vec<_> = app
-			.session
-			.panes
-			.iter()
-			.filter_map(|pane| Agent::read(app, pane.id).map(|v| v.0))
-			.collect();
+		let agents = Agent::available(app);
 		let doc = &mut app.ui;
 		let body = dialog.body;
 		if agents.is_empty() {

@@ -112,10 +112,11 @@ pub(crate) struct Spec {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Inspection {
-	pub title:   String,
-	pub actions: Vec<(String, String)>,
-	pub stamp:   String,
-	pub form:    Option<Form>,
+	pub title:       String,
+	pub actions:     Vec<(String, String)>,
+	pub single_luau: bool,
+	pub stamp:       String,
+	pub form:        Option<Form>,
 }
 
 /// Only the display hints for review. Group labels remain plain data in the
@@ -173,6 +174,9 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	let mut hash = Sha256::new();
 	hash.update(Sha256::digest(raw));
 	let mut actions = Vec::new();
+	// The run grant applies to the entire tool. Never expose another
+	// action (including Python or a command) through a reviewed suggestion.
+	let single_luau = matches!(&def.actions[..], [a] if a.luau.is_some());
 	for action in def.actions {
 		require(
 			short(&action.label)
@@ -234,6 +238,7 @@ fn inspect_bytes(file: &Path, raw: &[u8]) -> Result<Inspection, String> {
 	});
 	Ok(Inspection {
 		title: def.title,
+		single_luau,
 		form,
 		actions,
 		stamp: stencil_encoding::hex::encode(&hash.finalize()),
@@ -270,6 +275,15 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+	/// An opaque suggestion, not an execution grant. Scope, local path,
+	/// display identity, definition and script stamp all affect the digest.
+	fn agent_id(&self) -> Option<String> {
+		let mut hash = Sha256::new();
+		hash.update(b"mint.tool.review.v1\0");
+		hash.update(serde_json::to_vec(self).ok()?);
+		Some(stencil_encoding::hex::encode(&hash.finalize()))
+	}
+
 	pub(crate) fn new(file: PathBuf, info: &Inspection, scope: Option<Scope>) -> Self {
 		Self {
 			file,
@@ -368,6 +382,37 @@ pub(crate) struct Library {
 }
 
 impl Library {
+	pub(crate) fn reference(&self, entry: &Entry, review: &Inspection) -> Option<String> {
+		if !review.single_luau
+			|| entry.stamp != review.stamp
+			|| entry.scope != self.current
+			|| !self.catalog.entries.contains(entry)
+		{
+			return None;
+		}
+		Some(serde_json::json!({"v":1, "tool":entry.agent_id()?}).to_string())
+	}
+
+	/// Only inspect a matching local entry. The untrusted response supplies
+	/// no path, action index, parameters, destination or permissions.
+	pub(crate) fn suggested(&self, raw: &str) -> Option<&Entry> {
+		#[derive(Deserialize)]
+		#[serde(deny_unknown_fields)]
+		struct Suggestion {
+			v:    u8,
+			tool: String,
+		}
+		let request: Suggestion = serde_json::from_str(raw).ok()?;
+		if request.v != 1 || request.tool.len() != 64 {
+			return None;
+		}
+		let mut matches = self.catalog.entries.iter().filter(|entry| {
+			entry.scope == self.current && entry.agent_id().as_ref() == Some(&request.tool)
+		});
+		let entry = matches.next()?;
+		matches.next().is_none().then_some(entry)
+	}
+
 	pub(crate) fn load(identity: Option<&Identity>) -> Result<Self, String> {
 		let p = identity.map(Identity::resolve).transpose()?.flatten();
 		Self::for_project(p.as_ref())
