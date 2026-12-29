@@ -3,6 +3,7 @@ import io
 import os
 import socket
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -159,11 +160,23 @@ class LoopbackTests(unittest.TestCase):
         self.complete()
 
     def test_connection_refusal_surfaces_and_releases_child(self):
-        self.listener.close()
-        self.panel.dispatch(action("receive"))
-        self.panel.process.wait(timeout=10)
-        with self.assertRaises(ValueError) as failed:
-            self.panel.poll()
+        # Keep the destination reserved but never listen. Closing an ephemeral
+        # listener lets a concurrent process reuse the address before connect.
+        with socket.socket() as refused:
+            refused.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            refused.bind(("127.0.0.1", 0))
+            self.panel.values["number"] = str(refused.getsockname()[1])
+            self.panel.dispatch(action("receive"))
+            child = self.panel.process
+            # Exercise the real panel deadline, including a cold PowerShell
+            # startup. A timed-out operation or successful read must fail.
+            watchdog = self.panel.deadline + 1
+            with self.assertRaises(ValueError) as failed:
+                while not self.panel.poll():
+                    self.assertLess(time.monotonic(), watchdog, "panel deadline was not enforced")
+                    time.sleep(0.025)
+        self.assertIsNotNone(child.poll())
+        self.assertNotEqual(child.returncode, 0)
         self.assertTrue(str(failed.exception))
         self.assertIsNone(self.panel.process)
         self.assertTrue(self.panel.sink.closed)
