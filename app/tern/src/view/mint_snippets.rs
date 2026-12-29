@@ -27,6 +27,10 @@ use crate::mint_store::snippets::{self, Entry, Library};
 
 type Result<T = ()> = std::result::Result<T, String>;
 
+/// The dock consumes this only after the editor has closed. Cancellation
+/// and deletion do not override its active scene.
+pub(super) type SavedScene = std::rc::Rc<std::cell::Cell<Option<String>>>;
+
 /// A short-lived label for this window layout. Never use a number to
 /// address a terminal, persist a selection, or deduplicate an Agent reply.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -231,15 +235,15 @@ impl reactive::Reaction for Approval {
 }
 
 struct Panel {
-	dialog:     DialogHandle,
-	library:    Library,
-	directory:  String,
-	binding:    binding::Binding,
-	selected:   Option<usize>,
-	entry:      Entry,
-	query:      String,
-	editor:     Option<std::rc::Rc<quick_edit::Editor>>,
-	quick_only: bool,
+	dialog:      DialogHandle,
+	library:     Library,
+	directory:   String,
+	binding:     binding::Binding,
+	selected:    Option<usize>,
+	entry:       Entry,
+	query:       String,
+	editor:      Option<std::rc::Rc<quick_edit::Editor>>,
+	quick_scene: Option<SavedScene>,
 }
 
 fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
@@ -359,7 +363,7 @@ impl Panel {
 	}
 
 	fn list(&mut self, doc: &mut Document) {
-		if self.quick_only {
+		if self.quick_scene.is_some() {
 			self.dialog.close(doc);
 			return;
 		}
@@ -653,7 +657,7 @@ impl Panel {
 			doc.add_class(form, "ms-editor");
 			let actions = part(doc, body, "ms-row");
 			doc.add_class(actions, "ms-review-actions");
-			let top = if self.quick_only {
+			let top = if self.quick_scene.is_some() {
 				actions
 			} else {
 				let row = part(doc, form, "ms-row");
@@ -683,7 +687,7 @@ impl Panel {
 					Ok(())
 				});
 			}
-			if !self.quick_only && !self.library.root.is_empty() {
+			if self.quick_scene.is_none() && !self.library.root.is_empty() {
 				text(doc, form, "ms-meta", &self.scope());
 			}
 			if !self.entry.origin.is_empty() {
@@ -717,7 +721,7 @@ impl Panel {
 			let read = move |doc: &Document, p: &mut Panel| {
 				fields.read(doc, &mut p.entry);
 			};
-			if self.quick_only {
+			if self.quick_scene.is_some() {
 				doc.add_class(row, "ms-direct-actions");
 				button(doc, row, body, "ms-cancel", &tr!("mint_settings.cancel"), |doc, p| {
 					p.dialog.dismiss(doc);
@@ -732,11 +736,22 @@ impl Panel {
 				p.entry.params()?;
 				let index = p.selected.filter(|i| !p.library.rows[*i].name.is_empty());
 				editor.save(&mut p.library, index, Some(p.entry.clone()))?;
+				if let Some(saved) = &p.quick_scene {
+					// Match the spelling of the first row, as in the dock's
+					// case-insensitive scene picker.
+					let key = p.entry.group.to_lowercase();
+					let scene = p
+						.library
+						.rows
+						.iter()
+						.find(|e| e.group.to_lowercase() == key);
+					saved.set(scene.map(|e| e.group.clone()));
+				}
 				p.query.clear();
 				p.list(doc);
 				Ok(())
 			});
-			if self.quick_only {
+			if self.quick_scene.is_some() {
 				stencil_kit::focus::focus(doc, name);
 				return;
 			}
@@ -993,7 +1008,9 @@ pub(super) fn edit_quick(
 	library: Library,
 	at: Option<usize>,
 	group: &str,
+	saved_scene: SavedScene,
 ) -> Option<DialogHandle> {
+	saved_scene.set(None);
 	if let Some(i) = at
 		&& library
 			.rows
@@ -1002,7 +1019,7 @@ pub(super) fn edit_quick(
 	{
 		return None;
 	}
-	open_panel(app, library, at, true, Some(group))
+	open_panel(app, library, at, true, Some((group, saved_scene)))
 }
 
 fn open_panel(
@@ -1010,7 +1027,7 @@ fn open_panel(
 	library: Library,
 	selected: Option<usize>,
 	edit: bool,
-	quick_group: Option<&str>,
+	quick: Option<(&str, SavedScene)>,
 ) -> Option<DialogHandle> {
 	if !super::mint::enabled() || selected.is_some_and(|i| i >= library.rows.len()) {
 		return None;
@@ -1026,7 +1043,7 @@ fn open_panel(
 	} else {
 		library.root.clone()
 	};
-	let quick_only = quick_group.is_some();
+	let quick_only = quick.is_some();
 	let dialog = if quick_only {
 		let title = if selected.is_some() {
 			tr!("quick_editor.edit")
@@ -1055,7 +1072,7 @@ fn open_panel(
 	let entry = selected
 		.map(|i| library.rows[i].clone())
 		.unwrap_or_else(|| Entry {
-			group: quick_group.unwrap_or_default().to_owned(),
+			group: quick.as_ref().map_or("", |(group, _)| *group).to_owned(),
 			..Entry::default()
 		});
 	let mut state = Panel {
@@ -1067,7 +1084,7 @@ fn open_panel(
 		entry,
 		query: String::new(),
 		editor: None,
-		quick_only,
+		quick_scene: quick.map(|(_, saved)| saved),
 	};
 	if edit {
 		state.edit(doc);
