@@ -119,6 +119,7 @@ versions (`src/changelog.rs`).
 
 ### Fixed
 
+- Suspending or rebuilding a browser view now drops its pending and saved previews. A new view cannot supply a thumbnail for the old address.
 - Switching tabs inside a browser block cancels unfinished shortcuts. A late focus notification from a page can no longer select the block behind the command palette.
 
 ## 1.0.6
