@@ -235,7 +235,7 @@ pub(in crate::view) fn sync(app: &mut Tern, full: f32, inspector: bool) {
 		if app.ui.contains(w.status) {
 			app.ui.toggle_class(w.status, "ready", ready);
 		}
-		if w.section == Section::Log {
+		if matches!(w.section, Section::Log | Section::Tools) {
 			w.dirty = true;
 		}
 	}

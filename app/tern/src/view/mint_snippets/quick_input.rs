@@ -1,5 +1,7 @@
 //! A rail button is always addressed to the foreground terminal. It never
 //! inherits a previous batch selection or a pinned target in the library.
+mod helper;
+
 use std::rc::Rc;
 
 use snippets::quick::Settings;
@@ -20,10 +22,26 @@ fn checked_text(s: &str) -> bool {
 	!s.trim().is_empty() && s.len() <= 4096 && s.split('\n').all(snippets::safe)
 }
 
+fn one_line_required(value: &str, send: bool, helper: bool) -> bool {
+	value.contains('\n') && (send || helper)
+}
+
 fn ready(app: &Tern) -> Option<Target> {
 	let target = Target::capture(app)?;
 	let term = app.session.pane(target.pane)?.term.as_ref()?;
-	crate::daemon::wire::Broadcast::ready(term).then_some(target)
+	crate::daemon::wire::Broadcast::start_ready(term).then_some(target)
+}
+
+pub(super) fn confirmed(
+	app: &mut Tern,
+	target: Target,
+	epoch: u64,
+	library: Library,
+	entry: Entry,
+	send: bool,
+	value: &str,
+) -> Result {
+	Input { target, epoch, library, entry: Some(entry), snapshot: None, send }.submit(app, value)
 }
 
 fn unresolved(s: &str) -> bool {
@@ -82,8 +100,10 @@ impl Input {
 	}
 
 	fn submit(&self, app: &mut Tern, value: &str) -> Result {
-		if let Some(snapshot) = &self.snapshot {
+		if self.entry.is_some() {
 			self.library.current()?;
+		}
+		if let Some(snapshot) = &self.snapshot {
 			snapshot.current()?;
 		}
 		if !checked_text(value) {
@@ -96,6 +116,18 @@ impl Input {
 			journal.single(self.send, false, tag);
 			return Err(tr!("snips.blocked").into_owned());
 		}
+		let helper = app
+			.session
+			.pane(self.target.pane)
+			.is_some_and(|p| p.mint_channel.is_some());
+		// Never queue a second line: the first could open an authentication
+		// prompt before the rest of a single PTY write is consumed.
+		if one_line_required(value, self.send, helper) {
+			return Err(tr!("workbench.select_line").into_owned());
+		}
+		if helper {
+			return helper::dispatch(app, self, value, journal, tag);
+		}
 		let Some(term) = app
 			.session
 			.pane_mut(self.target.pane)
@@ -104,13 +136,13 @@ impl Input {
 			return Err(tr!("snips.blocked").into_owned());
 		};
 		// Filling a multi-line field must never silently submit its first line.
-		if value.contains('\n') && !self.send {
+		if value.contains('\n') {
 			if !term.screen().bracketed_paste() {
 				return Err(tr!("workbench.single_line").into_owned());
 			}
 			term.paste(value, Vec::new());
 		} else {
-			let mut bytes = value.replace('\n', "\r").into_bytes();
+			let mut bytes = value.as_bytes().to_vec();
 			if self.send {
 				bytes.push(b'\r')
 			}
@@ -129,10 +161,18 @@ pub(in crate::view) fn invoke(
 	send: bool,
 ) -> Result {
 	app.stage.reclaim_terms(&mut app.session);
-	let target = ready(app).ok_or(tr!("snips.blocked"))?;
-	if app.session.is_locked(app.session.space) {
-		return Err(tr!("snips.blocked").into_owned());
-	}
+	let Some(target) = ready(app) else {
+		let message = if app.session.focused().is_some_and(|p| {
+			p.mint_channel.is_some() && !crate::view::mint_channels::input_ready(app, p.id)
+		}) {
+			tr!("workbench.wait_login")
+		} else if Target::capture(app).is_some() {
+			tr!("workbench.busy")
+		} else {
+			tr!("snips.blocked")
+		};
+		return Err(message.into_owned());
+	};
 	let (entry, snapshot, value, params) = if let Some((settings, index)) = saved {
 		let e = library.rows.get(index).ok_or(tr!("snips.changed"))?;
 		let keys = e.params()?;
@@ -223,6 +263,10 @@ fn present(
 			e.stop();
 			dialog.close(doc);
 		});
+		if !editing && one_line_required(&value, action.send, false) {
+			dialog.set_error(doc, Some(&tr!("workbench.select_line")));
+			return;
+		}
 		if !editing && !params.is_empty() {
 			let back = doc.create(Tag::Button);
 			doc.add_classes(back, "btn sm ghost mw-back");
@@ -307,6 +351,16 @@ fn finish(app: &mut Tern) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn never_queue_a_second_command_after_a_password_prompt() {
+		for helper in [false, true] {
+			assert!(one_line_required("sudo -i\npwd", true, helper));
+			assert!(!one_line_required("pwd", true, helper));
+		}
+		assert!(one_line_required("echo a\necho b", false, true));
+		assert!(!one_line_required("echo a\necho b", false, false));
+	}
+
 	#[test]
 	fn scratch_allows_text_and_line_breaks_but_no_terminal_controls() {
 		assert!(checked_text("echo 设备\npwd"));

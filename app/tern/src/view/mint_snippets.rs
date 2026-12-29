@@ -122,6 +122,10 @@ impl Target {
 		let t = p.term.as_ref()?;
 		let screen = t.screen();
 		if !app.session.window_focused
+			|| !app.ui.window_focused()
+			|| app.ui.password_focused()
+			|| app.session.is_locked(app.session.space)
+			|| !super::mint_channels::input_ready(app, id)
 			|| p.mint_tool.is_some()
 			|| p.mint_reports.is_some()
 			|| app.session.broadcasting()
@@ -129,11 +133,7 @@ impl Target {
 			|| p.waking
 			|| p.error.is_some()
 			|| p.tmux.is_some()
-			|| t.password_input()
-			|| t.input_held()
-			|| t.deferring_input()
-			|| screen.alt_screen()
-			|| screen.surfaces().live().is_some()
+			|| !crate::daemon::wire::Broadcast::ready(t)
 		{
 			return None;
 		}
@@ -926,16 +926,16 @@ impl Panel {
 							let target = target.clone();
 							let binding = binding.clone();
 							let tag = p.library.action_tag(&entry);
-							let mut bytes = output.clone().into_bytes();
-							if send {
-								bytes.push(b'\r');
-							}
+							let library = p.library.clone();
+							let entry = entry.clone();
+							let output = output.clone();
 							defer(doc, move |app| {
 								if !app.ui.contains(bar) || !dialog.is_open(&app.ui) {
 									return;
 								}
 								app.stage.reclaim_terms(&mut app.session);
-								if !binding.origin.as_ref().is_some_and(|o| o.current(app))
+								if epoch != focus_epoch(&app.ui)
+									|| !binding.origin.as_ref().is_some_and(|o| o.current(app))
 									|| Target::capture(app).as_ref() != Some(&target)
 								{
 									journal.single(send, false, tag);
@@ -945,19 +945,11 @@ impl Panel {
 									});
 									return;
 								}
-								// A single, specifically addressed PTY write. Do not
-								// broadcast, send composer contents or queue a wake.
-								if let Some(term) = app
-									.session
-									.pane_mut(target.pane)
-									.and_then(|p| p.term.as_mut())
-								{
-									term.write(&bytes);
-									journal.single(send, true, tag);
-									dialog.close(&mut app.ui);
-								} else {
-									journal.single(send, false, tag);
-									dialog.set_error(&mut app.ui, Some(&tr!("snips.blocked")));
+								match quick_input::confirmed(
+									app, target, epoch, library, entry, send, &output,
+								) {
+									Ok(()) => dialog.close(&mut app.ui),
+									Err(message) => dialog.set_error(&mut app.ui, Some(&message)),
 								}
 							});
 							Ok(())

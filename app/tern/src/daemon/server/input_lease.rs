@@ -349,6 +349,9 @@ impl Daemon {
 					// without exiting. Never fall back to that process's stdin.
 					#[cfg(windows)]
 					let peer = if pipe::helper(&self.panes[&pane].program) {
+						if !wire::Broadcast::start_ready(&self.panes[&pane].term) {
+							return Err(UNAVAILABLE);
+						}
 						let endpoint = self
 							.groups
 							.launches
@@ -399,6 +402,14 @@ impl Daemon {
 				}
 				#[cfg(windows)]
 				if self.leases.posted.contains_key(&from) {
+					return Err(STALE);
+				}
+				#[cfg(windows)]
+				if sequence == 1
+					&& pipe::helper(&self.panes[&pane].program)
+					&& !wire::Broadcast::start_ready(&self.panes[&pane].term)
+				{
+					self.leases.leave(from);
 					return Err(STALE);
 				}
 				let b = self.leases.batches.get_mut(&from).ok_or(STALE)?;

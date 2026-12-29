@@ -49262,6 +49262,11 @@ en = "Refresh"
 zh-Hans = "刷新"
 zh-Hant = "重新整理"
 
+[workbench.select_line]
+en = "Select one line at a time. The next line could reach a password prompt. Nothing was sent."
+zh-Hans = "请每次选中一行执行，避免下一行误入密码提示。本次未发送。"
+zh-Hant = "請每次選取一行執行，避免下一行誤入密碼提示。本次未送出。"
+
 [workbench.single_line]
 en = "This terminal could run a line break. Select one line to fill."
 zh-Hans = "此终端可能将换行当作回车执行。请选择一行填充。"

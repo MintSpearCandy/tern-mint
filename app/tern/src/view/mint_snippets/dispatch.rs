@@ -28,9 +28,9 @@ pub(super) fn stopped() -> String {
 	tr!("snips.stopped").into_owned()
 }
 
-struct Lease(OwnedHandle);
+pub(super) struct Lease(OwnedHandle);
 impl Lease {
-	fn acquire(socket: &str) -> Result<Self> {
+	pub(super) fn acquire(socket: &str) -> Result<Self> {
 		use sha2::{Digest as _, Sha256};
 		let hash = stencil_encoding::hex::encode(&Sha256::digest(socket.as_bytes()));
 		let name: Vec<_> = format!(r"Global\MintAutomation-{hash}")
@@ -53,7 +53,7 @@ impl Lease {
 		Ok(Self(handle))
 	}
 
-	fn revoked(&self) -> Result<bool> {
+	pub(super) fn revoked(&self) -> Result<bool> {
 		// SAFETY: self holds an open event handle for the duration of this poll.
 		match unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) } {
 			WAIT_OBJECT_0 => Ok(true),
@@ -124,6 +124,13 @@ fn wait_for(ms: u32, cancel: &Cancellation, mut check: impl FnMut() -> Result) -
 	}
 }
 
+pub(super) fn connect_window(window: &str) -> Result<(Script, String)> {
+	let socket = std::env::var(crate::daemon::SOCKET_ENV).map_err(|_| stopped())?;
+	let client = Script::connect_cli_in(&PathBuf::from(&socket), window).map_err(|_| stopped())?;
+	client.check_window(window).map_err(|_| stopped())?;
+	Ok((client, socket))
+}
+
 impl Request {
 	fn current(&self) -> Result {
 		self.library.current()?;
@@ -150,11 +157,7 @@ impl Request {
 
 	fn connect(&self) -> Result<(Script, String)> {
 		self.current()?;
-		let socket = std::env::var(crate::daemon::SOCKET_ENV).map_err(|_| stopped())?;
-		let client =
-			Script::connect_cli_in(&PathBuf::from(&socket), &self.window).map_err(|_| stopped())?;
-		client.check_window(&self.window).map_err(|_| stopped())?;
-		Ok((client, socket))
+		connect_window(&self.window)
 	}
 
 	fn inspect(&self, client: &Script, target: &Target) -> Result<Front> {
