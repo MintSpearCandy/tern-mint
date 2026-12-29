@@ -25,6 +25,7 @@ use crate::{
 
 mod import;
 mod login;
+mod password;
 mod templates;
 mod terminal;
 
@@ -65,6 +66,7 @@ impl Screen {
 }
 
 struct Draft {
+	vault:    password::Status,
 	quick:    bool,
 	previous: Option<Connection>,
 	current:  Target,
@@ -450,7 +452,13 @@ fn seconds(input: &str, max: u16) -> Option<u16> {
 
 impl Draft {
 	fn open(current: Target, previous: Option<Connection>) -> Screen {
-		Screen::Edit(Box::new(Self { previous, current, others: Vec::new(), quick: false }))
+		Screen::Edit(Box::new(Self {
+			previous,
+			current,
+			others: Vec::new(),
+			quick: false,
+			vault: password::Status::Unstored,
+		}))
 	}
 
 	fn existing(mut value: Connection, copy: bool, entries: &[Connection]) -> Screen {
@@ -494,6 +502,7 @@ impl Draft {
 impl State {
 	pub(super) fn reset(&mut self, doc: &mut Document) {
 		if let Some(handle) = self.dialog.take() {
+			password::clear(doc, handle);
 			handle.close(doc);
 		}
 		*self = Self::default();
@@ -514,6 +523,9 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 		.cancel(tr!("mint_settings.cancel"))
 		.primary(tr!("mint_settings.save"), move |doc| submit(doc, prefs))
 		.on_close(move |doc| {
+			if let Some(handle) = with_model(doc, prefs, |model| model.mint.dialog) {
+				password::clear(doc, handle);
+			}
 			with_model(doc, prefs, |model| {
 				model.mint.dialog = None;
 				model.mint.screen = Screen::List;
@@ -536,6 +548,7 @@ fn open_editor(doc: &mut Document, prefs: Prefs, draft: Box<Draft>) {
 		model.mint.screen = Screen::Edit(draft);
 	});
 	rebuild(doc, prefs, "tn-mint-name");
+	password::check(doc, prefs, handle);
 }
 
 fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
@@ -551,7 +564,9 @@ fn rebuild(doc: &mut Document, prefs: Prefs, focus: &str) {
 	if let Some(save) = handle.primary {
 		doc.remove_attr(save, "disabled");
 	}
+	let field = password::take(doc, handle, &target);
 	handle.set_body(doc, |doc, body| editor(doc, prefs, &mut target, body, quick));
+	password::restore(doc, prefs, handle, field, &target);
 	if let Ok(nodes) = doc.query_all_in(handle.body, &format!(".{focus}"))
 		&& let Some(&node) = nodes.first()
 	{
@@ -581,7 +596,7 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 	{
 		return;
 	}
-	let value = match result {
+	let mut value = match result {
 		Ok(value) => value,
 		Err(issue) => {
 			rebuild(doc, prefs, &issue.focus);
@@ -589,16 +604,32 @@ fn submit(doc: &mut Document, prefs: Prefs) {
 			return;
 		},
 	};
-	let needs_helper = value.route == "jump"
+	let secret = match password::read(doc, handle) {
+		Ok(secret) => secret,
+		Err(issue) => {
+			with_model(doc, prefs, |m| {
+				if let Screen::Edit(draft) = &mut m.mint.screen {
+					draft.current.network.tab = Tab::Basic;
+				}
+			});
+			rebuild(doc, prefs, "tn-mint-secret");
+			handle.set_error(doc, Some(&issue));
+			return;
+		},
+	};
+	value.remember |= secret.is_some();
+	let needs_helper = secret.is_some()
+		|| value.route == "jump"
 		|| value.kind.local_terminal()
 		|| previous.as_ref().is_some_and(Connection::has_vault_scope);
-	let save = move || mint_store::save(previous.as_ref(), value, &jumps, None);
+	let save = move || mint_store::save(previous.as_ref(), value, &jumps, secret);
 	let finish = move |doc: &mut Document, result: Result<Connection, String>| {
 		if !handle.is_open(doc) || with_model(doc, prefs, |m| m.mint.dialog) != Some(handle) {
 			return;
 		}
 		match result {
 			Ok(saved) => {
+				password::clear(doc, handle);
 				with_model(doc, prefs, |model| {
 					model.mint.dialog = None;
 					model.mint.browser.reveal(&saved.group);
@@ -679,12 +710,15 @@ pub(super) fn create_kind(doc: &mut Document, prefs: Prefs, kind: Kind) {
 
 pub(super) fn prefill(doc: &mut Document, prefs: Prefs, mut value: Connection) {
 	value.id.clear();
+	value.remember = false;
+	value.credential_revision.clear();
 	let quick = !value.kind.local_terminal();
 	show(
 		doc,
 		prefs,
 		Screen::Edit(Box::new(Draft {
 			current: Target::from_entry(value),
+			vault: password::Status::Unstored,
 			previous: None,
 			others: Vec::new(),
 			quick,
@@ -1644,12 +1678,24 @@ impl Form<'_> {
 		if let Some(which) = suggest {
 			suggestions(doc, prefs, input, which, label, value);
 		}
+		let identity = self.target.value.kind == Kind::Ssh
+			&& matches!(
+				class,
+				"tn-mint-host"
+					| "tn-mint-port"
+					| "tn-mint-user"
+					| "tn-mint-identity"
+					| "tn-mint-fingerprint"
+			);
 		doc.on_event(input, EventKind::Input, move |doc, _| {
 			with_model(doc, prefs, |model| {
 				if let Screen::Edit(draft) = &mut model.mint.screen {
 					doc.input_value(input).clone_into(value(&mut draft.current));
 				}
 			});
+			if identity {
+				password::identity_changed(doc, prefs);
+			}
 		});
 		ctl
 	}
@@ -2174,69 +2220,6 @@ impl Form<'_> {
 		}
 	}
 
-	fn password_memory(&mut self) {
-		let prefs = self.prefs;
-		let doc = &mut *self.doc;
-		let enabled = self.target.value.remember;
-		let original = with_model(doc, prefs, |m| match &m.mint.screen {
-			Screen::Edit(draft) => draft
-				.previous
-				.as_ref()
-				.filter(|v| v.has_vault_scope())
-				.cloned(),
-			_ => None,
-		});
-		let row = part(doc, self.sec, "tn-mint-toggle");
-		let text = part(doc, row, "tn-mint-switch-text");
-		caption(doc, text, "tn-mint-label", &tr!("mint_settings.remember"));
-		let help = part(doc, text, "tn-mint-help");
-		let pending = original.is_some() && !enabled;
-		let hint = if pending {
-			tr!("mint_settings.forgetting")
-		} else if !enabled {
-			tr!("mint_settings.ask_each_time")
-		} else {
-			tr!("mint_settings.remember_hint")
-		};
-		let message = doc.append_text(help, &hint);
-		let switch = kit::switch_frame(doc, row, enabled, &tr!("mint_settings.remember"));
-		doc.add_class(switch, "tn-mint-remember");
-		let change = move |doc: &mut Document| {
-			with_model(doc, prefs, |m| {
-				if let Screen::Edit(draft) = &mut m.mint.screen {
-					draft.current.value.remember = !enabled;
-				}
-			});
-			rebuild(doc, prefs, "tn-mint-remember");
-		};
-		doc.on_event(switch, EventKind::Click, move |doc, _| change(doc));
-		if let Some(entry) = original
-			&& enabled
-		{
-			let checking = tr!("mint_settings.vault_check");
-			doc.set_text(message, &checking);
-			background(
-				doc,
-				help,
-				move || mint_store::credential_saved(&entry),
-				move |doc, saved| {
-					let hint = match saved {
-						Ok(true) => {
-							let forget =
-								button(doc, row, "tn-mint-forget", &tr!("mint_settings.forget"), change);
-							doc.add_class(forget, "quiet");
-							doc.insert_before(row, forget, Some(switch));
-							tr!("mint_settings.vault_saved")
-						},
-						Ok(false) => tr!("mint_settings.remember_hint"),
-						Err(_) => tr!("mint_settings.vault_unavailable"),
-					};
-					doc.set_text(message, &hint);
-				},
-			);
-		}
-	}
-
 	fn step_options(&mut self, head: NodeId, index: usize, count: usize) {
 		let prefs = self.prefs;
 		let doc = &mut *self.doc;
@@ -2363,8 +2346,12 @@ impl Form<'_> {
 					&label,
 					password == use_password && interactive == ask,
 					move |d| {
+						let remember = d.previous.as_ref().is_some_and(|old| {
+							old.remember && old.password == use_password && old.interactive == ask
+						});
 						d.current.value.password = use_password;
 						d.current.value.interactive = ask;
+						d.current.value.remember = remember;
 					},
 				);
 				let icon = if ask {
@@ -2378,9 +2365,6 @@ impl Form<'_> {
 				let glyph = stencil_kit::decorative_icon(self.doc, icon, option);
 				self.doc.insert_before(option, glyph, first);
 			}
-		}
-		if ssh && self.target.value.password && !self.target.value.interactive {
-			self.password_memory();
 		}
 		if !ssh || !self.target.value.password {
 			let hint = if ssh {
@@ -2399,6 +2383,9 @@ impl Form<'_> {
 					|d| &mut d.prompt,
 				);
 			}
+		}
+		if self.target.value.can_remember() {
+			password::row(self.doc, self.prefs, self.sec, self.target.value.password);
 		}
 		self.field(
 			"tn-mint-fingerprint",
@@ -2438,6 +2425,7 @@ impl Form<'_> {
 		caption(doc, text, "tn-mint-help", hint);
 		let toggle = kit::switch_frame(doc, ctl, *field(&mut self.target.value), label);
 		doc.add_class(toggle, class);
+		let prompt = class == "tn-mint-prompt";
 		doc.on_event(toggle, EventKind::Click, move |doc, _| {
 			let checked = with_model(doc, prefs, |model| {
 				let Screen::Edit(draft) = &mut model.mint.screen else {
@@ -2449,6 +2437,9 @@ impl Form<'_> {
 			});
 			doc.toggle_class(toggle, "on", checked);
 			doc.set_attr(toggle, "aria-checked", checked.to_string());
+			if prompt {
+				rebuild(doc, prefs, "tn-mint-prompt");
+			}
 		});
 	}
 }
@@ -2570,11 +2561,20 @@ fn choose_file(
 				if !app.ui.contains(ctl) || prefs.page::<Page>(&app.ui) != Some(Page::Mint) {
 					return;
 				}
-				with_model(&app.ui, prefs, |m| {
+				let changed = with_model(&app.ui, prefs, |m| {
 					if let Screen::Edit(draft) = &mut m.mint.screen {
-						*value(&mut draft.current) = path.to_string_lossy().into_owned();
+						let entry = value(&mut draft.current);
+						let chosen = path.to_string_lossy();
+						if entry.as_str() != chosen.as_ref() {
+							*entry = chosen.into_owned();
+							return draft.current.value.kind == Kind::Ssh;
+						}
 					}
+					false
 				});
+				if changed {
+					password::identity_changed(&mut app.ui, prefs);
+				}
 				rebuild(&mut app.ui, prefs, "tn-mint-browse");
 				app.render();
 			});

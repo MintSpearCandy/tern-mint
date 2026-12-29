@@ -1,6 +1,7 @@
 //! Store one credential through the bundled SSH helper. The desktop can ask
 //! whether a credential exists, replace it or forget it. It cannot read it.
 use std::{
+	io::Write as _,
 	os::windows::process::CommandExt as _,
 	process::{Command, Stdio},
 };
@@ -89,16 +90,26 @@ impl Connection {
 			&& (!self.fingerprint.is_empty() || !self.credential_revision.is_empty())
 	}
 
-	fn same_account(&self, other: &Self) -> bool {
+	fn account_matches(&self, other: &Self, port: Option<u16>) -> bool {
 		self.has_vault_scope()
 			&& other.can_remember()
-			&& other.remember
 			&& self.id == other.id
 			&& self.host == other.host
-			&& self.port == other.port
+			&& Some(self.port) == port
 			&& self.user == other.user
 			&& self.password == other.password
 			&& (self.password || self.identity == other.identity)
+	}
+
+	pub(crate) fn matches_credential_target(&self, other: &Self, port: Option<u16>) -> bool {
+		self.account_matches(other, port)
+			&& (self.fingerprint.is_empty()
+				|| self.fingerprint == other.fingerprint
+				|| self.fingerprint.strip_prefix("SHA256:") == Some(other.fingerprint.as_str()))
+	}
+
+	fn same_account(&self, other: &Self) -> bool {
+		other.remember && self.account_matches(other, Some(other.port))
 	}
 
 	pub(crate) fn same_vault(&self, other: &Self) -> bool {

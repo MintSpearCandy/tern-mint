@@ -47263,14 +47263,14 @@ zh-Hans = "选择…"
 zh-Hant = "選擇⋯"
 
 [mint_settings.prompt]
-en = "Prompt for key passphrase"
-zh-Hans = "连接时提示输入私钥口令"
-zh-Hant = "連線時提示輸入私鑰密碼"
+en = "Use a key passphrase"
+zh-Hans = "使用私钥口令"
+zh-Hant = "使用私鑰密碼"
 
 [mint_settings.prompt_hint]
-en = "Enter the passphrase in the new terminal."
-zh-Hans = "口令在新终端输入，不会保存。"
-zh-Hant = "密碼請在新終端機輸入，不會儲存。"
+en = "For encrypted private keys. Keep the key file on this PC."
+zh-Hans = "用于加密的私钥，连接时仍需本机私钥文件。"
+zh-Hant = "用於加密的私鑰，連線時仍需本機私鑰檔案。"
 
 [mint_settings.fingerprint]
 en = "Host fingerprint (SHA256)"
@@ -47787,30 +47787,65 @@ en = "Use 1 to 2048 UTF-8 bytes with no line breaks or NUL characters."
 zh-Hans = "请输入 1 至 2048 字节的 UTF-8 文本，不能含换行或空字符。"
 zh-Hant = "請輸入 1 至 2048 位元組的 UTF-8 文字，不能含換行或空字元。"
 
+[mint_settings.passphrase]
+en = "Key passphrase"
+zh-Hans = "私钥口令"
+zh-Hant = "私鑰密碼"
+
+[mint_settings.set_secret]
+en = "Enter to save on this PC"
+zh-Hans = "输入后随连接保存在本机"
+zh-Hant = "輸入後隨連線儲存在本機"
+
+[mint_settings.keep_secret]
+en = "Leave blank to keep the saved value"
+zh-Hans = "留空保留原凭据，输入新值可更换"
+zh-Hant = "留空保留原認證，輸入新值可更換"
+
+[mint_settings.secret_write]
+en = "Saving the connection also saves this value in Windows Credential Manager."
+zh-Hans = "保存连接时写入 Windows 凭据管理器。"
+zh-Hant = "儲存連線時寫入 Windows 認證管理員。"
+
+[mint_settings.secret_changed]
+en = "The login changed. Saving removes the old credential."
+zh-Hans = "登录信息已变更，保存后清除旧凭据。"
+zh-Hant = "登入資訊已變更，儲存後清除舊認證。"
+
+[mint_settings.secret_reenter]
+en = "Login details changed. Enter the value again or turn off saving."
+zh-Hans = "登录信息已变更，请重新输入或关闭本机保存。"
+zh-Hant = "登入資訊已變更，請重新輸入或關閉本機儲存。"
+
+[mint_settings.vault_pending]
+en = "Saved on this PC. Confirm the host fingerprint before the first login."
+zh-Hans = "已保存在本机，首次登录前需确认主机指纹。"
+zh-Hant = "已儲存在本機，首次登入前需確認主機指紋。"
+
 [mint_settings.remember]
-en = "Remember password on this PC"
-zh-Hans = "在这台电脑上记住密码"
-zh-Hant = "在這台電腦上記住密碼"
+en = "Save on this PC"
+zh-Hans = "保存在本机"
+zh-Hant = "儲存在本機"
 
 [mint_settings.ask_each_time]
-en = "Enter the password in the terminal each time you connect."
-zh-Hans = "每次连接时在终端输入密码。"
-zh-Hant = "每次連線時在終端機輸入密碼。"
+en = "Leave blank to enter it each time you connect."
+zh-Hans = "留空则每次连接时输入。"
+zh-Hant = "留空則每次連線時輸入。"
 
 [mint_settings.remember_hint]
-en = "Enter it in the terminal. Windows saves it only after a successful login."
-zh-Hans = "连接时在终端输入密码，登录成功后存入 Windows 凭据管理器。"
-zh-Hant = "連線時在終端機輸入密碼，登入成功後存入 Windows 認證管理員。"
+en = "Leave blank to save it after the next successful login."
+zh-Hans = "留空则在下次登录成功后记住。"
+zh-Hant = "留空則在下次登入成功後記住。"
 
 [mint_settings.forget]
-en = "Forget password"
-zh-Hans = "忘记密码"
-zh-Hant = "忘記密碼"
+en = "Clear"
+zh-Hans = "清除"
+zh-Hant = "清除"
 
 [mint_settings.forgetting]
-en = "Saving will remove the stored password. Cancel to keep it."
-zh-Hans = "保存后清除已存密码，取消则保留。"
-zh-Hant = "儲存後清除已存密碼，取消則保留。"
+en = "Saving removes the stored credential. Cancel to keep it."
+zh-Hans = "保存后清除已存凭据，取消则保留。"
+zh-Hant = "儲存後清除已存認證，取消則保留。"
 
 [mint_settings.vault_check]
 en = "Checking Windows Credential Manager…"
@@ -47818,14 +47853,14 @@ zh-Hans = "正在检查 Windows 凭据…"
 zh-Hant = "正在檢查 Windows 認證…"
 
 [mint_settings.vault_saved]
-en = "Password saved for this account. Reconnect to sign in automatically."
-zh-Hans = "此账号已保存密码，再次连接时自动登录。"
-zh-Hant = "此帳號已儲存密碼，再次連線時自動登入。"
+en = "Saved in Windows Credential Manager for automatic sign-in."
+zh-Hans = "已存入 Windows 凭据管理器，连接时自动登录。"
+zh-Hant = "已存入 Windows 認證管理員，連線時自動登入。"
 
 [mint_settings.vault_unavailable]
-en = "Could not check the saved password. Reopen to retry."
-zh-Hans = "暂时无法查询密码状态，请重新打开连接设置。"
-zh-Hant = "暫時無法查詢密碼狀態，請重新開啟連線設定。"
+en = "Could not check the saved credential. Reopen to retry."
+zh-Hans = "暂时无法查询凭据状态，请重新打开连接设置。"
+zh-Hant = "暫時無法查詢認證狀態，請重新開啟連線設定。"
 
 [mint_settings.regex]
 en = "Regex"

@@ -181,6 +181,18 @@
 	.tn-mint-toggle {
 		justify-content: space-between;
 	}
+	.tn-mint-secret-options {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.tn-mint-secret-options .tn-mint-label {
+		color: var(--t3);
+		font-size: 12px;
+	}
+	.tn-mint-secret-hidden {
+		display: none;
+	}
 	.tn-mint-label {
 		color: var(--t2);
 		font-size: 13px;
@@ -324,7 +336,7 @@
 		flex: 1 1 auto;
 		justify-content: flex-end;
 	}
-	.tn-mint-step-settings > .btn, .tn-mint-toggle .tn-mint-forget {
+	.tn-mint-step-settings > .btn, .tn-mint-field .tn-mint-forget {
 		min-height: 28px;
 		border-radius: 5px;
 		font-size: 12px;
