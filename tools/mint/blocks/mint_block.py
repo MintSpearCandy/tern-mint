@@ -169,6 +169,10 @@ class Panel:
         try:
             if self.index in self.scripts:
                 path = self.actions[self.index][1][-1]
+                with Path(path).open("rb") as source:
+                    if source.readline(64).removeprefix(b"\xef\xbb\xbf").startswith(b"# mint-tool:"):
+                        self.status = "Open interactive scripts through the Mint tool chooser."
+                        return
                 if script_digest(path) != self.scripts[self.index]:
                     self.status = "Script changed. Review the file and reopen the tool."
                     return

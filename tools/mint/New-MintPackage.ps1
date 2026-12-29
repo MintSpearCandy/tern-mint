@@ -168,10 +168,10 @@ if ($IncludeSurface) {
     if ($LASTEXITCODE -or 'sdk/python/src/tern_sdk/__init__.py' -notin $sdk) { throw 'Missing Python SDK.' }
     $paths += $sdk
     $paths += 'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md'
-    foreach ($file in 'mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','demo.json') {
+    foreach ($file in 'mint_sftp.py','mint_files.py','mint_device.py','mint_tool.py','mint_review.py','mint_job.py','mint_rpc.py','mint_run.py','demo.json') {
         $paths += "tools/mint/blocks/$file"
     }
-    foreach ($file in 'README.md','mint_block.py','count_lines.py','example.json','exercise.txt','fallback.txt') {
+    foreach ($file in 'README.md','mint_block.py','interactive.json','interactive.py','interactive.md','count_lines.py','example.json','exercise.txt','fallback.txt') {
         $paths += "tools/mint/blocks/$file"
     }
     if (!$portable) { $paths += 'tools/mint/blocks/test_mint_block.py' }
@@ -187,6 +187,9 @@ if ($portable) {
     $expected[$supplement] = $record.noticesSha256
     # Normalize ZIP metadata and file order for repeat packaging of a verified build.
     $timestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    # Filtered pipeline values can be PSObject-wrapped strings. Normalize
+    # the array itself before passing it to the ordinal .NET comparer.
+    $paths = [string[]]$paths
     [Array]::Sort($paths, [StringComparer]::Ordinal)
 }
 

@@ -2076,9 +2076,69 @@ zh-Hans = "临时服务"
 zh-Hant = "臨時服務"
 
 [mint_services.local_only]
-en = "Choose an unlocked local session in the main window and a local foreground program. WSL is unsupported."
-zh-Hans = "请在主窗口选用未锁定的本机会话和本机前台程序。暂不支持 WSL 和保留区。"
-zh-Hant = "請在主視窗選用未鎖定的本機工作階段及前景程式。暫不支援 WSL 和保留區。"
+en = "Choose an unlocked local session in the main window. For Linux, create a WSL service."
+zh-Hans = "请在主窗口选择未锁定的本机会话。使用 Linux 时请新建 WSL 服务。"
+zh-Hant = "請在主視窗選擇未鎖定的本機工作階段。使用 Linux 時請新增 WSL 服務。"
+
+[mint_services.target]
+en = "Service environment"
+zh-Hans = "运行环境"
+zh-Hant = "執行環境"
+
+[mint_services.distro]
+en = "WSL distribution"
+zh-Hans = "WSL 发行版"
+zh-Hant = "WSL 發行版"
+
+[mint_services.distro_hint]
+en = "Exact installed name, e.g. Ubuntu"
+zh-Hans = "已安装的完整名称，例如 Ubuntu"
+zh-Hant = "已安裝的完整名稱，例如 Ubuntu"
+
+[mint_services.linux_program]
+en = "Linux executable · absolute path"
+zh-Hans = "Linux 程序绝对路径"
+zh-Hant = "Linux 程式絕對路徑"
+
+[mint_services.linux_cwd]
+en = "Linux working directory · absolute path"
+zh-Hans = "Linux 工作目录绝对路径"
+zh-Hant = "Linux 工作目錄絕對路徑"
+
+[mint_services.wsl_scope]
+en = "Runs in a terminal as the distribution’s default user. No background worker, port checks or log rotation. To switch distributions, create another service."
+zh-Hans = "以发行版默认用户在终端前台运行，无后台托管、端口检查和日志轮转。切换发行版请新建服务。"
+zh-Hant = "以發行版預設使用者在終端機前景執行，無背景管理、連接埠檢查和日誌輪替。切換發行版請新增服務。"
+
+[mint_services.wsl_invalid]
+en = "Enter the installed distribution name and absolute Linux paths. Use up to 64 arguments."
+zh-Hans = "请输入已安装的发行版名称和 Linux 绝对路径，最多 64 个参数。"
+zh-Hant = "請輸入已安裝的發行版名稱和 Linux 絕對路徑，最多 64 個引數。"
+
+[mint_services.wsl_legacy]
+en = "For wsl.exe, create a WSL service with a different name. Only foreground sessions are supported. Existing workers can still be stopped."
+zh-Hans = "请用其他名称新建 WSL 服务并指定发行版。WSL 仅支持前台会话，已有的后台任务仍可停止。"
+zh-Hant = "請用其他名稱新增 WSL 服務並指定發行版。WSL 僅支援前景工作階段，既有背景工作仍可停止。"
+
+[mint_services.wsl_missing]
+en = "Cannot verify the system WSL launcher. No command was sent."
+zh-Hans = "无法核实系统 WSL 启动程序，未发送命令。"
+zh-Hant = "無法核實系統 WSL 啟動程式，未傳送命令。"
+
+[mint_services.wsl_ready]
+en = "Foreground only · no matching terminal here"
+zh-Hans = "仅限前台 · 本窗口暂无同名服务终端"
+zh-Hant = "僅限前景 · 本視窗暫無同名服務終端機"
+
+[mint_services.wsl_active]
+en = "A terminal for this service name is open. Check its output there."
+zh-Hans = "同名服务终端已打开，请在终端中查看运行情况。"
+zh-Hant = "同名服務終端機已開啟，請在終端機中查看執行情況。"
+
+[mint_services.wsl_confirm]
+en = "Run once with wsl.exe --exec as the distribution’s default user, possibly root. The distribution and Linux files have not been checked. Detaching can leave the session running. Closing the terminal may leave independent Linux processes running."
+zh-Hans = "通过 wsl.exe --exec 运行一次，使用发行版默认用户，可能是 root。尚未检查发行版和 Linux 文件。断开窗口后会话可继续运行，关闭终端也可能留下独立的 Linux 进程。"
+zh-Hant = "透過 wsl.exe --exec 執行一次，使用發行版預設使用者，可能是 root。尚未檢查發行版和 Linux 檔案。中斷視窗後工作階段可繼續執行，關閉終端機也可能留下獨立的 Linux 行程。"
 
 [mint_services.session_hint]
 en = "Run a foreground program once in a new terminal. Input and output stay there, without service log rotation. Closing the terminal or session ends the program. A detached session may keep running. Check other windows for duplicates."
@@ -48278,9 +48338,9 @@ zh-Hans = "请输入 DNS 主机名或 IPv4 地址，端口为 1–65535。"
 zh-Hant = "請輸入 DNS 主機名稱或 IPv4 位址，連接埠為 1–65535。"
 
 [mint_settings.rdp_hint]
-en = "DNS name or IPv4. The block controls a separate Windows window. Select Connect there to sign in."
-zh-Hans = "使用 DNS 主机名或 IPv4。此块控制独立窗口，须在窗口内点击“连接”才会联网。"
-zh-Hant = "使用 DNS 主機名稱或 IPv4。此區塊控制獨立視窗，須在視窗內按下「連線」才會連網。"
+en = "DNS name or IPv4. Select Connect in the separate window to sign in. Read-only block preview is optional after login."
+zh-Hans = "使用 DNS 主机名或 IPv4。在独立窗口点击“连接”才会联网，登录后可选“块内只读预览”。"
+zh-Hant = "使用 DNS 主機名稱或 IPv4。在獨立視窗按下「連線」才會連網，登入後可選「區塊唯讀預覽」。"
 
 [mint_settings.rdp_missing]
 en = "The RDP host requires Windows PowerShell 5.1 and the bundled Start-MintRdp.ps1."
@@ -51271,3 +51331,13 @@ zh-Hant = "已停用直接輸入。請先核對目標與前景程序。"
 en = "Terminal snippets from"
 zh-Hans = "来自此终端的片段"
 zh-Hant = "來自此終端的片段"
+
+[core.mint.rdp_preview]
+en = "Read-only preview · F to interact in the separate window · Q to end"
+zh-Hans = "只读预览　按 F 在独立窗口操作　按 Q 结束"
+zh-Hant = "唯讀預覽　按 F 在獨立視窗操作　按 Q 結束"
+
+[core.mint.rdp_unavailable]
+en = "Preview unavailable · F to open the separate window"
+zh-Hans = "预览不可用　按 F 打开独立窗口"
+zh-Hant = "預覽無法使用　按 F 開啟獨立視窗"

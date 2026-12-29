@@ -53,6 +53,12 @@ impl Panel {
 	}
 
 	pub(super) fn edit(self: &Rc<Self>, app: &mut Tern, old: Option<Entry>) {
+		if old.as_ref().is_some_and(|e| {
+			e.spec.distro.is_some() && temporary::occupied(&app.session, &e.spec.name)
+		}) {
+			self.message(&mut app.ui, &tr!("mint_services.locate"));
+			return;
+		}
 		let doc = &mut app.ui;
 		let title = if old.is_some() {
 			tr!("mint_services.edit")
@@ -61,13 +67,27 @@ impl Panel {
 		};
 		let form = self.form(doc, &title);
 		let spec = old.as_ref().map(|e| e.spec.clone()).unwrap_or_default();
+		let is_wsl = Rc::new(Cell::new(spec.distro.is_some()));
+		let target = old.is_none().then(|| {
+			let target = doc.mount_component::<Segmented>(
+				form,
+				Segmented::default()
+					.class("mode-seg sm ms-target")
+					.option("windows", "Windows")
+					.option("wsl", "WSL")
+					.value("windows"),
+			);
+			doc.set_attr(target, "aria-label", tr!("mint_services.target").into_owned());
+			target
+		});
 		let name = input(doc, form, "ms-id", &tr!("mint_services.name"), &spec.name, None);
 		if old.is_some() {
 			doc.set_attr(name, "disabled", true);
 		}
+		let windows = part(doc, form, "ms-target-fields");
 		let program = input(
 			doc,
-			form,
+			windows,
 			"ms-program",
 			&tr!("mint_services.program"),
 			&spec.program.to_string_lossy(),
@@ -75,23 +95,75 @@ impl Panel {
 		);
 		let cwd = input(
 			doc,
-			form,
+			windows,
 			"ms-cwd",
 			&tr!("mint_services.cwd"),
 			&spec.cwd.to_string_lossy(),
 			Some(Pick::Directories),
 		);
 		let args =
-			input(doc, form, "ms-args", &tr!("mint_services.args"), &spec.args.join("\n"), None);
-		text(doc, form, "ms-muted", &tr!("mint_services.no_secret"));
+			input(doc, windows, "ms-args", &tr!("mint_services.args"), &spec.args.join("\n"), None);
 		let port = input(
 			doc,
-			form,
+			windows,
 			"ms-port",
 			&tr!("mint_services.port"),
 			&spec.port.map(|p| p.to_string()).unwrap_or_default(),
 			None,
 		);
+		let linux = part(doc, form, "ms-target-fields");
+		let distro = input(
+			doc,
+			linux,
+			"ms-distro",
+			&tr!("mint_services.distro"),
+			spec.distro.as_deref().unwrap_or_default(),
+			None,
+		);
+		if old.is_some() {
+			doc.set_attr(distro, "disabled", true);
+		}
+		doc.set_attr(distro, "placeholder", tr!("mint_services.distro_hint").into_owned());
+		let linux_cwd = input(
+			doc,
+			linux,
+			"ms-linux-cwd",
+			&tr!("mint_services.linux_cwd"),
+			&spec.cwd.to_string_lossy(),
+			None,
+		);
+		let linux_program = input(
+			doc,
+			linux,
+			"ms-linux-program",
+			&tr!("mint_services.linux_program"),
+			&spec.program.to_string_lossy(),
+			None,
+		);
+		let linux_args = input(
+			doc,
+			linux,
+			"ms-linux-args",
+			&tr!("mint_services.args"),
+			&spec.args.join("\n"),
+			None,
+		);
+		doc.add_class(linux_args, "ms-args");
+		text(doc, linux, "ms-muted", &tr!("mint_services.wsl_scope"));
+		text(doc, form, "ms-muted", &tr!("mint_services.no_secret"));
+		doc.toggle_class(windows, "ms-hidden", is_wsl.get());
+		doc.toggle_class(linux, "ms-hidden", !is_wsl.get());
+		if let Some(target) = target {
+			let current = is_wsl.clone();
+			doc.on_action::<SegmentedAction>(target, move |doc, action| {
+				let SegmentedAction::Select(value) = action;
+				let wsl = value == "wsl";
+				current.set(wsl);
+				doc.toggle_class(windows, "ms-hidden", wsl);
+				doc.toggle_class(linux, "ms-hidden", !wsl);
+				true
+			});
+		}
 		let foot = part(doc, self.body, "ms-actions");
 		let p = self.clone();
 		let save = button(doc, foot, "ms-save", &tr!("mint_services.save"), None, move |app| {
@@ -100,7 +172,11 @@ impl Panel {
 			}
 			let take = |id| app.ui.input_value(id).trim().to_owned();
 			let name = take(name);
-			let raw = app.ui.input_value(args);
+			let wsl = is_wsl.get();
+			if wsl && old.is_some() && temporary::occupied(&app.session, &name) {
+				return p.message(&mut app.ui, &tr!("mint_services.locate"));
+			}
+			let raw = app.ui.input_value(if wsl { linux_args } else { args });
 			let args = if raw == spec.args.join("\n") {
 				spec.args.clone()
 			} else if raw.is_empty() {
@@ -115,13 +191,22 @@ impl Panel {
 					name.clone()
 				},
 				name: name.clone(),
-				program: take(program).into(),
-				cwd: take(cwd).into(),
+				distro: wsl.then(|| app.ui.input_value(distro).to_owned()),
+				program: if wsl {
+					app.ui.input_value(linux_program).into()
+				} else {
+					take(program).into()
+				},
+				cwd: if wsl {
+					app.ui.input_value(linux_cwd).into()
+				} else {
+					take(cwd).into()
+				},
 				args,
 				port: None,
 			};
 			let port = take(port);
-			if !port.is_empty() {
+			if !wsl && !port.is_empty() {
 				let Some(n) = port.parse::<u16>().ok().filter(|&n| n > 0) else {
 					return p.message(&mut app.ui, &tr!("mint_services.invalid_port"));
 				};
@@ -144,6 +229,10 @@ impl Panel {
 	pub(super) fn remove(self: &Rc<Self>, app: &mut Tern, item: Entry) {
 		let p = self.clone();
 		ask(app, &tr!("mint_services.delete"), &description(&item.spec), move |app| {
+			if item.spec.distro.is_some() && temporary::occupied(&app.session, &item.spec.name) {
+				p.message(&mut app.ui, &tr!("mint_services.locate"));
+				return;
+			}
 			if p.current(app) {
 				p.work(
 					app,

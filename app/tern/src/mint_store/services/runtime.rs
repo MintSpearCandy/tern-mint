@@ -293,6 +293,11 @@ pub(super) fn snapshot(dir: &Path, entry: &Entry, output: bool) -> Result<Snapsh
 		input:      None,
 	};
 	if let Some(data) = read(&path, FILE_LIMIT)? {
+		// Never associate an independent worker or its logs with a Linux
+		// terminal.
+		if entry.spec.distro.is_some() {
+			return Err(conflict());
+		}
 		let r = record(dir, &entry.spec.name, &data)?;
 		let run = path.parent().ok_or_else(io)?.join(&r.run);
 		snap.hash = digest(&data);
@@ -308,6 +313,7 @@ pub(super) fn snapshot(dir: &Path, entry: &Entry, output: bool) -> Result<Snapsh
 				snap.input = Some(input::observe(&run, r.run, r.identity));
 			}
 			let active = Spec {
+				distro:  None,
 				name:    r.name,
 				cwd:     r.cwd,
 				program: r.program,
@@ -334,14 +340,32 @@ pub(crate) fn inspect(entry: &Entry) -> Result<Snapshot, String> {
 	snapshot(&root()?, entry, true)
 }
 
-fn powershell() -> Result<PathBuf, String> {
+fn system_dir() -> Result<PathBuf, String> {
 	let mut buf = [0u16; 512];
 	// SAFETY: buffer capacity matches the passed UTF-16 element count.
 	let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
 	if n == 0 || n >= buf.len() {
 		return Err(io());
 	}
-	Ok(PathBuf::from(OsString::from_wide(&buf[..n])).join("WindowsPowerShell/v1.0/powershell.exe"))
+	Ok(PathBuf::from(OsString::from_wide(&buf[..n])))
+}
+
+fn powershell() -> Result<PathBuf, String> {
+	Ok(system_dir()?.join("WindowsPowerShell/v1.0/powershell.exe"))
+}
+
+pub(super) fn wsl_plan(
+	spec: &Spec,
+	system: &Path,
+) -> Result<crate::mint_store::projects::Launch, String> {
+	let mut task = spec.wsl_task()?;
+	task.program = system
+		.join("wsl.exe")
+		.to_str()
+		.ok_or_else(invalid)?
+		.to_owned();
+	crate::mint_store::projects::Launch::prepare(system, &task)
+		.map_err(|_| tr!("mint_services.wsl_missing").into_owned())
 }
 
 fn controller() -> Result<PathBuf, String> {
@@ -388,6 +412,9 @@ pub(super) fn session_plan_at(
 	{
 		return Err(stale());
 	}
+	if entry.spec.distro.is_some() {
+		return wsl_plan(&entry.spec, &system_dir()?);
+	}
 	let spec = entry.spec.clone().resolve(None)?;
 	if spec.port.is_some_and(|p| listeners(p, None).is_some()) {
 		return Err(tr!("mint_services.occupied").into_owned());
@@ -404,6 +431,9 @@ pub(super) fn session_plan_at(
 }
 
 pub(crate) fn control(entry: &Entry, preview: &Snapshot, action: Action) -> Result<(), String> {
+	if entry.spec.distro.is_some() {
+		return Err(invalid());
+	}
 	let dir = root()?;
 	let _guard = lock(&dir)?;
 	if !library(&dir)?.contains(entry) {
