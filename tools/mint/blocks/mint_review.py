@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import secrets
 import stat
 from pathlib import Path
@@ -29,7 +30,31 @@ def program_stamp(program):
 class ReviewedPanel(Panel):
     """Reuse the shipped renderer and action runner, including its Run gate."""
 
+    def resolve(self, action, directory):
+        if "luau" not in action:
+            return super().resolve(action, directory)
+        keys(action, ("label", "luau", "args"))
+        name = Path(text(action["luau"]))
+        if name.anchor or ".." in name.parts or ":" in str(name) or name.suffix != ".luau":
+            raise ValueError("Choose a relative .luau script within the tool directory.")
+        path = directory / name
+        local_file(path, 65536)
+        with path.open("rb") as stream:
+            data = stream.read(65537)
+        if len(data) > 65536:
+            raise ValueError("Luau script exceeds 64 KiB.")
+        # Resolve only within the host kit. No project, PATH or cwd fallback.
+        target = Path(__file__).resolve().parents[1] / "luau" / "target"
+        exe = "mint-luau.exe" if os.name == "nt" else "mint-luau"
+        helper = target / "release" / exe
+        if not helper.exists():
+            helper = target / "debug" / exe
+        local_file(helper, 256 * 1024 * 1024)
+        self.luau[len(self.actions)] = data
+        return [str(helper), "--tool", str(path)]
+
     def __init__(self, path, scope, allow_run=False):
+        self.luau = {}
         # Check relative scripts before Panel resolves paths and hashes their contents.
         local_file(path, 65536)
         raw = path.read_bytes()
@@ -44,6 +69,8 @@ class ReviewedPanel(Panel):
                     raise ValueError("Python 脚本需要在工具定义目录内。")
                 local_file(path.parent / name, 1024 * 1024)
         super().__init__(path, scope, allow_run)
+        if any(hashlib.sha256(data).digest() != self.scripts[i] for i, data in self.luau.items()):
+            raise ValueError("Changed tool source.")
         if path.read_bytes() != raw:
             raise ValueError("读取时工具定义发生变化。")
         # The native chooser reads only local data, never resolves programs.
@@ -58,7 +85,7 @@ class ReviewedPanel(Panel):
         self.digest = hashlib.sha256(json.dumps(snapshot).encode()).hexdigest()
         self.interactive = {
             i for i, digest in self.scripts.items()
-            if mint_rpc.interactive(self.actions[i][1][-1], digest)
+            if i in self.luau or mint_rpc.interactive(self.actions[i][1][-1], digest)
         }
         self.frame = None
         self.sequence = 0
@@ -67,8 +94,15 @@ class ReviewedPanel(Panel):
         self.receipt = None
         self.result_label = None
 
+    def preview(self):
+        if self.index in self.luau:
+            return "Luau · " + json.dumps(super().argv()[2:], ensure_ascii=False)
+        return super().preview()
+
     def argv(self):
         argv = super().argv()
+        if self.index in self.luau:
+            return [*argv[:2], "rpc-v1"]
         if self.index in self.interactive:
             prefix = self.actions[self.index][1]
             return mint_rpc.command(prefix[-1], argv[len(prefix):])
@@ -104,7 +138,7 @@ class ReviewedPanel(Panel):
             self.result_label = None
 
     def _report(self, state, code=0):
-        kind = "p" if self.index in self.scripts else "c"
+        kind = "l" if self.index in self.luau else "p" if self.index in self.scripts else "c"
         slot = self.index + 1
         # No labels, arguments, paths, errors or process output cross this boundary.
         self.receipt = (f"mint.r1.{self.source_stamp}.{self.sequence}.{self.run_id}."
@@ -121,10 +155,11 @@ class ReviewedPanel(Panel):
                                 ui.text(self.result_label, key="correlation"))
         if self.index in self.interactive:
             main = tree["main"]
-            main.insert(2, ui.text(
-                f"Interactive Python · {mint_rpc.TIMEOUT} s limit. Runs as you, without a sandbox. "
-                "Mint shares no terminal access. Only run trusted scripts.",
-                key="scope", role="mint.rpc"))
+            scope = (f"Interactive Luau · {mint_rpc.TIMEOUT} s limit. Sandboxed. "
+                     "No file, network, command or terminal access." if self.index in self.luau else
+                     f"Interactive Python · {mint_rpc.TIMEOUT} s limit. Runs as you, without a sandbox. "
+                     "Mint shares no terminal access. Only run trusted scripts.")
+            main.insert(2, ui.text(scope, key="scope", role="mint.rpc"))
             # Keep decisions visible even above a long program and argument preview.
             live = [node for node in main if node.props.get("key") in {"correlation", "status"}]
             main[:] = [node for node in main if node.props.get("key") not in
@@ -138,7 +173,15 @@ class ReviewedPanel(Panel):
                     ui.button("No", key="no", role="mint.no", actions={"click": f"no-{token}"}),
                     ui.button("Yes", key="yes", role="mint.yes", actions={"click": f"yes-{token}"}),
                     key=f"reply-{token}", gap="sm"))
-            if self.output:
+            if self.output and self.output.startswith("mint-action:"):
+                live.append(ui.text("Open Snippets to review. No terminal input has been sent.",
+                                    key="result-origin"))
+                live.append(ui.section(
+                    ui.code(self.output.removeprefix("mint-action:"), wrap=True,
+                            key="envelope", role="mint.envelope"),
+                    head="Snippet suggestion", collapsible=True, collapsed=True,
+                    key="output", role="mint.proposal"))
+            elif self.output:
                 live.append(ui.text("Tool result", key="result-origin"))
                 live.append(ui.code(self.output, wrap=True, key="output", role="mint.result"))
             main[3:3] = live
@@ -165,11 +208,20 @@ class ReviewedPanel(Panel):
         if self.index in self.interactive:
             self.output = ""
             try:
-                self.process = mint_rpc.Invocation(
-                    self.argv(), self.path.parent, self.run_id, self.scripts[self.index])
-                self.status = "Running · Interactive Python"
+                digest = self.scripts[self.index]
+                options = {}
+                if self.index in self.luau:
+                    # Send the exact reviewed bytes, never a script path to reopen.
+                    source = self.luau[self.index].decode("utf-8-sig")
+                    message = dict(source=source, args=super().argv()[3:], sha256=digest.hex())
+                    options["bootstrap"] = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+                argv = self.argv()
+                directory = Path(argv[0]).parent if self.index in self.luau else self.path.parent
+                self.process = mint_rpc.Invocation(argv, directory, self.run_id, digest, **options)
+                self.status = ("Running · Interactive Luau" if self.index in self.luau
+                               else "Running · Interactive Python")
             except (OSError, RuntimeError, ValueError):
-                self.status = "Could not start a managed Python process."
+                self.status = "Could not start a managed tool process."
         else:
             super()._start()
         self._report("running" if self.process else "denied")
