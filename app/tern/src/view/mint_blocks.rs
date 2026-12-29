@@ -8,6 +8,7 @@ use std::{
 };
 
 use stencil_i18n::tr;
+pub(super) mod desktop;
 mod terminal;
 pub(super) use terminal::preview_terminal;
 
@@ -170,9 +171,10 @@ fn files_connection(entry: &Connection) -> Result<Vec<String>, String> {
 }
 
 enum Prepared {
+	Desktop(Vec<String>, String, String),
 	Saved(Vec<String>, String, mint_store::rejoin::Ticket),
 	Terminal(Box<(Connection, mint_store::projects::Launch)>),
-	Verify(Connection, String),
+	Verify(Connection, String, mint_store::RouteProof),
 	First(Box<mint_store::FirstRoute>),
 	Launch(Vec<String>, String, Option<String>),
 	Web(String),
@@ -182,12 +184,12 @@ enum Prepared {
 // Probe only the explicitly selected server, outside the window event loop.
 // A pinned jump may authenticate, but the target never receives credentials
 // here.
-fn fingerprint(entry: &Connection) -> Result<String, String> {
+fn fingerprint(entry: &Connection) -> Result<(String, mint_store::RouteProof), String> {
 	use std::{os::windows::process::CommandExt as _, process::Command};
 
 	use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
-	let args = if entry.id.is_empty() {
-		mint_store::quick_ssh(entry, None)?
+	let (args, proof) = if entry.id.is_empty() {
+		(mint_store::quick_ssh(entry, None)?, Default::default())
 	} else {
 		mint_store::probe_args(entry)?
 	};
@@ -217,18 +219,18 @@ fn fingerprint(entry: &Connection) -> Result<String, String> {
 			.into(),
 		);
 	}
-	Ok(pin.to_owned())
+	Ok((pin.to_owned(), proof))
 }
 
 fn prepare(
 	entry: Connection,
 	target: Target,
-	confirmed: Option<String>,
+	confirmed: Option<(String, mint_store::RouteProof)>,
 ) -> Result<Prepared, String> {
 	let entry = if entry.id.is_empty() {
 		let entry = mint_store::quick(entry)?;
 		if entry.kind == Kind::Ssh && confirmed.is_some() {
-			let argv = mint_store::quick_ssh(&entry, confirmed)?;
+			let argv = mint_store::quick_ssh(&entry, confirmed.map(|p| p.0))?;
 			return Ok(Prepared::Launch(
 				argv,
 				entry.name.clone(),
@@ -236,8 +238,8 @@ fn prepare(
 			));
 		}
 		entry
-	} else if let Some(pin) = confirmed {
-		mint_store::trust(&entry, pin)?
+	} else if let Some((pin, proof)) = confirmed {
+		mint_store::trust(&entry, pin, &proof)?
 	} else {
 		mint_store::ensure_current(&entry)?;
 		entry
@@ -253,8 +255,8 @@ fn prepare(
 				if let Some(route) = mint_store::FirstRoute::start(&entry, files)? {
 					return Ok(Prepared::First(Box::new(route)));
 				}
-				let pin = fingerprint(&entry)?;
-				return Ok(Prepared::Verify(entry, pin));
+				let (pin, proof) = fingerprint(&entry)?;
+				return Ok(Prepared::Verify(entry, pin, proof));
 			}
 			if !files {
 				let (argv, ticket) = mint_store::rejoin::Ticket::start(&entry)?;
@@ -269,7 +271,8 @@ fn prepare(
 		Kind::Rdp => {
 			let argv = mint_store::rdp(&entry)?;
 			mint_store::remember(&entry);
-			Ok(Prepared::Launch(argv, format!("RDP · {}", entry.name), None))
+			let window = format!("Mint Remote Desktop - {} - port {}", entry.host, entry.port);
+			Ok(Prepared::Desktop(argv, format!("RDP · {}", entry.name), window))
 		},
 		Kind::Web => {
 			mint_store::remember(&entry);
@@ -295,8 +298,19 @@ pub(super) fn question(
 	entry: &Connection,
 	pin: &str,
 	route: bool,
+	proof: &mint_store::RouteProof,
 ) -> stencil_window::system::MessageBox {
 	use stencil_window::system::{MessageBox, MessageKind};
+	let mut detail = format!("{}\n{pin}", entry.summary());
+	for (index, hop) in proof.hops.iter().rev().enumerate() {
+		detail.push_str(&format!(
+			"\n\n{} {} · {}\n{}",
+			tr!("mint_settings.jump"),
+			index + 1,
+			hop.summary(),
+			hop.fingerprint
+		));
+	}
 	MessageBox {
 		kind: MessageKind::Question,
 		title: Some(tr!("core.mint.verify_title").into_owned()),
@@ -308,7 +322,7 @@ pub(super) fn question(
 			tr!("core.mint.verify_detail")
 		}
 		.into_owned(),
-		detail: Some(format!("{}\n{pin}", entry.summary())),
+		detail: Some(detail),
 		buttons: vec![
 			tr!("stage.ask.cancel").into_owned(),
 			if entry.id.is_empty() {
@@ -347,15 +361,28 @@ fn present(app: &mut Tern, target: Target, prepared: Prepared) {
 				error(app, &tr!("core.commands.mint_target_changed"));
 			}
 		},
+		Prepared::Desktop(argv, title, window) => {
+			let landing = match target.landing {
+				Landing::Beside => Landing::Tab,
+				other => other,
+			};
+			let exe = argv[0].clone();
+			if app.session.open_mint_terminal(argv, landing, title, None) {
+				desktop::remember(app, exe, window);
+				app.render();
+			} else {
+				error(app, &tr!("core.commands.mint_target_changed"));
+			}
+		},
 		Prepared::Launch(argv, title, address) => {
 			target.launch_with_address(app, argv, title, address)
 		},
 		Prepared::First(route) => super::mint_trust::open(app, target, *route),
-		Prepared::Verify(entry, pin) => {
-			let question = question(&entry, &pin, false);
+		Prepared::Verify(entry, pin, proof) => {
+			let question = question(&entry, &pin, false, &proof);
 			super::ask::drawn(app, question, move |app, answer| {
 				if matches!(answer, DialogResult::Message { button: 1, .. }) {
-					start(app, entry, target, Some(pin));
+					start(app, entry, target, Some((pin, proof)));
 				}
 			});
 		},
@@ -397,7 +424,12 @@ pub(super) fn open(app: &mut Tern, entry: Connection, target: Target) {
 	start(app, entry, target, None);
 }
 
-fn start(app: &mut Tern, entry: Connection, target: Target, confirmed: Option<String>) {
+fn start(
+	app: &mut Tern,
+	entry: Connection,
+	target: Target,
+	confirmed: Option<(String, mint_store::RouteProof)>,
+) {
 	if !target.matches(app) {
 		error(app, &tr!("core.commands.mint_target_changed"));
 		return;

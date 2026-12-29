@@ -63,13 +63,22 @@ pub fn valid_host(host: &str) -> bool {
 			}))
 }
 
+/// Nearest to the target first, in the order used by the inventory.
+pub(super) fn jumps(target: &Host) -> impl Iterator<Item = &Host> {
+	std::iter::successors(target.jump.as_deref(), |h| h.jump.as_deref())
+}
+
 pub fn validate(target: &Host) -> Result<()> {
 	require(target.proxy.is_none() || target.jump.is_none(), "跳板和代理不能同时使用")?;
 	if let Some(proxy) = &target.proxy {
 		require(valid_host(&proxy.host) && proxy.port != 0, "请检查代理主机和端口")?;
 		require(valid_user(&proxy.user), "请检查代理用户名")?;
 	}
-	if let Some(jump) = &target.jump {
+	let mut seen = vec![target.id.as_str()];
+	for jump in jumps(target) {
+		require(seen.len() <= 2, "最多支持两台 SSH 跳板")?;
+		require(!jump.id.is_empty() && !seen.contains(&jump.id.as_str()), "跳板 ID 缺失或路由循环")?;
+		seen.push(jump.id.as_str());
 		let authentication = match jump.auth {
 			Auth::Key => jump.identity.is_absolute(),
 			Auth::Password => {
@@ -78,8 +87,7 @@ pub fn validate(target: &Host) -> Result<()> {
 			Auth::Interactive => false,
 		};
 		require(
-			jump.jump.is_none()
-				&& jump.proxy.is_none()
+			jump.proxy.is_none()
 				&& jump.forwards.is_empty()
 				&& jump.login.is_empty()
 				&& authentication
@@ -91,7 +99,7 @@ pub fn validate(target: &Host) -> Result<()> {
 				&& super::valid_pin(&jump.fingerprint)
 				&& jump.timeout <= 120
 				&& jump.keepalive <= 3600,
-			"跳板须已核对指纹并使用无口令私钥或一次输入的密码，不可嵌套、使用代理或转发",
+			"跳板须已核对指纹并使用无口令私钥或一次输入的密码，不可使用代理、登录脚本或转发",
 		)?;
 	}
 	if target.proxy.is_some() || target.jump.is_some() {
@@ -104,10 +112,7 @@ pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
 
 pub fn requires_input(target: &Host) -> bool {
-	target
-		.jump
-		.as_ref()
-		.is_some_and(|jump| jump.auth == Auth::Password)
+	jumps(target).any(|jump| jump.auth == Auth::Password)
 		|| target
 			.proxy
 			.as_ref()
@@ -119,8 +124,30 @@ pub async fn dial(
 	mode: super::prompt::Mode,
 	limit: std::time::Duration,
 ) -> Result<Box<dyn Stream>> {
-	if let Some(jump) = &target.jump {
-		return via_jump(jump, target, mode).await;
+	if target.jump.is_some() {
+		// Only the outermost server is dialled locally. Every subsequent
+		// handshake runs over the preceding server's direct-tcpip channel.
+		let mut chain = vec![target];
+		chain.extend(jumps(target));
+		let outer = chain.last().unwrap();
+		let mut socket: Box<dyn Stream> = Box::new(
+			timeout(
+				network_limit(outer.timeout, 15),
+				TcpStream::connect((outer.host.as_str(), outer.port)),
+			)
+			.await
+			.map_err(|_| Error::Message("SSH 跳板连接超时"))?
+			.map_err(|_| Error::Message("无法连接首台 SSH 跳板"))?,
+		);
+		for (index, pair) in chain.windows(2).rev().enumerate() {
+			let role = match (index, chain.len()) {
+				(_, 2) => "SSH 跳板",
+				(0, _) => "SSH 跳板 1/2",
+				_ => "SSH 跳板 2/2",
+			};
+			socket = via_jump(socket, pair[1], pair[0], mode, role).await?;
+		}
+		return Ok(socket);
 	}
 	if let Some(proxy) = &target.proxy {
 		let secret = if proxy.user.is_empty() {
@@ -156,18 +183,16 @@ pub async fn dial(
 }
 
 async fn via_jump(
+	socket: Box<dyn Stream>,
 	jump: &Host,
 	target: &Host,
 	mode: super::prompt::Mode,
+	role: &str,
 ) -> Result<Box<dyn Stream>> {
 	let limit = network_limit(jump.timeout, 15);
 	let mut tunnel = timeout(
 		limit,
-		client::connect(
-			config(jump),
-			(jump.host.as_str(), jump.port),
-			Pinned::known(jump, Default::default()),
-		),
+		client::connect_stream(config(jump), socket, Pinned::known(jump, Default::default())),
 	)
 	.await
 	.map_err(|_| Error::Message("SSH 跳板连接超时"))?
@@ -175,9 +200,7 @@ async fn via_jump(
 	// Never ask before the independent bastion pin is checked. The input
 	// wait has no network deadline and never shares the target's vault.
 	if jump.auth == Auth::Password {
-		let secret = mode
-			.ask("SSH 跳板", &jump.user, &jump.host, jump.port)
-			.await?;
+		let secret = mode.ask(role, &jump.user, &jump.host, jump.port).await?;
 		let auth = timeout(limit, tunnel.authenticate_password(&jump.user, secret.as_str()))
 			.await
 			.map_err(|_| Error::Message("跳板密码验证超时"))?
@@ -465,6 +488,42 @@ mod tests {
 			peer.shutdown().await.unwrap();
 			assert!(socks5(&mut socket, "::1", 22, None).await.is_err());
 		}
+	}
+
+	#[test]
+	fn two_pinned_hops_are_bounded_and_both_affect_prompt_policy() {
+		let pin = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+		let outer = json!({"id":"a","group":"test","host":"outer.invalid","port":22,"user":"u",
+			"auth":"password","identity":"","fingerprint":pin});
+		let key = std::env::temp_dir().join("unused");
+		let mut inner = json!({"id":"b","group":"test","host":"inner.invalid","port":22,"user":"u",
+			"identity":key,"fingerprint":pin,"jump":outer});
+		let parse = |inner: &serde_json::Value| {
+			super::super::parse(&serde_json::to_vec(&[json!({
+			"id":"c","group":"test","host":"target.invalid","port":22,"user":"u","identity":key,"jump":inner
+		})]).unwrap(),Some("c"))
+		};
+		let hosts = parse(&inner).unwrap();
+		assert!(requires_input(&hosts[0]));
+		assert_eq!(jumps(&hosts[0]).map(|h| h.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+		for (field, value) in [
+			("id", json!("c")),
+			("id", json!("b")),
+			("fingerprint", json!("")),
+			("remember", json!(true)),
+			("proxy", json!({"kind":"http","host":"localhost","port":8080})),
+			(
+				"jump",
+				json!({"id":"d","group":"test","user":"u","host":"other.invalid","port":22,"identity":key,"fingerprint":pin}),
+			),
+		] {
+			let mut rejected = inner.clone();
+			rejected["jump"][field] = value;
+			assert!(parse(&rejected).is_err(), "{field}");
+		}
+		inner["jump"]["auth"] = json!("key");
+		inner["jump"]["identity"] = json!(key);
+		assert!(!requires_input(&parse(&inner).unwrap()[0]));
 	}
 
 	#[test]

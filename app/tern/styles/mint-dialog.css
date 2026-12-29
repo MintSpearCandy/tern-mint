@@ -340,6 +340,17 @@
 	.tn-mint-switch-text {
 		flex: 1 1 0;
 	}
+	.tn-mint-hop, .tn-mint-hop-pin {
+		flex-shrink: 0;
+		overflow-wrap: anywhere;
+		font-size: var(--fs-chrome);
+		color: var(--t2);
+	}
+	.tn-mint-hop-pin {
+		color: var(--t3);
+		font-size: var(--fs-meta);
+		user-select: text;
+	}
 	.tn-mint-jump {
 		flex: 1;
 		min-width: 0;

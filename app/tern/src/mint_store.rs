@@ -2,6 +2,7 @@
 //! selected host and its pin. Passwords are entered in the client terminal.
 
 pub(crate) mod device_shortcuts;
+pub(crate) mod peer;
 pub(crate) mod rejoin;
 
 use std::{
@@ -524,7 +525,7 @@ impl Connection {
 	pub(crate) fn can_be_jump(&self) -> bool {
 		self.kind == Kind::Ssh
 			&& !self.id.is_empty()
-			&& self.route.is_empty()
+			&& (self.route.is_empty() || (self.route == "jump" && !self.jump.is_empty()))
 			&& !self.interactive
 			&& !self.prompt
 			&& !self.fingerprint.is_empty()
@@ -775,19 +776,52 @@ fn dependents<'a>(rows: &'a [Connection], id: &'a str) -> impl Iterator<Item = &
 		.filter(move |row| row.route == "jump" && row.jump == id)
 }
 
+/// A connection refers to its nearest jump. Keep references in that
+/// order; reverse them for a human-readable route and for dialling.
+pub(crate) struct Jumps<'a>(std::collections::BTreeMap<&'a str, &'a Connection>);
+
+impl<'a> Jumps<'a> {
+	pub(crate) fn new(rows: &'a [Connection]) -> Self {
+		Self(rows.iter().map(|e| (e.id.as_str(), e)).collect())
+	}
+
+	pub(crate) fn path(&self, editing: &str, first: &str) -> Result<Vec<&'a Connection>, String> {
+		let mut chain: Vec<&Connection> = Vec::new();
+		let mut next = first;
+		loop {
+			require(
+				chain.len() < 2 && next != editing && !chain.iter().any(|e| e.id == next),
+				&stencil_i18n::tr!("mint_settings.jump_limit"),
+			)?;
+			let hop = self
+				.0
+				.get(next)
+				.copied()
+				.filter(|j| j.can_be_jump())
+				.ok_or_else(|| stencil_i18n::tr!("mint_settings.jump_missing").into_owned())?;
+			chain.push(hop);
+			if hop.route.is_empty() {
+				return Ok(chain);
+			}
+			next = &hop.jump;
+		}
+	}
+
+	pub(crate) fn route(&self, e: &Connection) -> Result<Vec<&'a Connection>, String> {
+		if e.route == "jump" {
+			self.path(&e.id, &e.jump)
+		} else {
+			Ok(Vec::new())
+		}
+	}
+}
+
 fn check_routes(rows: &[Connection]) -> Result<(), String> {
-	let eligible: std::collections::BTreeSet<_> = rows
-		.iter()
-		.filter(|row| row.can_be_jump())
-		.map(|row| &row.id)
-		.collect();
-	require(
-		rows
-			.iter()
-			.all(|row| row.route != "jump" || eligible.contains(&row.jump)),
-		"跳板机须为已核对指纹的直连 SSH，使用密码或无口令私钥。删除前请先解除引用 / Select a pinned \
-		 direct SSH profile or unlink dependents first",
-	)
+	let index = Jumps::new(rows);
+	for e in rows.iter().filter(|e| e.route == "jump") {
+		index.route(e)?;
+	}
+	Ok(())
 }
 
 fn transport(e: &Connection) -> serde_json::Value {
@@ -967,6 +1001,9 @@ impl Store {
 		};
 		edited.normalize();
 		edited.validate()?;
+		if edited.route == "jump" {
+			Jumps::new(&self.rows).route(&edited)?;
+		}
 		// Compile only for the edited record, never for every row on a list
 		// refresh.
 		require(
@@ -989,7 +1026,8 @@ impl Store {
 				require(
 					transport(old) == transport(&edited)
 						&& old.kind == edited.kind
-						&& old.route == edited.route,
+						&& old.route == edited.route
+						&& old.jump == edited.jump,
 					"已有连接引用此跳板机，请先解除引用再修改登录参数 / Unlink dependent profiles \
 					 before changing jump transport",
 				)?;
@@ -1229,7 +1267,9 @@ impl Store {
 
 	fn interactive_route(&self, e: &Connection) -> bool {
 		match e.route.as_str() {
-			"jump" => self.rows.iter().any(|row| row.id == e.jump && row.password),
+			"jump" => Jumps::new(&self.rows)
+				.route(e)
+				.is_ok_and(|hops| hops.iter().any(|j| j.password)),
 			"http" | "socks5" => !e.proxy_user.is_empty(),
 			_ => false,
 		}
@@ -1250,15 +1290,18 @@ impl Store {
 		let mut host = transport(e);
 		match e.route.as_str() {
 			"jump" => {
-				let jump = self.rows.iter().find(|row| row.id == e.jump).ok_or(STALE)?;
-				jump.check_resources()?;
-				// Only pass connection parameters. Saved credentials and shell
-				// automation belong to the standalone profile.
-				let mut endpoint = transport(jump);
-				if let Some(map) = endpoint.as_object_mut() {
-					map.remove("remember");
+				// Never carry standalone vault access, automation or forwards
+				// into a tunnel, even on an indirect jump.
+				let mut cursor = &mut host;
+				for jump in Jumps::new(&self.rows).route(e)? {
+					jump.check_resources()?;
+					let mut endpoint = transport(jump);
+					if let Some(map) = endpoint.as_object_mut() {
+						map.remove("remember");
+					}
+					cursor["jump"] = endpoint;
+					cursor = &mut cursor["jump"];
 				}
-				host["jump"] = endpoint;
 			},
 			"http" | "socks5" => {
 				host["proxy"] =
@@ -1304,12 +1347,31 @@ impl Store {
 	}
 }
 
+/// Snapshot used while a user is reviewing a previously unknown target.
+/// Include public key identities, never secret key bytes.
+#[derive(Default, PartialEq, Eq)]
+pub(crate) struct RouteProof {
+	pub(crate) hops: Vec<Connection>,
+	keys:            Vec<Option<String>>,
+}
+
+impl RouteProof {
+	fn capture(store: &Store, e: &Connection) -> Result<Self, String> {
+		let hops = Jumps::new(&store.rows).route(e)?;
+		let keys = hops
+			.iter()
+			.map(|j| rejoin::public_key(j))
+			.collect::<Result<_, _>>()?;
+		Ok(Self { hops: hops.into_iter().cloned().collect(), keys })
+	}
+}
+
 /// One saved, unpinned route. A changed endpoint, jump profile or derived
 /// catalog invalidates the prompt, even when the display name is unchanged.
 pub(crate) struct FirstRoute {
 	pub(crate) entry: Connection,
 	pub(crate) argv:  Vec<String>,
-	jump:             Option<Connection>,
+	pub(crate) proof: RouteProof,
 }
 
 impl FirstRoute {
@@ -1336,8 +1398,8 @@ impl FirstRoute {
 		let command = if files { "files" } else { "shell" };
 		let mut argv = store.catalog(entry, client(exe)?, host, command)?;
 		argv.insert(1, "--first-route".into());
-		let jump = store.rows.iter().find(|row| row.id == entry.jump).cloned();
-		Ok(Self { entry: entry.clone(), argv, jump })
+		let proof = RouteProof::capture(store, entry)?;
+		Ok(Self { entry: entry.clone(), argv, proof })
 	}
 
 	fn check(&self, store: &Store, exe: &Path) -> Result<(), String> {
@@ -1348,7 +1410,7 @@ impl FirstRoute {
 		};
 		require(
 			store.interactive_route(&self.entry)
-				&& store.rows.iter().find(|row| row.id == self.entry.jump) == self.jump.as_ref()
+				&& RouteProof::capture(store, &self.entry)? == self.proof
 				&& client(exe)? == Path::new(program)
 				&& first == "--first-route"
 				&& flag == "--expected-sha256"
@@ -1533,8 +1595,17 @@ pub(crate) fn credential_saved(previous: &Connection) -> Result<bool, String> {
 pub(crate) fn save(
 	previous: Option<&Connection>,
 	edited: Connection,
+	expected: &[Connection],
 ) -> Result<Connection, String> {
-	Store::open(profile()?)?.save(previous, edited)
+	let store = Store::open(profile()?)?;
+	if edited.route == "jump" {
+		let hops = Jumps::new(&store.rows).route(&edited)?;
+		require(hops.iter().copied().eq(expected.iter()), STALE)?;
+		for hop in hops {
+			hop.check_resources()?;
+		}
+	}
+	store.save(previous, edited)
 }
 
 /// Resolve the current snapshot when showing the impact. Delete independently
@@ -1715,12 +1786,20 @@ pub(crate) fn ensure_current(entry: &Connection) -> Result<(), String> {
 	Store::open(profile()?)?.ensure_current(entry)
 }
 
-pub(crate) fn probe_args(entry: &Connection) -> Result<Vec<String>, String> {
-	Store::open(profile()?)?.probe_args(entry, &env::current_exe().map_err(|_| IO)?)
+pub(crate) fn probe_args(entry: &Connection) -> Result<(Vec<String>, RouteProof), String> {
+	let store = Store::open(profile()?)?;
+	let args = store.probe_args(entry, &env::current_exe().map_err(|_| IO)?)?;
+	Ok((args, RouteProof::capture(&store, entry)?))
 }
 
-pub(crate) fn trust(entry: &Connection, pin: String) -> Result<Connection, String> {
-	Store::open(profile()?)?.trust(entry, pin)
+pub(crate) fn trust(
+	entry: &Connection,
+	pin: String,
+	proof: &RouteProof,
+) -> Result<Connection, String> {
+	let store = Store::open(profile()?)?;
+	require(RouteProof::capture(&store, entry)? == *proof, STALE)?;
+	store.trust(entry, pin)
 }
 
 #[cfg(test)]
@@ -1808,6 +1887,81 @@ mod tests {
 		assert_eq!(launch["login"][0]["send"], "pwd");
 		open().delete(&pinned).unwrap();
 		open().delete(&jump).unwrap();
+	}
+
+	#[test]
+	fn double_jump_checks_dependencies_and_carries_only_transport() {
+		let root = tempfile::tempdir().unwrap();
+		let open = || Store::open(root.path().join("profile")).unwrap();
+		let exe = root.path().join("tern.exe");
+		fs::write(exe.with_file_name("mint-ssh.exe"), []).unwrap();
+		let base = fixture(root.path());
+		let outer = open()
+			.save(None, Connection {
+				name: "outer".into(),
+				password: true,
+				remember: true,
+				login: vec![LoginStep { send: "pwd".into(), ..Default::default() }],
+				forwards: vec![Forward {
+					direction: "local".into(),
+					listen:    3010,
+					host:      "127.0.0.1".into(),
+					port:      22,
+				}],
+				..base.clone()
+			})
+			.unwrap();
+		let inner = open()
+			.save(None, Connection {
+				name: "inner".into(),
+				port: 2222,
+				route: "jump".into(),
+				jump: outer.id.clone(),
+				..base.clone()
+			})
+			.unwrap();
+		let target = open()
+			.save(None, Connection {
+				name: "target".into(),
+				port: 2223,
+				route: "jump".into(),
+				jump: inner.id.clone(),
+				fingerprint: String::new(),
+				..base.clone()
+			})
+			.unwrap();
+		assert!(open().interactive_route(&target));
+		let catalog = open().launch_host(&target, false).unwrap();
+		assert_eq!(catalog["jump"]["id"], inner.id);
+		let hop = &catalog["jump"]["jump"];
+		assert_eq!(hop["id"], outer.id);
+		for field in ["forwards", "remember", "login"] {
+			assert!(hop.get(field).is_none());
+		}
+		let pending = FirstRoute::launch(&open(), &target, &exe, true).unwrap();
+		{
+			let mut store = open();
+			assert!(pending.check(&store, &exe).is_ok());
+			let edited = store.rows.iter_mut().find(|e| e.id == outer.id).unwrap();
+			edited.name = "new name".into();
+			assert!(pending.check(&store, &exe).is_err());
+		}
+		let other = open()
+			.save(None, Connection { name: "other".into(), port: 2224, ..base.clone() })
+			.unwrap();
+		assert!(
+			open()
+				.save(Some(&inner), Connection { jump: other.id, ..inner.clone() })
+				.is_err()
+		);
+		let rows = [outer.clone(), inner.clone(), Connection {
+			fingerprint: base.fingerprint,
+			..target.clone()
+		}];
+		let index = Jumps::new(&rows);
+		assert!(index.path("", &target.id).is_err());
+		assert!(index.path(&outer.id, &inner.id).is_err());
+		assert!(index.path("", &inner.id).is_ok());
 	}
 
 	#[test]

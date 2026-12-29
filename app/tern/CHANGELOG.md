@@ -15,6 +15,9 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Use a second SSH jump host.** Choose a saved, pinned jump chain with separate credentials on each hop. Verify the route before starting a shell, opening files or building. A failed hop never triggers a direct connection.
+- **Build with local commits.** Pick an earlier linear ancestor per repository and review the net file changes alongside selected working edits. The temporary remote build checks its baseline and leaves the repository history alone.
+- **Preview a Windows Remote Desktop.** Start a read-only view from a connection block after signing in. Use the separate ActiveX window to interact. The preview hides on focus changes and when menus cover it.
 - **WSL services in a session.** Specify a distribution, Linux executable and directory. Review arguments before opening an interactive terminal. WSL entries cannot be run by the background Windows service worker.
 - **Interactive Python tools.** Reviewed local tools can opt into a versioned progress, question and result channel. Each run has its own reply pipe, time and message limits, and cancellation. No terminal access is granted by this channel.
 - **Choose terminal targets in Snippets.** Follow the focused terminal, pin one device or explicitly select several. A changed target invalidates the review. Losing a member pauses further writes to the group.

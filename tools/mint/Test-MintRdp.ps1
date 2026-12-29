@@ -33,7 +33,7 @@ foreach ($number in 1..4) {
     $server = "host-$number.invalid"
     $port = 3388 + $number
     $result = & $script -Server $server -Port $port -Probe
-    if (!$result.Created -or !$result.Resized -or !$result.Disposed -or $result.Visible -or
+    if (!$result.Created -or !$result.Resized -or !$result.Disposed -or !$result.PreviewLocked -or $result.Visible -or
         $result.Connected -ne 0 -or $result.Redirecting -or $result.Server -ne $server -or
         $result.Port -ne $port -or $result.Control -ne $expected -or !$result.Version -or
         [Windows.Forms.Application]::OpenForms.Count -ne $before) {

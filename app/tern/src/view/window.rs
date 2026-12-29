@@ -1715,6 +1715,10 @@ impl Doc for Tern {
 		self.stage.reclaim_terms(&mut self.session);
 		self.drain_deferred();
 		self.session.set_window_focused(focused);
+		#[cfg(windows)]
+		if !focused {
+			super::mint_blocks::desktop::pause(&self.ui);
+		}
 		// An inactive window recedes: its glass frosts, its glows rest
 		// (`html.inactive` in the sheets).
 		let html = self.ui.root();
@@ -1951,6 +1955,8 @@ impl Doc for Tern {
 			self.desktop.report.refresh_hz = Some(host.refresh_hz());
 		}
 		self.turn(host);
+		#[cfg(windows)]
+		super::mint_blocks::desktop::sync(self, host);
 		// The turn is over, whatever it last looked at: panes parsing in the
 		// background parse on.
 		self.session.release_screens();

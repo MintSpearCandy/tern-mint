@@ -66,15 +66,16 @@ Use **Settings → Connections → SSH**. Older native profiles start with
 direct access, no forwarding and no login steps. An independent SFTP
 profile can also select a route.
 
-- **Jump host** selects one direct SSH profile by ID. First verify its
+- **Jump host** selects a saved SSH profile by ID. It may itself use one
+  direct jump (two hops maximum, no proxy or cycles). For each hop, verify its
   fingerprint and configure password authentication or an unencrypted
   OpenSSH Ed25519 identity. The jump client checks the fingerprint before
   requesting a password. A saved password for the standalone jump profile
   is never read by a routed connection.
   Unlink dependents before changing its transport or deleting it.
   The target still uses its own fingerprint and authentication method.
-  Only the target receives login steps. The jump host must allow TCP
-  forwarding to the target.
+  Only the target receives login steps and forwarding rules. Each jump
+  host must allow TCP forwarding to the next endpoint.
 - **SOCKS5** and **HTTP CONNECT** default to anonymous access. Entering a
   proxy username requires SOCKS5 username/password or HTTP Basic. There
   is no downgrade to anonymous access. Only use a trusted network as
@@ -122,12 +123,13 @@ profile can also select a route.
   can leave a partial remote file. Opening a separate `files` terminal
   authenticates again and starts no shell, login steps or forwards.
 
-The native picker resolves jump IDs into a single-host snapshot. A manual
-inventory can use a nested `jump` host object with its own pin and key or password mode, or
+The native picker resolves jump IDs into a snapshot of the chain. A manual
+inventory can use up to two nested `jump` hosts, each with its own ID, pin and key or password mode, or
 `"proxy":{"kind":"socks5","host":"localhost","port":1080}` (also `http`).
 For an authenticated proxy, add `"user":"operator"` to the proxy object.
 Never add a password to the file. Run `uv run --python 3.14 check_jump_password.py target/debug/mint-ssh.exe`
-to test password routes against temporary loopback servers.
+to test password routes against temporary loopback servers. Run
+`uv run --python 3.14 check_hops.py target/debug/mint-ssh.exe` for two hops.
 
 Shell options are arrays such as
 `"forwards":[{"direction":"local","listen":18080,"host":"localhost","port":8080}]`
@@ -418,13 +420,25 @@ Use a dedicated non-root Linux account with an ordinary absolute home
 matching the account database, Python 3.9+ as `python3` and Git in
 `/usr/bin/git` (recommend 2.31+). Prefer read-only baselines and keep them
 stable. A standard full clone of each repository must exist at the same
-relative path, checked out at the exact committed HEAD. For local clones
+relative path, checked out at the reviewed base commit. For local clones
 use `--no-hardlinks`. Linked worktrees, shared object stores, partial or
 shallow clones, metadata links, Git config includes, tracked links and
 submodules are unsupported. A parent may not track a child repository
 or its contents. Only Git object bytes and the executable bit are used.
 The working files, staged changes, checkout filters and LFS smudging are
 excluded. Review any untracked content and secrets before approving.
+
+By default the base of each repository is its local HEAD. To build with
+unpushed commits, open **Repositories** in the project's changes preview
+and select the remote checkout's exact ancestor for each affected repository.
+Review all net changes from that base to local HEAD. Only a linear range of
+up to 32 commits per repository is supported. No Git history, intermediate
+files or commit messages are uploaded. The `mint-local-changes-v2` manifest
+records the selected bases, HEADs, counts and final file sources. Explicitly
+selected working files override committed bytes, including deletions.
+Unselected edits are excluded. Review the final file list before approving.
+The original format still applies without a range. A diverged remote HEAD,
+unsupported path, mode change or invalid range requires a new review.
 
 The client checks the plan, manifest and all selected bytes before
 connecting. The server uses a fixed embedded worker. It creates
