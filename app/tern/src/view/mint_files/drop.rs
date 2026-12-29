@@ -1,5 +1,6 @@
-//! Dragging is a way to select one upload source, never to start a transfer.
-use std::path::PathBuf;
+//! Dropping a selection only prepares a review. Neither pane exports native
+//! paths.
+use std::{collections::VecDeque, path::PathBuf};
 
 use stencil_ui::{DropOp, EventKind, PointerButton};
 
@@ -26,6 +27,7 @@ impl Target {
 			&& b.job.is_none()
 			&& !b.loading
 			&& b.preview.is_none()
+			&& b.detail.is_none()
 			&& b.client.is_some()
 	}
 }
@@ -36,6 +38,7 @@ pub(super) fn sync(doc: &mut Document, panel: NodeId, b: &Browser) {
 		&& b.client.is_some()
 		&& !b.loading
 		&& b.preview.is_none()
+		&& b.detail.is_none()
 		&& b.remote_page.revision != 0
 	{
 		if doc.state::<Target>(panel) != Some(&target) {
@@ -46,16 +49,32 @@ pub(super) fn sync(doc: &mut Document, panel: NodeId, b: &Browser) {
 	}
 }
 
-struct Pair(NodeId);
+struct Pair {
+	local:  NodeId,
+	remote: NodeId,
+}
 struct Press(Target);
 
 /// The UI captures the press until release. Do not export the local path
 /// as drag data: a neighboring terminal must never receive this gesture.
-pub(super) fn arm(doc: &mut Document, row: NodeId, key: &str, index: usize, generation: u64) {
+pub(super) fn arm(
+	doc: &mut Document,
+	row: NodeId,
+	key: &str,
+	side: Side,
+	index: usize,
+	generation: u64,
+) {
 	doc.on_event(row, EventKind::PointerDown, move |doc, ev| {
-		let pair = doc
-			.ancestors(row)
-			.find_map(|node| doc.state::<Pair>(node).map(|p| p.0));
+		let pair = doc.ancestors(row).find_map(|node| {
+			doc.state::<Pair>(node).map(|p| {
+				if side == Side::Local {
+					p.remote
+				} else {
+					p.local
+				}
+			})
+		});
 		if ev.button == PointerButton::Primary
 			&& !ev.mods.secondary
 			&& let Some(target) = pair.and_then(|panel| doc.state::<Target>(panel)).copied()
@@ -83,7 +102,7 @@ pub(super) fn arm(doc: &mut Document, row: NodeId, key: &str, index: usize, gene
 				defer(doc, move |app| {
 					update(app, &key, |app, b| {
 						if target.current(app, b) && app.ui.contains(row) {
-							b.act(app, super::Action::Row(Side::Local, index, generation));
+							b.act(app, super::Action::Drag(side, index, generation));
 						}
 					})
 				});
@@ -92,8 +111,8 @@ pub(super) fn arm(doc: &mut Document, row: NodeId, key: &str, index: usize, gene
 	}
 }
 
-pub(super) fn attach(doc: &mut Document, root: NodeId, panel: NodeId, key: &str) {
-	doc.set_state(root, Pair(panel));
+pub(super) fn attach(doc: &mut Document, root: NodeId, local: NodeId, panel: NodeId, key: &str) {
+	doc.set_state(root, Pair { local, remote: panel });
 	for kind in [EventKind::DragEnter, EventKind::DragOver] {
 		doc.on_event(panel, kind, move |doc, ev| {
 			if ev.kinds.files == 0 {
@@ -137,7 +156,7 @@ fn review(app: &mut Tern, b: &mut Browser, target: Target, path: PathBuf) {
 	b.ticket += 1;
 	let remote = b.remote.clone();
 	inspect(app, b, stencil_i18n::tr!("mint_files.drop_invalid").into_owned(), move || {
-		Preview::dropped(&path, &remote)
+		Some(VecDeque::from([Preview::dropped(&path, &remote)?]))
 	});
 }
 
@@ -147,7 +166,7 @@ pub(super) fn inspect(
 	app: &mut Tern,
 	b: &mut Browser,
 	failure: String,
-	read: impl FnOnce() -> Option<Preview> + Send + 'static,
+	read: impl FnOnce() -> Option<VecDeque<Preview>> + Send + 'static,
 ) {
 	let Some(root) = b.view.as_ref().map(|v| v.root) else {
 		return;
@@ -172,8 +191,10 @@ pub(super) fn inspect(
 					&& b.client.is_some()
 					&& b.preview.is_none()
 				{
-					b.preview = result;
-					if b.preview.is_none() {
+					if let Some(mut files) = result {
+						b.preview = files.pop_front();
+						b.pending = files;
+					} else {
 						b.message(failure, true);
 					}
 				}

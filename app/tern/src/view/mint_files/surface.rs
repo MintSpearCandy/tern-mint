@@ -3,10 +3,16 @@
 use std::{cell::Cell, rc::Rc};
 
 use stencil_i18n::tr;
-use stencil_ui::EventKind;
+use stencil_ui::{
+	EventKind, Key,
+	css::{Length, Property as P},
+};
 use tern_icons::Icon;
 
-use super::{Action, Browser, Document, Job, NodeId, Outcome, Side, Tag, defer, model, update};
+use super::{
+	Action, Browser, Detail, Document, Job, NodeId, Outcome, Side, Tag, Where, column::Column,
+	defer, model, update,
+};
 
 /// Keep the final path components in view, with the full path in the tooltip.
 fn compact(path: &str, width: usize) -> String {
@@ -48,23 +54,51 @@ mod tests {
 	}
 }
 
-fn node(doc: &mut Document, parent: NodeId, class: &str, tag: Tag) -> NodeId {
+fn matches_name(occupied: &[String], side: Side, name: &str) -> bool {
+	occupied.iter().any(|value| {
+		if side == Side::Local {
+			value.eq_ignore_ascii_case(name)
+		} else {
+			value == name
+		}
+	})
+}
+
+pub(super) fn node(doc: &mut Document, parent: NodeId, class: &str, tag: Tag) -> NodeId {
 	let id = doc.create(tag);
 	doc.add_class(id, class);
 	doc.append(parent, id);
 	id
 }
 
-fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
+pub(super) fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
 	node(doc, parent, class, Tag::Div)
 }
 
-fn words(doc: &mut Document, parent: NodeId, class: &str, value: &str) -> NodeId {
+pub(super) fn words(doc: &mut Document, parent: NodeId, class: &str, value: &str) -> NodeId {
 	let id = part(doc, parent, class);
 	doc.append_text(id, value)
 }
 
-fn button(
+pub(super) fn issue(doc: &mut Document, host: NodeId, key: &str, action: Action) {
+	let key = key.to_owned();
+	defer(doc, move |app| {
+		if app.ui.contains(host) {
+			update(app, &key, |app, b| b.act(app, action))
+		}
+	})
+}
+
+pub(super) fn field(doc: &mut Document, parent: NodeId, class: &str, label: &str) -> NodeId {
+	let input = node(doc, parent, class, Tag::Input);
+	doc.set_attr(input, "aria-label", label.to_owned());
+	doc.set_attr(input, "placeholder", label.to_owned());
+	doc.set_attr(input, "spellcheck", "false");
+	doc.set_attr(input, "autocomplete", "off");
+	input
+}
+
+pub(super) fn button(
 	doc: &mut Document,
 	parent: NodeId,
 	key: &str,
@@ -74,21 +108,27 @@ fn button(
 ) -> NodeId {
 	let id = node(doc, parent, class, Tag::Button);
 	doc.set_attr(id, "aria-label", label.to_owned());
-	doc.set_attr(id, "title", label.to_owned());
 	let key = key.to_owned();
-	doc.on_event(id, EventKind::Click, move |doc, _| {
-		let key = key.clone();
-		let a = a.clone();
-		defer(doc, move |app| {
-			if app.ui.contains(id) {
-				update(app, &key, |app, b| b.act(app, a));
-			}
-		});
-	});
+	doc.on_event(id, EventKind::Click, move |doc, _| issue(doc, id, &key, a.clone()));
 	id
 }
 
-fn tool(
+pub(super) fn icon_button(
+	doc: &mut Document,
+	parent: NodeId,
+	class: &str,
+	icon: Icon,
+	label: &str,
+) -> NodeId {
+	let id = node(doc, parent, class, Tag::Button);
+	doc.set_attr(id, "title", label.to_owned());
+	doc.set_attr(id, "aria-label", label.to_owned());
+	doc.add_class(id, "icon-btn");
+	stencil_kit::decorative_icon(doc, icon, id);
+	id
+}
+
+pub(super) fn tool(
 	doc: &mut Document,
 	parent: NodeId,
 	key: &str,
@@ -96,11 +136,12 @@ fn tool(
 	label: &str,
 	a: Action,
 ) -> NodeId {
-	let id = button(doc, parent, key, "mf-tool", label, a);
-	doc.add_class(id, "icon-btn");
-	stencil_kit::decorative_icon(doc, icon, id);
+	let id = icon_button(doc, parent, "mf-tool", icon, label);
+	let key = key.to_owned();
+	doc.on_event(id, EventKind::Click, move |doc, _| issue(doc, id, &key, a.clone()));
 	id
 }
+
 fn control(
 	doc: &mut Document,
 	parent: NodeId,
@@ -116,7 +157,15 @@ fn control(
 	id
 }
 
-fn disable(doc: &mut Document, id: NodeId, off: bool) {
+pub(super) fn show(doc: &mut Document, id: NodeId, on: bool) {
+	if on {
+		doc.remove_attr(id, "hidden")
+	} else {
+		doc.set_attr(id, "hidden", true)
+	}
+}
+
+pub(super) fn disable(doc: &mut Document, id: NodeId, off: bool) {
 	if off {
 		doc.set_attr(id, "disabled", true);
 	} else {
@@ -130,235 +179,68 @@ pub(super) struct Scroll {
 	pub remote: Rc<Cell<f32>>,
 }
 
-struct Column {
-	panel:    NodeId,
-	side:     Side,
-	title:    NodeId,
-	path:     NodeId,
-	list:     NodeId,
-	up:       NodeId,
-	bar:      NodeId,
-	prev:     NodeId,
-	next:     NodeId,
-	range:    NodeId,
-	revision: Option<u64>,
-	selected: Option<NodeId>,
-}
-
-impl Column {
-	fn new(doc: &mut Document, pair: NodeId, side: Side, b: &Browser) -> Self {
-		let key = &b.key;
-		let panel = part(doc, pair, "mf-side");
-		let local = side == Side::Local;
-		doc.add_class(panel, if local { "mf-local" } else { "mf-remote" });
-		let bar = part(doc, panel, "mf-nav");
-		let title = words(doc, bar, "mf-title", " ");
-		if local {
-			let choose = tool(doc, bar, key, Icon::Folder, &tr!("mint_files.choose"), Action::Choose);
-			doc.add_class(choose, "mf-choose");
-		} else {
-			let root = button(doc, bar, key, "mf-tool", &tr!("mint_files.root"), Action::Root);
-			doc.append_text(root, "/");
-			doc.add_class(root, "mf-root");
-		}
-		let home = tool(doc, bar, key, Icon::Home, &tr!("mint_files.home"), Action::Home(side));
-		doc.add_class(home, "mf-home");
-		let up = tool(doc, bar, key, Icon::ArrowUp, &tr!("mint_files.up"), Action::Up(side));
-		doc.add_class(up, "mf-up");
-		let reload =
-			tool(doc, bar, key, Icon::Refresh, &tr!("mint_files.reload"), Action::Reload(side));
-		doc.add_class(reload, "mf-reload");
-		let path = words(doc, panel, "mf-path", " ");
-		let list = part(doc, panel, "mf-list");
-		let offset = if local {
-			b.scroll.local.clone()
-		} else {
-			b.scroll.remote.clone()
-		};
-		doc.on_event(list, EventKind::Scroll, move |doc, _| {
-			offset.set(doc.node(list).scroll.y);
-		});
-		let bottom = part(doc, panel, "mf-range");
-		let range = words(doc, bottom, "mf-total", " ");
-		let prev = tool(
-			doc,
-			bottom,
-			key,
-			Icon::ArrowLeft,
-			&tr!("mint_files.prev"),
-			Action::Page(side, false),
-		);
-		doc.add_class(prev, "mf-prev");
-		let next = tool(
-			doc,
-			bottom,
-			key,
-			Icon::ArrowRight,
-			&tr!("mint_files.next"),
-			Action::Page(side, true),
-		);
-		doc.add_class(next, "mf-next");
-		Self {
-			panel,
-			side,
-			title,
-			path,
-			list,
-			up,
-			bar,
-			prev,
-			next,
-			range,
-			revision: None,
-			selected: None,
-		}
-	}
-
-	fn mark_source(&mut self, doc: &mut Document, b: &Browser) {
-		let source = b.preview.as_ref().or(match &b.job {
-			Some(Job::Copy(t)) => Some(t),
-			_ => None,
-		});
-		let selected = source.filter(|p| p.source == self.side).and_then(|p| {
-			if match self.side {
-				Side::Local => p.local.parent() != b.local.as_deref(),
-				Side::Remote => model::parent(&p.remote) != Some(b.remote.as_str()),
-			} {
-				return None;
-			}
-			let index = b
-				.selected(self.side)
-				.entries
-				.iter()
-				.position(|e| e.name == p.name)?;
-			doc.children(self.list).get(index).copied()
-		});
-		if self.selected != selected {
-			if let Some(old) = self.selected
-				&& doc.contains(old)
-			{
-				doc.remove_class(old, "mf-source");
-			}
-			if let Some(new) = selected {
-				doc.add_class(new, "mf-source");
-			}
-			self.selected = selected;
-		}
-	}
-
-	fn update(&mut self, doc: &mut Document, b: &Browser) {
-		let page = b.selected(self.side);
-		let local = self.side == Side::Local;
-		let ready = if local {
-			b.local.is_some()
-		} else {
-			b.client.is_some()
-		};
-		let busy = b.loading || b.job.is_some();
-		let can_up = if local {
-			b.local.as_ref().and_then(|p| p.parent()).is_some()
-		} else {
-			model::parent(&b.remote).is_some()
-		};
-		for id in doc.children(self.bar).to_vec().into_iter().skip(1) {
-			disable(doc, id, busy || (!ready && !local) || (id == self.up && !can_up));
-		}
-		disable(doc, self.prev, busy || !ready || page.offset == 0);
-		disable(
-			doc,
-			self.next,
-			busy || !ready || !page.truncated || page.offset >= model::MAX_OFFSET,
-		);
-		doc.toggle_class(self.list, "mf-busy", busy || !ready);
-		let title = if local {
-			tr!("mint_files.local").into_owned()
-		} else if b.host.is_empty() {
-			tr!("mint_files.remote").into_owned()
-		} else {
-			b.host.clone()
-		};
-		doc.set_text(self.title, &title);
-		if let Some(parent) = doc.parent(self.title) {
-			doc.patch_attr(parent, "title", title);
-		}
-		if self.revision == Some(page.revision) {
-			return;
-		}
-		self.revision = Some(page.revision);
-		self.selected = None;
-		let path = if local {
-			b.local
-				.as_ref()
-				.map_or_else(|| "…".into(), |p| p.display().to_string())
-		} else {
-			b.remote.clone()
-		};
-		doc.set_text(self.path, &compact(&path, 34));
-		if let Some(parent) = doc.parent(self.path) {
-			doc.patch_attr(parent, "title", path);
-		}
-		let mut range = if page.offset == 0 && !page.truncated {
-			tr!("mint_files.count", count = page.entries.len())
-		} else if page.entries.is_empty() {
-			"0".to_string()
-		} else {
-			format!("{}–{}", page.offset + 1, page.offset + page.entries.len())
-		};
-		if page.skipped {
-			range.push_str(" · ");
-			range.push_str(&tr!("mint_files.skipped"));
-		}
-		doc.set_text(self.range, &range);
-		for n in doc.children(self.list).to_vec() {
-			doc.remove(n);
-		}
-		doc.set_scroll(
-			self.list,
-			0.,
-			if local {
-				b.scroll.local.get()
-			} else {
-				b.scroll.remote.get()
-			},
-		);
-		if page.entries.is_empty() && page.revision != 0 {
-			words(doc, self.list, "mf-empty", &tr!("mint_files.empty"));
-		}
-		for (idx, e) in page.entries.iter().enumerate() {
-			let label = if e.enabled() {
-				e.name.clone()
-			} else {
-				format!("{} · {}", e.name, tr!("mint_files.unsupported"))
-			};
-			let row = button(
-				doc,
-				self.list,
-				&b.key,
-				"mf-row",
-				&label,
-				Action::Row(self.side, idx, page.revision),
-			);
-			let glyph = if e.dir() { Icon::Folder } else { Icon::File };
-			stencil_kit::decorative_icon(doc, glyph, row);
-			if e.dir() {
-				doc.add_class(row, "mf-directory");
-			} else {
-				doc.add_class(row, "mf-file");
-				if local && e.enabled() {
-					super::drop::arm(doc, row, &b.key, idx, page.revision);
+fn shortcuts(doc: &mut Document, root: NodeId, key: &str) {
+	let launch = key.to_owned();
+	doc.on_event(root, EventKind::KeyDown, move |doc, ev| {
+		let Some(key) = ev.key else { return };
+		let chord = ev.mods.primary || ev.mods.secondary;
+		let local = doc.closest(ev.target, ".mf-local").is_some();
+		let side = if local { Side::Local } else { Side::Remote };
+		let panel = if local { ".mf-local" } else { ".mf-remote" };
+		let is_input = doc.closest(ev.target, "input,textarea").is_some();
+		let action = match key {
+			Key::Escape if !chord => Action::Escape,
+			Key::Char('f' | 'F' | 'l' | 'L') if chord => {
+				let find = matches!(key, Key::Char('f' | 'F'));
+				let class = if find { "mf-filter" } else { "mf-path" };
+				if let Some(input) = doc
+					.query_all_in(root, &format!("{panel} .{class}"))
+					.ok()
+					.and_then(|nodes| nodes.first().copied())
+					&& doc.visible(input)
+				{
+					doc.focus(input);
+					doc.select_input(input);
+					ev.prevent();
+					ev.stop();
+					return;
 				}
-			}
-			words(doc, row, "mf-name", &e.name);
-			if !e.enabled() {
-				disable(doc, row, true);
-				words(doc, row, "mf-size", "—");
-			} else if let Some(size) = e.size
-				&& !e.dir()
-			{
-				words(doc, row, "mf-size", &model::bytes(size));
-			}
-		}
-	}
+				if !find {
+					return;
+				}
+				Action::ToggleFilter(side)
+			},
+			Key::Enter if doc.closest(ev.target, ".mf-filter").is_some() => {
+				Action::Step(side, Key::Home, false)
+			},
+			_ if is_input => return,
+			Key::F(5) => Action::Reload(side),
+			Key::F(2) => Action::Name(side, true),
+			Key::Char('n' | 'N') if ev.mods.shift && chord => Action::Name(side, false),
+			Key::Char('a' | 'A') if chord => Action::All(side),
+			Key::Left | Key::Right if ev.mods.alt => Action::Travel(side, key == Key::Right),
+			Key::Backspace => Action::Up(side),
+			Key::Up if ev.mods.alt => Action::Up(side),
+			Key::Down | Key::Up | Key::Home | Key::End | Key::PageDown | Key::PageUp => {
+				Action::Step(side, key, ev.mods.shift)
+			},
+			Key::Left | Key::Right => Action::Step(
+				if key == Key::Left {
+					Side::Local
+				} else {
+					Side::Remote
+				},
+				Key::Home,
+				false,
+			),
+			Key::Enter if doc.closest(ev.target, ".mf-row").is_some() => Action::OpenSelection(side),
+			Key::Space if doc.closest(ev.target, ".mf-row").is_some() => Action::Preview(side),
+			_ => return,
+		};
+		ev.prevent();
+		ev.stop();
+		issue(doc, root, &launch, action);
+	});
 }
 
 pub(super) struct Position {
@@ -369,36 +251,80 @@ pub(super) struct Position {
 
 pub(super) struct View {
 	pub root:    NodeId,
+	host:        NodeId,
+	pair:        NodeId,
 	local:       Column,
 	remote:      Column,
 	status:      NodeId,
 	mode:        Option<(u8, u64)>,
 	line:        Option<NodeId>,
+	meter:       Option<NodeId>,
+	pause:       Option<NodeId>,
 	name:        Option<NodeId>,
 	history:     NodeId,
-	history_tag: Option<(u64, bool, bool)>,
+	history_tag: Option<(u64, bool, bool, usize, bool)>,
+	viewer:      NodeId,
 }
 
 impl View {
 	pub fn new(doc: &mut Document, parent: NodeId, b: &Browser) -> Self {
 		let root = part(doc, parent, "tn-sftp");
+		doc.set_attr(root, "tabindex", "-1");
+		shortcuts(doc, root, &b.key);
+		let header = part(doc, root, "mf-page-head");
+		words(doc, header, "mf-page-label", "SFTP");
+		let host = words(doc, header, "mf-host", " ");
+		if b.front.is_some() {
+			let split = tool(
+				doc,
+				header,
+				&b.key,
+				Icon::Split,
+				&tr!("mint_files.pin"),
+				Action::Pin(Where::Beside),
+			);
+			doc.add_class(split, "mf-split");
+			let pin =
+				button(doc, header, &b.key, "mf-pin", &tr!("mint_fs.pin"), Action::Pin(Where::Tab));
+			stencil_kit::decorative_icon(doc, Icon::Open, pin);
+			words(doc, pin, "mf-caption", &tr!("mint_fs.pin"));
+		}
+		let back = button(doc, header, &b.key, "mf-back", &tr!("mint_files.back"), Action::Back);
+		stencil_kit::decorative_icon(doc, Icon::Terminal, back);
+		words(doc, back, "mf-back-label", &tr!("mint_files.back"));
 		let pair = part(doc, root, "mf-columns");
 		let local = Column::new(doc, pair, Side::Local, b);
 		let remote = Column::new(doc, pair, Side::Remote, b);
-		super::drop::attach(doc, root, remote.panel, &b.key);
+		super::drop::attach(doc, root, local.panel, remote.panel, &b.key);
+		let viewer = part(doc, root, "mf-reader");
+		show(doc, viewer, false);
 		let history = part(doc, root, "mf-history");
 		let status = part(doc, root, "mf-strip");
 		Self {
 			root,
+			host,
+			pair,
 			local,
 			remote,
 			status,
 			mode: None,
 			line: None,
+			meter: None,
+			pause: None,
 			name: None,
 			history,
 			history_tag: None,
+			viewer,
 		}
+	}
+
+	pub fn reveal(&self, doc: &mut Document, side: Side, index: usize) {
+		let col = if side == Side::Local {
+			&self.local
+		} else {
+			&self.remote
+		};
+		col.reveal(doc, index)
 	}
 
 	pub fn position(&self, doc: &Document, b: &Browser) -> Position {
@@ -412,118 +338,108 @@ impl View {
 	}
 
 	pub fn draw(&mut self, doc: &mut Document, b: &Browser, position: Option<Position>) {
-		self.history(doc, b);
-		super::drop::sync(doc, self.remote.panel, b);
-		let mode = match (&b.job, &b.preview) {
-			(Some(Job::Copy(_)), _) => {
-				if b.cancelling {
-					3
-				} else {
-					2
-				}
-			},
-			(Some(Job::List { .. }), _) => {
+		let mode = match (&b.job, &b.preview, &b.detail) {
+			(Some(Job::Copy(_)), ..) if b.cancelling => 3,
+			(Some(Job::Copy(_)), ..) if b.waiting_pause == Some(true) => 12,
+			(Some(Job::Copy(_)), ..) if b.waiting_pause == Some(false) => 13,
+			(Some(Job::Copy(_)), ..) if b.paused => 11,
+			(Some(Job::Copy(_)), ..) => 2,
+			(Some(Job::Open), ..) => 4,
+			(Some(Job::List { .. } | Job::Read(_)), ..) => {
 				if b.cancelling {
 					6
 				} else {
 					5
 				}
 			},
-			(Some(Job::Open), _) => 4,
-			(_, Some(_)) => 1,
+			(Some(Job::Change), ..) => 8,
+			(_, Some(_), _) => 1,
+			(_, _, Some(Detail::Name { .. })) => 9,
+			(_, _, Some(Detail::Text { .. })) => 10,
 			_ if b.client.is_none() => 7,
+			_ if b.loading => 5,
 			_ => 0,
 		};
-		let tag = (mode, if mode == 1 { b.ticket } else { b.serial });
-		// Keep a partially edited destination (including a temporarily invalid
-		// one) intact when a delayed input event arrives or a disabled button is
-		// tapped.
-		if self.mode == Some(tag) && mode == 1 {
-			return;
+		let tag = (
+			mode,
+			if matches!(mode, 1 | 9 | 10) {
+				b.ticket
+			} else {
+				b.serial
+			},
+		);
+		self.history(doc, b);
+		// A progress event never rebuilds the directory or an editor. The
+		// same goes for typing in a name field, even an invalid partial name.
+		if self.mode == Some(tag) {
+			if matches!(mode, 1 | 9 | 10) {
+				return;
+			}
+			if b.copying() {
+				self.progress(doc, b);
+				return;
+			}
 		}
-		if self.mode == Some(tag) && matches!(mode, 2 | 3) {
-			self.progress(doc, b);
-			return;
+		doc.set_text(self.host, &b.host);
+		for panel in [self.local.panel, self.remote.panel] {
+			super::drop::sync(doc, panel, b);
 		}
 		self.local.update(doc, b);
 		self.remote.update(doc, b);
-		self.local.mark_source(doc, b);
-		self.remote.mark_source(doc, b);
-		if let Some(ref position) = position {
-			if position.local.0 == b.local_page.revision {
-				doc.set_scroll(self.local.list, 0., position.local.1);
+		if let Some(pos) = &position {
+			if pos.local.0 == b.local_page.revision {
+				doc.set_scroll(self.local.list, 0., pos.local.1)
 			}
-			if position.remote.0 == b.remote_page.revision {
-				doc.set_scroll(self.remote.list, 0., position.remote.1);
+			if pos.remote.0 == b.remote_page.revision {
+				doc.set_scroll(self.remote.list, 0., pos.remote.1)
 			}
 		}
+		let previously_editing = self.mode.is_some_and(|(old, _)| matches!(old, 1 | 9 | 10));
 		self.mode = Some(tag);
 		for n in doc.children(self.status).to_vec() {
 			doc.remove(n);
 		}
-		doc.toggle_class(self.status, "mf-reviewing", b.preview.is_some());
-		let details = part(doc, self.status, "mf-details");
+		for n in doc.children(self.viewer).to_vec() {
+			doc.remove(n);
+		}
+		let reading = mode == 10;
+		show(doc, self.pair, !reading);
+		show(doc, self.viewer, reading);
+		show(doc, self.history, !reading);
+		show(doc, self.status, !reading);
+		doc.toggle_class(self.status, "mf-reviewing", matches!(mode, 1 | 9));
 		self.line = None;
+		self.meter = None;
+		self.pause = None;
 		self.name = None;
-		if let Some(preview) = &b.preview {
-			let (src, dst) = preview.paths();
-			let (directory, target) = preview.destination();
-			words(
-				doc,
-				details,
-				"mf-lead",
-				&format!("{} · {}", model::bytes(preview.size), compact(&src, 46)),
-			);
-			words(doc, details, "mf-hint", &format!("→ {}", compact(directory, 46)));
-			doc.set_attr(
-				details,
-				"title",
-				format!("{}\n{src}\n→ {dst}\n{}", b.host, tr!("mint_files.hint")),
-			);
-			let input = node(doc, self.status, "mf-filename", Tag::Input);
-			doc.set_attr(input, "aria-label", tr!("mint_files.save_as").into_owned());
-			doc.set_attr(input, "placeholder", tr!("mint_files.save_as").into_owned());
-			doc.set_attr(input, "title", tr!("mint_files.save_as").into_owned());
-			doc.set_attr(input, "spellcheck", "false");
-			doc.set_attr(input, "autocomplete", "off");
-			self.name = Some(input);
-			let draft = position
-				.and_then(|p| p.draft)
-				.filter(|(ticket, _)| *ticket == b.ticket);
-			let name = draft.as_ref().map_or(target, |(_, name)| name.as_str());
-			doc.set_input_value(input, name);
-			let label = if preview.source == Side::Local {
-				tr!("mint_files.upload")
+		if let Some(Detail::Text { side, name, text }) = &b.detail {
+			let header = part(doc, self.viewer, "mf-reader-head");
+			let source = if *side == Side::Local {
+				tr!("mint_files.local")
 			} else {
-				tr!("mint_files.download")
+				tr!("mint_files.remote")
 			};
-			control(
-				doc,
-				self.status,
-				&b.key,
-				"mf-dismiss",
-				&tr!("mint_files.cancel"),
-				Action::Dismiss,
-			);
-			let ok = control(
-				doc,
-				self.status,
-				&b.key,
-				"mf-confirm",
-				&label,
-				Action::Confirm(b.ticket, input),
-			);
-			doc.add_class(ok, "accent");
-			if !model::safe(name) {
-				disable(doc, ok, true);
-				doc.add_class(input, "mf-invalid");
-			}
-			doc.on_event(input, EventKind::Input, move |doc, _| {
-				let invalid = !model::safe(doc.input_value(input));
-				disable(doc, ok, invalid);
-				doc.toggle_class(input, "mf-invalid", invalid);
-			});
-		} else if let Some(job) = &b.job {
+			words(doc, header, "mf-reader-name", &format!("{source} · {name}"));
+			words(doc, header, "mf-hint", &tr!("mint_fs.text"));
+			control(doc, header, &b.key, "mf-dismiss", &tr!("mint_fs.list"), Action::Dismiss);
+			let content = node(doc, self.viewer, "mf-text", Tag::Textarea);
+			doc.set_attr(content, "readonly", true);
+			doc.set_attr(content, "aria-label", name.clone());
+			doc.set_attr(content, "spellcheck", "false");
+			doc.set_input_value(content, text);
+			doc.focus(content);
+			doc.select_input_range(content, 0, 0);
+			return;
+		}
+		let details = part(doc, self.status, "mf-details");
+		if b.preview.is_some() || matches!(b.detail, Some(Detail::Name { .. })) {
+			self.review(doc, b, details, position);
+			return;
+		}
+		if previously_editing && doc.focused().is_none() {
+			doc.focus(self.root)
+		}
+		if let Some(job) = &b.job {
 			match job {
 				Job::Copy(t) => {
 					let label = if t.source == Side::Local {
@@ -532,35 +448,58 @@ impl View {
 						tr!("mint_files.download")
 					};
 					let (src, dst) = t.paths();
-					words(doc, details, "mf-lead", &format!("{label} · {}", t.destination().1));
+					let mut title = format!("{label} · {}", t.destination().1);
+					if !b.pending.is_empty() {
+						title.push_str("  ·  ");
+						title.push_str(&tr!("mint_fs.pending", count = b.pending.len()))
+					}
+					words(doc, details, "mf-lead", &title);
 					doc.set_attr(details, "title", format!("{src}\n→ {dst}"));
 					self.line = Some(words(doc, details, "mf-hint", " "));
+					let meter = part(doc, self.status, "mf-meter");
+					self.meter = Some(part(doc, meter, "mf-progress"));
+					if b.transfer_pause && !b.cancelling {
+						let (glyph, label) = if b.paused {
+							(Icon::Play, tr!("mint_fs.resume"))
+						} else {
+							(Icon::Pause, tr!("mint_fs.pause"))
+						};
+						let pause = tool(doc, self.status, &b.key, glyph, &label, Action::Pause);
+						doc.add_class(pause, "mf-pause");
+						self.pause = Some(pause);
+					}
 					self.progress(doc, b);
 				},
-				Job::List { .. } => {
+				Job::List { .. } | Job::Read(_) => {
 					words(doc, details, "mf-hint", &tr!("mint_files.reading"));
 				},
 				Job::Open => {
 					words(doc, details, "mf-hint", &tr!("mint_files.connecting"));
 				},
+				Job::Change => {
+					words(doc, details, "mf-hint", &tr!("mint_fs.busy"));
+				},
 			}
-			if !matches!(job, Job::Open) {
+			if !matches!(job, Job::Open | Job::Change) {
 				let label = if b.cancelling {
 					tr!("mint_files.stopping")
 				} else {
 					tr!("mint_files.cancel")
 				};
 				let stop = control(doc, self.status, &b.key, "mf-cancel", &label, Action::Cancel);
-				disable(doc, stop, b.cancelling);
+				disable(doc, stop, b.cancelling)
 			}
 		} else {
-			let message = if b.notice.is_empty() {
-				tr!("mint_files.hint").into_owned()
-			} else {
+			let message = if !b.notice.is_empty() {
 				b.notice.clone()
+			} else if b.loading {
+				tr!("mint_files.reading").into_owned()
+			} else if b.recent.is_empty() {
+				tr!("mint_fs.empty").into_owned()
+			} else {
+				String::new()
 			};
 			words(doc, details, if b.failed { "mf-error" } else { "mf-hint" }, &message);
-			doc.set_attr(details, "title", message);
 			if b.client.is_none() {
 				control(
 					doc,
@@ -571,42 +510,243 @@ impl View {
 					Action::Reconnect,
 				);
 			}
+			if b.recent.is_empty() && !b.failed && !b.loading {
+				let tag = part(doc, self.status, "mf-idle");
+				stencil_kit::decorative_icon(doc, Icon::History, tag);
+				doc.append_text(tag, &tr!("mint_fs.transfer"));
+				doc.insert_before(self.status, tag, Some(details));
+			}
+			if message.is_empty() {
+				show(doc, self.status, false)
+			}
 		}
 	}
 
 	fn progress(&self, doc: &mut Document, b: &Browser) {
 		if let (Some(Job::Copy(t)), Some(line)) = (&b.job, self.line) {
 			let percent = (b.progress as u128 * 100) / u128::from(t.size.max(1));
-			doc.set_text(
-				line,
-				&format!("{} / {} · {percent}%", model::bytes(b.progress), model::bytes(t.size)),
-			);
+			let status = match b.waiting_pause {
+				Some(true) => Some(tr!("mint_fs.pausing")),
+				Some(false) => Some(tr!("mint_fs.resuming")),
+				None if b.paused => Some(tr!("mint_fs.paused")),
+				_ => None,
+			};
+			let mut info =
+				format!("{} / {} · {percent}%", model::bytes(b.progress), model::bytes(t.size));
+			if let Some(status) = status {
+				info.push_str(" · ");
+				info.push_str(&status)
+			}
+			doc.set_text(line, &info);
+			if let Some(meter) = self.meter {
+				doc.style(meter)
+					.set(P::Width, Length::Percent(percent as f32));
+			}
+			if let Some(id) = self.pause {
+				disable(doc, id, !b.can_pause());
+			}
 		}
 	}
 
+	fn review(
+		&mut self,
+		doc: &mut Document,
+		b: &Browser,
+		details: NodeId,
+		position: Option<Position>,
+	) {
+		let mut occupied = Vec::new();
+		let (source, text, label, initial, side, original) = if let Some(preview) = &b.preview {
+			let (src, dst) = preview.paths();
+			let (directory, target) = preview.destination();
+			let (label, destination) = if preview.source == Side::Local {
+				(tr!("mint_files.upload"), Side::Remote)
+			} else {
+				(tr!("mint_files.download"), Side::Local)
+			};
+			let count = b.pending.len() + 1;
+			if count > 1 {
+				words(
+					doc,
+					details,
+					"mf-lead",
+					&format!("{} → {}", tr!("mint_fs.batch", count = count), compact(directory, 46)),
+				);
+				words(doc, details, "mf-hint", &tr!("mint_fs.no_replace"));
+				let cancel = control(
+					doc,
+					self.status,
+					&b.key,
+					"mf-dismiss",
+					&tr!("mint_files.cancel"),
+					Action::Dismiss,
+				);
+				let ok = control(
+					doc,
+					self.status,
+					&b.key,
+					"mf-confirm",
+					&label,
+					Action::Confirm(b.ticket, cancel),
+				);
+				doc.add_class(ok, "accent");
+				doc.focus(cancel);
+				return;
+			}
+			if b.pane(destination).current() == Some(directory) {
+				occupied = b
+					.selected(destination)
+					.entries
+					.iter()
+					.map(|e| e.name.clone())
+					.collect();
+			}
+			doc.set_attr(
+				details,
+				"title",
+				format!("{}\n{src}\n→ {dst}\n{}", b.host, tr!("mint_files.hint")),
+			);
+			(
+				format!("{} · {}", model::bytes(preview.size), compact(&src, 46)),
+				format!("→ {}", compact(directory, 46)),
+				label,
+				target,
+				destination,
+				None,
+			)
+		} else if let Some(Detail::Name { side, original }) = &b.detail {
+			let (title, label) = if original.is_some() {
+				(tr!("mint_fs.rename"), tr!("mint_fs.rename"))
+			} else {
+				(tr!("mint_fs.mkdir"), tr!("mint_fs.create"))
+			};
+			let path = b.pane(*side).current().unwrap_or_default();
+			occupied = b
+				.selected(*side)
+				.entries
+				.iter()
+				.map(|e| e.name.clone())
+				.collect();
+			let name = original.as_ref().map_or("", |e| e.name.as_str());
+			(
+				title.into_owned(),
+				compact(path, 46),
+				label,
+				name,
+				*side,
+				original.as_ref().map(|e| e.name.clone()),
+			)
+		} else {
+			return;
+		};
+		words(doc, details, "mf-lead", &source);
+		let hint = words(doc, details, "mf-hint", &text);
+		let conflict_label = tr!("mint_fs.conflict").into_owned();
+		let input = field(
+			doc,
+			self.status,
+			"mf-filename",
+			&if b.preview.is_some() {
+				tr!("mint_files.save_as")
+			} else {
+				tr!("mint_fs.name")
+			},
+		);
+		self.name = Some(input);
+		let restored = position
+			.and_then(|p| p.draft)
+			.filter(|(ticket, _)| *ticket == b.ticket);
+		let name = restored.as_ref().map_or(initial, |(_, s)| s.as_str());
+		doc.set_input_value(input, name);
+		control(doc, self.status, &b.key, "mf-dismiss", &tr!("mint_files.cancel"), Action::Dismiss);
+		let action = if b.preview.is_some() {
+			Action::Confirm(b.ticket, input)
+		} else {
+			Action::Change(b.ticket, input)
+		};
+		let ok = control(doc, self.status, &b.key, "mf-confirm", &label, action.clone());
+		doc.add_class(ok, "accent");
+		let validate = move |doc: &mut Document| {
+			let name = doc.input_value(input);
+			let unchanged = original.as_deref() == Some(name);
+			let conflict = !unchanged && matches_name(&occupied, side, name);
+			let invalid = conflict || !model::safe(name);
+			let mark = invalid && !name.is_empty();
+			disable(doc, ok, invalid || unchanged);
+			doc.toggle_class(input, "mf-invalid", mark);
+			doc.set_text(hint, if conflict { &conflict_label } else { &text });
+			if let Some(line) = doc.parent(hint) {
+				doc.toggle_class(line, "mf-error", conflict)
+			}
+		};
+		validate(doc);
+		doc.on_event(input, EventKind::Input, move |doc, _| validate(doc));
+		let key = b.key.clone();
+		doc.on_event(input, EventKind::KeyDown, move |doc, event| {
+			if event.key == Some(Key::Enter) {
+				event.stop();
+				event.prevent();
+				if doc.attr(ok, "disabled").is_none() {
+					issue(doc, input, &key, action.clone())
+				}
+			}
+		});
+		doc.focus(input);
+		doc.select_input(input);
+	}
+
 	fn history(&mut self, doc: &mut Document, b: &Browser) {
-		let disabled = b.loading || b.job.is_some() || b.client.is_none();
-		let tag = (b.recent.front().map_or(0, |r| r.id), b.expanded, disabled);
+		let disabled = b.loading
+			|| b.job.is_some()
+			|| b.preview.is_some()
+			|| b.detail.is_some()
+			|| b.client.is_none();
+		let group = b.preview.is_some() && !b.pending.is_empty();
+		let tag =
+			(b.recent.front().map_or(0, |r| r.id), b.expanded, disabled, b.pending.len(), group);
 		if self.history_tag == Some(tag) {
 			return;
 		}
 		self.history_tag = Some(tag);
 		let root = self.history;
-		for child in doc.children(root).to_vec() {
-			doc.remove(child);
+		for old in doc.children(root).to_vec() {
+			doc.remove(old);
 		}
-		if b.recent.is_empty() {
+		if group {
+			let list = part(doc, root, "mf-transfers");
+			for file in b.preview.iter().chain(b.pending.iter()) {
+				let row = part(doc, list, "mf-transfer");
+				let (src, dst) = file.paths();
+				words(doc, row, "mf-name", &src);
+				words(doc, row, "mf-name", &format!("→ {dst}"));
+				words(doc, row, "mf-size", &model::bytes(file.size));
+			}
+			return;
+		}
+		if b.recent.is_empty() && b.pending.is_empty() {
 			return;
 		}
 		let heading = tr!("mint_files.recent", count = b.recent.len());
-		let toggle = button(doc, root, &b.key, "mf-history-toggle", &heading, Action::History);
+		let bar = part(doc, root, "mf-queue");
+		let toggle = button(doc, bar, &b.key, "mf-history-toggle", &heading, Action::History);
 		doc.set_attr(toggle, "aria-expanded", if b.expanded { "true" } else { "false" });
-		stencil_kit::decorative_icon(doc, if b.expanded { Icon::Chev } else { Icon::ChevR }, toggle);
+		stencil_kit::decorative_icon(doc, if b.expanded { Icon::Chev } else { Icon::ChevUp }, toggle);
 		doc.append_text(toggle, &heading);
+		if !b.recent.is_empty() {
+			let clear = tool(doc, bar, &b.key, Icon::X, &tr!("mint_fs.clear"), Action::ClearHistory);
+			doc.add_class(clear, "mf-clear");
+		}
 		if !b.expanded {
 			return;
 		}
 		let list = part(doc, root, "mf-transfers");
+		for file in &b.pending {
+			let row = part(doc, list, "mf-transfer");
+			stencil_kit::decorative_icon(doc, Icon::Clock, row);
+			words(doc, row, "mf-name", &file.name);
+			words(doc, row, "mf-size", &model::bytes(file.size));
+		}
+
 		for item in &b.recent {
 			let row = part(doc, list, "mf-transfer");
 			let p = &item.preview;

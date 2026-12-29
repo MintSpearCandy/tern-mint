@@ -48457,6 +48457,196 @@ en = "SQLite database (read-only)"
 zh-Hans = "SQLite 数据库（只读）"
 zh-Hant = "SQLite 資料庫（唯讀）"
 
+[mint_fs.pin]
+en = "Open in new tab"
+zh-Hans = "独立打开"
+zh-Hant = "獨立開啟"
+
+[mint_fs.prev]
+en = "Back"
+zh-Hans = "后退"
+zh-Hant = "上一步"
+
+[mint_fs.next]
+en = "Forward"
+zh-Hans = "前进"
+zh-Hant = "下一步"
+
+[mint_fs.mark]
+en = "Bookmark this folder for this session"
+zh-Hans = "本次会话收藏此目录"
+zh-Hant = "在此次工作階段收藏此資料夾"
+
+[mint_fs.unmark]
+en = "Remove folder bookmark"
+zh-Hans = "取消收藏此目录"
+zh-Hant = "移除此資料夾的收藏"
+
+[mint_fs.marks]
+en = "Bookmarked folders"
+zh-Hans = "收藏目录"
+zh-Hant = "收藏的資料夾"
+
+[mint_fs.filter]
+en = "Filter this page"
+zh-Hans = "筛选本页"
+zh-Hant = "篩選此頁"
+
+[mint_fs.no_match]
+en = "No matching names on this page"
+zh-Hans = "本页没有匹配的名称"
+zh-Hant = "此頁沒有相符的名稱"
+
+[mint_fs.bad_path]
+en = "Enter a folder on this side without parent segments."
+zh-Hans = "请输入本侧的目录路径，不含上级跳转。"
+zh-Hant = "請輸入這一側的資料夾路徑，不含上層跳轉。"
+
+[mint_fs.address]
+en = "Go to folder"
+zh-Hans = "转到目录"
+zh-Hant = "前往資料夾"
+
+[mint_fs.more]
+en = "More file actions"
+zh-Hans = "更多文件操作"
+zh-Hant = "更多檔案操作"
+
+[mint_fs.name]
+en = "Name"
+zh-Hans = "名称"
+zh-Hant = "名稱"
+
+[mint_fs.size]
+en = "Size"
+zh-Hans = "大小"
+zh-Hant = "大小"
+
+[mint_fs.time]
+en = "Modified"
+zh-Hans = "修改时间"
+zh-Hant = "修改時間"
+
+[mint_fs.mode]
+en = "Permissions"
+zh-Hans = "权限"
+zh-Hant = "權限"
+
+[mint_fs.selected]
+en = "{count} selected"
+zh-Hans = "已选 {count} 项"
+zh-Hant = "已選 {count} 項"
+
+[mint_fs.open]
+en = "Open folder"
+zh-Hans = "打开目录"
+zh-Hant = "開啟資料夾"
+
+[mint_fs.preview]
+en = "Preview text"
+zh-Hans = "预览文本"
+zh-Hant = "預覽文字"
+
+[mint_fs.text]
+en = "Read only"
+zh-Hans = "只读"
+zh-Hant = "唯讀"
+
+[mint_fs.list]
+en = "Back to files"
+zh-Hans = "返回文件列表"
+zh-Hant = "返回檔案列表"
+
+[mint_fs.mkdir]
+en = "New folder"
+zh-Hans = "新建文件夹"
+zh-Hant = "新增資料夾"
+
+[mint_fs.create]
+en = "Create"
+zh-Hans = "创建"
+zh-Hant = "建立"
+
+[mint_fs.rename]
+en = "Rename"
+zh-Hans = "重命名"
+zh-Hant = "重新命名"
+
+[mint_fs.busy]
+en = "Updating folder…"
+zh-Hans = "正在更新目录…"
+zh-Hant = "正在更新資料夾…"
+
+[mint_fs.changed]
+en = "Check the name and refresh. The item changed or its destination is unavailable."
+zh-Hans = "请检查名称并刷新。文件可能已变更，或目标位置不可用。"
+zh-Hant = "請檢查名稱並重新整理。檔案可能已變更，或目標位置無法使用。"
+
+[mint_fs.not_text]
+en = "Preview requires a UTF-8 text file up to 64 KiB."
+zh-Hans = "只能预览不超过 64 KiB 的 UTF-8 文本文件。"
+zh-Hant = "僅能預覽不超過 64 KiB 的 UTF-8 文字檔。"
+
+[mint_fs.transfer]
+en = "Transfers"
+zh-Hans = "传输队列"
+zh-Hant = "傳輸佇列"
+
+[mint_fs.empty]
+en = "No transfers"
+zh-Hans = "暂无传输"
+zh-Hant = "尚無傳輸"
+
+[mint_fs.batch]
+en = "{count} files"
+zh-Hans = "{count} 个文件"
+zh-Hant = "{count} 個檔案"
+
+[mint_fs.pending]
+en = "{count} waiting"
+zh-Hans = "{count} 项等待中"
+zh-Hant = "{count} 項等候中"
+
+[mint_fs.no_replace]
+en = "Existing files are kept. A failure stops the batch."
+zh-Hans = "不覆盖已有文件，遇到错误后停止剩余传输。"
+zh-Hant = "保留現有檔案，發生錯誤時停止剩餘傳輸。"
+
+[mint_fs.conflict]
+en = "This name already exists. Use a different name."
+zh-Hans = "此名称已被占用，请另存为其他名称。"
+zh-Hant = "此名稱已被使用，請另存為其他名稱。"
+
+[mint_fs.pause]
+en = "Pause"
+zh-Hans = "暂停"
+zh-Hant = "暫停"
+
+[mint_fs.resume]
+en = "Resume"
+zh-Hans = "继续"
+zh-Hant = "繼續"
+
+[mint_fs.pausing]
+en = "Pausing…"
+zh-Hans = "正在暂停…"
+zh-Hant = "正在暫停…"
+
+[mint_fs.resuming]
+en = "Resuming…"
+zh-Hans = "正在继续…"
+zh-Hant = "正在繼續…"
+
+[mint_fs.paused]
+en = "Paused"
+zh-Hans = "已暂停"
+zh-Hant = "已暫停"
+
+[mint_fs.clear]
+en = "Clear completed transfers"
+zh-Hans = "清除已完成的传输"
+zh-Hant = "清除已完成的傳輸"
+
 [mint_files.title]
 en = "SFTP files"
 zh-Hans = "SFTP 文件"
@@ -48548,9 +48738,9 @@ zh-Hans = "取消"
 zh-Hant = "取消"
 
 [mint_files.hint]
-en = "Select a file or drag one to the remote pane to review. Existing files are kept."
-zh-Hans = "点选文件或拖到远端预览，已有文件不会被覆盖。"
-zh-Hant = "點選檔案或拖到遠端預覽，已有檔案不會被覆蓋。"
+en = "Existing files are kept."
+zh-Hans = "已有文件不会被覆盖。"
+zh-Hant = "已有檔案不會被覆蓋。"
 
 [mint_files.recent]
 en = "Recent transfers ({count})"

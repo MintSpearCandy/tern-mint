@@ -1,4 +1,4 @@
-//! Listings and transfer previews are values, independent of a dialog or split.
+//! Listings and transfer previews are values, independent of a page or block.
 //! Only the helper performs transfers and rechecks both ends at commit time.
 use std::{
 	fs,
@@ -22,11 +22,15 @@ pub(super) enum Side {
 	Remote,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub(super) struct Entry {
-	pub name: String,
-	pub kind: String,
-	pub size: Option<u64>,
+	pub name:  String,
+	pub kind:  String,
+	pub size:  Option<u64>,
+	#[serde(default)]
+	pub mtime: Option<u64>,
+	#[serde(default)]
+	pub mode:  Option<u32>,
 }
 
 impl Entry {
@@ -65,7 +69,7 @@ pub(super) fn safe(name: &str) -> bool {
 		&& safe_path(name)
 }
 
-fn safe_path(name: &str) -> bool {
+pub(super) fn safe_path(name: &str) -> bool {
 	!name
 		.chars()
 		.any(|c| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
@@ -150,6 +154,12 @@ pub(super) fn local(dir: Option<PathBuf>, offset: usize) -> Result<(PathBuf, Pag
 			name,
 			kind: kind.to_owned(),
 			size: meta.is_file().then_some(meta.len()),
+			mtime: meta
+				.modified()
+				.ok()
+				.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+				.map(|d| d.as_secs()),
+			mode: None,
 		});
 	}
 	page.sort();
@@ -324,7 +334,8 @@ mod tests {
 	#[test]
 	fn preview_keeps_checked_paths_direction_and_exact_length() {
 		let dir = Path::new(r"D:\tmp");
-		let mut e = Entry { name: "板 1".into(), kind: "file".into(), size: Some(0) };
+		let mut e =
+			Entry { name: "板 1".into(), kind: "file".into(), size: Some(0), ..Default::default() };
 		for side in [Side::Remote, Side::Local] {
 			let transfer = Preview::new(dir, "/out", side, &e).unwrap();
 			if side == Side::Local {
@@ -372,7 +383,12 @@ mod tests {
 		let other = temp.path().join("next.bin");
 		fs::write(&path, b"old").unwrap();
 		fs::write(&other, b"new").unwrap();
-		let entry = Entry { name: "firmware.bin".into(), kind: "file".into(), size: Some(3) };
+		let entry = Entry {
+			name: "firmware.bin".into(),
+			kind: "file".into(),
+			size: Some(3),
+			..Default::default()
+		};
 		let mut preview = Preview::new(temp.path(), ".", Side::Local, &entry)
 			.unwrap()
 			.checked()
@@ -392,7 +408,8 @@ mod tests {
 
 	#[test]
 	fn save_as_changes_only_the_destination_leaf() {
-		let file = Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4) };
+		let file =
+			Entry { name: "a.txt".into(), kind: "file".into(), size: Some(4), ..Default::default() };
 		for (source, dst) in [(Side::Remote, r"D:\out\other.txt"), (Side::Local, "/sub/other.txt")] {
 			let mut p = Preview::new(Path::new(r"D:\out"), "/sub", source, &file).unwrap();
 			let before = p.paths();
