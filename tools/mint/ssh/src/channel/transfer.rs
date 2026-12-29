@@ -115,13 +115,13 @@ pub(super) async fn run(
 		Request::Rename { remote, to, expected, .. } => {
 			change(ssh, Change::Rename { from: &remote, to: &to, expected }, cancel).await
 		},
-		Request::Get { remote, local, size, .. } => {
+		Request::Get { remote, local, size, mtime, .. } => {
 			browse::remote_path(&remote, false)?;
 			require(Path::new(&local).is_absolute(), "需要本地绝对路径")?;
 			let target = browse::destination(&local)?;
 			let copy = async {
 				let sftp = timeout(OPEN, open(ssh)).await.map_err(|_| TIMEOUT)??;
-				browse::download(&sftp, &remote, target, u64::MAX, size, report).await
+				browse::download(&sftp, &remote, target, u64::MAX, size, mtime, report).await
 			};
 			let result = tokio::select! {
 				biased;

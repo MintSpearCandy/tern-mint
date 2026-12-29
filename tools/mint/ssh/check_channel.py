@@ -165,6 +165,7 @@ async def check(binary, root):
             return passwords[-1]
 
     write_opens = 0
+    read_opens = 0
     refused_attempts = []
     replaced = set()
     rechecked = {}
@@ -205,7 +206,7 @@ async def check(binary, root):
             return super().mkdir(path, attrs)
 
         def open(self, path, pflags, attrs):
-            nonlocal write_opens
+            nonlocal write_opens, read_opens
             if path.startswith(b"virtual-"):
                 refused_attempts.append(path)
             self.filename = path.rsplit(b"/", 1)[-1]
@@ -216,6 +217,7 @@ async def check(binary, root):
                 self.stage = path
                 self.writer = super().open(path, pflags, attrs)
                 return self.writer
+            read_opens += 1
             if path in (b"at-open", b"at-resume", b"edited", b"before-commit", b"no-time"):
                 path = b"new-version" if path == b"at-open" else b"data.bin"
             return super().open(path, pflags, attrs)
@@ -346,7 +348,7 @@ async def check(binary, root):
                     end_shell.set()
                     await asyncio.wait_for(closed.wait(), 3)
 
-        ready = dict(event="ready", version=1, upload_stamp=1, file_ops=1, transfer_pause=1,
+        ready = dict(event="ready", version=1, upload_stamp=1, file_ops=1, transfer_pause=1, download_mtime=1,
                      host=host["host"], port=host["port"], user=host["user"])
         original = str(local / "upload.bin")
         async with attach(name, pid[0]) as (pipe, reader):
@@ -404,12 +406,16 @@ async def check(binary, root):
                               replace_paused=pause, local=target, size=len(payload))
                 assert not Path(target).exists() and not list(local.glob(".mint-*.part"))
             assert rechecked[b"before-commit"] == len(payload)
-            await request("get", "no-time", "done", local=str(local / "no-time"), size=len(payload))
+            before = read_opens
+            for source in ("new-version", "no-time"):
+                await request("get", source, "error", local=target, size=len(payload), mtime=1700000000)
+            assert read_opens == before and not Path(target).exists()
+            await request("get", "no-time", "done", local=str(local / "no-time"), size=len(payload), mtime=None)
             assert (local / "no-time").read_bytes() == payload
             print("PASS: close before staged cleanup, write and remove failures, same-size "
-                  "download changes at open, resume (name or handle), and final check")
+                  "download changes since listing, at open, resume (name or handle), and final check")
             resumed = local / "resumed.bin"
-            await request("get", "data.bin", "done", after_pause="resume", local=str(resumed))
+            await request("get", "data.bin", "done", after_pause="resume", local=str(resumed), mtime=1700000000)
             assert resumed.read_bytes() == payload
             await send(op="pause", id=sequence)  # stale controls leave the next operation alone
             await send(op="resume", id=sequence)

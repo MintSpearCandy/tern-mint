@@ -334,7 +334,7 @@ and verify the server PID and trusted executable before sending paths.
 
 The byte stream carries UTF-8 JSON Lines. Requests are at most 32 KiB
 and replies 256 KiB, including the newline. Check the first message
-`{"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,"host":"…","port":22,"user":"…"}`
+`{"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,"download_mtime":1,"host":"…","port":22,"user":"…"}`
 against the selected running shell. Send one operation at a time with
 a fresh positive integer ID. Only its controls can overlap it. A missing
 capability means the corresponding requests must not be sent.
@@ -398,13 +398,19 @@ cancel to discard the staged transfer. A terminal event takes precedence
 if the transfer finishes first. Interrupted transfers cannot resume after
 reconnecting.
 
+If `download_mtime` is 1 and the directory entry has a modification time,
+send the original `mtime` (Unix seconds) with `get`. The helper checks it
+before opening the source. Omit this field for older helpers. Older clients
+can keep sending `get` without it.
+
 Downloads check the remote name and the open handle at startup, upon
 resuming and before publishing the staged file. Both must still refer to
 regular files of the expected size, with any previously available modification
 times unchanged. These checks can miss same-size replacements when the
 server omits timestamps or a file changes within one second. SFTP v3
-provides second-resolution timestamps. On cancelled or failed uploads the helper allows
-bounded time to close the remote writer before removing its temporary file.
+provides second-resolution timestamps. On cancelled or failed uploads the
+helper allows bounded time to close the remote writer before removing its
+temporary file.
 If cleanup cannot be confirmed, check the remote directory for a leftover
 `.mint-*.part` file.
 

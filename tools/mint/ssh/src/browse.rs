@@ -170,8 +170,16 @@ impl Request<'_> {
 				},
 				Self::Get { source, target, limit } => {
 					let sftp = SftpSession::new(channel.into_stream()).await?;
-					download(&sftp, source, target, limit.unwrap_or(u64::MAX), None, async |_, _| false)
-						.await
+					download(
+						&sftp,
+						source,
+						target,
+						limit.unwrap_or(u64::MAX),
+						None,
+						None,
+						async |_, _| false,
+					)
+					.await
 				},
 			}
 		};
@@ -297,6 +305,7 @@ pub(super) async fn download(
 	target: PathBuf,
 	limit: u64,
 	expected: Option<u64>,
+	expected_mtime: Option<u64>,
 	report: impl AsyncFnMut(u64, u64) -> bool,
 ) -> Result<Reply> {
 	for prefix in parents(source) {
@@ -309,10 +318,14 @@ pub(super) async fn download(
 	require(attrs.file_type().is_file(), "Expected a regular file without links")?;
 	let size = attrs.size.ok_or(Error::Message("Missing file size"))?;
 	require(size <= limit, "Download exceeds byte limit")?;
-	require(expected.is_none_or(|n| n == size), "Remote source changed")?;
+	const CHANGED: &str = "远端文件已更改，请刷新目录";
+	require(
+		expected.is_none_or(|n| n == size)
+			&& expected_mtime.is_none_or(|time| attrs.mtime.map(u64::from) == Some(time)),
+		CHANGED,
+	)?;
 	let mut input = sftp.open(source).await?;
 	let opened = input.metadata().await?;
-	const CHANGED: &str = "远端文件已更改，请刷新目录";
 	require(
 		opened.file_type().is_file()
 			&& opened.size == Some(size)

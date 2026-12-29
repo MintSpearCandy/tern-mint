@@ -57,6 +57,7 @@ enum Request {
 		remote: String,
 		local:  String,
 		size:   Option<u64>,
+		mtime:  Option<u64>,
 	},
 	Put {
 		stamp:  Option<stamp::Stamp>,
@@ -141,7 +142,7 @@ async fn serve(
 	write(
 		&mut output,
 		json!({
-			"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,
+			"event":"ready","version":1,"upload_stamp":1,"file_ops":1,"transfer_pause":1,"download_mtime":1,
 			"host":host.host,"port":host.port,"user":host.user
 		}),
 	)
