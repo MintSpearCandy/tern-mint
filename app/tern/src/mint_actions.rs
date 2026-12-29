@@ -15,7 +15,7 @@ use std::{
 use parking_lot::Mutex;
 use sha2::{Digest as _, Sha256};
 use stencil_ui::Document;
-use timeline::{Phase, Timeline};
+use timeline::{Phase, Timeline, health::Cause};
 pub(crate) use tool::Observer;
 
 use crate::mint_store::snippets::plan::Location;
@@ -73,6 +73,7 @@ pub(crate) enum Outcome {
 	Dispatched,
 	Failed,
 	Stopped,
+	Revoked,
 	Fault(Fault),
 	// Tool self-reports. Exit code zero says nothing about a device.
 	Exited(i64),
@@ -80,6 +81,17 @@ pub(crate) enum Outcome {
 	Cancelled,
 	TimedOut,
 	Protocol,
+}
+
+impl Outcome {
+	pub(crate) fn batch(completed: bool, stop: Option<Cause>) -> Self {
+		match (completed, stop) {
+			(true, _) => Self::Dispatched,
+			(false, Some(Cause::Revoked)) => Self::Revoked,
+			(false, Some(Cause::User | Cause::Context | Cause::Closed)) => Self::Stopped,
+			(false, None) => Self::Failed,
+		}
+	}
 }
 
 #[derive(Default, Clone, Copy)]
@@ -252,6 +264,25 @@ impl Drop for Run {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn takeover_preserves_confirmed_counts_and_never_overrides_a_write_fault() {
+		let journal = Journal::new(Window::default(), "");
+		for fault in [None, Some(Fault::Unknown), Some(Fault::Rejected), Some(Fault::Blocked)] {
+			let run = journal.begin(Source::Plan, Action::Steps, 2);
+			run.finish(Outcome::batch(false, Some(Cause::Revoked)), Some(Location::Step(2)), Tally {
+				accepted: 1,
+				captured: 0,
+				fault,
+			});
+			let summary = journal.list()[0].summary;
+			assert_eq!(summary.tally.accepted, 1);
+			assert_eq!(summary.result, fault.map(Outcome::Fault).unwrap_or(Outcome::Revoked));
+		}
+		assert_eq!(Outcome::batch(false, None), Outcome::Failed);
+		assert_eq!(Outcome::batch(false, Some(Cause::User)), Outcome::Stopped);
+		assert_eq!(Outcome::batch(true, Some(Cause::Closed)), Outcome::Dispatched);
+	}
 
 	#[test]
 	fn run_lookup_limits_matches_to_ids_and_explicit_references() {

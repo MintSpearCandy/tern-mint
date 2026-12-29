@@ -15,6 +15,7 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **See when a script loses input control.** The run and its history distinguish revoked input from a manual stop. Earlier acknowledgements remain visible, and a missing receipt still counts as unconfirmed.
 - **Spot repeated Agent suggestions.** Before confirming, check the previous run number beside each terminal that already received an attempt. The window remembers up to 32 runs, including attempts without a reply.
 - **Check a shortcut** in Settings › Keyboard to see commands in priority order, their contexts and possible next keys without running or rebinding anything.
 - Windows web failure summaries now include up to 12 recent page, visibility and preview events with relative times and no addresses or page text.

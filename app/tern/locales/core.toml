@@ -50638,9 +50638,9 @@ zh-Hans = "未能同时取得所有终端的输入权，请检查连接是否在
 zh-Hant = "無法同時取得所有終端的輸入權，請檢查連線是否在線及是否有密碼提示。本次未傳送命令。"
 
 [snips.interrupted]
-en = "Input control was released. Remaining steps stopped."
-zh-Hans = "已交还输入权，后续步骤已停止。"
-zh-Hant = "已交還輸入權，後續步驟已停止。"
+en = "Input authority revoked. Remaining steps stopped."
+zh-Hans = "输入权已撤销，后续步骤已停止。"
+zh-Hant = "輸入權已撤銷，後續步驟已停止。"
 
 [snips.rejected]
 en = "Terminal declined input. Remaining steps stopped."
@@ -51036,6 +51036,11 @@ zh-Hant = "點擊停止至執行緒回傳"
 en = "Context change to worker return"
 zh-Hans = "上下文变化至线程返回"
 zh-Hant = "環境變更至執行緒回傳"
+
+[run_health.revoked]
+en = "Revocation observed to worker return"
+zh-Hans = "检测到输入权撤销至线程返回"
+zh-Hant = "偵測到輸入權撤銷至執行緒回傳"
 
 [run_health.closed]
 en = "View closed to worker return"
