@@ -101,6 +101,23 @@ class Sandboxed(unittest.TestCase):
             with self.assertRaises(ValueError):
                 open_tool(definition)
 
+    def test_luau_proposal_is_an_explicit_successful_result(self):
+        with tempfile.TemporaryDirectory() as d:
+            definition = Path(d) / "sandbox.json"
+            definition.write_bytes((HERE / "sandbox.json").read_bytes())
+            ref = json.dumps({"v": 1, "action": "a" * 64, "args": [["port", ""]]})
+            source = definition.with_suffix(".luau")
+            source.write_text("return mint.propose('" + ref + "', {port='COM7'})")
+            panel = open_tool(definition)
+            self.run_panel(panel)
+            self.wait(panel)
+            self.assertIn(".l.exit.0", panel.receipt)
+            self.assertTrue(panel.output.startswith("mint-action:"))
+            self.assertEqual(json.loads(panel.output.split(":", 1)[1])["args"], [["port", "COM7"]])
+            panel.on_action("pick-0-1")
+            self.assertEqual(panel.output, "")
+            self.assertIsNone(panel.result_label)
+
     def test_sandbox_review_and_denial(self):
         with tempfile.TemporaryDirectory() as d:
             definition = Path(d) / "sandbox.json"

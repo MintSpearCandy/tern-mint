@@ -56,6 +56,20 @@ suggestion is reviewed as a separate request without a tool identity.
 After editing the snippet, copy a fresh reference. A reference identifies
 a revision and provides no authorization.
 
+### Suggest the same snippet from Luau
+
+A reviewed Luau tool can return one suggestion as its final result. Copy
+the reference from Snippets and replace the example string below.
+
+```luau
+local reference = 'PASTE_REFERENCE_HERE'
+return mint.propose(reference, {port = "COM7"})
+```
+
+This only builds a string. The desktop still requires explicit review,
+terminal selection and confirmation. Changing the tool selection clears
+the displayed suggestion. The same 512-character result limit applies.
+
 ## Write a tool
 
 Use an ordinary version 1 Python action with a script below the definition

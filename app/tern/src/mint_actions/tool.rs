@@ -167,7 +167,7 @@ impl Observer {
 		if report.sequence != self.sequence
 			|| report.id != id
 			|| report.action != action
-			|| report.source != Source::PythonTool
+			|| !matches!(report.source, Source::PythonTool | Source::LuauTool)
 			|| report.result != Some(Outcome::Exited(0))
 		{
 			return None;
@@ -208,7 +208,9 @@ impl Observer {
 			&& run.report.source == notice.source
 			&& let Some(run) = self.pending.take()
 		{
-			if notice.source == Source::PythonTool && result == Outcome::Exited(0) {
+			if matches!(notice.source, Source::PythonTool | Source::LuauTool)
+				&& result == Outcome::Exited(0)
+			{
 				self.completed = Some((notice.id, notice.action));
 			}
 			run.finish(result, None, Tally::default());
@@ -260,6 +262,8 @@ mod tests {
 		let stamp = "b".repeat(64);
 		for (report, valid) in [
 			("p.exit.0", true),
+			("l.exit.0", true),
+			("l.cancel.0", false),
 			("c.exit.0", false),
 			("p.exit.1", false),
 			("p.cancel.0", false),
