@@ -435,7 +435,13 @@ fn gate(app: &Tern, req: &Request, i: usize, n: usize) -> Gate {
 fn run(doc: &mut Document, dialog: DialogHandle, req: Request, front: Vec<Front>) -> Result {
 	let journal = history::Journal::for_library(doc, &req.library);
 	let mut receipt = journal
-		.batch(&req.plan, req.targets.len())
+		.batch(
+			&req.plan,
+			req.targets.len(),
+			req.proposal
+				.as_ref()
+				.is_some_and(suggest::Context::from_agent),
+		)
 		.snippet(req.tag, req.proposal.as_ref().and_then(suggest::Context::parent));
 	receipt
 		.timeline

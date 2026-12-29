@@ -51648,9 +51648,9 @@ zh-Hans = "核对工具建议"
 zh-Hant = "核對工具建議"
 
 [action_ref.request]
-en = "Paste suggestion"
-zh-Hans = "粘贴建议"
-zh-Hant = "貼上建議"
+en = "Review suggestion"
+zh-Hans = "核对建议"
+zh-Hant = "核對建議"
 
 [action_ref.missing]
 en = "No suggestion from this tool. Finish a supported tool run first."
@@ -51658,9 +51658,9 @@ zh-Hans = "此工具还没有建议。请先完成一次支持片段建议的工
 zh-Hant = "此工具尚無建議。請先完成一次支援片段建議的工具執行。"
 
 [action_ref.expired]
-en = "The tool result changed. Review the latest suggestion."
-zh-Hans = "工具结果已变化，请重新核对建议。"
-zh-Hant = "工具結果已變更，請重新核對建議。"
+en = "The source changed. Review the latest suggestion."
+zh-Hans = "建议来源已变化，请重新核对。"
+zh-Hant = "建議來源已變更，請重新核對。"
 
 [mint_forward.title]
 en = "SSH forwarding"
@@ -51746,3 +51746,38 @@ zh-Hant = "請更換監聽連接埠。若要沿用原連接埠，請先停止原
 en = "The dialog lost focus. No request was sent. Reopen Forwarding to review the rules."
 zh-Hans = "窗口已失去焦点，未发送请求。请重新打开转发并核对规则。"
 zh-Hant = "視窗已失去焦點，未傳送要求。請重新開啟轉送並核對規則。"
+
+[agent_review.empty]
+en = "To read a suggestion directly, open an Agent chat in this session and wait for its reply."
+zh-Hans = "也可从当前会话的 Agent 块读取建议。等回复完成，再打开此页。"
+zh-Hant = "也可從目前工作階段的 Agent 區塊讀取建議。等回覆完成，再開啟此頁。"
+
+[agent_review.title]
+en = "Read from a chat"
+zh-Hans = "从 Agent 读取"
+zh-Hant = "從 Agent 讀取"
+
+[agent_review.hint]
+en = "Choose a chat to check only its latest reply. Ask for the saved reference as a single line of JSON."
+zh-Hans = "选择来源后仅读取最新回复。请让 Agent 以单行 JSON 返回已保存的片段引用。"
+zh-Hant = "選擇來源後僅讀取最新回覆。請讓 Agent 以單行 JSON 傳回已儲存的片段參照。"
+
+[agent_review.changed]
+en = "The reply or session changed. Reopen the suggestion and choose the source again."
+zh-Hans = "回复或会话已变化，请重新打开建议页并选择来源。"
+zh-Hant = "回覆或工作階段已變更，請重新開啟建議頁並選擇來源。"
+
+[agent_review.invalid]
+en = "The latest reply must contain just one complete reference. You can also paste it above."
+zh-Hans = "最新回复需要仅包含一条完整的操作引用。也可在上方手动粘贴。"
+zh-Hant = "最新回覆需要僅包含一筆完整的操作參照。也可在上方手動貼上。"
+
+[agent_review.untrusted]
+en = "Check every argument before sending"
+zh-Hans = "请逐项检查参数"
+zh-Hant = "請逐項檢查參數"
+
+[agent_review.origin]
+en = "Reviewed Agent suggestion"
+zh-Hans = "已核对的 Agent 建议"
+zh-Hant = "已核對的 Agent 建議"

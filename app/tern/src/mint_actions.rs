@@ -25,6 +25,7 @@ const LIMIT: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
 	Snippet,
+	Agent,
 	Batch,
 	Plan,
 	Luau,
