@@ -108,10 +108,17 @@ profile can also select a route.
   port or stop the old rule first, then add a new one on the same port.
   An occupied port leaves the previous rule intact.
   Refresh to check the list after an interruption. These changes apply
-  only to this shell.
-  Closing the dialog after confirmation does not cancel the request.
-  Temporary rules also stop relaying if the managing desktop exits.
-  Edit the connection settings separately for future launches.
+  only to this shell by default. Closing the dialog after confirmation
+  does not cancel the request. Temporary rules also stop relaying if the
+  managing desktop exits.
+- **Save to profile** compares the live listeners with the original
+  saved SSH profile. Select the changes you want to keep, review the
+  selected additions and removals for the next login and confirm. A port move appears
+  as a removal and an addition. Select both to keep only the new port.
+  The current shell keeps running. A skipped SOCKS5 rule stays saved
+  unless replaced. Its temporary password is never saved. If the
+  profile or route has changed, reopen the connection before trying
+  again. Older helpers and temporary connections cannot save changes.
 - **Add remote forward** requests a listener on the server's
   `127.0.0.1` and sends accepted connections to a port on this
   computer's `127.0.0.1`. Other users of the server may reach this local

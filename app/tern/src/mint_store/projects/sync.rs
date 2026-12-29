@@ -182,13 +182,19 @@ impl Preview {
 	}
 
 	fn scan(p: &Project, owner: &str, home: &Path, id: &str) -> Result<Self, String> {
-		let preview = Self::inspect(p, owner, home, id)?;
+		let preview = Self::inspect(p, owner, home, id, None)?;
 		require(!preview.repos.is_empty(), &tr!("mint_sync.none"))?;
 		Ok(preview)
 	}
 
 	// A comparison can still show repositories found only on the other side.
-	fn inspect(p: &Project, owner: &str, home: &Path, id: &str) -> Result<Self, String> {
+	fn inspect(
+		p: &Project,
+		owner: &str,
+		home: &Path,
+		id: &str,
+		comparison: Option<&mut compare::Snapshot>,
+	) -> Result<Self, String> {
 		separate(&p.root, home)?;
 		let mut preview = Self {
 			project:     p.clone(),
@@ -200,7 +206,7 @@ impl Preview {
 			changes:     Vec::new(),
 			skipped:     Vec::new(),
 		};
-		scan::collect(&mut preview)?;
+		scan::collect(&mut preview, comparison)?;
 		Ok(preview)
 	}
 

@@ -1,6 +1,11 @@
 //! Live SSH forwards. Bind a review to one launch and to the helper's
 //! revision, never to a mutable profile or the newly focused terminal.
-use std::{cell::Cell, rc::Rc};
+use std::{
+	cell::{Cell, RefCell},
+	rc::Rc,
+};
+
+mod save;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,6 +55,8 @@ struct Panel {
 	client:    Client,
 	pending:   Cell<bool>,
 	replacing: Cell<Option<(u16, u16)>>,
+	profile:   bool,
+	commit:    RefCell<Option<save::Commit>>,
 }
 
 fn owner(app: &Tern) -> Option<u32> {
@@ -78,6 +85,11 @@ pub(super) fn open(app: &mut Tern) {
 	let Some(key) = super::mint_channels::focused(app, "files") else {
 		return;
 	};
+	let profile = app
+		.session
+		.focused()
+		.and_then(|pane| pane.mint_channel.as_ref())
+		.is_some_and(|channel| channel.rejoin.is_some());
 	let doc = &mut app.ui;
 	let h = Dialog::new(tr!("mint_forward.title"))
 		.no_cancel()
@@ -97,6 +109,8 @@ pub(super) fn open(app: &mut Tern) {
 		client,
 		pending: Cell::new(true),
 		replacing: Cell::new(None),
+		profile,
+		commit: RefCell::new(None),
 	});
 	let p = panel.clone();
 	panel.client.watch(doc, h.layer, move |doc| {
@@ -184,6 +198,16 @@ impl Panel {
 			&& super::mint_channels::focused(app, "files").as_ref() == Some(&self.key)
 	}
 
+	fn authorized(&self, app: &Tern) -> bool {
+		self.h.is_open(&app.ui)
+			&& self.current(app)
+			&& app.session.window_focused
+			&& app.ui.window_focused()
+			&& app.ui.top_layer() == Some(self.h.layer)
+			&& app.ui.layer_allows(self.h.body)
+			&& app.ui.visible(self.h.body)
+	}
+
 	fn receive(self: Rc<Self>, app: &mut Tern) {
 		if !self.h.is_open(&app.ui) {
 			return;
@@ -204,6 +228,10 @@ impl Panel {
 				return unavailable(&mut app.ui, self.h);
 			}
 			self.pending.set(false);
+			if let Some(commit) = self.commit.take() {
+				self.persist(app, s, commit);
+				return;
+			}
 			if let Some((listen, port)) = self.replacing.take()
 				&& s.error.is_none()
 				&& !s
@@ -326,6 +354,12 @@ impl Panel {
 			button(doc, actions, "fw-refresh ghost", &tr!("mint_forward.refresh"), move |doc| {
 				p.request(doc, json!({"op":"list"}))
 			});
+			if self.profile && s.can_compare() {
+				let (p, copy) = (self.clone(), s.clone());
+				button(doc, actions, "fw-save ghost", &tr!("mint_retain.open"), move |doc| {
+					p.choose(doc, copy.clone())
+				});
+			}
 			if s.dynamic_ready == Some(false) {
 				let (p, s1) = (self.clone(), s.clone());
 				button(
