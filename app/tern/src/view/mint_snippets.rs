@@ -6,6 +6,7 @@ mod dispatch;
 mod handoff;
 mod history;
 pub(super) use history::tool_history;
+mod quick_edit;
 mod receipts;
 mod repeat;
 mod suggest;
@@ -229,13 +230,15 @@ impl reactive::Reaction for Approval {
 }
 
 struct Panel {
-	dialog:    DialogHandle,
-	library:   Library,
-	directory: String,
-	binding:   binding::Binding,
-	selected:  Option<usize>,
-	entry:     Entry,
-	query:     String,
+	dialog:     DialogHandle,
+	library:    Library,
+	directory:  String,
+	binding:    binding::Binding,
+	selected:   Option<usize>,
+	entry:      Entry,
+	query:      String,
+	editor:     Option<std::rc::Rc<quick_edit::Editor>>,
+	quick_only: bool,
 }
 
 fn part(doc: &mut Document, parent: NodeId, class: &str) -> NodeId {
@@ -279,6 +282,7 @@ fn button(
 		if matches!(
 			class,
 			"ms-send"
+				| "ms-save"
 				| "ms-preview"
 				| "ms-add"
 				| "ms-retry"
@@ -354,6 +358,11 @@ impl Panel {
 	}
 
 	fn list(&mut self, doc: &mut Document) {
+		if self.quick_only {
+			self.dialog.close(doc);
+			return;
+		}
+		self.editor = None;
 		self.binding.switch(&self.library.root);
 		self.dialog.set_body(doc, |doc, body| {
 			let row = part(doc, body, "ms-row");
@@ -633,13 +642,28 @@ impl Panel {
 		});
 	}
 
-	fn edit(&self, doc: &mut Document) {
+	fn edit(&mut self, doc: &mut Document) {
+		let editor = self
+			.editor
+			.get_or_insert_with(|| quick_edit::Editor::open(&self.library, &self.entry))
+			.clone();
 		self.dialog.set_body(doc, |doc, body| {
-			let row = part(doc, body, "ms-row");
-			self.back(doc, row);
-			binding::control(doc, row, self);
+			let form = part(doc, body, "ms-review-list");
+			doc.add_class(form, "ms-editor");
+			let actions = part(doc, body, "ms-row");
+			doc.add_class(actions, "ms-review-actions");
+			let top = if self.quick_only {
+				actions
+			} else {
+				let row = part(doc, form, "ms-row");
+				self.back(doc, row);
+				binding::control(doc, row, self);
+				row
+			};
 			if let Some(i) = self.selected {
-				button(doc, row, body, "ms-delete", &tr!("snips.delete"), move |doc, p| {
+				let removal = editor.clone();
+				button(doc, top, body, "ms-delete", &tr!("snips.delete"), move |doc, p| {
+					let removal = removal.clone();
 					p.dialog.set_body(doc, |doc, body| {
 						text(doc, body, "ms-title", &p.scope());
 						text(doc, body, "ms-meta", &p.entry.name);
@@ -650,7 +674,7 @@ impl Panel {
 							Ok(())
 						});
 						button(doc, row, body, "ms-remove", &tr!("snips.remove"), move |doc, p| {
-							p.library.update(Some(i), None)?;
+							removal.save(&mut p.library, Some(i), None)?;
 							p.list(doc);
 							Ok(())
 						});
@@ -658,38 +682,63 @@ impl Panel {
 					Ok(())
 				});
 			}
-			text(doc, body, "ms-title", &self.scope());
+			if !self.quick_only && !self.library.root.is_empty() {
+				text(doc, form, "ms-meta", &self.scope());
+			}
 			if !self.entry.origin.is_empty() {
-				text(doc, body, "ms-meta", &self.entry.origin);
+				text(doc, form, "ms-meta", &self.entry.origin);
 			}
 			if self.entry.reference {
-				text(doc, body, "ms-code", &self.entry.text);
+				doc.remove(actions);
+				text(doc, form, "ms-code", &self.entry.text);
 				batch::reference(doc, body, &self.entry);
 				return;
 			}
-			let group = field(doc, body, "ms-group", &tr!("snips.group"), &self.entry.group);
-			let name = field(doc, body, "ms-name", &tr!("snips.name"), &self.entry.name);
-			let payload = field(doc, body, "ms-input", &tr!("snips.text"), &self.entry.text);
-			text(doc, body, "ms-meta", &tr!("snips.help"));
-			text(doc, body, "ms-code", "echo {{name}} · {{file:path}}");
-			let row = part(doc, body, "ms-row");
+			let names = part(doc, form, "ms-row");
+			let name = part(doc, names, "ms-edit-field");
+			text(doc, name, "ms-caption", &tr!("snips.name"));
+			let name = field(doc, name, "ms-name", &tr!("snips.name"), &self.entry.name);
+			let group = part(doc, names, "ms-edit-field");
+			text(doc, group, "ms-caption", &tr!("quick_editor.scene"));
+			let group = field(doc, group, "ms-group", &tr!("snips.group"), &self.entry.group);
+			doc.set_attr(group, "placeholder", tr!("snips.general").into_owned());
+			text(doc, form, "ms-caption", &tr!("quick_editor.command"));
+			let payload = field(doc, form, "ms-input", &tr!("snips.text"), &self.entry.text);
+			let fields = quick_edit::Fields { name, group, payload };
+			text(
+				doc,
+				form,
+				"ms-meta",
+				&tr!("quick_editor.tip", arg = "{{name}}", file = "{{file:path}}"),
+			);
+			editor.draw(doc, form, fields);
+			let row = actions;
 			let read = move |doc: &Document, p: &mut Panel| {
-				p.entry.group = doc.input_value(group).trim().to_string();
-				p.entry.name = doc.input_value(name).trim().to_string();
-				p.entry.text = doc.input_value(payload).to_string();
+				fields.read(doc, &mut p.entry);
 			};
-			button(doc, row, body, "ms-save", &tr!("snips.save"), move |doc, p| {
+			if self.quick_only {
+				doc.add_class(row, "ms-direct-actions");
+				button(doc, row, body, "ms-cancel", &tr!("mint_settings.cancel"), |doc, p| {
+					p.dialog.dismiss(doc);
+					Ok(())
+				});
+			}
+			let save = button(doc, row, body, "ms-save", &tr!("snips.save"), move |doc, p| {
 				read(doc, p);
 				if p.entry.name.is_empty() {
 					return Err(tr!("snips.name").into_owned());
 				}
 				p.entry.params()?;
 				let index = p.selected.filter(|i| !p.library.rows[*i].name.is_empty());
-				p.library.update(index, Some(p.entry.clone()))?;
+				editor.save(&mut p.library, index, Some(p.entry.clone()))?;
 				p.query.clear();
 				p.list(doc);
 				Ok(())
 			});
+			if self.quick_only {
+				stencil_kit::focus::focus(doc, name);
+				return;
+			}
 			if self.library.action_tag(&self.entry).is_some() {
 				let status = part(doc, body, "ms-meta");
 				doc.add_class(status, "ms-copy-status");
@@ -703,10 +752,14 @@ impl Panel {
 				read(doc, p);
 				p.save_draft(doc)
 			});
-			button(doc, row, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
-				read(doc, p);
-				p.preview(doc)
-			});
+			let preview =
+				button(doc, row, body, "ms-preview", &tr!("snips.preview"), move |doc, p| {
+					read(doc, p);
+					p.preview(doc)
+				});
+			doc.remove_class(preview, "accent");
+			doc.add_class(preview, "ghost");
+			doc.append(row, save);
 		});
 	}
 
@@ -927,8 +980,39 @@ pub(super) fn open_project(app: &mut Tern, root: &Path) {
 /// The settings list validates the selected snapshot on its worker first.
 /// Open the same editor and target review path used by the terminal command.
 pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<usize>, edit: bool) {
+	open_panel(app, library, selected, edit, None);
+}
+
+pub(super) fn open_for_dock(app: &mut Tern, library: Library) -> Option<DialogHandle> {
+	open_panel(app, library, None, false, None)
+}
+
+pub(super) fn edit_quick(
+	app: &mut Tern,
+	library: Library,
+	at: Option<usize>,
+	group: &str,
+) -> Option<DialogHandle> {
+	if let Some(i) = at
+		&& library
+			.rows
+			.get(i)
+			.is_none_or(|e| e.reference || e.name.is_empty())
+	{
+		return None;
+	}
+	open_panel(app, library, at, true, Some(group))
+}
+
+fn open_panel(
+	app: &mut Tern,
+	library: Library,
+	selected: Option<usize>,
+	edit: bool,
+	quick_group: Option<&str>,
+) -> Option<DialogHandle> {
 	if !super::mint::enabled() || selected.is_some_and(|i| i >= library.rows.len()) {
-		return;
+		return None;
 	}
 	app.stage.reclaim_terms(&mut app.session);
 	let binding = binding::Binding::open(app, &library.root);
@@ -941,27 +1025,59 @@ pub(super) fn open_library(app: &mut Tern, library: Library, selected: Option<us
 	} else {
 		library.root.clone()
 	};
-	let subtitle = binding.subtitle(app);
-	let dialog = Dialog::new(tr!("snips.title"))
-		.subtitle(subtitle)
+	let quick_only = quick_group.is_some();
+	let dialog = if quick_only {
+		let title = if selected.is_some() {
+			tr!("quick_editor.edit")
+		} else {
+			tr!("quick_editor.new")
+		};
+		let base = Dialog::new(title);
+		if library.root.is_empty() {
+			base
+		} else {
+			base.subtitle(library.root.clone())
+		}
+	} else {
+		Dialog::new(tr!("snips.title")).subtitle(binding.subtitle(app))
+	};
+	let dialog = dialog
 		.no_cancel()
 		.dismiss_on_backdrop()
 		.open(&mut app.ui, app.regions.panel);
 	let doc = &mut app.ui;
 	doc.add_class(dialog.layer, "tn-mint-snippets");
+	if quick_only {
+		doc.add_class(dialog.layer, "ms-direct");
+	}
 	doc.attach_component_sheets(dialog.layer, stencil_kit::DIALOG_HOST, &[SHEET]);
 	let entry = selected
 		.map(|i| library.rows[i].clone())
-		.unwrap_or_default();
-	let mut state =
-		Panel { dialog, library, directory, binding, selected, entry, query: String::new() };
+		.unwrap_or_else(|| Entry {
+			group: quick_group.unwrap_or_default().to_owned(),
+			..Entry::default()
+		});
+	let mut state = Panel {
+		dialog,
+		library,
+		directory,
+		binding,
+		selected,
+		entry,
+		query: String::new(),
+		editor: None,
+		quick_only,
+	};
 	if edit {
 		state.edit(doc);
 	} else {
 		state.list(doc);
 	}
 	doc.set_state(dialog.body, state);
-	binding::watch(doc, dialog);
+	if !quick_only {
+		binding::watch(doc, dialog);
+	}
+	Some(dialog)
 }
 
 #[cfg(test)]

@@ -16,6 +16,7 @@ versions (`src/changelog.rs`).
 ### Added
 
 - **Verify commits before a remote build.** Choose **Require commits on host** to check each selected range and upload only the disk edits you chose.
+- **Give a snippet a quick button.** Pick its color and whether a click fills the line or sends it. Editing the command resets it to fill only.
 - **Identify terminals by tab and block.** Batch confirmations and live receipts pair each position with the same target number you see in run history.
 - **Keep terminal confirmation in reach.** Scroll long previews with the actions in place. If a terminal changes, choose targets again with the same arguments and review before sending.
 - **Inspect version differences in a tool block.** Python and Luau tools can offer compact rows with text and actions. Try the sample firmware comparison, expand one board, filter differences and finish in the same run.
