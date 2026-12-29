@@ -49257,6 +49257,66 @@ en = "This replaces the reviewed definition. Other library entries may reference
 zh-Hans = "这会覆盖已审阅的定义。其他库条目可能也引用了这个文件。"
 zh-Hant = "這會覆寫已檢閱的定義。其他工具庫項目可能也引用了這個檔案。"
 
+[mint_builder.layout]
+en = "Layout"
+zh-Hans = "参数布局"
+zh-Hant = "參數版面"
+
+[mint_builder.stack]
+en = "One column"
+zh-Hans = "单列"
+zh-Hant = "單欄"
+
+[mint_builder.pairs]
+en = "Two columns"
+zh-Hans = "自适应双列"
+zh-Hant = "自適應雙欄"
+
+[mint_builder.spacing]
+en = "Spacing"
+zh-Hans = "控件间距"
+zh-Hant = "控制項間距"
+
+[mint_builder.regular]
+en = "Regular"
+zh-Hans = "常规"
+zh-Hant = "一般"
+
+[mint_builder.compact]
+en = "Compact"
+zh-Hans = "紧凑"
+zh-Hant = "緊湊"
+
+[mint_builder.layout_hint]
+en = "Give adjacent parameters the same group name to show them together. Two columns fold into one in narrow panes."
+zh-Hans = "相邻参数使用相同的分组名即可排在一起。双列在窄窗中自动改为单列。"
+zh-Hant = "相鄰參數使用相同的群組名稱即可排在一起。雙欄在窄窗中自動改為單欄。"
+
+[mint_builder.group]
+en = "Group"
+zh-Hans = "分组"
+zh-Hant = "群組"
+
+[mint_builder.groups]
+en = "Groups · {count}"
+zh-Hans = "{count} 个分组"
+zh-Hant = "{count} 個群組"
+
+[mint_builder.group_hint]
+en = "Optional group name"
+zh-Hans = "分组名（可选）"
+zh-Hant = "群組名稱（選填）"
+
+[mint_builder.layout_error]
+en = "Choose stack or pairs and regular or compact spacing."
+zh-Hans = "布局请选择 stack 或 pairs，间距请选择 regular 或 compact。"
+zh-Hant = "版面請選用 stack 或 pairs，間距請選用 regular 或 compact。"
+
+[mint_builder.group_error]
+en = "Use a group name of up to 48 printable characters or leave it empty."
+zh-Hans = "分组名最多 48 个可打印字符，也可以留空。"
+zh-Hant = "群組名稱最多 48 個可列印字元，也可以留空。"
+
 [mint_builder.field_hint]
 en = "Optional. Each parameter offers up to 12 choices. The first is selected by default."
 zh-Hans = "参数可选。每个参数最多 12 个选项，第一项为默认值。"
@@ -51763,9 +51823,94 @@ zh-Hans = "SSH 会话转发"
 zh-Hant = "SSH 工作階段轉送"
 
 [mint_forward.scope]
-en = "Changes last for this SSH session only. Saved settings stay unchanged. Remote and SOCKS5 rules are read-only."
-zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。远程和 SOCKS5 规则只读。"
-zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。遠端和 SOCKS5 規則唯讀。"
+en = "Changes last for this SSH session only. Saved settings stay unchanged. SOCKS5 rules are read-only."
+zh-Hans = "改动仅限当前 SSH 会话，不写入连接设置。SOCKS5 规则只读。"
+zh-Hant = "變更僅限目前的 SSH 工作階段，不寫入連線設定。SOCKS5 規則唯讀。"
+
+[mint_forward.pending]
+en = "Another server request is pending. Refresh before changing remote rules."
+zh-Hans = "正在等待服务器答复。请刷新后再更改远程规则。"
+zh-Hant = "正在等候伺服器回覆。請重新整理後再變更遠端規則。"
+
+[mint_forward.retired]
+en = "That server port was already requested in this session. Choose another port."
+zh-Hans = "本次会话已请求过该远程端口，请换用其他端口。"
+zh-Hant = "本次工作階段已要求過該遠端連接埠，請改用其他連接埠。"
+
+[mint_forward.budget]
+en = "Remote port request limit reached for this session (128)."
+zh-Hans = "本次会话已达到远程端口请求上限（128 次）。"
+zh-Hant = "本次工作階段已達遠端連接埠要求上限（128 次）。"
+
+[mint_forward.refused]
+en = "The server refused the listener or did not confirm it. Local access stays blocked."
+zh-Hans = "服务器拒绝或未确认监听。本机访问已阻断。"
+zh-Hant = "伺服器拒絕或未確認監聽。本機存取已阻擋。"
+
+[mint_forward.rollback]
+en = "Unexpected or late reply. Local access blocked. Sent a stop request."
+zh-Hans = "回包异常或超时。已阻断本机访问并请求停止。"
+zh-Hant = "回覆異常或逾時。已阻擋本機存取並要求停止。"
+
+[mint_forward.add_remote]
+en = "Add remote forward"
+zh-Hans = "添加远程转发"
+zh-Hant = "新增遠端轉送"
+
+[mint_forward.enabled]
+en = "Server confirmed"
+zh-Hans = "服务器已确认"
+zh-Hant = "伺服器已確認"
+
+[mint_forward.late]
+en = "No reply yet. Local access blocked. Late approval will trigger a stop request. Refresh to check."
+zh-Hans = "服务器尚未答复。已阻断本机访问，迟到的批准将触发停止请求。请刷新核对。"
+zh-Hant = "伺服器尚未回覆。已阻擋本機存取，若稍後核准，將要求停止。請重新整理核對。"
+
+[mint_forward.blocked]
+en = "Stop not confirmed. The server may still be listening. Local access is blocked."
+zh-Hans = "停止未获确认，服务器可能仍在监听。本机访问已阻断。"
+zh-Hant = "停止未獲確認，伺服器可能仍在監聽。本機存取已阻擋。"
+
+[mint_forward.wait_stop]
+en = "Local access blocked. Awaiting stop confirmation. Refresh to check."
+zh-Hans = "已阻断本机访问，正在等待停止确认。请刷新核对。"
+zh-Hant = "已阻擋本機存取，正在等候停止確認。請重新整理核對。"
+
+[mint_forward.change]
+en = "Stop and edit"
+zh-Hans = "停止并修改"
+zh-Hant = "停止並修改"
+
+[mint_forward.retry]
+en = "Retry stop"
+zh-Hans = "重试停止"
+zh-Hant = "重試停止"
+
+[mint_forward.revoke]
+en = "Stop all streams for this rule and ask the server to release the port. This session cannot reuse that port."
+zh-Hans = "立即断开此规则的所有连接，并请求服务器释放端口。本次会话不能复用该远程端口。"
+zh-Hant = "立即中斷此規則的所有連線，並要求伺服器釋放連接埠。本次工作階段無法重用該遠端連接埠。"
+
+[mint_forward.change_hint]
+en = "After confirmation, choose a new server port and review a new rule. Cancelling the edit leaves the old rule stopped."
+zh-Hans = "停止确认后，请选择新远程端口并核对新规则。取消编辑不会恢复原规则。"
+zh-Hant = "確認停止後，請選擇新的遠端連接埠並核對新規則。取消編輯不會還原原規則。"
+
+[mint_forward.remote_hint]
+en = "Remote forward · Both ends use 127.0.0.1. Choose a server port not yet requested in this session."
+zh-Hans = "远程转发 · 两端都使用 127.0.0.1。请选择本次会话尚未请求过的远程端口。"
+zh-Hant = "遠端轉送 · 兩端均使用 127.0.0.1。請選擇本次工作階段尚未要求過的遠端連接埠。"
+
+[mint_forward.destination]
+en = "Local destination · 127.0.0.1 port"
+zh-Hans = "本机目标端口 · 127.0.0.1"
+zh-Hant = "本機目標連接埠 · 127.0.0.1"
+
+[mint_forward.trust]
+en = "Server users can reach this local service. SSH requests loopback only. The server controls the actual bind and may expose it to the network. Continue only if you trust its binding policy."
+zh-Hans = "服务器上的用户可访问此本机服务。SSH 仅请求回环监听，实际绑定取决于服务器，可能对外开放。仅在信任服务器绑定策略时继续。"
+zh-Hant = "伺服器上的使用者可存取此本機服務。SSH 僅要求迴路監聽，實際綁定位址取決於伺服器，可能對外開放。僅在信任伺服器綁定政策時繼續。"
 
 [mint_forward.closed]
 en = "Cannot confirm the current rules. Finish signing in and reopen Forwarding in the original SSH tab to check before trying again."

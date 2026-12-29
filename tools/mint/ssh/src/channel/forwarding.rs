@@ -30,6 +30,11 @@ impl Input {
 }
 
 impl Control {
+	pub(crate) fn owner(&self) -> impl Fn() -> bool + use<> {
+		let gui = self.pipe.gui.clone();
+		move || gui.alive()
+	}
+
 	pub(crate) fn open(launch: &Launch<'_>, host: &Host) -> Option<Self> {
 		Some(Self {
 			pipe:   launch.forwarding().ok()?,

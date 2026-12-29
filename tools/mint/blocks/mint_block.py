@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from itertools import groupby
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,9 +68,16 @@ def entries(value, limit, minimum=1):
     return value
 
 
-def keys(obj, expected):
-    if not isinstance(obj, dict) or set(obj) != set(expected):
+def keys(obj, expected, optional=()):
+    if not isinstance(obj, dict) or set(obj).difference(optional) != set(expected):
         raise ValueError(tr("Expected fields {fields}", fields=", ".join(expected)))
+
+
+def definition_keys(spec):
+    keys(spec, ("version", "title", "fields", "actions"), ("layout", "density"))
+    if spec.get("layout", "stack") not in ("stack", "pairs") or (
+            spec.get("density", "regular") not in ("regular", "compact")):
+        raise ValueError(tr("Choose stack or pairs and regular or compact spacing."))
 
 
 def program(action, directory):
@@ -107,14 +116,19 @@ class Panel:
         if len(data) > 65536:
             raise ValueError(tr("Definition exceeds 64 KiB"))
         spec = json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique)
-        keys(spec, ("version", "title", "fields", "actions"))
+        definition_keys(spec)
         if type(spec["version"]) is not int or spec["version"] != 1:
             raise ValueError(tr("Unsupported tool version"))
         self.title = text(spec["title"])
+        self.pairs = spec.get("layout") == "pairs"
+        self.compact = spec.get("density") == "compact"
+        self.review_token = secrets.token_hex(6)
         self.fields = entries(spec["fields"], 6, 0)
         self.values = {}
         for field in self.fields:
-            keys(field, ("id", "label", "choices"))
+            keys(field, ("id", "label", "choices"), ("group",))
+            if field.get("group", "") != "" and len(text(field["group"])) > 48:
+                raise ValueError(tr("Group names can have up to 48 characters."))
             name = text(field["id"])
             text(field["label"])
             if not re.fullmatch("[a-z][a-z0-9_]*", name) or name in self.values:
@@ -135,6 +149,9 @@ class Panel:
                     raise ValueError(tr("Unknown parameter {arg}", arg=arg))
             self.actions.append((text(action["label"]), prefix, args))
         self.index = 0
+        self.controls = {f"pick-{i}-{j}" for i, field in enumerate(self.fields)
+                         for j in range(len(field["choices"]))}
+        self.controls.update(f"action-{i}" for i in range(len(self.actions)))
         self.status = ""
         self.output = ""
         self.process = None
@@ -226,10 +243,50 @@ class Panel:
         return code, stop
 
     def action(self, event):
-        return event
+        if event == "close":
+            return event
+        if self.process and event != "cancel":
+            return "disabled"
+        return f"{event}-{self.review_token}"
 
     def on_action(self, event):
-        self.dispatch(event)
+        if self.process:
+            if event == self.action("cancel"):
+                self.dispatch("cancel")
+            return
+        if event == self.action("run"):
+            self.review_token = secrets.token_hex(6)
+            self.dispatch("run")
+            return
+        # Only a control from the last idle form of this instance may edit.
+        control, _, stamp = event.rpartition("-")
+        if stamp != self.review_token or control not in self.controls:
+            return
+        self.review_token = secrets.token_hex(6)
+        self.dispatch(control)
+        return control
+
+    def form(self, button, busy):
+        gap = "xs" if self.compact else "sm"
+        fields = groupby(enumerate(self.fields), lambda item: item[1].get("group", ""))
+        for index, (group, members) in enumerate(fields):
+            if group:
+                title = ui.span(group, "muted" if self.compact else "title")
+                yield ui.text([title], key=f"group-{index}", role="mint.group")
+            rows = []
+            for i, field in members:
+                options = [
+                    button(v, f"pick-{i}-{j}", on=v == self.values[field["id"]], disabled=busy)
+                    for j, v in enumerate(field["choices"])
+                ]
+                size = dict(grow=1, basis=0.46, min={"w": "24ch"}) if self.pairs else {}
+                rows.append(ui.field(ui.row(*options, wrap=True, gap=gap, key="values"),
+                                     label=field["label"], key=f"field-{i}", **size))
+            if self.pairs:
+                yield ui.row(*rows, key=f"pair-{index}", gap="sm" if self.compact else "md",
+                             align="start", wrap=True, role="mint.pairs")
+            else:
+                yield from rows
 
     def view(self):
         busy = self.process is not None
@@ -241,18 +298,13 @@ class Panel:
         def button(label, event, **props):
             return ui.button(label, key=event, role="mint." + event, actions={"click": self.action(event)}, **props)
 
-        for i, field in enumerate(self.fields):
-            controls = [
-                button(v, f"pick-{i}-{j}", on=v == self.values[field["id"]], disabled=busy)
-                for j, v in enumerate(field["choices"])
-            ]
-            main.append(ui.field(ui.row(*controls, wrap=True, gap="sm", key="values"),
-                                 label=field["label"], key=field["id"] + "-field"))
+        main.extend(self.form(button, busy))
         options = [
             button(label, f"action-{i}", on=i == self.index, disabled=busy)
             for i, (label, _, _) in enumerate(self.actions)
         ]
-        main.append(ui.field(ui.row(*options, wrap=True, gap="sm", key="choices"), label=tr("Action"), key="actions"))
+        main.append(ui.field(ui.row(*options, wrap=True, gap="xs" if self.compact else "sm",
+                                    key="choices"), label=tr("Action"), key="actions"))
         main.append(ui.code(self.preview(), wrap=True, key="preview"))
         if self.status:
             main.append(ui.text(self.status, key="status"))

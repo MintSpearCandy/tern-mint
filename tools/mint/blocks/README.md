@@ -58,6 +58,39 @@ The JSON file's parent folder is the working directory.
   Combined output goes to a temporary file. The view shows the first 8 KiB
   decoded as UTF-8. Avoid programs with unbounded output or background jobs.
 
+## Arrange the form
+
+The native editor offers layout and spacing on the first tab. Under
+Parameters, give adjacent fields the same group name to share a heading.
+Leave the name empty for no heading. Groups preserve the field order and
+do not change parameter IDs, arguments, or the permissions of an action.
+
+The following version 1 example uses a sample file from this folder.
+
+```json
+{
+  "version": 1,
+  "title": "Compare files",
+  "layout": "pairs",
+  "density": "compact",
+  "fields": [
+    {"group": "Files", "id": "left", "label": "First", "choices": ["example.json", "demo.json"]},
+    {"group": "Files", "id": "right", "label": "Second", "choices": ["demo.json", "example.json"]}
+  ],
+  "actions": [
+    {"label": "Object IDs", "command": "git", "args": ["hash-object", "--no-filters", "--", "$form.left", "$form.right"]}
+  ]
+}
+```
+
+All three additions are optional. `layout` defaults to `stack`. With
+`pairs`, up to two fields share a row, wrapping as the pane narrows.
+`density` defaults to `regular`. Choosing `compact` reduces spacing and
+uses quieter group headings. The host supplies light and dark colors.
+Each `group` is plain text up to 48 printable characters. Styles,
+control identifiers and event handlers cannot be supplied by the file.
+Older hosts require removing these optional keys before opening a copy.
+
 ## Interactive Luau in a Mint tool block
 
 In the Mint tool chooser open [sandbox.json](sandbox.json). Check its

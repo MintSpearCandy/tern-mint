@@ -15,6 +15,8 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Arrange native tool forms.** Group adjacent parameters, opt into compact spacing or paired fields and collapse pairs in narrow tool blocks. New layout properties require a compatible host. Older plain forms keep their layout.
+- **Manage remote port forwards in a live SSH terminal.** Review each loopback listener and its local destination. Stopping cuts off active streams. Changing a remote listener requires a fresh port and a second confirmation. Late requests never turn into active listeners.
 - **Review an Agent suggestion.** Select a live chat in your session from the snippet library. Check the latest reply against a saved reference, inspect the expanded text and choose the receiving terminals. Changing the reply invalidates approval.
 - **Open restored pages when you view them.** In Mint on Windows, restoring a session leaves background web tabs unloaded until first shown. You can turn this off in General settings. Pages paused by an interruption still need explicit recovery.
 - **Use interactive tools in the window language.** New tool blocks use English, Simplified Chinese or Traditional Chinese for built-in prompts, confirmations and results. Script output and argument values stay as written.
