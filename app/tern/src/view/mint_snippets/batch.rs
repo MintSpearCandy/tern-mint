@@ -380,7 +380,18 @@ fn confirm(doc: &mut Document, p: &Panel, req: Request, front: Vec<Front>, can_r
 		let review = repeat::Review::capture(doc, &req);
 		let mut repeated = false;
 		for (n, (t, f)) in req.targets.iter().zip(&front).enumerate() {
-			text(doc, list, "ms-title", &format!("{} · {}", target_number(n + 1), t.label()));
+			text(doc, list, "ms-title", &format!("{} · {}", target_number(n + 1), t.position.label()));
+			if !t.title.is_empty() {
+				let name = part(doc, list, "ms-review-name");
+				doc.set_attr(name, "title", t.title.clone());
+				doc.append_text(name, &t.title);
+			}
+			let dir = if t.pid == f.pid {
+				t.cwd.clone()
+			} else {
+				format!("PID {} · {}", t.pid, t.cwd)
+			};
+			text(doc, list, "ms-meta", &dir);
 			text(
 				doc,
 				list,
