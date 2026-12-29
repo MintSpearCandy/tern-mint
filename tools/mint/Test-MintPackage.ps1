@@ -60,7 +60,8 @@ if ($portable) {
         'tools/mint/luau/target/release/mint-luau.exe', 'tools/mint/ssh/target/release/mint-ssh.exe',
         'target/release/conpty.dll', 'target/release/OpenConsole.exe', 'sdk/python/src/tern_sdk/__init__.py',
         'tools/mint/blocks/mint_block.py', 'tools/mint/blocks/mint_review.py', 'tools/mint/blocks/mint_tool.py',
-        'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_run.py',
+        'tools/mint/blocks/mint_job.py','tools/mint/blocks/mint_rpc.py','tools/mint/blocks/mint_display.py','tools/mint/blocks/mint_run.py',
+        'tools/mint/blocks/sandbox.json', 'tools/mint/blocks/sandbox.luau',
         'tools/build/conpty/LICENSE', 'tools/build/conpty/NOTICE.md', 'tools/build/conpty/terminal-NOTICE.md')
 } else {
     $required += @('target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/PILOT.md')

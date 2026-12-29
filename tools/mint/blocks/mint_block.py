@@ -93,6 +93,8 @@ def script_digest(path):
 
 
 class Panel:
+    resolve = staticmethod(program)
+
     def __init__(self, path: Path, scope: str, allow_run: bool):
         self.path = path.resolve(strict=True)
         self.scope = scope
@@ -121,8 +123,8 @@ class Panel:
         self.actions = []
         self.scripts = {}
         for action in entries(spec["actions"], 6):
-            prefix = program(action, self.path.parent)
-            if "python" in action:
+            prefix = self.resolve(action, self.path.parent)
+            if "python" in action or "luau" in action:
                 self.scripts[len(self.actions)] = script_digest(prefix[-1])
             args = [text(v) for v in entries(action["args"], 32, 0)]
             for arg in args:

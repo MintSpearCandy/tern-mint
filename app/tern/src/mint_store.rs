@@ -44,9 +44,9 @@ const STALE: &str = "连接已变更，请刷新 / Connection changed, please re
 const KEY: &str =
 	"请选择可读取的 OpenSSH Ed25519 私钥 / Select a readable OpenSSH Ed25519 private key";
 const LIMIT: usize = 1024 * 1024;
-const ENTRIES: &str = "entries-v9.json";
-const GROUPS: &str = "groups-v9.json";
-const GROUP_MOVE: &str = "groups-move-v9.json";
+const ENTRIES: &str = "entries-v10.json";
+const GROUPS: &str = "groups-v10.json";
+const GROUP_MOVE: &str = "groups-move-v10.json";
 const OLD_ENTRIES: &str = "entries-v5.json";
 const OLD_GROUPS: &str = "groups.json";
 const UNGROUPED: &str = "未分组";
@@ -550,13 +550,16 @@ impl Connection {
 		require(
 			self.forwards.len() <= 8
 				&& self.forwards.iter().all(|rule| {
-					matches!(rule.direction.as_str(), "local" | "remote")
+					let valid_target = match rule.direction.as_str() {
+						"dynamic" => rule.host.is_empty() && rule.port == 0,
+						"local" | "remote" => rule.port != 0 && valid_host(&rule.host),
+						_ => false,
+					};
+					valid_target
 						&& rule.listen != 0
-						&& rule.port != 0
-						&& valid_host(&rule.host)
-						&& bindings.insert((&rule.direction, rule.listen))
+						&& bindings.insert((rule.direction == "remote", rule.listen))
 				}),
-			"请检查转发地址及端口，同方向监听端口不能重复 / Check forwarding addresses and unique \
+			"请检查转发地址及端口，同一端监听端口不能重复 / Check forwarding addresses and unique \
 			 listener ports",
 		)?;
 		require(
@@ -722,6 +725,8 @@ fn records(dir: &Path) -> Result<Vec<Connection>, String> {
 	// and leave the old list intact for those builds.
 	let (data, legacy) = if let Some(data) = read(&dir.join(ENTRIES), LIMIT)? {
 		(data, false)
+	} else if let Some(data) = read(&dir.join("entries-v9.json"), LIMIT)? {
+		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v8.json"), LIMIT)? {
 		(data, false)
 	} else if let Some(data) = read(&dir.join("entries-v7.json"), LIMIT)? {
@@ -860,7 +865,8 @@ fn check_groups(groups: &[String]) -> Result<(), String> {
 
 fn group_bytes(dir: &Path, file: &str) -> Result<Option<Vec<u8>>, String> {
 	match read(&dir.join(file), LIMIT)? {
-		None if file == GROUPS => group_bytes(dir, "groups-v8.json"),
+		None if file == GROUPS => group_bytes(dir, "groups-v9.json"),
+		None if file == "groups-v9.json" => group_bytes(dir, "groups-v8.json"),
 		None if file == "groups-v8.json" => group_bytes(dir, "groups-v7.json"),
 		None if file == "groups-v7.json" => group_bytes(dir, "groups-v6.json"),
 		None if file == "groups-v6.json" => read(&dir.join(OLD_GROUPS), LIMIT),
@@ -904,6 +910,7 @@ fn recover_group_move(dir: &Path) -> Result<(), String> {
 	recover_move_at(dir, "groups-move-v6.json", "entries-v6.json", "groups-v6.json")?;
 	recover_move_at(dir, "groups-move-v7.json", "entries-v7.json", "groups-v7.json")?;
 	recover_move_at(dir, "groups-move-v8.json", "entries-v8.json", "groups-v8.json")?;
+	recover_move_at(dir, "groups-move-v9.json", "entries-v9.json", "groups-v9.json")?;
 	recover_move_at(dir, GROUP_MOVE, ENTRIES, GROUPS)
 }
 
@@ -2099,6 +2106,17 @@ mod tests {
 		assert!(row.validate().is_err());
 		row.forwards[1].direction = "remote".into();
 		assert!(row.validate().is_ok());
+		row.forwards.push(Forward {
+			direction: "dynamic".into(),
+			listen: 8022,
+			..Default::default()
+		});
+		assert!(row.validate().is_err());
+		row.forwards[2].listen = 1080;
+		assert!(row.validate().is_ok());
+		row.forwards[2].host = "localhost".into();
+		assert!(row.validate().is_err());
+		row.forwards.pop();
 		row.login.push(LoginStep {
 			expect: "$".into(),
 			send: "date\nexit".into(),
@@ -2319,6 +2337,48 @@ mod tests {
 		open().create_group("Boards").unwrap();
 		assert_eq!(fs::read(dir.join(OLD_ENTRIES)).unwrap(), bytes);
 		assert_eq!(fs::read(dir.join(OLD_GROUPS)).unwrap(), br#"["Lab"]"#);
+	}
+
+	#[test]
+	fn dynamic_forwards_keep_v9_readable_and_recover_its_group_move_before_import() {
+		let root = tempfile::tempdir().unwrap();
+		let dir = root.path().join("profile");
+		fs::create_dir_all(&dir).unwrap();
+		let open = || Store::open(dir.clone()).unwrap();
+		let mut previous = fixture(root.path());
+		previous.id = "1".repeat(32);
+		previous.group = "Lab".into();
+		previous.normalize();
+		let bytes = serde_json::to_vec(&[&previous]).unwrap();
+		write(&dir.join("entries-v9.json"), &bytes).unwrap();
+		let moved = br#"["New"]"#;
+		write(&dir.join("groups-v9.json"), moved).unwrap();
+		let pending = GroupMove {
+			before:      vec!["Lab".into()],
+			moved:       digest(moved),
+			old_entries: Some(digest(&bytes)),
+			new_entries: "uncommitted".into(),
+		};
+		write(&dir.join("groups-move-v9.json"), &serde_json::to_vec(&pending).unwrap()).unwrap();
+		assert_eq!(open().rows, [previous.clone()]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab"]);
+		assert!(!dir.join("groups-move-v9.json").exists());
+		assert!(!dir.join(ENTRIES).exists() && !dir.join(GROUPS).exists());
+		let mut edited = previous.clone();
+		edited.forwards.push(Forward {
+			direction: "dynamic".into(),
+			listen: 1080,
+			..Default::default()
+		});
+		let saved = open().save(Some(&previous), edited).unwrap();
+		open().create_group("Serial").unwrap();
+		assert_eq!(open().rows, [saved]);
+		assert_eq!(explicit_groups(&dir).unwrap(), ["Lab", "Serial"]);
+		assert_eq!(fs::read(dir.join("entries-v9.json")).unwrap(), bytes);
+		assert_eq!(fs::read(dir.join("groups-v9.json")).unwrap(), br#"["Lab"]"#);
+		// A corrupt current file must not silently revive the older snapshot.
+		write(&dir.join(ENTRIES), b"[").unwrap();
+		assert!(Store::open(dir).is_err());
 	}
 
 	#[test]

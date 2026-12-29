@@ -15,6 +15,12 @@ versions (`src/changelog.rs`).
 
 ### Added
 
+- **Show measurements inside interactive tool blocks.** Python and Luau actions can update a compact table, a line trend and an eight-line log without scripting the UI. Updates are batched and bounded. Cancelled or failed runs clear their measurements.
+- **Manage local forwarding in a live SSH block.** Review, add, move or stop loopback forwards for this session without editing the saved profile. To change a destination on the same port, stop the old rule first. Remote and dynamic forwards are listed read-only.
+- **Optional local SOCKS5 in SSH sessions.** Add a loopback port, then opt in with a separate temporary password at each login. The proxy supports authenticated TCP connections only. Updated connections are saved in a separate v10 list so older builds can still read v9.
+- **Run interactive Luau tools in a block.** Review arguments and source, follow progress, answer a bounded prompt or cancel the run. The sandbox has no terminal, file, process or network API. A returned snippet suggestion still needs manual review and target selection.
+- **Keep keyboard actions on the focused control.** Moving between panes, opening a dialog or switching windows while holding Space no longer clicks the next button on release. In a web block, Tab to a toolbar button and use Enter or Space. Escape returns input to the page.
+- **Review a snippet suggestion before sending.** Copy a saved text snippet reference without values. Paste a filled suggestion or review an interactive Python result in Snippets. Choose the terminals and confirm the exact text yourself. Session receipts link the run and snippet revision without recording values.
 - **Track WebView2 setup and preview failures.** Stop pending navigation when required event handlers cannot be installed. Ignore late errors from retired controllers and include visibility and capture timing in the anonymous diagnostic summary.
 - **Use a second SSH jump host.** Choose a saved, pinned jump chain with separate credentials on each hop. Verify the route before starting a shell, opening files or building. A failed hop never triggers a direct connection.
 - **Build with local commits.** Pick an earlier linear ancestor per repository and review the net file changes alongside selected working edits. The temporary remote build checks its baseline and leaves the repository history alone.

@@ -93,9 +93,16 @@ pub(in crate::daemon) fn into_async(stream: Stream) -> io::Result<AsyncClientStr
 /// Open a user-only local connection and verify the server before any request.
 /// A pipe suffix identifies an instance, not an authority to serve it.
 #[cfg(windows)]
-pub(crate) fn connect_helper(socket: &Path, expected: &Path) -> io::Result<AsyncClientStream> {
+pub(crate) fn connect_helper(
+	socket: &Path,
+	expected: &Path,
+	child: Option<u32>,
+) -> io::Result<AsyncClientStream> {
 	let stream = connect(socket)?;
 	let pid = stream.server_pid()?;
+	if child.is_some_and(|expected| expected != pid) {
+		return Err(io::ErrorKind::PermissionDenied.into());
+	}
 	let image = super::process::image_path(pid).ok_or(io::ErrorKind::PermissionDenied)?;
 	if dunce::canonicalize(image)? != dunce::canonicalize(expected)? {
 		return Err(io::ErrorKind::PermissionDenied.into());

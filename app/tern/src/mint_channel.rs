@@ -30,6 +30,7 @@ pub(crate) struct Launch {
 	/// Sanitized quick address only, scoped to this launch and never restored.
 	pub(crate) quick_address: Option<String>,
 	pub(crate) kind:          &'static str,
+	pub(crate) shell:         bool,
 	pub(crate) id:            String,
 }
 
@@ -64,6 +65,9 @@ impl Launch {
 	pub(crate) fn attach(argv: &mut Vec<String>) -> Option<Self> {
 		let (program, args) = argv.split_first()?;
 		let kind = helper(program, args)?;
+		let shell = kind == "files"
+			&& (args.first().is_some_and(|a| a == "--quick-shell")
+				|| args.last().is_some_and(|a| a == "shell"));
 		let mut bytes = [0; 16];
 		getrandom::fill(&mut bytes).ok()?;
 		let id = stencil_encoding::hex::encode(&bytes);
@@ -73,7 +77,7 @@ impl Launch {
 		} else {
 			argv.extend(["--debug-channel".to_owned(), endpoint]);
 		}
-		Some(Self { kind, id, quick_address: None, rejoin: None })
+		Some(Self { kind, shell, id, quick_address: None, rejoin: None })
 	}
 }
 
@@ -158,19 +162,24 @@ pub(crate) struct Client {
 
 impl Client {
 	pub(crate) fn open(kind: &str, id: &str) -> Result<Self, String> {
-		Self::wait(kind, id, if kind == "trust" { 15 } else { 2 })
+		Self::wait(kind, id, if kind == "trust" { 15 } else { 2 }, None)
+	}
+
+	pub(crate) fn forwarding(id: &str, child: u32) -> Result<Self, String> {
+		Self::wait("forward", id, 2, Some(child))
 	}
 
 	/// Wait off the UI thread while the dedicated SFTP terminal handles login.
 	/// Peer identity and the one-launch pipe name are still checked on every
 	/// attempt.
 	pub(crate) fn files_after_login(id: &str) -> Result<Self, String> {
-		Self::wait("files", id, 300)
+		Self::wait("files", id, 300, None)
 	}
 
-	fn wait(kind: &str, id: &str, seconds: u64) -> Result<Self, String> {
+	fn wait(kind: &str, id: &str, seconds: u64, child: Option<u32>) -> Result<Self, String> {
 		let (component, file) = match kind {
 			"files" | "trust" => ("ssh", "mint-ssh.exe"),
+			"forward" if child.is_some_and(|pid| pid != 0) => ("ssh", "mint-ssh.exe"),
 			"debug" => ("device", "mint-device.exe"),
 			_ => return Err(INVALID.into()),
 		};
@@ -197,7 +206,7 @@ impl Client {
 						let opened = (|| {
 							let exe = env::current_exe().map_err(|_| INVALID)?;
 							let expected = crate::mint_store::bundled(&exe, component, file)?;
-							Ok::<_, String>(crate::daemon::connect_helper(&path, &expected))
+							Ok::<_, String>(crate::daemon::connect_helper(&path, &expected, child))
 						})();
 						let _ = send.send(opened);
 					})
@@ -218,7 +227,7 @@ impl Client {
 						},
 					}
 				};
-				pump(pipe, rx, &mailbox).await
+				pump(pipe, rx, &mailbox, child.is_some()).await
 			};
 			tokio::select! {
 				_ = dropped=>{},
@@ -269,15 +278,29 @@ async fn pump(
 	pipe: impl AsyncRead + AsyncWrite + Unpin,
 	rx: Receiver<Vec<u8>>,
 	out: &Mailbox,
+	forwarding: bool,
 ) -> Result<(), String> {
 	let (read, mut write) = tokio::io::split(pipe);
 	let mut read = BufReader::new(read);
 	let mut line = Vec::new();
+	// A forward pipe may exist before the shell starts serving, e.g.
+	// during the interactive SOCKS prompt. Bound the initial snapshot
+	// and every reply, but never expire an idle review or file transfer.
+	let deadline = || tokio::time::Instant::now() + Duration::from_secs(5);
+	let mut awaiting = forwarding.then(deadline);
 	loop {
 		let mut frame = (&mut read).take(MAX_EVENT - line.len() as u64);
 		tokio::select! {
-			n=frame.read_until(b'\n',&mut line)=>{
-				if n.map_err(|_|ENDED)?==0{return Err(ENDED.into())}
+			n=async {
+				let read = frame.read_until(b'\n',&mut line);
+				if let Some(by) = awaiting {
+					tokio::time::timeout_at(by, read).await.map_err(|_| ENDED)?
+				} else {
+					read.await
+				}.map_err(|_| ENDED)
+			}=>{
+				if n? == 0 {return Err(ENDED.into())}
+				awaiting = None;
 				if line.last()!=Some(&b'\n'){return Err(INVALID.into())}
 				let event=serde_json::from_slice::<Value>(&line).map_err(|_|INVALID)?;
 				if !event.is_object(){return Err(INVALID.into())}
@@ -287,6 +310,7 @@ async fn pump(
 			request=rx.recv_async()=>{
 				let data=request.map_err(|_|ENDED)?;
 				tokio::time::timeout(Duration::from_secs(5),write.write_all(&data)).await.map_err(|_|ENDED)?.map_err(|_|ENDED)?;
+				awaiting = forwarding.then(deadline);
 			}
 		}
 	}
@@ -314,10 +338,12 @@ mod tests {
 			vec!["mint-device.exe", "tcp"],
 			vec!["mint-ssh.exe", "--quick-shell", "host", "22", "user", "pin"],
 			vec!["mint-ssh.exe", "--expected-sha256", "digest", "catalog", "a", "shell"],
+			vec!["mint-ssh.exe", "--expected-sha256", "digest", "catalog", "a", "files"],
 		] {
 			let old = cmd.into_iter().map(String::from).collect::<Vec<_>>();
 			let mut a = old.clone();
 			let first = Launch::attach(&mut a).unwrap();
+			assert_eq!(first.shell, old[1] == "--quick-shell" || old.last().unwrap() == "shell");
 			assert!(valid_id(&first.id));
 			assert_ne!(first.id, Launch::attach(&mut old.clone()).unwrap().id);
 			assert_eq!(forget(&a[0], a[1..].to_vec()), old[1..]);
@@ -326,5 +352,7 @@ mod tests {
 		assert!(Launch::attach(&mut other).is_none());
 		assert_eq!(forget("powershell.exe", other.clone()), other);
 		assert!(Client::open("files", r"..\other").is_err());
+		assert!(Client::open("forward", &"a".repeat(32)).is_err());
+		assert!(Client::forwarding(&"a".repeat(32), 0).is_err());
 	}
 }
