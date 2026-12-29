@@ -127,6 +127,60 @@ only to that block. Review the inputs and click **Run** yourself. Use
 terminal or sends results back to the Agent. It accepts no arguments,
 permissions, Python actions, commands or tools with multiple actions.
 
+## Expand details in a running tool
+
+In the tool chooser, open **detail-luau.json** or **detail-python.json** from
+this directory. Review the matching script before enabling Run. Both compare
+the same three offline firmware samples. Luau runs in the bundled sandbox.
+Python runs with your account's permissions.
+
+1. Select **Expand** on Board 02 to see the versions in both slots.
+2. Select **Differences**. Board 01 disappears and Board 02 stays expanded.
+3. Expand Board 03 to move the detail line. The last view leaves only
+   **Finish**, which returns the list of slots to check.
+
+You can also collapse a row or show all boards again. Each click replies
+immediately, so these examples allow up to three changes before the final
+view. Use Tab or Shift+Tab to select a button and Enter to reply once.
+Each new view starts with no selection. **Finish** ends questions early.
+**Cancel** stops the process and discards the view.
+
+### Write a small view
+
+In an interactive Python script, call `run.view(nodes)` after importing
+`mint_run as run`. In a Luau tool, check `mint.view` and call
+`mint.view(nodes)`. Both wait for one event. For example, these nodes
+place a button beside a reading.
+
+~~~json
+[
+  {"kind":"row","key":"board02","children":[
+    {"kind":"text","key":"version02","text":"Board 02 · 2.3.9"},
+    {"kind":"button","key":"detail02","text":"Expand"}
+  ]}
+]
+~~~
+
+Handle `{"event":"click","key":"detail02"}` in your script and call
+the function again with the next view. Keep the same keys for surviving
+items even when sorting or filtering. The host updates the changed nodes.
+On `{"event":"finish"}`, return a result without asking another question.
+See [Python](detail.py) and [Luau](detail.luau) for complete examples.
+
+- Supply 1–8 top-level nodes. A row holds 1–3 text or button nodes.
+  Each view allows 20 nodes including rows and at most 6 buttons.
+  Use unique keys matching `[a-z][a-z0-9_]{0,23}`. A key keeps its original
+  widget type and parent for the whole run.
+- Text must be printable and nonblank, up to 96 characters. Button labels
+  allow 16 characters, no leading or trailing spaces and at least one letter
+  or digit. The host owns layout, wrapping, colors, event routing and the
+  Finish and Cancel controls. Custom properties and raw actions are rejected.
+- This requires `view_version` 1. Use a matching host and helper. Each
+  view consumes one of four questions shared with ask, choose and form.
+  The 60-second run limit includes waiting for replies. The 128-request
+  and 4096-byte line limits still apply. A button click grants no additional
+  access. Script keys and labels should contain no private information.
+
 ## Interactive Luau in a Mint tool block
 
 In the Mint tool chooser open [sandbox.json](sandbox.json). Check its

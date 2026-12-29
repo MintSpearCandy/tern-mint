@@ -99,7 +99,15 @@ async def check(binary, root):
             passwords.append(username == "tester" and password == secret)
             return passwords[-1]
 
+    write_opens = 0
+
     class Files(asyncssh.SFTPServer):
+        def open(self, path, pflags, attrs):
+            nonlocal write_opens
+            if pflags & asyncssh.FXF_WRITE:
+                write_opens += 1
+            return super().open(path, pflags, attrs)
+
         async def scandir(self, path):
             if dedicated and not listing.is_set():
                 listing.set()
@@ -187,7 +195,7 @@ async def check(binary, root):
                     end_shell.set()
                     await asyncio.wait_for(closed.wait(), 3)
 
-        ready = dict(event="ready", version=1, host=host["host"], port=host["port"], user=host["user"])
+        ready = dict(event="ready", version=1, upload_stamp=1, host=host["host"], port=host["port"], user=host["user"])
         original = str(local / "upload.bin")
         async with attach(name, pid[0]) as (pipe, reader):
             assert await read() == ready
@@ -207,6 +215,13 @@ async def check(binary, root):
             await request("put", "data.bin", "error", local=original)
             await request("get", "empty", "error", local=original)
             assert (remote / "data.bin").read_bytes() == Path(original).read_bytes() == payload
+            # No write or echo of file identity for a stale reviewed upload.
+            before = write_opens
+            stale = dict(volume=0, file=[0] * 16, written=0, changed=0)
+            result = await request("put", "new", "error", local=original, size=len(payload), stamp=stale)
+            assert write_opens == before
+            assert result["code"] == "source_changed" and "stamp" not in result
+            assert not (remote / "new").exists() and not list(remote.glob(".mint-*.part"))
             await request("put", "new", "error", local=original, size=1)
             await request("get", "data.bin", "error", local=target, size=1)
             await request("put", "raced", "error", local=original, race=remote / "raced")

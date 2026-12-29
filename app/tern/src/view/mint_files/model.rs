@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use stencil_i18n::tr;
 
+use super::stamp::Stamp;
 use crate::mint_store;
 
 pub(super) const PAGE: usize = 200;
@@ -155,8 +156,9 @@ pub(super) fn local(dir: Option<PathBuf>, offset: usize) -> Result<(PathBuf, Pag
 	Ok((dir, page))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct Preview {
+	stamp:      Option<Stamp>,
 	pub source: Side,
 	pub name:   String,
 	pub local:  PathBuf,
@@ -166,7 +168,8 @@ pub(super) struct Preview {
 
 impl Preview {
 	/// Inspect only the metadata of a single local regular file. The helper
-	/// reopens the source and checks the reviewed size when confirmed.
+	/// reopens the source and checks the reviewed identity and size when
+	/// confirmed.
 	pub fn dropped(path: &Path, remote: &str) -> Option<Self> {
 		mint_store::local(path).ok()?;
 		let name = path.file_name()?.to_str()?;
@@ -174,13 +177,42 @@ impl Preview {
 		if !meta.is_file() || meta.file_attributes() & 0x400 != 0 || !safe_path(path.to_str()?) {
 			return None;
 		}
-		Some(Self {
+		Self {
+			stamp:  None,
 			source: Side::Local,
 			name:   name.into(),
 			local:  path.into(),
 			remote: child(remote, name)?,
 			size:   meta.len(),
-		})
+		}
+		.checked()
+	}
+
+	/// Worker only. A retry must match the original review, including after
+	/// a change to the destination name. Release the handle before user input.
+	pub fn checked(mut self) -> Option<Self> {
+		use std::os::windows::fs::OpenOptionsExt;
+
+		use windows_sys::Win32::Storage::FileSystem::{
+			FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+		};
+		mint_store::local(&self.local).ok()?;
+		let file = fs::OpenOptions::new()
+			.access_mode(FILE_READ_ATTRIBUTES)
+			.share_mode(FILE_SHARE_READ)
+			.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+			.open(&self.local)
+			.ok()?;
+		let meta = file.metadata().ok()?;
+		let stamp = Stamp::read(&file)?;
+		if !meta.is_file()
+			|| meta.len() != self.size
+			|| self.stamp.as_ref().is_some_and(|s| s != &stamp)
+		{
+			return None;
+		}
+		self.stamp = Some(stamp);
+		Some(self)
 	}
 
 	pub fn destination(&self) -> (&str, &str) {
@@ -211,6 +243,7 @@ impl Preview {
 			return None;
 		}
 		Some(Self {
+			stamp: None,
 			source,
 			name: entry.name.clone(),
 			local: local.join(&entry.name),
@@ -244,13 +277,14 @@ impl Preview {
 		true
 	}
 
-	pub fn request(&self, id: u64) -> Value {
-		let op = if self.source == Side::Local {
-			"put"
-		} else {
-			"get"
-		};
-		json!({"op":op,"id":id,"local":self.local,"remote":self.remote,"size":self.size})
+	pub fn request(&self, id: u64) -> Option<Value> {
+		let mut request =
+			json!({"op":"get","id":id,"local":self.local,"remote":self.remote,"size":self.size});
+		if self.source == Side::Local {
+			request["op"] = json!("put");
+			request["stamp"] = json!(self.stamp.as_ref()?);
+		}
+		Some(request)
 	}
 }
 
@@ -291,12 +325,16 @@ mod tests {
 	fn preview_keeps_checked_paths_direction_and_exact_length() {
 		let dir = Path::new(r"D:\tmp");
 		let mut e = Entry { name: "板 1".into(), kind: "file".into(), size: Some(0) };
-		for (side, op) in [(Side::Remote, "get"), (Side::Local, "put")] {
+		for side in [Side::Remote, Side::Local] {
 			let transfer = Preview::new(dir, "/out", side, &e).unwrap();
-			assert_eq!(
-				transfer.request(15),
-				json!({"id":15, "op":op,"remote":"/out/板 1","local":r"D:\tmp\板 1","size":0})
-			);
+			if side == Side::Local {
+				assert!(transfer.request(15).is_none());
+			} else {
+				assert_eq!(
+					transfer.request(15).unwrap(),
+					json!({"id":15, "op":"get","remote":"/out/板 1","local":r"D:\tmp\板 1","size":0})
+				);
+			}
 			assert_eq!(transfer.paths().0 == "/out/板 1", side == Side::Remote);
 		}
 		for kind in ["dir", "link", "other"] {
@@ -323,8 +361,33 @@ mod tests {
 			assert_eq!(p.local, path);
 			assert_eq!(p.size, 3);
 			assert!(!p.rename_to("../elsewhere"));
-			assert_eq!(p.request(8)["remote"], child(dir, "new.bin").unwrap());
+			assert_eq!(p.request(8).unwrap()["remote"], child(dir, "new.bin").unwrap());
 		}
+	}
+
+	#[test]
+	fn upload_retry_keeps_the_reviewed_identity_even_after_rename() {
+		let temp = tempfile::tempdir().unwrap();
+		let path = temp.path().join("firmware.bin");
+		let other = temp.path().join("next.bin");
+		fs::write(&path, b"old").unwrap();
+		fs::write(&other, b"new").unwrap();
+		let entry = Entry { name: "firmware.bin".into(), kind: "file".into(), size: Some(3) };
+		let mut preview = Preview::new(temp.path(), ".", Side::Local, &entry)
+			.unwrap()
+			.checked()
+			.unwrap();
+		let request = preview.request(1).unwrap();
+		assert_eq!(request["op"], "put");
+		assert!(request["stamp"].is_object());
+		assert!(preview.rename_to("retry.bin"));
+		let retry = preview.clone().checked().unwrap();
+		assert_eq!(retry.request(2).unwrap()["stamp"], request["stamp"]);
+		fs::rename(other, &path).unwrap();
+		assert!(retry.checked().is_none());
+		assert!(preview.checked().is_none());
+		let fresh = Preview::dropped(&path, ".").unwrap();
+		assert_ne!(fresh.request(3).unwrap()["stamp"], request["stamp"]);
 	}
 
 	#[test]

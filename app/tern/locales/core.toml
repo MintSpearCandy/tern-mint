@@ -48507,6 +48507,16 @@ en = "Review retry…"
 zh-Hans = "重试预览…"
 zh-Hant = "重試預覽…"
 
+[mint_files.source_changed]
+en = "File changed or unavailable. Select the local file again."
+zh-Hans = "文件已变化或无法核对，请重新选择本地文件。"
+zh-Hant = "檔案已變更或無法核對，請重新選取本機檔案。"
+
+[mint_files.update_helper]
+en = "Uploads require a newer SSH helper. Update Mint and reconnect."
+zh-Hans = "当前 SSH 助手不支持上传核对。请更新 Mint 后重新连接。"
+zh-Hant = "目前的 SSH 助手不支援上傳核對。請更新 Mint 後重新連線。"
+
 [mint_files.drop_invalid]
 en = "Drop a single local file. Folders and links aren’t supported."
 zh-Hans = "请拖入一个本机文件，不支持文件夹或链接。"

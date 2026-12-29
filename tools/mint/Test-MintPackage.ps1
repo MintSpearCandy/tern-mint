@@ -67,6 +67,10 @@ if ($portable) {
 } else {
     $required += @('target/debug/tern.exe', 'target/debug/tern.com', 'tools/mint/PILOT.md')
 }
+# Older packages predate the examples. If present, keep both pairs intact.
+$details = @('tools/mint/blocks/detail-python.json', 'tools/mint/blocks/detail.py',
+    'tools/mint/blocks/detail-luau.json', 'tools/mint/blocks/detail.luau')
+if ($details | Where-Object { $remaining.ContainsKey($_) }) { $required += $details }
 foreach ($name in $required) {
     if (-not $remaining.ContainsKey($name)) { throw "Missing manifest entry for $name." }
 }

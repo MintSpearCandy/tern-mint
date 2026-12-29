@@ -311,7 +311,7 @@ and verify the server PID and trusted executable before sending paths.
 
 The byte stream carries UTF-8 JSON Lines. Requests are at most 32 KiB
 and replies 256 KiB, including the newline. Check the first message
-`{"event":"ready","version":1,"host":"…","port":22,"user":"…"}`
+`{"event":"ready","version":1,"upload_stamp":1,"host":"…","port":22,"user":"…"}`
 against the selected running shell. Send one operation at a time with
 a fresh positive integer ID. Only a cancellation may overlap it.
 
@@ -334,6 +334,27 @@ close the file connection. No operations are replayed.
 
 Transfers require a local absolute disk path and a remote path without
 traversal or links. Optional `size` checks the selected source length.
+The Windows desktop checks for `upload_stamp: 1` before previewing an
+upload. With an older helper it offers listing and downloading, but asks
+the user to update and reconnect for uploads. A legacy client may still
+send `put` without `stamp`, as in the example above.
+
+For reviewed desktop uploads, `put` includes both `size` and `stamp`.
+The latter comes from the selected file's Windows handle and contains
+the volume serial (`volume`), 16 file ID bytes (`file`), and native
+last-write and change times (`written`, `changed`). Only the selected
+file's metadata is inspected before confirmation. Keep these fields in
+memory and on the private channel only. The desktop retains the same
+review when changing a destination name or retrying. The helper checks
+the handle used for reading before opening SFTP. A missing, unreadable
+or mismatched source returns an error with code `source_changed`.
+Select the current file explicitly to start a new review.
+
+This check detects common editor replacements and in-place writes.
+It requires a filesystem that reports file identity and does not prove
+content equality if metadata is preserved or reused. It does not detect
+aliases between local and remote storage.
+
 Downloads stage beside the destination and publish without replacement.
 Uploads create an exclusive temporary file, check the size, then use
 standard non-replacing SFTP v3 rename. Cancellation before publication
